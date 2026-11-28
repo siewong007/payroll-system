@@ -72,7 +72,7 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 
 # PDF generation
-printpdf = { version = "0.12.9", default-features = false }
+printpdf = { version = "0.13.0", default-features = false }
 
 # Excel
 calamine = "0.38"
