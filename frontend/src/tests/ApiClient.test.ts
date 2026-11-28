@@ -284,4 +284,18 @@ describe('API client', () => {
       unsub();
     }
   });
+
+  it('does not trigger token refresh on 401 from kiosk or passkey ceremony endpoints', async () => {
+    for (const url of [
+      '/attendance/kiosk/qr',
+      '/attendance/kiosk/check-in',
+      '/auth/passkey/authenticate/begin',
+      '/auth/passkey/authenticate/complete',
+    ]) {
+      const err = unauthorized(url);
+      await expect(responseErrorHandler(err)).rejects.toBe(err);
+    }
+    expect(axiosMocks.post).not.toHaveBeenCalled();
+    expect(axiosMocks.apiInstance).not.toHaveBeenCalled();
+  });
 });

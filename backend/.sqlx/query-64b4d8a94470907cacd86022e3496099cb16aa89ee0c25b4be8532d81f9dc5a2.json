@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS(\n               SELECT 1\n               FROM payroll_opening_balance_batches\n               WHERE company_id = $1 AND tax_year = $2 AND status = 'draft'\n           ) AS \"exists!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "exists!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "64b4d8a94470907cacd86022e3496099cb16aa89ee0c25b4be8532d81f9dc5a2"
+}

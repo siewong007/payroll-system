@@ -15,7 +15,7 @@ use crate::models::portal::*;
 use crate::services::{portal_service, upload_service};
 
 /// Per-company total upload storage quota (1 GiB).
-const MAX_COMPANY_UPLOAD_BYTES: i64 = 1024 * 1024 * 1024;
+use crate::services::upload_service::MAX_COMPANY_UPLOAD_BYTES;
 /// Maximum unreferenced uploads per user.
 const MAX_USER_UNREFERENCED_FILES: i64 = 25;
 /// Maximum total unreferenced upload bytes per user (50 MiB).

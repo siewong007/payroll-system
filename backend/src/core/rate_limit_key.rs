@@ -4,7 +4,7 @@
 //! header — lives in `core::client_ip`, shared with the audit trail so the two
 //! cannot drift apart. This module only adapts it to `tower_governor`.
 
-use std::net::{IpAddr, SocketAddr};
+use std::net::{IpAddr, Ipv6Addr, SocketAddr};
 use std::sync::Arc;
 
 use axum::extract::ConnectInfo;
@@ -40,6 +40,23 @@ impl ClientIpKeyExtractor {
     }
 }
 
+/// Collapse IPv4-mapped IPv6 addresses to IPv4 and normalize native IPv6
+/// addresses to their `/64` prefix so rotating interface identifiers inside a
+/// residential allocation cannot multiply rate-limit buckets.
+pub(crate) fn normalize_rate_limit_ip(ip: IpAddr) -> IpAddr {
+    match ip {
+        IpAddr::V4(v4) => IpAddr::V4(v4),
+        IpAddr::V6(v6) => {
+            if let Some(v4) = v6.to_ipv4_mapped() {
+                IpAddr::V4(v4)
+            } else {
+                let seg = v6.segments();
+                IpAddr::V6(Ipv6Addr::new(seg[0], seg[1], seg[2], seg[3], 0, 0, 0, 0))
+            }
+        }
+    }
+}
+
 fn peer_ip<T>(req: &Request<T>) -> Option<IpAddr> {
     req.extensions()
         .get::<ConnectInfo<SocketAddr>>()
@@ -59,6 +76,7 @@ impl KeyExtractor for ClientIpKeyExtractor {
             self.trust_forwarded,
             self.preferred_header.as_deref(),
         )
+        .map(normalize_rate_limit_ip)
         .ok_or(GovernorError::UnableToExtractKey)
     }
 }
@@ -121,6 +139,7 @@ impl KeyExtractor for SessionOrIpKeyExtractor {
             self.trust_forwarded,
             self.preferred_header.as_deref(),
         )
+        .map(normalize_rate_limit_ip)
         .map(|ip| format!("i:{ip}"))
         .ok_or(GovernorError::UnableToExtractKey)
     }
@@ -340,5 +359,25 @@ mod tests {
             .extract(&request_with_token(Some("   "), Some("10.0.0.7:1")))
             .unwrap();
         assert_eq!(key, "i:10.0.0.7");
+    }
+
+    #[test]
+    fn ipv4_mapped_and_ipv6_slash_64_addresses_are_normalized() {
+        assert_eq!(
+            normalize_rate_limit_ip("203.0.113.5".parse().unwrap()),
+            "203.0.113.5".parse::<IpAddr>().unwrap()
+        );
+        assert_eq!(
+            normalize_rate_limit_ip("::ffff:203.0.113.5".parse().unwrap()),
+            "203.0.113.5".parse::<IpAddr>().unwrap()
+        );
+        let a = ClientIpKeyExtractor::new(false)
+            .extract(&request_with(None, Some("[2001:db8:abcd:12::1]:443")))
+            .unwrap();
+        let b = ClientIpKeyExtractor::new(false)
+            .extract(&request_with(None, Some("[2001:db8:abcd:12:ffff::99]:443")))
+            .unwrap();
+        assert_eq!(a, b);
+        assert_eq!(a, "2001:db8:abcd:12::".parse::<IpAddr>().unwrap());
     }
 }

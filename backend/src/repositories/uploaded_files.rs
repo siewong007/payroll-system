@@ -146,7 +146,8 @@ pub async fn list_stored_names_for_company(
 }
 
 /// Delete and return stale uploaded filenames older than `hours` that have no
-/// referencing claim, leave request, active document, or company logo.
+/// referencing claim, leave request, active document, company logo, or
+/// attendance verification photo.
 pub async fn purge_unreferenced_older_than_hours(
     executor: impl Executor<'_, Database = Postgres>,
     hours: i32,
@@ -174,6 +175,14 @@ pub async fn purge_unreferenced_older_than_hours(
                  SELECT 1 FROM companies co
                  WHERE co.id = uf.company_id
                    AND co.logo_url = '/api/uploads/' || uf.stored_name
+             )
+             AND NOT EXISTS (
+                 SELECT 1 FROM attendance_records ar
+                 WHERE ar.company_id = uf.company_id
+                   AND (
+                       ar.check_in_photo_url = '/api/uploads/' || uf.stored_name
+                       OR ar.check_out_photo_url = '/api/uploads/' || uf.stored_name
+                   )
              )
            RETURNING uf.stored_name"#,
         hours,

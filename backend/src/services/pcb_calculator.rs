@@ -227,6 +227,8 @@ fn calculate_reliefs(
         .checked_mul(i64::from(input.num_children))
         .ok_or_else(|| AppError::BadRequest("Payroll calculation overflow".into()))?;
 
+    let tp1_relief = input.tp1_relief_ytd.max(0);
+
     let mut total_reliefs = individual_relief;
     for r in [
         epf_relief,
@@ -234,6 +236,7 @@ fn calculate_reliefs(
         eis_relief,
         spouse_relief,
         total_child_relief,
+        tp1_relief,
     ] {
         total_reliefs = total_reliefs
             .checked_add(r)
@@ -289,7 +292,14 @@ fn calculate_tax_from_brackets(
             let taxable_in_bracket = chargeable_income - prior_ceiling;
             let bracket_tax =
                 Decimal::from(taxable_in_bracket) * b.tax_rate_percent / Decimal::from(100);
-            tax = b.cumulative_tax + bracket_tax.round().to_i64().unwrap_or(0);
+            let rounded_bracket_tax = bracket_tax
+                .round_dp_with_strategy(0, rust_decimal::RoundingStrategy::MidpointAwayFromZero)
+                .to_i64()
+                .ok_or_else(|| AppError::BadRequest("Payroll calculation overflow".into()))?;
+            tax = b
+                .cumulative_tax
+                .checked_add(rounded_bracket_tax)
+                .ok_or_else(|| AppError::BadRequest("Payroll calculation overflow".into()))?;
             break;
         }
     }

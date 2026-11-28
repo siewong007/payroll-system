@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM employee_attendance_devices\n           WHERE (status = 'revoked'\n                  AND COALESCE(revoked_at, created_at) < NOW() - make_interval(days => $1))\n              OR (status = 'pending'\n                  AND created_at < NOW() - make_interval(days => $2))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int4",
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0158a220a844529462dac0405807c1dfb7be394f4663fdc5e6914cbb9289ed81"
+}

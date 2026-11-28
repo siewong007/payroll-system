@@ -345,6 +345,7 @@ async fn must_change_password_enforced_and_onboarding_uses_csprng_password() {
         working_spouse: None,
         num_children: None,
         epf_category: Some("A".into()),
+        lindung_24h_opted_out: None,
         is_muslim: None,
         zakat_eligible: None,
         zakat_monthly_amount: None,

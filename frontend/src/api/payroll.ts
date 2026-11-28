@@ -4,7 +4,12 @@ import type {
   AuditLog,
   BackgroundJob,
   CreatePayrollEntryRequest,
+  ImportExternalPayrollRequest,
+  ImportOpeningBalanceBatchRequest,
   JournalPreview,
+  OpeningBalanceBatch,
+  OpeningBalanceBatchDetail,
+  ParallelValidatePayrollResponse,
   PayrollOverview,
   PayrollEntry,
   PayrollEntryWithEmployee,
@@ -152,5 +157,54 @@ export async function downloadPaymentFile(runId: string): Promise<void> {
 /// Balanced journal preview for an approved/paid run. Writes nothing.
 export async function getJournalPreview(runId: string): Promise<JournalPreview> {
   const { data } = await api.get(`/payroll/runs/${runId}/journal-preview`);
+  return data;
+}
+
+/// Record an independently reviewed external payroll calculation (`external_verified`).
+export async function importExternalPayroll(
+  req: ImportExternalPayrollRequest,
+): Promise<PayrollSummary> {
+  const { data } = await api.post('/payroll/runs/import-external', req);
+  return data;
+}
+
+/// Compare a stored run against a non-destructive engine dry-run for parallel validation.
+export async function parallelValidatePayrollRun(
+  runId: string,
+): Promise<ParallelValidatePayrollResponse> {
+  const { data } = await api.get(`/payroll/runs/${runId}/parallel-validate`);
+  return data;
+}
+
+export async function listOpeningBalanceBatches(
+  taxYear?: number,
+): Promise<OpeningBalanceBatch[]> {
+  const { data } = await api.get('/payroll/opening-balances', {
+    params: taxYear !== undefined ? { tax_year: taxYear } : undefined,
+  });
+  return data;
+}
+
+export async function getOpeningBalanceBatch(
+  id: string,
+): Promise<OpeningBalanceBatchDetail> {
+  const { data } = await api.get(`/payroll/opening-balances/${id}`);
+  return data;
+}
+
+export async function importOpeningBalanceBatch(
+  req: ImportOpeningBalanceBatchRequest,
+): Promise<OpeningBalanceBatchDetail> {
+  const { data } = await api.post('/payroll/opening-balances', req);
+  return data;
+}
+
+export async function reconcileOpeningBalanceBatch(
+  id: string,
+  reconciliationNotes?: string,
+): Promise<OpeningBalanceBatch> {
+  const { data } = await api.post(`/payroll/opening-balances/${id}/reconcile`, {
+    reconciliation_notes: reconciliationNotes,
+  });
   return data;
 }

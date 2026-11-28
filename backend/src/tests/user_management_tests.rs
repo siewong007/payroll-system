@@ -1046,3 +1046,86 @@ async fn update_user_enforces_employee_role_and_single_company_link_invariants()
         "unexpected {wrong_co_err:?}"
     );
 }
+
+#[tokio::test]
+async fn user_group_delete_and_remove_member_enforce_monotonic_delegation() {
+    use crate::core::auth::{AuthUser, Claims};
+    use crate::services::user_group_service;
+
+    let Some(pool) = skip_if_no_db().await else {
+        return;
+    };
+    let company_id = seed_company(&pool).await;
+    let super_admin_id = seed_user(&pool, company_id, "super_admin").await;
+    let admin_id = seed_user(&pool, company_id, "admin").await;
+    let payroll_id = seed_user(&pool, company_id, "payroll_admin").await;
+    user_companies::insert(&pool, admin_id, company_id)
+        .await
+        .expect("link admin");
+    user_companies::insert(&pool, payroll_id, company_id)
+        .await
+        .expect("link payroll_admin");
+
+    let make_auth = |sub: Uuid, role: &str| {
+        AuthUser(
+            Claims {
+                sub,
+                email: "actor@example.invalid".into(),
+                roles: vec![role.to_string()],
+                company_id: Some(company_id),
+                employee_id: None,
+                sid: Uuid::new_v4(),
+                exp: (Utc::now() + Duration::hours(1)).timestamp(),
+                iat: Utc::now().timestamp(),
+                iss: "payroll-api".into(),
+                aud: "payroll-client".into(),
+            },
+            Vec::new(),
+        )
+    };
+    let super_auth = make_auth(super_admin_id, "super_admin");
+    let admin_auth = make_auth(admin_id, "admin");
+
+    // Super admin creates a group carrying `view_payroll` (which `admin` does not hold).
+    let group = user_group_service::create_group(
+        &pool,
+        company_id,
+        "Payroll Viewers",
+        None,
+        &["view_payroll".to_string()],
+        &super_auth,
+        None,
+    )
+    .await
+    .expect("super_admin creates payroll group");
+
+    user_group_service::add_member(&pool, company_id, group.id, payroll_id, &super_auth, None)
+        .await
+        .expect("super_admin adds member");
+
+    // Admin lacking `view_payroll` cannot remove members or delete the group.
+    let rm_err = user_group_service::remove_member(
+        &pool,
+        company_id,
+        group.id,
+        payroll_id,
+        &admin_auth,
+        None,
+    )
+    .await
+    .expect_err("admin without view_payroll cannot strip group members");
+    assert!(matches!(rm_err, AppError::Forbidden(_)));
+
+    let del_err = user_group_service::delete_group(&pool, company_id, group.id, &admin_auth, None)
+        .await
+        .expect_err("admin without view_payroll cannot delete payroll group");
+    assert!(matches!(del_err, AppError::Forbidden(_)));
+
+    // Super admin cleanly removes member and deletes group.
+    user_group_service::remove_member(&pool, company_id, group.id, payroll_id, &super_auth, None)
+        .await
+        .expect("super_admin removes member");
+    user_group_service::delete_group(&pool, company_id, group.id, &super_auth, None)
+        .await
+        .expect("super_admin deletes group");
+}

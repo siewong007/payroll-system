@@ -1,0 +1,413 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT eob.id, eob.batch_id, eob.company_id, eob.employee_id,\n                  e.employee_number, e.full_name AS employee_name,\n                  eob.tax_year, eob.as_of_month, eob.months_worked,\n                  eob.basic_ytd, eob.allowances_ytd, eob.bonus_ytd, eob.commission_ytd,\n                  eob.overtime_ytd, eob.unpaid_leave_ytd, eob.non_taxable_ytd,\n                  eob.gross_ytd, eob.taxable_gross_ytd,\n                  eob.epf_employee_ytd, eob.epf_employer_ytd,\n                  eob.socso_employee_ytd, eob.socso_employer_ytd,\n                  eob.eis_employee_ytd, eob.eis_employer_ytd,\n                  eob.lindung_24h_employee_ytd, eob.pcb_ytd, eob.cp38_ytd,\n                  eob.zakat_ytd, eob.net_ytd, eob.tp1_relief_ytd,\n                  eob.source_reference, eob.raw_source_json, eob.created_at\n           FROM employee_opening_balances eob\n           JOIN employees e ON e.id = eob.employee_id\n           WHERE eob.batch_id = $1 AND eob.company_id = $2\n           ORDER BY e.employee_number",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "employee_opening_balances",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "batch_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "employee_opening_balances",
+            "name": "batch_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "company_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "employee_opening_balances",
+            "name": "company_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "employee_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "employee_opening_balances",
+            "name": "employee_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "employee_number",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "employee_number"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "employee_name",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "full_name"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "tax_year",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "employee_opening_balances",
+            "name": "tax_year"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "as_of_month",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "employee_opening_balances",
+            "name": "as_of_month"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "months_worked",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "employee_opening_balances",
+            "name": "months_worked"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "basic_ytd",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "employee_opening_balances",
+            "name": "basic_ytd"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "allowances_ytd",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "employee_opening_balances",
+            "name": "allowances_ytd"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "bonus_ytd",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "employee_opening_balances",
+            "name": "bonus_ytd"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "commission_ytd",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "employee_opening_balances",
+            "name": "commission_ytd"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "overtime_ytd",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "employee_opening_balances",
+            "name": "overtime_ytd"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "unpaid_leave_ytd",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "employee_opening_balances",
+            "name": "unpaid_leave_ytd"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "non_taxable_ytd",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "employee_opening_balances",
+            "name": "non_taxable_ytd"
+          }
+        }
+      },
+      {
+        "ordinal": 16,
+        "name": "gross_ytd",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "employee_opening_balances",
+            "name": "gross_ytd"
+          }
+        }
+      },
+      {
+        "ordinal": 17,
+        "name": "taxable_gross_ytd",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "employee_opening_balances",
+            "name": "taxable_gross_ytd"
+          }
+        }
+      },
+      {
+        "ordinal": 18,
+        "name": "epf_employee_ytd",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "employee_opening_balances",
+            "name": "epf_employee_ytd"
+          }
+        }
+      },
+      {
+        "ordinal": 19,
+        "name": "epf_employer_ytd",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "employee_opening_balances",
+            "name": "epf_employer_ytd"
+          }
+        }
+      },
+      {
+        "ordinal": 20,
+        "name": "socso_employee_ytd",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "employee_opening_balances",
+            "name": "socso_employee_ytd"
+          }
+        }
+      },
+      {
+        "ordinal": 21,
+        "name": "socso_employer_ytd",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "employee_opening_balances",
+            "name": "socso_employer_ytd"
+          }
+        }
+      },
+      {
+        "ordinal": 22,
+        "name": "eis_employee_ytd",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "employee_opening_balances",
+            "name": "eis_employee_ytd"
+          }
+        }
+      },
+      {
+        "ordinal": 23,
+        "name": "eis_employer_ytd",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "employee_opening_balances",
+            "name": "eis_employer_ytd"
+          }
+        }
+      },
+      {
+        "ordinal": 24,
+        "name": "lindung_24h_employee_ytd",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "employee_opening_balances",
+            "name": "lindung_24h_employee_ytd"
+          }
+        }
+      },
+      {
+        "ordinal": 25,
+        "name": "pcb_ytd",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "employee_opening_balances",
+            "name": "pcb_ytd"
+          }
+        }
+      },
+      {
+        "ordinal": 26,
+        "name": "cp38_ytd",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "employee_opening_balances",
+            "name": "cp38_ytd"
+          }
+        }
+      },
+      {
+        "ordinal": 27,
+        "name": "zakat_ytd",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "employee_opening_balances",
+            "name": "zakat_ytd"
+          }
+        }
+      },
+      {
+        "ordinal": 28,
+        "name": "net_ytd",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "employee_opening_balances",
+            "name": "net_ytd"
+          }
+        }
+      },
+      {
+        "ordinal": 29,
+        "name": "tp1_relief_ytd",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "employee_opening_balances",
+            "name": "tp1_relief_ytd"
+          }
+        }
+      },
+      {
+        "ordinal": 30,
+        "name": "source_reference",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "employee_opening_balances",
+            "name": "source_reference"
+          }
+        }
+      },
+      {
+        "ordinal": 31,
+        "name": "raw_source_json",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "employee_opening_balances",
+            "name": "raw_source_json"
+          }
+        }
+      },
+      {
+        "ordinal": 32,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "employee_opening_balances",
+            "name": "created_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "9719bd816b25c6e4f6ebbc3e74e943e1b822775fdd7e30f22f5a7dd6865ecbda"
+}

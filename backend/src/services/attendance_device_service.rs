@@ -1,8 +1,9 @@
 //! WebCrypto ECDSA P-256 device binding, verification, and security settings
 //! for attendance anti-buddy-punching.
 
+use aws_lc_rs::agreement::{ECDH_P256, ParsedPublicKey, ParsedPublicKeyFormat, UnparsedPublicKey};
 use aws_lc_rs::rand::{SecureRandom, SystemRandom};
-use aws_lc_rs::signature::{ECDSA_P256_SHA256_FIXED, UnparsedPublicKey};
+use aws_lc_rs::signature::{ECDSA_P256_SHA256_FIXED, UnparsedPublicKey as SigUnparsedPublicKey};
 use base64::{
     Engine as _,
     engine::general_purpose::{STANDARD, URL_SAFE, URL_SAFE_NO_PAD},
@@ -20,11 +21,20 @@ use crate::models::attendance::{
 };
 use crate::repositories::reads::attendance as attendance_reads;
 use crate::repositories::{
-    attendance_device_challenges, companies, employee_attendance_devices, employees,
+    attendance_device_challenges, companies, employee_attendance_devices, employees, users,
 };
 use crate::services::audit_service::{self, AuditRequestMeta};
 
 const CHALLENGE_TTL_SECONDS: i64 = 120;
+const MAX_PENDING_DEVICES_PER_EMPLOYEE: i64 = 5;
+
+fn is_unique_violation(err: &AppError) -> bool {
+    matches!(
+        err,
+        AppError::Database(sqlx::Error::Database(db_err))
+            if db_err.code().as_deref() == Some("23505")
+    )
+}
 
 #[derive(Debug, Clone, Copy)]
 pub struct DeviceVerificationOutcome {
@@ -61,6 +71,13 @@ pub(crate) fn parse_p256_public_key(raw: &str) -> AppResult<(Vec<u8>, String)> {
             "Invalid device public key format".into(),
         ));
     }
+    let parsed = ParsedPublicKey::try_from(UnparsedPublicKey::new(&ECDH_P256, &bytes))
+        .map_err(|_| AppError::BadRequest("Invalid device public key".into()))?;
+    if parsed.format() != ParsedPublicKeyFormat::Uncompressed {
+        return Err(AppError::BadRequest(
+            "Invalid device public key format".into(),
+        ));
+    }
     let fingerprint = sha256_hex(&bytes);
     Ok((bytes, fingerprint))
 }
@@ -81,7 +98,7 @@ pub(crate) fn verify_p256_signature(
         return false;
     }
     let msg = format!("payroll-att-device:v1:{purpose}:{nonce}");
-    UnparsedPublicKey::new(&ECDSA_P256_SHA256_FIXED, &pub_bytes)
+    SigUnparsedPublicKey::new(&ECDSA_P256_SHA256_FIXED, &pub_bytes)
         .verify(msg.as_bytes(), &sig_bytes)
         .is_ok()
 }
@@ -268,13 +285,27 @@ pub async fn enroll_device(
     } else {
         "pending"
     };
+    if status == "pending" {
+        let pending_count = employee_attendance_devices::count_pending_for_employee(
+            &mut *tx,
+            company_id,
+            employee_id,
+        )
+        .await?;
+        if pending_count >= MAX_PENDING_DEVICES_PER_EMPLOYEE {
+            return Err(AppError::BadRequest(
+                "Too many pending device requests. Ask an administrator to review existing devices."
+                    .into(),
+            ));
+        }
+    }
     let approved_by = if status == "approved" {
         Some(user_id)
     } else {
         None
     };
 
-    let created = employee_attendance_devices::insert(
+    let created = match employee_attendance_devices::insert(
         &mut *tx,
         company_id,
         employee_id,
@@ -287,7 +318,16 @@ pub async fn enroll_device(
         status,
         approved_by,
     )
-    .await?;
+    .await
+    {
+        Ok(device) => device,
+        Err(ref err) if is_unique_violation(err) => {
+            return Err(AppError::Conflict(
+                "This device is already registered to another employee".into(),
+            ));
+        }
+        Err(err) => return Err(err),
+    };
 
     let _ = audit_service::log_action_with_metadata(
         &mut *tx,
@@ -344,6 +384,7 @@ pub async fn approve_device(
     company_id: Uuid,
     device_id: Uuid,
     actor_id: Uuid,
+    actor_is_super_admin: bool,
     audit_meta: Option<&AuditRequestMeta>,
 ) -> AppResult<EmployeeAttendanceDevice> {
     let mut tx = pool.begin().await?;
@@ -352,6 +393,17 @@ pub async fn approve_device(
     )
     .await?
     .ok_or_else(|| AppError::NotFound("Attendance device not found".into()))?;
+
+    employees::lock_for_update(&mut *tx, existing.employee_id, company_id).await?;
+
+    let is_self_target =
+        users::is_employee_owned_by_user(&mut *tx, actor_id, existing.employee_id, company_id)
+            .await?;
+    if is_self_target && !actor_is_super_admin {
+        return Err(AppError::Forbidden(
+            "You cannot approve your own attendance device".into(),
+        ));
+    }
 
     if existing.status == "revoked" {
         return Err(AppError::BadRequest(
@@ -386,10 +438,32 @@ pub async fn approve_device(
     )
     .await?;
 
-    let approved =
-        employee_attendance_devices::mark_approved(&mut *tx, existing.id, company_id, actor_id)
-            .await?
-            .ok_or_else(|| AppError::NotFound("Attendance device not found".into()))?;
+    let approved = match employee_attendance_devices::mark_approved(
+        &mut *tx,
+        existing.id,
+        company_id,
+        actor_id,
+    )
+    .await
+    {
+        Ok(Some(device)) => device,
+        Ok(None) => return Err(AppError::NotFound("Attendance device not found".into())),
+        Err(ref err) if is_unique_violation(err) => {
+            return Err(AppError::Conflict(
+                "This device is already registered to another employee".into(),
+            ));
+        }
+        Err(err) => return Err(err),
+    };
+
+    let mut new_val = serde_json::json!({
+        "employee_id": approved.employee_id,
+        "device_label": approved.device_label,
+        "status": approved.status,
+    });
+    if is_self_target && actor_is_super_admin {
+        new_val["self_attendance_override"] = serde_json::json!(true);
+    }
 
     let _ = audit_service::log_action_with_metadata(
         &mut *tx,
@@ -399,11 +473,7 @@ pub async fn approve_device(
         "attendance_device",
         Some(approved.id),
         Some(serde_json::json!({ "status": existing.status })),
-        Some(serde_json::json!({
-            "employee_id": approved.employee_id,
-            "device_label": approved.device_label,
-            "status": approved.status,
-        })),
+        Some(new_val),
         Some("Approved employee attendance device"),
         audit_meta,
     )
@@ -426,8 +496,15 @@ pub async fn revoke_device(
         .filter(|s| !s.is_empty())
         .map(|s| s.chars().take(400).collect());
 
+    let mut tx = pool.begin().await?;
+    let existing = employee_attendance_devices::get_by_id_in_company_for_update(
+        &mut *tx, device_id, company_id,
+    )
+    .await?
+    .ok_or_else(|| AppError::NotFound("Attendance device not found or already revoked".into()))?;
+
     let revoked = employee_attendance_devices::revoke(
-        pool,
+        &mut *tx,
         device_id,
         company_id,
         actor_id,
@@ -437,16 +514,17 @@ pub async fn revoke_device(
     .ok_or_else(|| AppError::NotFound("Attendance device not found or already revoked".into()))?;
 
     let _ = audit_service::log_action_with_metadata(
-        pool,
+        &mut *tx,
         Some(company_id),
         Some(actor_id),
         "revoke",
         "attendance_device",
         Some(revoked.id),
-        None,
+        Some(serde_json::json!({ "status": existing.status })),
         Some(serde_json::json!({
             "employee_id": revoked.employee_id,
             "device_label": revoked.device_label,
+            "status": revoked.status,
             "reason": clean_reason,
         })),
         Some("Revoked employee attendance device"),
@@ -454,6 +532,7 @@ pub async fn revoke_device(
     )
     .await;
 
+    tx.commit().await?;
     Ok(revoked)
 }
 
@@ -484,6 +563,7 @@ pub async fn verify_device_for_action(
             p.challenge_id,
             company_id,
             user_id,
+            employee_id,
             purpose,
         )
         .await?
@@ -570,5 +650,8 @@ mod tests {
             &pub_b64, "check_in", "wrong", &sig_b64
         ));
         assert!(parse_p256_public_key(&URL_SAFE_NO_PAD.encode([1u8; 32])).is_err());
+        let mut off_curve = [0u8; 65];
+        off_curve[0] = 0x04;
+        assert!(parse_p256_public_key(&URL_SAFE_NO_PAD.encode(off_curve)).is_err());
     }
 }

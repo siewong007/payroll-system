@@ -230,8 +230,19 @@ pub async fn list_for_employee(
     push_filters(&mut count_qb);
     let total: i64 = count_qb.build_query_scalar().fetch_one(pool).await?;
 
-    let mut data_qb =
-        QueryBuilder::new("SELECT ar.* FROM attendance_records ar WHERE ar.employee_id = ");
+    let mut data_qb = QueryBuilder::new(
+        "SELECT ar.id, ar.company_id, ar.employee_id, ar.check_in_at, ar.check_out_at, \
+                ar.method, ar.status, ar.latitude, ar.longitude, ar.checkout_latitude, \
+                ar.checkout_longitude, ar.notes, ar.qr_token_id, ar.created_by, \
+                ar.hours_worked, ar.overtime_hours, ar.is_outside_geofence, ar.is_offsite_network, \
+                ar.check_in_session_id, ar.check_out_session_id, ar.check_in_device_id, \
+                ar.check_out_device_id, ar.check_in_cookie_id, ar.check_out_cookie_id, \
+                ar.check_in_passkey_id, ar.check_in_user_agent, ar.check_out_user_agent, \
+                ar.is_untrusted_device, ar.anomaly_flags, ar.check_in_photo_url, \
+                ar.check_out_photo_url, ar.check_in_photo_purged_at, \
+                ar.check_out_photo_purged_at, ar.created_at, ar.updated_at \
+         FROM attendance_records ar WHERE ar.employee_id = ",
+    );
     data_qb.push_bind(employee_id);
     push_filters(&mut data_qb);
     data_qb.push(" ORDER BY ar.check_in_at DESC LIMIT ");
@@ -407,7 +418,8 @@ pub async fn list_devices_with_employee(
              AND ($2::text IS NULL OR d.status = $2)
            ORDER BY
              CASE d.status WHEN 'pending' THEN 0 WHEN 'approved' THEN 1 ELSE 2 END,
-             d.created_at DESC"#,
+             d.created_at DESC
+           LIMIT 500"#,
         company_id,
         status_filter,
     )

@@ -344,9 +344,15 @@ pub async fn code_login(
         )
     };
 
+    let trimmed_code = req.code.trim();
+    let is_totp_shape = totp_service::is_six_ascii_digits(trimmed_code);
+
     let user = match users::find_active_by_email(pool, &req.email).await? {
         Some(user) => user,
         None => {
+            if !is_totp_shape {
+                totp_service::equalize_backup_code_timing(trimmed_code).await;
+            }
             let _ = reject(None, "unknown_email").await;
             return Err(AppError::Unauthorized(INVALID.into()));
         }
@@ -359,6 +365,9 @@ pub async fn code_login(
     let user = match get_active_user(pool, user.id).await {
         Ok(user) => user,
         Err(AppError::Unauthorized(_)) => {
+            if !is_totp_shape {
+                totp_service::equalize_backup_code_timing(trimmed_code).await;
+            }
             let _ = reject(Some(&user), "inactive_or_deleted").await;
             return Err(AppError::Unauthorized(INVALID.into()));
         }
@@ -371,12 +380,15 @@ pub async fn code_login(
     // password+2FA.
     let has_non_employee_role = user.roles.iter().any(|r| r != "employee");
     if has_non_employee_role || user_requires_two_factor(pool, &user).await? {
+        if !is_totp_shape {
+            totp_service::equalize_backup_code_timing(trimmed_code).await;
+        }
         let _ = reject(Some(&user), "code_login_blocked_for_privileged_account").await;
         return Err(AppError::Unauthorized(INVALID.into()));
     }
 
     if let Err(e) =
-        totp_service::verify_code_login(pool, user.id, req.code.trim(), encryption_key).await
+        totp_service::verify_code_login(pool, user.id, trimmed_code, encryption_key).await
     {
         return match e {
             AppError::Unauthorized(_) | AppError::TooManyRequests(_) => {
@@ -388,11 +400,7 @@ pub async fn code_login(
     }
 
     // A 6-digit code matched the TOTP path; anything longer was a backup code.
-    let method = if req.code.trim().len() == 6 {
-        "totp"
-    } else {
-        "backup_code"
-    };
+    let method = if is_totp_shape { "totp" } else { "backup_code" };
     let session = issue_session(
         pool, user, jwt_secret, jwt_expiry, user_agent, method, audit_meta,
     )

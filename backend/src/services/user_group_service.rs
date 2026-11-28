@@ -28,6 +28,7 @@ fn validate_permissions(keys: &[String]) -> AppResult<Vec<String>> {
     let mut validated: Vec<String> = Vec::with_capacity(keys.len());
     let mut has_prepare = false;
     let mut has_approve = false;
+    let mut has_mark_paid = false;
     let mut has_manage_employees = false;
 
     for key in keys {
@@ -47,7 +48,13 @@ fn validate_permissions(keys: &[String]) -> AppResult<Vec<String>> {
         if perm == Permission::ApprovePayroll {
             has_approve = true;
         }
-        if perm == Permission::ManageEmployees {
+        if perm == Permission::MarkPayrollPaid {
+            has_mark_paid = true;
+        }
+        if matches!(
+            perm,
+            Permission::ManageEmployees | Permission::ImportEmployees
+        ) {
             has_manage_employees = true;
         }
         if !validated.contains(key) {
@@ -64,6 +71,18 @@ fn validate_permissions(keys: &[String]) -> AppResult<Vec<String>> {
     if has_manage_employees && has_approve {
         return Err(AppError::BadRequest(
             "A single group cannot grant both manage_employees and approve_payroll".into(),
+        ));
+    }
+    if has_mark_paid && has_prepare {
+        return Err(AppError::BadRequest(
+            "A single group cannot grant both submit_payroll/manage_payroll_draft and mark_payroll_paid"
+                .into(),
+        ));
+    }
+    if has_mark_paid && has_manage_employees {
+        return Err(AppError::BadRequest(
+            "A single group cannot grant both manage_employees/import_employees and mark_payroll_paid"
+                .into(),
         ));
     }
 
@@ -98,6 +117,7 @@ pub(crate) fn ensure_user_permission_invariants(
 
     let mut has_prepare = false;
     let mut has_approve = false;
+    let mut has_mark_paid = false;
     let mut has_manage_employees = false;
 
     for role in user_roles {
@@ -111,7 +131,13 @@ pub(crate) fn ensure_user_permission_invariants(
             if *perm == Permission::ApprovePayroll {
                 has_approve = true;
             }
-            if *perm == Permission::ManageEmployees {
+            if *perm == Permission::MarkPayrollPaid {
+                has_mark_paid = true;
+            }
+            if matches!(
+                *perm,
+                Permission::ManageEmployees | Permission::ImportEmployees
+            ) {
                 has_manage_employees = true;
             }
         }
@@ -139,7 +165,13 @@ pub(crate) fn ensure_user_permission_invariants(
             if perm == Permission::ApprovePayroll {
                 has_approve = true;
             }
-            if perm == Permission::ManageEmployees {
+            if perm == Permission::MarkPayrollPaid {
+                has_mark_paid = true;
+            }
+            if matches!(
+                perm,
+                Permission::ManageEmployees | Permission::ImportEmployees
+            ) {
                 has_manage_employees = true;
             }
         }
@@ -154,6 +186,18 @@ pub(crate) fn ensure_user_permission_invariants(
     if !is_super_admin && has_manage_employees && has_approve {
         return Err(AppError::BadRequest(
             "User cannot hold both manage_employees and approve_payroll across roles and groups"
+                .into(),
+        ));
+    }
+    if !is_super_admin && has_mark_paid && has_prepare {
+        return Err(AppError::BadRequest(
+            "User cannot hold both payroll preparation/submission and mark_payroll_paid across roles and groups"
+                .into(),
+        ));
+    }
+    if !is_super_admin && has_mark_paid && has_manage_employees {
+        return Err(AppError::BadRequest(
+            "User cannot hold both manage_employees/import_employees and mark_payroll_paid across roles and groups"
                 .into(),
         ));
     }
@@ -334,11 +378,13 @@ pub async fn delete_group(
     pool: &PgPool,
     company_id: Uuid,
     group_id: Uuid,
-    actor_id: Uuid,
+    auth: &AuthUser,
     audit_meta: Option<&AuditRequestMeta>,
 ) -> AppResult<()> {
     let existing = get_group(pool, company_id, group_id, false).await?;
     let permissions = user_groups::permissions_for(pool, group_id).await?;
+    ensure_monotonic_delegation(auth, &permissions)?;
+    let actor_id = auth.0.sub;
 
     let rows = user_groups::delete(pool, company_id, group_id).await?;
     if rows == 0 {
@@ -463,9 +509,14 @@ pub async fn remove_member(
     company_id: Uuid,
     group_id: Uuid,
     user_id: Uuid,
-    actor_id: Uuid,
+    auth: &AuthUser,
     audit_meta: Option<&AuditRequestMeta>,
 ) -> AppResult<()> {
+    get_group(pool, company_id, group_id, false).await?;
+    let permissions = user_groups::permissions_for(pool, group_id).await?;
+    ensure_monotonic_delegation(auth, &permissions)?;
+    let actor_id = auth.0.sub;
+
     let rows = user_groups::remove_member(pool, company_id, group_id, user_id).await?;
     if rows == 0 {
         return Err(AppError::NotFound("Member not found in this group".into()));
@@ -519,7 +570,11 @@ mod tests {
     fn every_non_platform_permission_except_conflicting_pair_is_grantable() {
         let keys: Vec<String> = Permission::ALL
             .iter()
-            .filter(|p| !p.is_platform_only() && **p != Permission::ApprovePayroll)
+            .filter(|p| {
+                !p.is_platform_only()
+                    && **p != Permission::ApprovePayroll
+                    && **p != Permission::MarkPayrollPaid
+            })
             .map(|p| p.as_str().to_string())
             .collect();
         assert_eq!(validate_permissions(&keys).unwrap().len(), keys.len());
@@ -540,10 +595,31 @@ mod tests {
             ));
         }
 
-        let sod_pair = vec!["submit_payroll".to_string(), "approve_payroll".to_string()];
-        assert!(matches!(
-            validate_permissions(&sod_pair),
-            Err(AppError::BadRequest(_))
-        ));
+        for sod_pair in [
+            vec!["submit_payroll".to_string(), "approve_payroll".to_string()],
+            vec![
+                "import_employees".to_string(),
+                "approve_payroll".to_string(),
+            ],
+            vec![
+                "submit_payroll".to_string(),
+                "mark_payroll_paid".to_string(),
+            ],
+            vec![
+                "import_employees".to_string(),
+                "mark_payroll_paid".to_string(),
+            ],
+        ] {
+            assert!(matches!(
+                validate_permissions(&sod_pair),
+                Err(AppError::BadRequest(_))
+            ));
+        }
+
+        let finance_pair = vec![
+            "approve_payroll".to_string(),
+            "mark_payroll_paid".to_string(),
+        ];
+        assert_eq!(validate_permissions(&finance_pair).unwrap().len(), 2);
     }
 }

@@ -44,7 +44,7 @@ jobs:
         with:
           workspaces: backend
       - run: cargo fmt --check
-      - run: cargo clippy -- -D warnings
+      - run: cargo clippy --all-targets --all-features -- -D warnings
 
   backend-test:
     name: Backend Tests
@@ -141,15 +141,9 @@ jobs:
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
           working-directory: backend
-          # RUSTSEC-2023-0071 (Marvin timing sidechannel) is in rsa 0.10.0-rc.19,
-          # pulled via webauthn-rs 0.6.2 -> webauthn-rs-core -> crypto-glue 0.2.2
-          # strictly for RSA public-key signature verification (no private-key
-          # decryption/signing is reachable; Marvin timing attacks require private-key ops).
-          # RUSTSEC-2026-0459 flags libsqlite3-sys 0.30.1 in Cargo.lock via
-          # sqlx-sqlite, which is never compiled (`cargo tree --target all -i
-          # libsqlite3-sys` is empty — only Postgres is enabled).
-          # Re-review all ignores at least quarterly (next: 2026-12).
-          ignore: RUSTSEC-2023-0071,RUSTSEC-2026-0459
+          # Both RUSTSEC-2023-0071 (rsa >=0.10.0) and RUSTSEC-2026-0459
+          # (libsqlite3-sys >=0.39.0) are resolved in Cargo.lock. Keep ignores empty;
+          # monitor `advisory_reviews` (chrono/chrono-tz) before 2026-12-28 / 2026-12-31.
 
   frontend-lint:
     name: Frontend Lint & Type Check
@@ -168,8 +162,12 @@ jobs:
       - run: bun run lint
       - run: bun run test
       - run: bun run typecheck
-      # Hardcoded-string + server-error-map gate; runs from the repo root.
+      # Hardcoded-string + server-error-map + formatting gates; run from the repo root.
       - run: node scripts/i18n-scan.mjs --ci
+        working-directory: ${{ github.workspace }}
+      - run: bun ci --ignore-scripts
+        working-directory: ${{ github.workspace }}
+      - run: bunx prettier --check "*.{json,md,yml,yaml}" "docs/**/*.md"
         working-directory: ${{ github.workspace }}
 
   frontend-build:
@@ -204,9 +202,12 @@ jobs:
         working-directory: ${{ github.workspace }}
         run: node scripts/check-audit-ignores.mjs
       - run: bun ci
-      # Allow-listed advisory ignores only — expired entries fail check-audit-ignores.mjs.
-      # No npm release newer than picomatch 4.0.7 exists yet; dev-only transitive dep.
-      - run: bun audit --audit-level=high --ignore GHSA-fc5q-39xc-vjpf
+      - run: bun audit --audit-level=high
+      - name: Root Dependency Security Audit
+        working-directory: ${{ github.workspace }}
+        run: |
+          bun ci --ignore-scripts
+          bun audit --audit-level=high
 
   backend-migrations:
     name: Backend Migrations Forward+Immutable
@@ -300,3 +301,49 @@ jobs:
           second=$(cargo sqlx migrate run 2>&1) || { echo "$second"; echo "migrate re-run failed"; exit 1; }
           echo "$second"
           if echo "$second" | grep -q "Applied"; then echo "re-run was not a no-op"; exit 1; fi
+
+  backend-dr-drill:
+    name: Backend Encrypted Backup & pg_restore Drill
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install age encryption tool
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends age
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master (2026-07)
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: backend
+      - name: Install sqlx-cli
+        run: cargo install sqlx-cli --version 0.9.1 --no-default-features --features rustls,postgres --locked
+      - name: Start PostgreSQL 19 Beta 2
+        run: |
+          docker run --rm -d --name pg-dr-drill \
+            -e POSTGRES_USER=payroll -e POSTGRES_PASSWORD=ci -e POSTGRES_DB=payroll_db \
+            -p 5434:5432 postgres:19beta2-alpine@sha256:d37ce87b33b80bd76fb8d9bc9ff6ad2caaf6c4a50caf9ae25e393f247fc01d6e
+          ready=0
+          for i in $(seq 1 30); do
+            if docker exec pg-dr-drill pg_isready -h 127.0.0.1 -U payroll -d payroll_db >/dev/null 2>&1; then
+              ready=1
+              break
+            fi
+            sleep 1
+          done
+          if [ "$ready" -ne 1 ]; then
+            echo "pg-dr-drill did not become ready in time"
+            exit 1
+          fi
+      - name: Verify encrypted pg_dump and pg_restore disaster-recovery drill
+        env:
+          PG_CONTAINER: pg-dr-drill
+          PG_HOST: 127.0.0.1
+          PG_PORT: '5434'
+          PG_USER: payroll
+          PG_PASSWORD: ci
+        run: ./scripts/verify-backup-restore.sh
+      - name: Cleanup PostgreSQL container
+        if: always()
+        run: docker rm -f pg-dr-drill >/dev/null 2>&1 || true

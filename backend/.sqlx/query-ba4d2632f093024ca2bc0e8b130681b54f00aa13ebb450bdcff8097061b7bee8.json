@@ -1,0 +1,38 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT employee_id, COALESCE(SUM(amount_sen), 0)::bigint AS \"total!\"\n           FROM employee_tp1_claims\n           WHERE company_id = $1\n             AND employee_id = ANY($2)\n             AND tax_year = $3\n             AND claim_month <= $4\n           GROUP BY employee_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "employee_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "employee_tp1_claims",
+            "name": "employee_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "total!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "UuidArray",
+        "Int4",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      false,
+      null
+    ]
+  },
+  "hash": "ba4d2632f093024ca2bc0e8b130681b54f00aa13ebb450bdcff8097061b7bee8"
+}

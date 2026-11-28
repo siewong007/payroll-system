@@ -12,7 +12,7 @@
 //! binary, this module is the seam — `submit_*` becomes a gRPC call and the
 //! progress writer below becomes the stream event.
 
-use std::sync::atomic::{AtomicI32, Ordering};
+use std::sync::atomic::{AtomicI32, AtomicUsize, Ordering};
 
 use chrono::NaiveDate;
 use sqlx::PgPool;
@@ -32,6 +32,43 @@ use crate::services::{employee_import_service, payroll_engine};
 /// job holds a pool connection (and during a payroll run, an open write
 /// transaction) for its whole duration.
 const MAX_ACTIVE_PER_COMPANY: i64 = 4;
+
+static IN_FLIGHT_JOBS: AtomicUsize = AtomicUsize::new(0);
+
+struct InFlightJobGuard;
+
+impl InFlightJobGuard {
+    fn acquire() -> Self {
+        IN_FLIGHT_JOBS.fetch_add(1, Ordering::SeqCst);
+        Self
+    }
+}
+
+impl Drop for InFlightJobGuard {
+    fn drop(&mut self) {
+        IN_FLIGHT_JOBS.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+/// Wait up to `timeout` for any in-flight detached background job tasks to
+/// finish committing/failing before closing the DB pool on shutdown.
+pub async fn wait_for_in_flight(timeout: std::time::Duration) {
+    let deadline = tokio::time::Instant::now() + timeout;
+    loop {
+        if IN_FLIGHT_JOBS.load(Ordering::SeqCst) == 0 {
+            return;
+        }
+        if tokio::time::Instant::now() >= deadline {
+            let remaining = IN_FLIGHT_JOBS.load(Ordering::SeqCst);
+            warn!(
+                remaining,
+                "timed out waiting for in-flight background jobs before pool shutdown"
+            );
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+}
 
 /// Throttled `progress_done`/`progress_total` writer that a long-running
 /// executor ticks through.
@@ -253,6 +290,9 @@ pub async fn submit_payroll_run(
         payroll_group_id,
         period_year,
         period_month,
+        tax_year,
+        contribution_year,
+        contribution_month,
         notes,
         ..
     } = req;
@@ -261,6 +301,9 @@ pub async fn submit_payroll_run(
         "payroll_group_id": payroll_group_id,
         "period_year": period_year,
         "period_month": period_month,
+        "tax_year": tax_year,
+        "contribution_year": contribution_year,
+        "contribution_month": contribution_month,
         "pay_date": pay_date,
         "notes": notes,
     });
@@ -268,16 +311,21 @@ pub async fn submit_payroll_run(
 
     let job_id = job.id;
     let task_pool = pool.clone();
+    let guard = InFlightJobGuard::acquire();
     tokio::spawn(async move {
+        let _guard = guard;
         execute(task_pool.clone(), job_id, async move {
             let progress = JobProgress::new(task_pool.clone(), job_id);
-            let run = payroll_engine::process_payroll_inner(
+            let run = payroll_engine::process_payroll_inner_with_dimensions(
                 &task_pool,
                 company_id,
                 payroll_group_id,
                 period_year,
                 period_month,
                 pay_date,
+                tax_year,
+                contribution_year,
+                contribution_month,
                 user_id,
                 notes,
                 Some(&audit_meta),
@@ -322,7 +370,9 @@ pub async fn submit_employee_import(
     let task_pool = pool.clone();
     let task_mailer = mailer.clone();
     let task_config = config.clone();
+    let guard = InFlightJobGuard::acquire();
     tokio::spawn(async move {
+        let _guard = guard;
         execute(task_pool.clone(), job_id, async move {
             let progress = JobProgress::new(task_pool.clone(), job_id);
             let response = employee_import_service::confirm_import_inner(

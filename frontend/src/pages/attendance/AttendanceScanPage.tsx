@@ -17,7 +17,7 @@ import { LivePhotoCaptureModal } from '@/components/attendance/LivePhotoCaptureM
 import { classifyCheckInError, getGeolocationResult } from '@/lib/attendance';
 import {
   detectDefaultDeviceLabel, deviceScopeKey, getEnrolledDeviceId, getOrCreateDeviceKey,
-  isDeviceKeySupported, setEnrolledDeviceId, signDeviceChallenge,
+  isDeviceKeySupported, rotateDeviceKeyForScope, setEnrolledDeviceId, signDeviceChallenge,
 } from '@/lib/deviceKey';
 import { getErrorMessage, translateServerMessage } from '@/lib/utils';
 import { formatTimeSeconds } from '@/lib/format';
@@ -125,8 +125,8 @@ export function AttendanceScanPage() {
         if (!deviceId && method.device_auto_approve_first) {
           try {
             const existing = await getMyAttendanceDevices();
-            if (existing.filter((d) => d.status !== 'revoked').length === 0) {
-              const { publicKeyRawB64Url } = await getOrCreateDeviceKey();
+            if (existing.length === 0) {
+              const { publicKeyRawB64Url } = await getOrCreateDeviceKey(scopeKey);
               const enrolled = await enrollAttendanceDevice({
                 public_key_raw: publicKeyRawB64Url,
                 device_label: detectDefaultDeviceLabel(),
@@ -367,6 +367,7 @@ export function AttendanceScanPage() {
       void queryClient.invalidateQueries({ queryKey: ['attendance-my'] });
     } catch (e) {
       setPhotoModalOpen(false);
+      setPendingCred(null);
       applyCheckInError(e, geoCoords.errorCode);
     } finally {
       setSubmittingAction(false);
@@ -396,7 +397,11 @@ export function AttendanceScanPage() {
   const handleEnrollThisDevice = async () => {
     setEnrollingDevice(true);
     try {
-      const { publicKeyRawB64Url } = await getOrCreateDeviceKey();
+      const existing = await getMyAttendanceDevices().catch(() => []);
+      const hasRevoked = existing.some((d) => d.status === 'revoked');
+      const { publicKeyRawB64Url } = hasRevoked
+        ? await rotateDeviceKeyForScope(scopeKey)
+        : await getOrCreateDeviceKey(scopeKey);
       const enrolled = await enrollAttendanceDevice({
         public_key_raw: publicKeyRawB64Url,
         device_label: detectDefaultDeviceLabel(),

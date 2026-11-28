@@ -17,6 +17,11 @@ pub async fn create_pool(database_url: &str) -> PgPool {
     let statement_timeout_ms = 30_000;
     let lock_timeout_ms = 10_000;
     let idle_in_transaction_timeout_ms = 60_000;
+    let max_connections: u32 = std::env::var("DB_MAX_CONNECTIONS")
+        .ok()
+        .and_then(|v| v.trim().parse::<u32>().ok())
+        .unwrap_or(10)
+        .clamp(2, 50);
 
     let options = database_url
         .parse::<PgConnectOptions>()
@@ -31,7 +36,7 @@ pub async fn create_pool(database_url: &str) -> PgPool {
         ]);
 
     PgPoolOptions::new()
-        .max_connections(10)
+        .max_connections(max_connections)
         .acquire_timeout(std::time::Duration::from_secs(5))
         .idle_timeout(Some(std::time::Duration::from_secs(300)))
         .max_lifetime(Some(std::time::Duration::from_secs(1_800)))

@@ -1190,3 +1190,58 @@ async fn backup_codes_use_keyed_o1_lookup_and_support_legacy_fallback() {
         .await
         .expect("legacy backup code with NULL lookup hash should verify via fallback");
 }
+
+#[tokio::test]
+async fn totp_six_digit_code_never_falls_through_to_backup_codes() {
+    let Some(pool) = skip_if_no_db().await else {
+        return;
+    };
+    let company_id = seed_company(&pool).await;
+    let user_id = seed_user(&pool, company_id, "admin").await;
+
+    let user = crate::services::auth_service::get_active_user(&pool, user_id)
+        .await
+        .expect("load user");
+
+    let setup = totp_service::begin_setup(&pool, &user, TOTP_ENCRYPTION_KEY)
+        .await
+        .expect("begin setup");
+    let current = code_for_secret(&setup.secret);
+    let backup_codes =
+        totp_service::confirm_setup(&pool, user_id, &current, TOTP_ENCRYPTION_KEY, None)
+            .await
+            .expect("confirm setup");
+
+    // Pick a wrong 6-digit string and verify backup codes are not touched or scanned.
+    let wrong_six = if current == "000000" {
+        "111111"
+    } else {
+        "000000"
+    };
+    let err = totp_service::verify_login_code(&pool, user_id, wrong_six, TOTP_ENCRYPTION_KEY)
+        .await
+        .expect_err("wrong 6-digit TOTP code must fail");
+    assert!(matches!(err, crate::core::error::AppError::Unauthorized(_)));
+
+    let unused_count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM user_totp_backup_codes WHERE user_id = $1 AND used_at IS NULL",
+    )
+    .bind(user_id)
+    .fetch_one(&pool)
+    .await
+    .expect("count backup codes");
+    assert_eq!(unused_count, backup_codes.len() as i64);
+
+    // Real backup code still works once and blocks reuse cleanly.
+    let code = &backup_codes[0];
+    totp_service::verify_login_code(&pool, user_id, code, TOTP_ENCRYPTION_KEY)
+        .await
+        .expect("valid backup code should succeed");
+    let reuse_err = totp_service::verify_login_code(&pool, user_id, code, TOTP_ENCRYPTION_KEY)
+        .await
+        .expect_err("backup code cannot be reused");
+    assert!(matches!(
+        reuse_err,
+        crate::core::error::AppError::Unauthorized(_)
+    ));
+}

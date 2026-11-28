@@ -1,0 +1,181 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO employee_cp38_directives (\n               id, company_id, employee_id, tax_year, directive_reference,\n               monthly_amount, start_month, end_month, notes, created_by\n           ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)\n           RETURNING *",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "employee_cp38_directives",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "company_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "employee_cp38_directives",
+            "name": "company_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "employee_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "employee_cp38_directives",
+            "name": "employee_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "tax_year",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "employee_cp38_directives",
+            "name": "tax_year"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "directive_reference",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "employee_cp38_directives",
+            "name": "directive_reference"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "monthly_amount",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "employee_cp38_directives",
+            "name": "monthly_amount"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "start_month",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "employee_cp38_directives",
+            "name": "start_month"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "end_month",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "employee_cp38_directives",
+            "name": "end_month"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "is_active",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "employee_cp38_directives",
+            "name": "is_active"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "notes",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "employee_cp38_directives",
+            "name": "notes"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "created_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "employee_cp38_directives",
+            "name": "created_by"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "employee_cp38_directives",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "updated_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "employee_cp38_directives",
+            "name": "updated_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Int4",
+        "Text",
+        "Int8",
+        "Int4",
+        "Int4",
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "42fc19796498ba1330ebd64458d8c3b387868cdeb9df532a3c3bb7a326d636d5"
+}

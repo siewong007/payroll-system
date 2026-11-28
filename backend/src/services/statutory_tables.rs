@@ -23,9 +23,12 @@ use chrono::{Datelike, NaiveDate};
 use sqlx::PgPool;
 
 use crate::core::error::AppResult;
-use crate::models::statutory::{EisBand, EpfBand, PcbBracketLookup, SocsoBand, VerifiedRuleSet};
+use crate::models::statutory::{
+    EisBand, EpfBand, Lindung24hBand, PcbBracketLookup, SocsoBand, VerifiedRuleSet,
+};
 use crate::repositories::{
-    eis_rates, epf_rates, pcb_brackets, pcb_reliefs, socso_rates, statutory_rule_sets,
+    eis_rates, epf_rates, lindung_24h_rates, pcb_brackets, pcb_reliefs, socso_rates,
+    statutory_rule_sets,
 };
 
 #[derive(Debug, Clone)]
@@ -38,6 +41,8 @@ pub struct StatutoryTables {
     socso_ceiling: Option<i64>,
     eis: Vec<EisBand>,
     eis_ceiling: Option<i64>,
+    lindung_24h: Vec<Lindung24hBand>,
+    lindung_24h_ceiling: Option<i64>,
     pcb_brackets: Vec<PcbBracketLookup>,
     pcb_reliefs: HashMap<String, i64>,
     rule_sets: Vec<VerifiedRuleSet>,
@@ -62,9 +67,11 @@ impl StatutoryTables {
     ) -> AppResult<Self> {
         let tax_year = effective_date.year();
 
-        let epf = epf_rates::list_bands(&mut *conn, effective_date).await?;
+        let epf_all = epf_rates::list_bands(&mut *conn, effective_date).await?;
+        let epf = newest_epf_by_category(epf_all);
         let socso_all = socso_rates::list_bands(&mut *conn, effective_date).await?;
         let eis_all = eis_rates::list_bands(&mut *conn, effective_date).await?;
+        let lindung_all = lindung_24h_rates::list_bands(&mut *conn, effective_date).await?;
         let pcb_brackets =
             pcb_brackets::list_for_year(&mut *conn, tax_year, effective_date).await?;
         let pcb_reliefs = pcb_reliefs::list_for_year(&mut *conn, tax_year, effective_date)
@@ -77,6 +84,8 @@ impl StatutoryTables {
         let socso_ceiling = socso.iter().map(|band| band.wage_to).max();
         let eis = newest_schedule(eis_all, |band| band.effective_from);
         let eis_ceiling = eis.iter().map(|band| band.wage_to).max();
+        let lindung_24h = newest_schedule(lindung_all, |band| band.effective_from);
+        let lindung_24h_ceiling = lindung_24h.iter().map(|band| band.wage_to).max();
 
         Ok(Self {
             effective_date,
@@ -86,6 +95,8 @@ impl StatutoryTables {
             socso_ceiling,
             eis,
             eis_ceiling,
+            lindung_24h,
+            lindung_24h_ceiling,
             pcb_brackets,
             pcb_reliefs,
             rule_sets,
@@ -134,6 +145,13 @@ impl StatutoryTables {
             .find(|band| band.wage_from <= capped && band.wage_to >= capped)
     }
 
+    pub fn lindung_24h_band(&self, wage: i64) -> Option<&Lindung24hBand> {
+        let capped = wage.min(self.lindung_24h_ceiling?);
+        self.lindung_24h
+            .iter()
+            .find(|band| band.wage_from <= capped && band.wage_to >= capped)
+    }
+
     pub fn pcb_brackets(&self) -> &[PcbBracketLookup] {
         &self.pcb_brackets
     }
@@ -145,6 +163,10 @@ impl StatutoryTables {
     /// Provenance of the rule sets these figures came from.
     pub fn rule_sets(&self) -> &[VerifiedRuleSet] {
         &self.rule_sets
+    }
+
+    pub fn has_lindung_24h_schedule(&self) -> bool {
+        !self.lindung_24h.is_empty()
     }
 
     /// The reliefs `pcb_calculator` actually reads that this schedule does not
@@ -249,11 +271,38 @@ impl StatutoryTables {
             socso_ceiling: None,
             eis: Vec::new(),
             eis_ceiling: None,
+            lindung_24h: Vec::new(),
+            lindung_24h_ceiling: None,
             pcb_brackets,
             pcb_reliefs,
             rule_sets: Vec::new(),
         }
     }
+}
+
+/// Keep only rows belonging to each EPF category's newest effective schedule
+/// (`effective_from <= effective_date`) so updating Category A never hides an
+/// older Category B schedule, and uncovered upper bands in a new schedule do
+/// not fall back to superseded historical rows.
+fn newest_epf_by_category(rows: Vec<EpfBand>) -> Vec<EpfBand> {
+    let mut newest_by_category: HashMap<String, NaiveDate> = HashMap::new();
+    for row in &rows {
+        newest_by_category
+            .entry(row.category.clone())
+            .and_modify(|date| {
+                if row.effective_from > *date {
+                    *date = row.effective_from;
+                }
+            })
+            .or_insert(row.effective_from);
+    }
+    rows.into_iter()
+        .filter(|row| {
+            newest_by_category
+                .get(&row.category)
+                .is_some_and(|&newest| row.effective_from == newest)
+        })
+        .collect()
 }
 
 /// Keep only the rows belonging to the newest effective schedule.
@@ -297,6 +346,7 @@ mod tests {
     }
 
     fn tables(epf: Vec<EpfBand>, socso: Vec<SocsoBand>) -> StatutoryTables {
+        let epf = newest_epf_by_category(epf);
         let socso = newest_schedule(socso, |band| band.effective_from);
         let socso_ceiling = socso.iter().map(|band| band.wage_to).max();
         StatutoryTables {
@@ -307,6 +357,8 @@ mod tests {
             socso_ceiling,
             eis: Vec::new(),
             eis_ceiling: None,
+            lindung_24h: Vec::new(),
+            lindung_24h_ceiling: None,
             pcb_brackets: Vec::new(),
             pcb_reliefs: HashMap::new(),
             rule_sets: Vec::new(),
@@ -336,6 +388,8 @@ mod tests {
             vec![
                 epf_band("A", 0, 100_000, (2020, 1, 1)),
                 epf_band("A", 0, 100_000, (2025, 10, 1)),
+                epf_band("A", 100_001, 500_000, (2020, 1, 1)),
+                epf_band("B", 0, 100_000, (2024, 1, 1)),
             ],
             vec![],
         );
@@ -343,6 +397,13 @@ mod tests {
         assert_eq!(
             t.epf_band("A", 50_000).unwrap().effective_from,
             NaiveDate::from_ymd_opt(2025, 10, 1).unwrap()
+        );
+        // Newer Category A schedule supersedes older Category A rows without
+        // disturbing Category B's own newest schedule.
+        assert!(t.epf_band("A", 200_000).is_none());
+        assert_eq!(
+            t.epf_band("B", 50_000).unwrap().effective_from,
+            NaiveDate::from_ymd_opt(2024, 1, 1).unwrap()
         );
     }
 
@@ -487,11 +548,27 @@ pub(crate) mod golden {
             effective_to: None,
         }];
 
+        let lindung_24h = vec![
+            Lindung24hBand {
+                wage_from: 0,
+                wage_to: 200_000,
+                employee_contribution: 100,
+                effective_from: eff,
+            },
+            Lindung24hBand {
+                wage_from: 200_001,
+                wage_to: i64::MAX,
+                employee_contribution: 200,
+                effective_from: eff,
+            },
+        ];
+
         // Ceilings mirror what a real load derives: the top of the newest
         // schedule. The lookups clamp wages through them, so `None` would
         // reject every wage outright.
         let socso_ceiling = socso.iter().map(|b| b.wage_to).max();
         let eis_ceiling = eis.iter().map(|b| b.wage_to).max();
+        let lindung_24h_ceiling = lindung_24h.iter().map(|b| b.wage_to).max();
         StatutoryTables {
             effective_date: eff,
             tax_year: 2025,
@@ -500,6 +577,8 @@ pub(crate) mod golden {
             socso_ceiling,
             eis,
             eis_ceiling,
+            lindung_24h,
+            lindung_24h_ceiling,
             pcb_brackets,
             pcb_reliefs,
             rule_sets,

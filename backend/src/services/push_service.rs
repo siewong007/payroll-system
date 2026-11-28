@@ -338,6 +338,9 @@ pub fn validate_push_subscription(
 /// [`PublicOnlyResolver`] at connect time; this re-applies the string-level rules
 /// so rows stored before the host allow-list existed cannot be dialed either.
 fn ensure_endpoint_safe_to_dial(parsed: &Url, allow_test_http: bool) -> Result<(), String> {
+    if !parsed.username().is_empty() || parsed.password().is_some() {
+        return Err("Endpoint must not contain userinfo".into());
+    }
     if allow_test_http && parsed.scheme() == "http" {
         return Ok(());
     }
@@ -1061,6 +1064,8 @@ mod tests {
     fn stored_endpoint_outside_allow_list_is_not_dialed() {
         let parsed = Url::parse("https://attacker.example/push").unwrap();
         assert!(ensure_endpoint_safe_to_dial(&parsed, false).is_err());
+        let userinfo = Url::parse("https://user:pass@fcm.googleapis.com/fcm/send/x").unwrap();
+        assert!(ensure_endpoint_safe_to_dial(&userinfo, false).is_err());
         let parsed = Url::parse("https://fcm.googleapis.com/fcm/send/x").unwrap();
         assert!(ensure_endpoint_safe_to_dial(&parsed, false).is_ok());
     }

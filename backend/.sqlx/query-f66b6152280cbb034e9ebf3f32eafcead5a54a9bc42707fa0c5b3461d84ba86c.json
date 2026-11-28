@@ -1,0 +1,27 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS(\n            SELECT 1\n            FROM payroll_items pi\n            JOIN payroll_runs pr ON pi.payroll_run_id = pr.id\n            WHERE pi.employee_id = $1\n              AND pr.company_id = $2\n              AND pr.status IN ('processed', 'pending_approval', 'approved', 'paid')\n              AND pr.tax_year = $3\n              AND (\n                  pr.period_year > $4\n                  OR (pr.period_year = $4 AND pr.period_month > $5)\n              )\n        ) AS \"exists!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "exists!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Int4",
+        "Int4",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "f66b6152280cbb034e9ebf3f32eafcead5a54a9bc42707fa0c5b3461d84ba86c"
+}

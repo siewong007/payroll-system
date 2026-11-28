@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import QRCode from 'qrcode';
 import { AlertCircle, QrCode, RefreshCw } from 'lucide-react';
@@ -30,45 +30,62 @@ export function PersonalKioskPassModal({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [secondsLeft, setSecondsLeft] = useState(0);
+  const inFlightRef = useRef(false);
+  const expiresAtMonoRef = useRef(0);
 
   const action: 'check_in' | 'check_out' = hasOpenSession ? 'check_out' : 'check_in';
 
   const generatePass = useCallback(async () => {
+    if (inFlightRef.current) return;
+    inFlightRef.current = true;
     setLoading(true);
     setError(null);
     try {
       let deviceProof;
-      const enrolledId = await getEnrolledDeviceId(scopeKey);
-      if (enrolledId) {
-        try {
-          const challenge = await issueDeviceChallenge('personal_qr');
-          const proof = await signDeviceChallenge(challenge, 'personal_qr', scopeKey, enrolledId);
-          if (proof) deviceProof = proof;
-        } catch {
-          if (deviceMode === 'enforce') {
-            throw new Error(t('attendance.device.signFailed'));
+      if (deviceMode !== 'none') {
+        const enrolledId = await getEnrolledDeviceId(scopeKey);
+        if (enrolledId) {
+          try {
+            const challenge = await issueDeviceChallenge('personal_qr');
+            const proof = await signDeviceChallenge(challenge, 'personal_qr', scopeKey, enrolledId);
+            if (proof) deviceProof = proof;
+          } catch {
+            if (deviceMode === 'enforce') {
+              throw new Error(t('attendance.device.signFailed'));
+            }
           }
         }
       }
-      const next = await createPersonalQr({ action, device_proof: deviceProof });
+      const next = await createPersonalQr({
+        action,
+        ...(deviceProof ? { device_proof: deviceProof } : {}),
+      });
       const dataUrl = await QRCode.toDataURL(next.qr_payload, {
         width: 260,
         margin: 2,
         color: { dark: '#0f172a', light: '#ffffff' },
       });
+      const ttlSecs = next.ttl_seconds > 0 ? next.ttl_seconds : 60;
+      expiresAtMonoRef.current = performance.now() + ttlSecs * 1000;
       setPass(next);
       setQrDataUrl(dataUrl);
-      const remain = Math.max(0, Math.round((new Date(next.expires_at).getTime() - Date.now()) / 1000));
-      setSecondsLeft(remain || next.ttl_seconds);
+      setSecondsLeft(ttlSecs);
     } catch (err) {
+      expiresAtMonoRef.current = 0;
+      setPass(null);
+      setQrDataUrl('');
+      setSecondsLeft(0);
       setError(getErrorMessage(err, t('attendance.kioskPass.failed')));
     } finally {
+      inFlightRef.current = false;
       setLoading(false);
     }
   }, [action, deviceMode, scopeKey, t]);
 
   useEffect(() => {
     if (!open) {
+      inFlightRef.current = false;
+      expiresAtMonoRef.current = 0;
       setPass(null);
       setQrDataUrl('');
       setError(null);
@@ -81,7 +98,7 @@ export function PersonalKioskPassModal({
   useEffect(() => {
     if (!open || !pass) return;
     const id = window.setInterval(() => {
-      const remain = Math.max(0, Math.round((new Date(pass.expires_at).getTime() - Date.now()) / 1000));
+      const remain = Math.max(0, Math.ceil((expiresAtMonoRef.current - performance.now()) / 1000));
       setSecondsLeft(remain);
       if (remain <= 0) {
         void generatePass();

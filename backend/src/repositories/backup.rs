@@ -495,6 +495,21 @@ pub async fn company_settings(
 //
 // The service owns ID remapping, file restore, and the import transaction.
 
+/// Lock and return the import target company's name inside the restore transaction
+/// so concurrent overwrite restores serialize cleanly.
+pub async fn lock_company_for_update(
+    executor: impl Executor<'_, Database = Postgres>,
+    company_id: Uuid,
+) -> AppResult<Option<String>> {
+    let name = sqlx::query_scalar!(
+        "SELECT name FROM companies WHERE id = $1 FOR UPDATE",
+        company_id,
+    )
+    .fetch_optional(executor)
+    .await?;
+    Ok(name)
+}
+
 /// Return the explicit import target's name. Restore callers must choose this
 /// target rather than deriving one from untrusted backup metadata.
 pub async fn company_name(

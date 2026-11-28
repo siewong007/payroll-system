@@ -149,13 +149,19 @@ async fn tax_year_lock_and_cross_year_cancel_allowed() {
             .expect("run_has_later_committed_run"),
         "Jan 2025 committed run must not block Dec 2024 run"
     );
-    let later =
-        payroll_reads::employees_with_later_committed_run(&pool, &[emp_id], company_id, 2024, 12)
-            .await
-            .expect("employees_with_later_committed_run");
+    let later = payroll_reads::employees_with_later_committed_run(
+        &pool,
+        &[emp_id],
+        company_id,
+        2024,
+        2024,
+        12,
+    )
+    .await
+    .expect("employees_with_later_committed_run");
     assert!(later.is_empty(), "Dec 2024 check is tax-year scoped");
     assert!(
-        !payroll_reads::employee_has_later_run(&pool, emp_id, company_id, 2024, 12)
+        !payroll_reads::employee_has_later_run(&pool, emp_id, company_id, 2024, 2024, 12)
             .await
             .expect("employee_has_later_run"),
         "Jan 2025 run is in a different tax year"
@@ -359,6 +365,7 @@ async fn ea_form_retains_soft_deleted_paid_employee_and_payslip_uses_bank_snapsh
             working_spouse: None,
             num_children: None,
             epf_category: None,
+            lindung_24h_opted_out: None,
             is_muslim: None,
             zakat_eligible: None,
             zakat_monthly_amount: None,

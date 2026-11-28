@@ -93,6 +93,8 @@ const NO_REFRESH_401_ENDPOINTS = [
   '/auth/2fa/backup-codes/regenerate',
   '/auth/oauth2/providers',
   '/auth/passkey/check',
+  '/auth/passkey/authenticate/begin',
+  '/auth/passkey/authenticate/complete',
   '/auth/passkey/discoverable/begin',
   '/auth/passkey/discoverable/complete',
   '/attendance/check-in/face-id',
@@ -168,10 +170,10 @@ api.interceptors.response.use(
 
     const requestPath = String(originalRequest?.url ?? '').split(/[?#]/, 1)[0];
 
-    // The public kiosk endpoint authenticates via a kiosk secret, not the user JWT.
+    // The public kiosk endpoints authenticate via a kiosk secret, not the user JWT.
     // A 401 there means the kiosk credential was revoked — surface it to the caller
     // verbatim, never refresh or redirect.
-    const isKioskEndpoint = requestPath === '/attendance/kiosk/qr';
+    const isKioskEndpoint = requestPath.startsWith('/attendance/kiosk/');
 
     // A 401 on a request that has *already* been replayed after a successful
     // refresh is by definition not a session problem: the session was just

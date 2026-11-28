@@ -117,7 +117,7 @@ pub async fn delete_group(
     audit_meta: AuditRequestMeta,
     ValidatedJson(req): ValidatedJson<StepUpConfirmRequest>,
 ) -> AppResult<Json<serde_json::Value>> {
-    let (user_id, company_id) = auth.authorize_actor(Permission::ManageUsers)?;
+    let company_id = auth.authorize(Permission::ManageUsers)?;
     crate::handlers::auth::require_step_up(
         &state,
         &auth,
@@ -126,8 +126,7 @@ pub async fn delete_group(
         Some(&audit_meta),
     )
     .await?;
-    user_group_service::delete_group(&state.pool, company_id, id, user_id, Some(&audit_meta))
-        .await?;
+    user_group_service::delete_group(&state.pool, company_id, id, &auth, Some(&audit_meta)).await?;
     Ok(Json(serde_json::json!({ "ok": true })))
 }
 
@@ -184,13 +183,13 @@ pub async fn remove_member(
     Path((group_id, member_id)): Path<(Uuid, Uuid)>,
     audit_meta: AuditRequestMeta,
 ) -> AppResult<Json<serde_json::Value>> {
-    let (user_id, company_id) = auth.authorize_actor(Permission::ManageUsers)?;
+    let company_id = auth.authorize(Permission::ManageUsers)?;
     user_group_service::remove_member(
         &state.pool,
         company_id,
         group_id,
         member_id,
-        user_id,
+        &auth,
         Some(&audit_meta),
     )
     .await?;

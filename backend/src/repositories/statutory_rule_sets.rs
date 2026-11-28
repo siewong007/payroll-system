@@ -93,7 +93,9 @@ pub async fn missing_required_for_date(
     let missing = sqlx::query_scalar::<_, Vec<String>>(
         r#"
         WITH required(rule_code) AS (
-            VALUES ('epf'::text), ('socso'::text), ('eis'::text), ('pcb'::text)
+            SELECT rule_code
+            FROM (VALUES ('epf'::text), ('socso'::text), ('eis'::text), ('pcb'::text), ('lindung_24h'::text)) AS v(rule_code)
+            WHERE v.rule_code <> 'lindung_24h' OR $1 >= DATE '2026-06-01'
         )
         SELECT COALESCE(
             array_agg(required.rule_code ORDER BY required.rule_code),

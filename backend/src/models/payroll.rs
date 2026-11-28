@@ -27,6 +27,9 @@ pub struct PayrollRun {
     pub payroll_group_id: Uuid,
     pub period_year: i32,
     pub period_month: i32,
+    pub tax_year: i32,
+    pub contribution_year: i32,
+    pub contribution_month: i32,
     pub period_start: NaiveDate,
     pub period_end: NaiveDate,
     pub pay_date: NaiveDate,
@@ -41,11 +44,17 @@ pub struct PayrollRun {
     pub total_socso_employer: i64,
     pub total_eis_employee: i64,
     pub total_eis_employer: i64,
+    pub total_lindung_24h_employee: i64,
     pub total_pcb: i64,
+    pub total_cp38: i64,
     pub total_zakat: i64,
     pub employee_count: i32,
 
     pub version: i32,
+    pub calculation_mode: String,
+    pub external_source_system: Option<String>,
+    pub external_source_sha256: Option<String>,
+    pub external_review_notes: Option<String>,
 
     pub processed_by: Option<Uuid>,
     pub processed_at: Option<DateTime<Utc>>,
@@ -87,7 +96,9 @@ pub struct PayrollItem {
     pub socso_employer: i64,
     pub eis_employee: i64,
     pub eis_employer: i64,
+    pub lindung_24h_employee: i64,
     pub pcb_amount: i64,
+    pub cp38_amount: i64,
     pub zakat_amount: i64,
 
     pub ptptn_amount: i64,
@@ -106,6 +117,8 @@ pub struct PayrollItem {
     pub ytd_pcb: i64,
     pub ytd_socso_employee: i64,
     pub ytd_eis_employee: i64,
+    pub ytd_lindung_24h_employee: i64,
+    pub ytd_cp38: i64,
     pub ytd_zakat: i64,
     pub ytd_net: i64,
 
@@ -226,6 +239,12 @@ pub struct ProcessPayrollRequest {
     pub period_year: i32,
     pub period_month: i32,
     pub pay_date: Option<NaiveDate>,
+    #[serde(default)]
+    pub tax_year: Option<i32>,
+    #[serde(default)]
+    pub contribution_year: Option<i32>,
+    #[serde(default)]
+    pub contribution_month: Option<i32>,
     pub notes: Option<String>,
 }
 
@@ -328,6 +347,9 @@ pub struct PayrollPreview {
     pub payroll_group_id: Uuid,
     pub period_year: i32,
     pub period_month: i32,
+    pub tax_year: i32,
+    pub contribution_year: i32,
+    pub contribution_month: i32,
     pub period_start: NaiveDate,
     pub period_end: NaiveDate,
     pub pay_date: NaiveDate,
@@ -343,7 +365,9 @@ pub struct PayrollPreview {
     pub total_socso_employer: i64,
     pub total_eis_employee: i64,
     pub total_eis_employer: i64,
+    pub total_lindung_24h_employee: i64,
     pub total_pcb: i64,
+    pub total_cp38: i64,
     pub total_zakat: i64,
 
     /// Whether `process_payroll` would succeed as things stand.
@@ -424,7 +448,9 @@ pub struct PayrollPreviewEmployee {
     pub epf_employee: i64,
     pub socso_employee: i64,
     pub eis_employee: i64,
+    pub lindung_24h_employee: i64,
     pub pcb_amount: i64,
+    pub cp38_amount: i64,
     pub total_deductions: i64,
     pub net_salary: i64,
     pub employer_cost: i64,
@@ -451,12 +477,14 @@ pub struct PayrollItemSummary {
     pub epf_employee: i64,
     pub socso_employee: i64,
     pub eis_employee: i64,
+    pub lindung_24h_employee: i64,
     pub pcb_amount: i64,
+    pub cp38_amount: i64,
 }
 
-/// Year-to-date `(gross, pcb, epf, socso, eis, zakat, net)` from prior committed
-/// runs in the same tax year.
-pub(crate) type YtdTotals = (i64, i64, i64, i64, i64, i64, i64);
+/// Year-to-date `(gross, pcb, epf, socso, eis, zakat, net, lindung_24h, cp38)` from
+/// prior committed runs and reconciled opening balances in the same tax year.
+pub(crate) type YtdTotals = (i64, i64, i64, i64, i64, i64, i64, i64, i64);
 
 /// Prior-employer `(income, epf, pcb, socso, zakat)` declared on a TP3 form.
 pub(crate) type Tp3Totals = (i64, i64, i64, i64, i64);
@@ -491,6 +519,8 @@ pub(crate) struct BulkPayrollData {
     pub(crate) tp3: HashMap<Uuid, Tp3Totals>,
     pub(crate) ytd: HashMap<Uuid, YtdTotals>,
     pub(crate) taxable_ytd_gross: HashMap<Uuid, i64>,
+    pub(crate) tp1_relief_ytd: HashMap<Uuid, i64>,
+    pub(crate) cp38_monthly: HashMap<Uuid, i64>,
     pub(crate) monthly_allowances: HashMap<Uuid, i64>,
     pub(crate) bonus_commission: HashMap<Uuid, (i64, i64)>,
     pub(crate) taxable_bonus_commission: HashMap<Uuid, (i64, i64)>,
@@ -765,7 +795,9 @@ pub struct PayrollItemBatchInsert {
     pub socso_employer: i64,
     pub eis_employee: i64,
     pub eis_employer: i64,
+    pub lindung_24h_employee: i64,
     pub pcb_amount: i64,
+    pub cp38_amount: i64,
     pub zakat_amount: i64,
     pub ptptn_amount: i64,
     pub tabung_haji_amount: i64,
@@ -778,6 +810,8 @@ pub struct PayrollItemBatchInsert {
     pub ytd_pcb: i64,
     pub ytd_socso_employee: i64,
     pub ytd_eis_employee: i64,
+    pub ytd_lindung_24h_employee: i64,
+    pub ytd_cp38: i64,
     pub ytd_zakat: i64,
     pub ytd_net: i64,
     pub total_bonus: i64,
@@ -861,6 +895,8 @@ pub struct PayrollYtd {
     pub epf: i64,
     pub socso: i64,
     pub eis: i64,
+    pub lindung_24h: i64,
+    pub cp38: i64,
     pub zakat: i64,
     pub net: i64,
 }
@@ -870,6 +906,7 @@ pub struct RunStatusRow {
     pub status: String,
     pub period_year: i32,
     pub period_month: i32,
+    pub tax_year: i32,
 }
 
 #[derive(Debug)]
@@ -1029,9 +1066,109 @@ pub struct JournalPreview {
     pub lines: Vec<JournalLine>,
     pub total_debits: i64,
     pub total_credits: i64,
-    /// Debits equal credits — the sanity property the whole preview exists to
-    /// demonstrate. False means a defect, not a configuration issue.
+    /// Deductions equals credits? Wait — debits equal credits — the sanity property
+    /// the whole preview exists to demonstrate. False means a defect, not a configuration issue.
     pub balanced: bool,
     /// What the preview deliberately does not model.
     pub notes: Vec<String>,
+}
+
+// ─── External-verified payroll import & parallel-run validation ───
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ExternalPayrollItemInput {
+    pub employee_id: Uuid,
+    pub basic_salary: i64,
+    pub gross_salary: i64,
+    pub taxable_gross: Option<i64>,
+    #[serde(default)]
+    pub total_allowances: i64,
+    #[serde(default)]
+    pub total_overtime: i64,
+    #[serde(default)]
+    pub total_bonus: i64,
+    #[serde(default)]
+    pub total_commission: i64,
+    #[serde(default)]
+    pub total_claims: i64,
+    pub epf_employee: i64,
+    pub epf_employer: i64,
+    pub socso_employee: i64,
+    pub socso_employer: i64,
+    pub eis_employee: i64,
+    pub eis_employer: i64,
+    #[serde(default)]
+    pub lindung_24h_employee: i64,
+    pub pcb_amount: i64,
+    #[serde(default)]
+    pub cp38_amount: i64,
+    #[serde(default)]
+    pub zakat_amount: i64,
+    #[serde(default)]
+    pub ptptn_amount: i64,
+    #[serde(default)]
+    pub tabung_haji_amount: i64,
+    #[serde(default)]
+    pub total_other_deductions: i64,
+    pub total_deductions: i64,
+    pub net_salary: i64,
+    pub employer_cost: Option<i64>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ImportExternalPayrollRequest {
+    pub payroll_group_id: Uuid,
+    pub period_year: i32,
+    pub period_month: i32,
+    pub pay_date: Option<NaiveDate>,
+    pub tax_year: Option<i32>,
+    pub contribution_year: Option<i32>,
+    pub contribution_month: Option<i32>,
+    pub external_source_system: String,
+    pub external_source_sha256: Option<String>,
+    pub external_review_notes: Option<String>,
+    pub notes: Option<String>,
+    pub items: Vec<ExternalPayrollItemInput>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ParallelValidateEmployeeDiff {
+    pub employee_id: Uuid,
+    pub employee_number: String,
+    pub employee_name: String,
+    pub stored_gross: i64,
+    pub preview_gross: i64,
+    pub stored_epf_employee: i64,
+    pub preview_epf_employee: i64,
+    pub stored_socso_employee: i64,
+    pub preview_socso_employee: i64,
+    pub stored_eis_employee: i64,
+    pub preview_eis_employee: i64,
+    pub stored_lindung_24h_employee: i64,
+    pub preview_lindung_24h_employee: i64,
+    pub stored_pcb: i64,
+    pub preview_pcb: i64,
+    pub stored_cp38: i64,
+    pub preview_cp38: i64,
+    pub stored_net: i64,
+    pub preview_net: i64,
+    pub max_abs_diff_sen: i64,
+    pub note: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ParallelValidatePayrollResponse {
+    pub payroll_run_id: Uuid,
+    pub period_year: i32,
+    pub period_month: i32,
+    pub tax_year: i32,
+    pub calculation_mode: String,
+    pub can_compare: bool,
+    pub blocking: Vec<PayrollDiagnostic>,
+    pub warnings: Vec<PayrollDiagnostic>,
+    pub matched_employees: i32,
+    pub mismatched_employees: i32,
+    pub total_net_diff_sen: i64,
+    pub total_pcb_diff_sen: i64,
+    pub diffs: Vec<ParallelValidateEmployeeDiff>,
 }

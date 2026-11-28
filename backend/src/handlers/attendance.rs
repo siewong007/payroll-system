@@ -230,7 +230,7 @@ pub async fn check_in_qr(
         photo_base64: req.photo_base64,
     };
 
-    let record = attendance_service::check_in_qr_with_context(
+    let mut record = attendance_service::check_in_qr_with_context(
         &state.pool,
         employee_id,
         company_id,
@@ -250,12 +250,13 @@ pub async fn check_in_qr(
         "attendance_record",
         Some(record.id),
         None,
-        Some(serde_json::to_value(&record).unwrap_or_default()),
+        Some(attendance_service::redact_attendance_for_audit(&record)),
         Some("Employee checked in via QR code"),
         Some(&audit_meta),
     )
     .await;
 
+    record.redact_for_employee();
     Ok(json_with_cookie(record, set_cookie))
 }
 
@@ -325,7 +326,7 @@ pub async fn check_in_face_id(
         photo_base64: req.photo_base64,
     };
 
-    let record = attendance_service::check_in_face_id_with_context(
+    let mut record = attendance_service::check_in_face_id_with_context(
         &state.pool,
         employee_id,
         company_id,
@@ -345,12 +346,13 @@ pub async fn check_in_face_id(
         "attendance_record",
         Some(record.id),
         None,
-        Some(serde_json::to_value(&record).unwrap_or_default()),
+        Some(attendance_service::redact_attendance_for_audit(&record)),
         Some("Employee checked in via Face ID"),
         Some(&audit_meta),
     )
     .await;
 
+    record.redact_for_employee();
     Ok(json_with_cookie(record, set_cookie))
 }
 
@@ -396,7 +398,7 @@ pub async fn check_in_qr_face_id(
         photo_base64: req.photo_base64,
     };
 
-    let record = attendance_service::check_in_qr_face_id(
+    let mut record = attendance_service::check_in_qr_face_id(
         &state.pool,
         employee_id,
         company_id,
@@ -416,12 +418,13 @@ pub async fn check_in_qr_face_id(
         "attendance_record",
         Some(record.id),
         None,
-        Some(serde_json::to_value(&record).unwrap_or_default()),
+        Some(attendance_service::redact_attendance_for_audit(&record)),
         Some("Employee checked in via QR code and Face ID"),
         Some(&audit_meta),
     )
     .await;
 
+    record.redact_for_employee();
     Ok(json_with_cookie(record, set_cookie))
 }
 
@@ -450,7 +453,7 @@ pub async fn check_out(
         photo_base64: req.photo_base64,
     };
 
-    let record = attendance_service::check_out_with_context(
+    let mut record = attendance_service::check_out_with_context(
         &state.pool,
         employee_id,
         company_id,
@@ -469,12 +472,13 @@ pub async fn check_out(
         "attendance_record",
         Some(record.id),
         None,
-        Some(serde_json::to_value(&record).unwrap_or_default()),
+        Some(attendance_service::redact_attendance_for_audit(&record)),
         Some("Employee checked out"),
         Some(&audit_meta),
     )
     .await;
 
+    record.redact_for_employee();
     Ok(json_with_cookie(record, set_cookie))
 }
 
@@ -487,8 +491,11 @@ pub async fn my_today(
     let employee_id = auth.employee_id()?;
     let company_id = auth.company_id()?;
 
-    let record =
+    let mut record =
         attendance_service::get_today_checkin(&state.pool, employee_id, company_id).await?;
+    if let Some(ref mut rec) = record {
+        rec.redact_for_employee();
+    }
 
     Ok(Json(serde_json::json!({ "record": record })))
 }
@@ -503,8 +510,11 @@ pub async fn my_attendance(
     let employee_id = auth.employee_id()?;
     let company_id = auth.company_id()?;
 
-    let result =
+    let mut result =
         attendance_service::get_my_attendance(&state.pool, employee_id, company_id, &q).await?;
+    for rec in &mut result.data {
+        rec.redact_for_employee();
+    }
     Ok(Json(result))
 }
 
@@ -862,6 +872,7 @@ pub async fn approve_device(
         company_id,
         id,
         auth.0.sub,
+        auth.is_super_admin(),
         Some(&audit_meta),
     )
     .await?;

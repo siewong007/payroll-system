@@ -661,6 +661,158 @@ pub(crate) async fn get_company_timezone(pool: &PgPool, company_id: Uuid) -> Str
 
 // ─── Photo Capture Storage & Cleanup ───
 
+fn strip_jpeg_metadata(bytes: &[u8]) -> AppResult<Vec<u8>> {
+    if bytes.len() < 4 || bytes[0] != 0xFF || bytes[1] != 0xD8 {
+        return Err(AppError::BadRequest("Invalid JPEG image data".into()));
+    }
+    let mut out = Vec::with_capacity(bytes.len());
+    out.extend_from_slice(&[0xFF, 0xD8]);
+    let mut pos = 2usize;
+
+    while pos < bytes.len() {
+        while pos < bytes.len() && bytes[pos] == 0xFF {
+            pos += 1;
+        }
+        if pos >= bytes.len() {
+            break;
+        }
+        let marker = bytes[pos];
+        pos += 1;
+
+        if marker == 0x00 || (0xD0..=0xD8).contains(&marker) {
+            out.push(0xFF);
+            out.push(marker);
+            continue;
+        }
+        if marker == 0xD9 {
+            out.extend_from_slice(&[0xFF, 0xD9]);
+            break;
+        }
+        if marker == 0xDA {
+            out.extend_from_slice(&[0xFF, 0xDA]);
+            out.extend_from_slice(&bytes[pos..]);
+            break;
+        }
+
+        if pos + 2 > bytes.len() {
+            return Err(AppError::BadRequest("Invalid JPEG image data".into()));
+        }
+        let seg_len = u16::from_be_bytes([bytes[pos], bytes[pos + 1]]) as usize;
+        if seg_len < 2 || pos + seg_len > bytes.len() {
+            return Err(AppError::BadRequest("Invalid JPEG image data".into()));
+        }
+        let strip_segment = (0xE1..=0xEF).contains(&marker) || marker == 0xFE;
+        if !strip_segment {
+            out.push(0xFF);
+            out.push(marker);
+            out.extend_from_slice(&bytes[pos..pos + seg_len]);
+        }
+        pos += seg_len;
+    }
+
+    Ok(out)
+}
+
+fn strip_png_metadata(bytes: &[u8]) -> AppResult<Vec<u8>> {
+    const PNG_SIG: &[u8; 8] = b"\x89PNG\r\n\x1a\n";
+    if bytes.len() < 8 || &bytes[..8] != PNG_SIG {
+        return Err(AppError::BadRequest("Invalid PNG image data".into()));
+    }
+    let mut out = Vec::with_capacity(bytes.len());
+    out.extend_from_slice(PNG_SIG);
+    let mut pos = 8usize;
+    let mut saw_ihdr = false;
+    let mut saw_iend = false;
+
+    while pos + 12 <= bytes.len() {
+        let len = u32::from_be_bytes([bytes[pos], bytes[pos + 1], bytes[pos + 2], bytes[pos + 3]])
+            as usize;
+        let chunk_type = &bytes[pos + 4..pos + 8];
+        let total = 12usize
+            .checked_add(len)
+            .ok_or_else(|| AppError::BadRequest("Invalid PNG image data".into()))?;
+        if pos + total > bytes.len() {
+            return Err(AppError::BadRequest("Invalid PNG image data".into()));
+        }
+        if chunk_type == b"IHDR" {
+            saw_ihdr = true;
+        } else if chunk_type == b"IEND" {
+            saw_iend = true;
+        }
+        let keep = matches!(
+            chunk_type,
+            b"IHDR" | b"PLTE" | b"IDAT" | b"IEND" | b"tRNS" | b"sRGB" | b"gAMA" | b"cHRM"
+        );
+        if keep {
+            out.extend_from_slice(&bytes[pos..pos + total]);
+        }
+        pos += total;
+        if chunk_type == b"IEND" {
+            break;
+        }
+    }
+
+    if !saw_ihdr || !saw_iend {
+        return Err(AppError::BadRequest("Invalid PNG image data".into()));
+    }
+    Ok(out)
+}
+
+fn strip_webp_metadata(bytes: &[u8]) -> AppResult<Vec<u8>> {
+    if bytes.len() < 12 || &bytes[..4] != b"RIFF" || &bytes[8..12] != b"WEBP" {
+        return Err(AppError::BadRequest("Invalid WebP image data".into()));
+    }
+    let mut out = Vec::with_capacity(bytes.len());
+    out.extend_from_slice(&bytes[..12]);
+    let mut pos = 12usize;
+    let mut stripped_any = false;
+
+    while pos + 8 <= bytes.len() {
+        let fourcc = &bytes[pos..pos + 4];
+        let chunk_len = u32::from_le_bytes([
+            bytes[pos + 4],
+            bytes[pos + 5],
+            bytes[pos + 6],
+            bytes[pos + 7],
+        ]) as usize;
+        let padded_len = chunk_len + (chunk_len & 1);
+        let total = 8usize
+            .checked_add(padded_len)
+            .ok_or_else(|| AppError::BadRequest("Invalid WebP image data".into()))?;
+        if pos + total > bytes.len() {
+            return Err(AppError::BadRequest("Invalid WebP image data".into()));
+        }
+        if fourcc == b"EXIF" || fourcc == b"XMP " {
+            stripped_any = true;
+        } else {
+            let chunk_start = out.len();
+            out.extend_from_slice(&bytes[pos..pos + total]);
+            if fourcc == b"VP8X" && chunk_len >= 1 {
+                // Clear EXIF (bit 3) and XMP (bit 2) flags when metadata chunks are stripped.
+                out[chunk_start + 8] &= !(0x08 | 0x04);
+            }
+        }
+        pos += total;
+    }
+
+    if !stripped_any {
+        return Ok(bytes.to_vec());
+    }
+    let riff_size = u32::try_from(out.len().saturating_sub(8))
+        .map_err(|_| AppError::BadRequest("Invalid WebP image data".into()))?;
+    out[4..8].copy_from_slice(&riff_size.to_le_bytes());
+    Ok(out)
+}
+
+pub(crate) fn strip_image_metadata(bytes: &[u8], ext: &str) -> AppResult<Vec<u8>> {
+    match ext {
+        "jpg" | "jpeg" => strip_jpeg_metadata(bytes),
+        "png" => strip_png_metadata(bytes),
+        "webp" => strip_webp_metadata(bytes),
+        _ => Ok(bytes.to_vec()),
+    }
+}
+
 fn parse_photo_payload(raw: &str) -> AppResult<(Vec<u8>, &'static str)> {
     let trimmed = raw.trim();
     let (declared_ext, b64_part) = if let Some(rest) = trimmed.strip_prefix("data:") {
@@ -718,7 +870,8 @@ fn parse_photo_payload(raw: &str) -> AppResult<(Vec<u8>, &'static str)> {
     };
 
     upload_service::validate_upload_bytes(&format!("photo.{ext}"), &bytes)?;
-    Ok((bytes, ext))
+    let sanitized = strip_image_metadata(&bytes, ext)?;
+    Ok((sanitized, ext))
 }
 
 pub(crate) async fn store_attendance_photo(
@@ -728,6 +881,15 @@ pub(crate) async fn store_attendance_photo(
     raw_base64: &str,
 ) -> AppResult<(String, String)> {
     let (bytes, ext) = parse_photo_payload(raw_base64)?;
+    let file_len = bytes.len() as i64;
+    let company_bytes = uploaded_files::company_total_bytes(pool, company_id).await?;
+    if company_bytes.saturating_add(file_len) > upload_service::MAX_COMPANY_UPLOAD_BYTES {
+        return Err(AppError::BadRequest(
+            "Company upload storage quota has been reached. Remove unused documents or contact support."
+                .into(),
+        ));
+    }
+
     tokio::fs::create_dir_all(upload_path::UPLOAD_DIR)
         .await
         .map_err(|e| AppError::Internal(format!("Failed to create upload dir: {e}")))?;
@@ -738,14 +900,8 @@ pub(crate) async fn store_attendance_photo(
         .await
         .map_err(|e| AppError::Internal(format!("Failed to save attendance photo: {e}")))?;
 
-    if let Err(err) = uploaded_files::insert(
-        pool,
-        &stored_name,
-        company_id,
-        uploaded_by,
-        bytes.len() as i64,
-    )
-    .await
+    if let Err(err) =
+        uploaded_files::insert(pool, &stored_name, company_id, uploaded_by, file_len).await
     {
         let _ = tokio::fs::remove_file(&file_path).await;
         return Err(err);
@@ -779,6 +935,17 @@ pub async fn purge_expired_attendance_photos(pool: &PgPool) -> AppResult<u64> {
 
 // ─── Check In / Check Out ───
 
+pub(crate) fn redact_attendance_for_audit(record: &AttendanceRecord) -> serde_json::Value {
+    let mut val = serde_json::to_value(record).unwrap_or_default();
+    if let Some(obj) = val.as_object_mut() {
+        obj.remove("check_in_session_id");
+        obj.remove("check_out_session_id");
+        obj.remove("check_in_cookie_id");
+        obj.remove("check_out_cookie_id");
+    }
+    val
+}
+
 fn push_unique_flag(flags: &mut Vec<String>, flag: &str) {
     if !flags.iter().any(|f| f == flag) {
         flags.push(flag.to_string());
@@ -803,11 +970,14 @@ async fn record_checkin_with_security(
     ensure_no_active_checkin(pool, employee_id, &tz).await?;
 
     let security = attendance_device_service::get_security_settings(pool, company_id).await?;
-    let raw_photo = ctx
-        .photo_base64
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty());
+    let raw_photo = if security.photo_mode == "none" {
+        None
+    } else {
+        ctx.photo_base64
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+    };
     if security.photo_mode == "required" && raw_photo.is_none() {
         return Err(AppError::BadRequest(
             "A live check-in photo is required for this company".into(),
@@ -1194,65 +1364,95 @@ pub async fn check_out_with_context(
         }
     }
 
-    let raw_photo = ctx
-        .photo_base64
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty());
+    let security = attendance_device_service::get_security_settings(pool, company_id).await?;
+    let raw_photo = if open_row.is_none() || security.photo_mode == "none" {
+        None
+    } else {
+        ctx.photo_base64
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+    };
     let saved_photo = match raw_photo {
         Some(raw) => Some(store_attendance_photo(pool, company_id, ctx.user_id, raw).await?),
         None => None,
     };
     let photo_url = saved_photo.as_ref().map(|(_, url)| url.as_str());
 
-    let mut tx = pool.begin().await?;
-    let mut shared_other_ids = Vec::new();
-    if let Some(cookie_id) = ctx.cookie_device_id {
-        shared_other_ids = attendance_records::find_other_employee_records_by_cookie_24h(
+    let tx_outcome: AppResult<Option<AttendanceRecord>> = async {
+        let mut tx = pool.begin().await?;
+        let mut shared_other_ids = Vec::new();
+        if let Some(cookie_id) = ctx.cookie_device_id {
+            shared_other_ids = attendance_records::find_other_employee_records_by_cookie_24h(
+                &mut *tx,
+                company_id,
+                employee_id,
+                cookie_id,
+            )
+            .await?;
+            if !shared_other_ids.is_empty() {
+                push_unique_flag(&mut checkout_flags, "shared_device");
+            }
+        }
+
+        let updated = attendance_records::check_out_with_context(
             &mut *tx,
-            company_id,
-            employee_id,
-            cookie_id,
+            &CheckOutUpdateParams {
+                employee_id,
+                latitude,
+                longitude,
+                company_id,
+                outside_geofence,
+                offsite_network,
+                max_overtime_hours,
+                session_id: ctx.session_id,
+                device_id: device_outcome.verified_device_id,
+                cookie_id: ctx.cookie_device_id,
+                user_agent: ctx.user_agent.as_deref(),
+                untrusted_device: device_outcome.is_untrusted == Some(true),
+                anomaly_flags: &checkout_flags,
+                photo_url,
+            },
         )
         .await?;
-        if !shared_other_ids.is_empty() {
-            push_unique_flag(&mut checkout_flags, "shared_device");
-        }
-    }
 
-    let updated = attendance_records::check_out_with_context(
-        &mut *tx,
-        &CheckOutUpdateParams {
-            employee_id,
-            latitude,
-            longitude,
-            company_id,
-            outside_geofence,
-            offsite_network,
-            max_overtime_hours,
-            session_id: ctx.session_id,
-            device_id: device_outcome.verified_device_id,
-            cookie_id: ctx.cookie_device_id,
-            user_agent: ctx.user_agent.as_deref(),
-            untrusted_device: device_outcome.is_untrusted == Some(true),
-            anomaly_flags: &checkout_flags,
-            photo_url,
-        },
-    )
-    .await?;
-
-    if let Some(record) = updated {
-        if !shared_other_ids.is_empty() {
-            attendance_records::append_anomaly_flag(&mut *tx, &shared_other_ids, "shared_device")
+        if let Some(record) = updated {
+            if !shared_other_ids.is_empty() {
+                attendance_records::append_anomaly_flag(
+                    &mut *tx,
+                    &shared_other_ids,
+                    "shared_device",
+                )
                 .await?;
+            }
+            tx.commit().await?;
+            return Ok(Some(record));
         }
-        tx.commit().await?;
-        return Ok(record);
-    }
 
-    drop(tx);
-    if let Some((ref stored_name, _)) = saved_photo {
-        cleanup_stored_photo(pool, stored_name).await;
+        Ok(None)
+    }
+    .await;
+
+    match tx_outcome {
+        Ok(Some(record)) => {
+            if let Some((ref stored_name, ref expected_url)) = saved_photo
+                && record.check_out_photo_url.as_deref() != Some(expected_url.as_str())
+            {
+                cleanup_stored_photo(pool, stored_name).await;
+            }
+            return Ok(record);
+        }
+        Ok(None) => {
+            if let Some((ref stored_name, _)) = saved_photo {
+                cleanup_stored_photo(pool, stored_name).await;
+            }
+        }
+        Err(err) => {
+            if let Some((ref stored_name, _)) = saved_photo {
+                cleanup_stored_photo(pool, stored_name).await;
+            }
+            return Err(err);
+        }
     }
 
     let tz = get_company_timezone(pool, company_id).await;
@@ -1278,18 +1478,6 @@ pub async fn create_personal_qr_token(
     req: &CreatePersonalQrRequest,
     ctx: &CheckInContext,
 ) -> AppResult<PersonalQrResponse> {
-    let device_outcome = attendance_device_service::verify_device_for_action(
-        pool,
-        company_id,
-        employee_id,
-        user_id,
-        "personal_qr",
-        req.device_proof.as_ref(),
-        ctx.cookie_device_id,
-        true,
-    )
-    .await?;
-
     let action = match req.action.as_deref().map(str::trim) {
         Some("check_in") => "check_in".to_string(),
         Some("check_out") => "check_out".to_string(),
@@ -1310,11 +1498,36 @@ pub async fn create_personal_qr_token(
         }
     };
 
+    let security = attendance_device_service::get_security_settings(pool, company_id).await?;
+    let effective = get_effective_method(pool, company_id).await?;
+    if action == "check_in"
+        && matches!(effective.method.as_str(), "face_id" | "qr_and_face_id")
+        && security.photo_mode == "none"
+    {
+        return Err(AppError::Forbidden(
+            "Kiosk camera check-in requires live attendance photo verification when Face ID is enabled"
+                .into(),
+        ));
+    }
+
+    let device_outcome = attendance_device_service::verify_device_for_action(
+        pool,
+        company_id,
+        employee_id,
+        user_id,
+        "personal_qr",
+        req.device_proof.as_ref(),
+        ctx.cookie_device_id,
+        action != "check_out",
+    )
+    .await?;
+
     let token = Uuid::new_v4().simple().to_string();
     let token_hash = sha256_hex(&token);
     let expires_at = Utc::now() + chrono::Duration::seconds(PERSONAL_QR_TOKEN_TTL_SECONDS);
 
     let mut tx = pool.begin().await?;
+    employees::lock_for_update(&mut *tx, employee_id, company_id).await?;
     attendance_personal_qr_tokens::revoke_active_for_employee(&mut *tx, company_id, employee_id)
         .await?;
     attendance_personal_qr_tokens::insert(
@@ -1364,19 +1577,17 @@ pub async fn kiosk_camera_check_in(
         }
     };
 
-    let raw_photo = req
-        .photo_base64
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty());
     let security = companies::get_attendance_security_settings(&mut *tx, cred.company_id)
         .await?
         .ok_or_else(|| AppError::NotFound("Company not found".into()))?;
-    if security.photo_mode == "required" && raw_photo.is_none() {
-        return Err(AppError::BadRequest(
-            "A live kiosk snapshot photo is required for this company".into(),
-        ));
-    }
+    let raw_photo = if security.photo_mode == "none" {
+        None
+    } else {
+        req.photo_base64
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+    };
     if let Some(raw) = raw_photo {
         let _ = parse_photo_payload(raw)?;
     }
@@ -1399,11 +1610,57 @@ pub async fn kiosk_camera_check_in(
     )
     .await?
     .ok_or_else(|| AppError::BadRequest("Invalid or expired personal attendance QR pass".into()))?;
+
+    let effective = get_effective_method(pool, cred.company_id).await?;
+    let requires_biometric_photo =
+        matches!(effective.method.as_str(), "face_id" | "qr_and_face_id");
+    if personal.action == "check_in" {
+        if requires_biometric_photo && security.photo_mode == "none" {
+            return Err(AppError::Forbidden(
+                "Kiosk camera check-in requires live attendance photo verification when Face ID is enabled"
+                    .into(),
+            ));
+        }
+        if (security.photo_mode == "required" || requires_biometric_photo) && raw_photo.is_none() {
+            return Err(AppError::BadRequest(
+                "A live kiosk snapshot photo is required for this company".into(),
+            ));
+        }
+    }
+
     tx.commit().await?;
 
     let employee = employees::get(pool, personal.employee_id, cred.company_id)
         .await?
         .ok_or_else(|| AppError::NotFound("Employee profile not found".into()))?;
+    let tz = get_company_timezone(pool, cred.company_id).await;
+
+    // Validate open-session preconditions BEFORE writing any photo to disk.
+    let preloaded_open = if personal.action == "check_out" {
+        let open =
+            attendance_records::find_latest_open_24h(pool, personal.employee_id, cred.company_id)
+                .await?;
+        if open.is_none() {
+            match attendance_records::find_open_with_local_date(pool, personal.employee_id, &tz)
+                .await?
+            {
+                Some((record, local_date, _)) if record.company_id == cred.company_id => {
+                    return Err(AppError::BadRequest(format!(
+                        "Your session from {local_date} is more than 24 hours old and can no longer be closed here. Ask an administrator to correct it."
+                    )));
+                }
+                _ => {
+                    return Err(AppError::BadRequest(
+                        "No active check-in found. Please check in before checking out.".into(),
+                    ));
+                }
+            }
+        }
+        open
+    } else {
+        ensure_no_active_checkin(pool, personal.employee_id, &tz).await?;
+        None
+    };
 
     let stored_photo = match raw_photo {
         Some(raw) => {
@@ -1415,182 +1672,179 @@ pub async fn kiosk_camera_check_in(
     let photo_captured = photo_url.is_some();
     let parsed_kiosk_ip = kiosk_client_ip.and_then(|s| s.parse::<IpAddr>().ok());
 
-    let tz = get_company_timezone(pool, cred.company_id).await;
-    let outcome: Result<(AttendanceRecord, DateTime<Utc>, String), AppError> = if personal.action
-        == "check_out"
-    {
-        let open_row =
-            attendance_records::find_latest_open_24h(pool, personal.employee_id, cred.company_id)
-                .await?;
-        let max_overtime_hours = settings_service::overtime_settings(pool, cred.company_id)
-            .await
-            .max_overtime_hours_per_day;
-        let untrusted = security.device_mode != "none" && personal.device_id.is_none();
-        let mut flags = Vec::new();
-        if untrusted {
-            push_unique_flag(&mut flags, "untrusted_device");
-        }
-        if let Some(ref open) = open_row {
-            if let Some(in_dev) = open.check_in_device_id {
-                if personal.device_id != Some(in_dev) {
+    let outcome: Result<(AttendanceRecord, DateTime<Utc>, String), AppError> = async {
+        if personal.action == "check_out" {
+            let max_overtime_hours = settings_service::overtime_settings(pool, cred.company_id)
+                .await
+                .max_overtime_hours_per_day;
+            let untrusted = security.device_mode != "none" && personal.device_id.is_none();
+            let mut flags = Vec::new();
+            if untrusted {
+                push_unique_flag(&mut flags, "untrusted_device");
+            }
+            if let Some(ref open) = preloaded_open {
+                if let Some(in_dev) = open.check_in_device_id {
+                    if personal.device_id != Some(in_dev) {
+                        push_unique_flag(&mut flags, "device_mismatch");
+                    }
+                } else if let (Some(in_cookie), Some(out_cookie)) =
+                    (open.check_in_cookie_id, personal.cookie_device_id)
+                    && in_cookie != out_cookie
+                {
                     push_unique_flag(&mut flags, "device_mismatch");
                 }
-            } else if let (Some(in_cookie), Some(out_cookie)) =
-                (open.check_in_cookie_id, personal.cookie_device_id)
-                && in_cookie != out_cookie
-            {
-                push_unique_flag(&mut flags, "device_mismatch");
             }
-        }
 
-        let mut check_tx = pool.begin().await?;
-        let mut shared_other_ids = Vec::new();
-        if let Some(cookie_id) = personal.cookie_device_id {
-            shared_other_ids = attendance_records::find_other_employee_records_by_cookie_24h(
-                &mut *check_tx,
-                cred.company_id,
-                personal.employee_id,
-                cookie_id,
-            )
-            .await?;
-            if !shared_other_ids.is_empty() {
-                push_unique_flag(&mut flags, "shared_device");
-            }
-        }
-        let updated = attendance_records::check_out_with_context(
-            &mut *check_tx,
-            &CheckOutUpdateParams {
-                employee_id: personal.employee_id,
-                latitude: None,
-                longitude: None,
-                company_id: cred.company_id,
-                outside_geofence: false,
-                offsite_network: false,
-                max_overtime_hours,
-                session_id: personal.session_id,
-                device_id: personal.device_id,
-                cookie_id: personal.cookie_device_id,
-                user_agent: personal.user_agent.as_deref(),
-                untrusted_device: untrusted,
-                anomaly_flags: &flags,
-                photo_url,
-            },
-        )
-        .await?;
-        match updated {
-            Some(rec) => {
-                if !shared_other_ids.is_empty() {
-                    attendance_records::append_anomaly_flag(
-                        &mut *check_tx,
-                        &shared_other_ids,
-                        "shared_device",
-                    )
-                    .await?;
-                }
-                check_tx.commit().await?;
-                let ts = rec.check_out_at.unwrap_or(rec.updated_at);
-                let st = rec.status.clone();
-                Ok((rec, ts, st))
-            }
-            None => Err(AppError::BadRequest(
-                "No active check-in found. Please check in before checking out.".into(),
-            )),
-        }
-    } else {
-        if let Err(e) = ensure_no_active_checkin(pool, personal.employee_id, &tz).await {
-            if let Some((ref stored_name, _)) = stored_photo {
-                cleanup_stored_photo(pool, stored_name).await;
-            }
-            return Err(e);
-        }
-        let status =
-            determine_checkin_status(pool, personal.employee_id, cred.company_id, &tz).await?;
-        let untrusted = if security.device_mode == "none" {
-            None
-        } else {
-            Some(personal.device_id.is_none())
-        };
-        let mut flags = Vec::new();
-        if untrusted == Some(true) {
-            push_unique_flag(&mut flags, "untrusted_device");
-        }
-        if let Some(session_id) = personal.session_id
-            && user_sessions::is_fresh_with_prior_session(pool, personal.user_id, session_id)
-                .await
-                .unwrap_or(false)
-        {
-            push_unique_flag(&mut flags, "fresh_session");
-        }
-
-        let rec = insert_checkin(pool, personal.employee_id, &tz, || async {
-            let mut in_tx = pool.begin().await?;
-            employees::lock_for_update(&mut *in_tx, personal.employee_id, cred.company_id).await?;
-            let mut tx_flags = flags.clone();
+            let mut check_tx = pool.begin().await?;
             let mut shared_other_ids = Vec::new();
             if let Some(cookie_id) = personal.cookie_device_id {
                 shared_other_ids = attendance_records::find_other_employee_records_by_cookie_24h(
-                    &mut *in_tx,
+                    &mut *check_tx,
                     cred.company_id,
                     personal.employee_id,
                     cookie_id,
                 )
                 .await?;
                 if !shared_other_ids.is_empty() {
-                    push_unique_flag(&mut tx_flags, "shared_device");
+                    push_unique_flag(&mut flags, "shared_device");
                 }
             }
-
-            let record = attendance_records::insert_checked_in(
-                &mut *in_tx,
-                &CheckInInsertParams {
-                    company_id: cred.company_id,
+            let updated = attendance_records::check_out_with_context(
+                &mut *check_tx,
+                &CheckOutUpdateParams {
                     employee_id: personal.employee_id,
-                    method: "kiosk_photo",
-                    status: &status,
                     latitude: None,
                     longitude: None,
-                    qr_token_id: None,
-                    is_outside_geofence: false,
-                    is_offsite_network: None,
+                    company_id: cred.company_id,
+                    outside_geofence: false,
+                    offsite_network: false,
+                    max_overtime_hours,
                     session_id: personal.session_id,
                     device_id: personal.device_id,
                     cookie_id: personal.cookie_device_id,
-                    passkey_id: personal.passkey_id,
                     user_agent: personal.user_agent.as_deref(),
-                    is_untrusted_device: untrusted,
-                    anomaly_flags: &tx_flags,
+                    untrusted_device: untrusted,
+                    anomaly_flags: &flags,
                     photo_url,
                 },
             )
             .await?;
+            match updated {
+                Some(rec) => {
+                    if !shared_other_ids.is_empty() {
+                        attendance_records::append_anomaly_flag(
+                            &mut *check_tx,
+                            &shared_other_ids,
+                            "shared_device",
+                        )
+                        .await?;
+                    }
+                    check_tx.commit().await?;
+                    let ts = rec.check_out_at.unwrap_or(rec.updated_at);
+                    let st = rec.status.clone();
+                    Ok((rec, ts, st))
+                }
+                None => Err(AppError::BadRequest(
+                    "No active check-in found. Please check in before checking out.".into(),
+                )),
+            }
+        } else {
+            let status =
+                determine_checkin_status(pool, personal.employee_id, cred.company_id, &tz).await?;
+            let untrusted = if security.device_mode == "none" {
+                None
+            } else {
+                Some(personal.device_id.is_none())
+            };
+            let mut flags = Vec::new();
+            if untrusted == Some(true) {
+                push_unique_flag(&mut flags, "untrusted_device");
+            }
+            if let Some(session_id) = personal.session_id
+                && user_sessions::is_fresh_with_prior_session(pool, personal.user_id, session_id)
+                    .await
+                    .unwrap_or(false)
+            {
+                push_unique_flag(&mut flags, "fresh_session");
+            }
 
-            if !shared_other_ids.is_empty() {
-                attendance_records::append_anomaly_flag(
+            let rec = insert_checkin(pool, personal.employee_id, &tz, || async {
+                let mut in_tx = pool.begin().await?;
+                employees::lock_for_update(&mut *in_tx, personal.employee_id, cred.company_id)
+                    .await?;
+                let mut tx_flags = flags.clone();
+                let mut shared_other_ids = Vec::new();
+                if let Some(cookie_id) = personal.cookie_device_id {
+                    shared_other_ids =
+                        attendance_records::find_other_employee_records_by_cookie_24h(
+                            &mut *in_tx,
+                            cred.company_id,
+                            personal.employee_id,
+                            cookie_id,
+                        )
+                        .await?;
+                    if !shared_other_ids.is_empty() {
+                        push_unique_flag(&mut tx_flags, "shared_device");
+                    }
+                }
+
+                let record = attendance_records::insert_checked_in(
                     &mut *in_tx,
-                    &shared_other_ids,
-                    "shared_device",
+                    &CheckInInsertParams {
+                        company_id: cred.company_id,
+                        employee_id: personal.employee_id,
+                        method: "kiosk_photo",
+                        status: &status,
+                        latitude: None,
+                        longitude: None,
+                        qr_token_id: None,
+                        is_outside_geofence: false,
+                        is_offsite_network: None,
+                        session_id: personal.session_id,
+                        device_id: personal.device_id,
+                        cookie_id: personal.cookie_device_id,
+                        passkey_id: personal.passkey_id,
+                        user_agent: personal.user_agent.as_deref(),
+                        is_untrusted_device: untrusted,
+                        anomaly_flags: &tx_flags,
+                        photo_url,
+                    },
                 )
                 .await?;
-            }
-            attendance_records::delete_auto_absent_today(&mut *in_tx, personal.employee_id, &tz)
-                .await?;
-            in_tx.commit().await?;
-            Ok(record)
-        })
-        .await?;
 
-        observe_network(
-            pool,
-            cred.company_id,
-            personal.employee_id,
-            parsed_kiosk_ip,
-            true,
-        )
-        .await;
-        let ts = rec.check_in_at;
-        let st = rec.status.clone();
-        Ok((rec, ts, st))
-    };
+                if !shared_other_ids.is_empty() {
+                    attendance_records::append_anomaly_flag(
+                        &mut *in_tx,
+                        &shared_other_ids,
+                        "shared_device",
+                    )
+                    .await?;
+                }
+                attendance_records::delete_auto_absent_today(
+                    &mut *in_tx,
+                    personal.employee_id,
+                    &tz,
+                )
+                .await?;
+                in_tx.commit().await?;
+                Ok(record)
+            })
+            .await?;
+
+            observe_network(
+                pool,
+                cred.company_id,
+                personal.employee_id,
+                parsed_kiosk_ip,
+                true,
+            )
+            .await;
+            let ts = rec.check_in_at;
+            let st = rec.status.clone();
+            Ok((rec, ts, st))
+        }
+    }
+    .await;
 
     let (record, timestamp, status) = match outcome {
         Ok(res) => {
@@ -1627,7 +1881,7 @@ pub async fn kiosk_camera_check_in(
         "attendance_record",
         Some(record.id),
         None,
-        Some(serde_json::to_value(&record).unwrap_or_default()),
+        Some(redact_attendance_for_audit(&record)),
         Some(if personal.action == "check_out" {
             "Employee checked out via Kiosk Camera"
         } else {
@@ -2592,7 +2846,7 @@ pub(crate) async fn export_attendance_csv_bounded(
 mod tests {
     use super::{
         MAX_CORRECTION_SPAN_HOURS, auto_absent_due_range, csv_field, render_local, render_zone,
-        validate_correction_span,
+        strip_image_metadata, validate_correction_span,
     };
     use crate::core::error::AppError;
     use crate::core::timezone::DEFAULT_TIMEZONE;
@@ -2813,5 +3067,51 @@ mod tests {
         let at = instant("2026-07-15T00:00:00Z");
         assert!(validate_correction_span(at, Some(at)).is_ok());
         assert!(validate_correction_span(at, None).is_ok(), "open session");
+    }
+
+    #[test]
+    fn strip_image_metadata_removes_jpeg_exif_and_com_segments() {
+        // SOI + APP1 (EXIF GPS) + COM + DQT + SOS + data + EOI
+        let mut jpeg = vec![0xFF, 0xD8];
+        jpeg.extend_from_slice(&[0xFF, 0xE1, 0x00, 0x08, b'E', b'x', b'i', b'f', 0, 0]);
+        jpeg.extend_from_slice(&[0xFF, 0xFE, 0x00, 0x06, b'G', b'P', b'S', b'!']);
+        jpeg.extend_from_slice(&[0xFF, 0xDB, 0x00, 0x04, 0x01, 0x02]);
+        jpeg.extend_from_slice(&[0xFF, 0xDA, 0x00, 0x04, 0x00, 0x00, 0xAA, 0xFF, 0xD9]);
+
+        let cleaned = strip_image_metadata(&jpeg, "jpg").expect("strip jpeg");
+        assert!(!cleaned.windows(4).any(|w| w == b"Exif"));
+        assert!(!cleaned.windows(4).any(|w| w == b"GPS!"));
+        assert!(cleaned.windows(4).any(|w| w == [0xFF, 0xDB, 0x00, 0x04]));
+        assert!(cleaned.ends_with(&[0xFF, 0xD9]));
+    }
+
+    #[test]
+    fn strip_image_metadata_removes_png_text_and_exif_chunks() {
+        let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
+        // IHDR (13 bytes)
+        png.extend_from_slice(&13u32.to_be_bytes());
+        png.extend_from_slice(b"IHDR");
+        png.extend_from_slice(&[0u8; 13]);
+        png.extend_from_slice(&[0u8; 4]);
+        // tEXt ("secret")
+        png.extend_from_slice(&6u32.to_be_bytes());
+        png.extend_from_slice(b"tEXt");
+        png.extend_from_slice(b"secret");
+        png.extend_from_slice(&[0u8; 4]);
+        // IDAT (1 byte)
+        png.extend_from_slice(&1u32.to_be_bytes());
+        png.extend_from_slice(b"IDAT");
+        png.push(0x42);
+        png.extend_from_slice(&[0u8; 4]);
+        // IEND
+        png.extend_from_slice(&0u32.to_be_bytes());
+        png.extend_from_slice(b"IEND");
+        png.extend_from_slice(&[0u8; 4]);
+
+        let cleaned = strip_image_metadata(&png, "png").expect("strip png");
+        assert!(!cleaned.windows(4).any(|w| w == b"tEXt"));
+        assert!(cleaned.windows(4).any(|w| w == b"IHDR"));
+        assert!(cleaned.windows(4).any(|w| w == b"IDAT"));
+        assert!(cleaned.windows(4).any(|w| w == b"IEND"));
     }
 }

@@ -30,6 +30,9 @@ use crate::repositories::uploaded_files;
 /// Largest upload the API will store, enforced on both entry paths.
 pub const MAX_UPLOAD_SIZE: usize = 10 * 1024 * 1024; // 10 MB
 
+/// Per-company aggregate storage quota across managed uploads and attendance photos.
+pub const MAX_COMPANY_UPLOAD_BYTES: i64 = 1024 * 1024 * 1024; // 1 GB
+
 /// The lowercased extension of a stored or original file name.
 pub fn extension_of(filename: &str) -> String {
     filename.rsplit('.').next().unwrap_or("").to_lowercase()
@@ -112,6 +115,7 @@ fn permits(access: &UploadAccess, reference: &UploadReference) -> bool {
 ///
 /// Fails closed when an `/api/uploads/<name>` path has neither a matching
 /// `uploaded_files` row nor an existing reference inside `company_id`.
+#[cfg(test)]
 pub async fn ensure_upload_belongs_to_company(
     pool: &PgPool,
     company_id: Uuid,
@@ -190,6 +194,14 @@ pub async fn ensure_upload_attach_authorized(
         return Err(AppError::BadRequest("Invalid file URL".into()));
     }
 
+    if references
+        .iter()
+        .any(|r| r.kind == UploadReferenceKind::AttendancePhoto)
+    {
+        return Err(AppError::Forbidden(
+            "Attendance verification photos cannot be attached to other records".into(),
+        ));
+    }
     if references.iter().any(|r| r.is_confidential) && !target_allows_confidential {
         return Err(AppError::BadRequest("Invalid file URL".into()));
     }

@@ -654,8 +654,11 @@ pub async fn import_company(
         Vec::new()
     };
     let replaced_uploads = if is_overwrite {
+        let locked_name = backup_repo::lock_company_for_update(&mut *tx, new_company_id)
+            .await?
+            .ok_or_else(|| AppError::NotFound("Import target company not found".into()))?;
         warnings.push(format!(
-            "Target company \"{new_company_name}\" data was overwritten from backup \"{}\".",
+            "Target company \"{locked_name}\" data was overwritten from backup \"{}\".",
             backup.company.name,
         ));
         // The shared wipe order, not a second hand-maintained copy. The copy
@@ -669,6 +672,7 @@ pub async fn import_company(
         backup_repo::update_company(&mut *tx, new_company_id, &backup.company, now).await?;
         removed_uploads
     } else {
+        backup.company.auto_absent_last_run_date = None;
         backup_repo::insert_company(&mut *tx, new_company_id, &backup.company).await?;
         Vec::new()
     };
@@ -1016,6 +1020,10 @@ pub async fn import_company(
             )
             .await?;
         }
+        warnings.push(
+            "A backup does not carry per-employee shift overrides; check employee schedules if any overrides existed."
+                .to_owned(),
+        );
     }
 
     if backup.company_locations.is_empty() {
@@ -1056,6 +1064,14 @@ pub async fn import_company(
     {
         warnings.push(format!(
             "Attendance network binding is set to \"{mode}\", but company backups do not include approved office networks; nothing will be enforced until a network is added."
+        ));
+    }
+
+    if let Some(mode) = backup.company.attendance_device_mode.as_deref()
+        && matches!(mode, "warn" | "enforce")
+    {
+        warnings.push(format!(
+            "Attendance device binding is set to \"{mode}\", but enrolled employee devices are excluded from backups; employees must re-enroll or an administrator must temporarily relax device binding."
         ));
     }
 

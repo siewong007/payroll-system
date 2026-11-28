@@ -10,6 +10,13 @@ pub const EPF: &str = "epf";
 pub const SOCSO: &str = "socso";
 pub const EIS: &str = "eis";
 pub const PCB: &str = "pcb";
+pub const LINDUNG_24H: &str = "lindung_24h";
+
+/// LINDUNG 24 JAM (SKBBK) commenced on 1 June 2026.
+pub const LINDUNG_24H_EFFECTIVE_FROM: NaiveDate = match NaiveDate::from_ymd_opt(2026, 6, 1) {
+    Some(d) => d,
+    None => unreachable!(),
+};
 
 /// The platform setting that opens the automatic PCB gate (plan item 8).
 ///

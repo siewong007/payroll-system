@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE payroll_opening_balance_batches\n           SET status = 'superseded', updated_at = NOW()\n           WHERE company_id = $1 AND tax_year = $2 AND status = 'reconciled'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "876985b509a58ed53e1b6366f933a81924120793cc76a374b2c1f8ce14dc3a6d"
+}

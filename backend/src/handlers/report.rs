@@ -228,6 +228,70 @@ pub async fn export_pcb(
         .map_err(|e| crate::core::error::AppError::Internal(format!("Response error: {e}")))
 }
 
+pub async fn export_lindung_24h(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Query(q): Query<YearMonthQuery>,
+) -> Result<axum::response::Response, crate::core::error::AppError> {
+    use axum::body::Body;
+    use axum::http::{Response, StatusCode, header};
+
+    let company_id = auth.authorize(Permission::ViewStatutoryExports)?;
+    let (default_year, default_month) = current_year_month();
+    let year = q.year.unwrap_or(default_year);
+    let month = q.month.unwrap_or(default_month);
+    let bytes =
+        statutory_export_service::export_lindung_24h(&state.pool, company_id, year, month).await?;
+
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, "text/csv; charset=utf-8")
+        .header(
+            header::CONTENT_DISPOSITION,
+            format!(
+                "attachment; filename=\"LINDUNG_24H_Export_{}_{:02}.csv\"",
+                year, month
+            ),
+        )
+        .body(Body::from(bytes))
+        .map_err(|e| crate::core::error::AppError::Internal(format!("Response error: {e}")))
+}
+
+pub async fn form_e_summary(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Query(q): Query<YearQuery>,
+) -> AppResult<Json<crate::models::statutory::FormESummary>> {
+    let company_id = auth.authorize(Permission::ViewStatutoryExports)?;
+    let year = q.year.unwrap_or_else(current_year);
+    Ok(Json(
+        statutory_export_service::get_form_e_summary(&state.pool, company_id, year).await?,
+    ))
+}
+
+pub async fn export_cp8d(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Query(q): Query<YearQuery>,
+) -> Result<axum::response::Response, crate::core::error::AppError> {
+    use axum::body::Body;
+    use axum::http::{Response, StatusCode, header};
+
+    let company_id = auth.authorize(Permission::ViewStatutoryExports)?;
+    let year = q.year.unwrap_or_else(current_year);
+    let bytes = statutory_export_service::export_cp8d(&state.pool, company_id, year).await?;
+
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, "text/csv; charset=utf-8")
+        .header(
+            header::CONTENT_DISPOSITION,
+            format!("attachment; filename=\"CP8D_FormE_{}.csv\"", year),
+        )
+        .body(Body::from(bytes))
+        .map_err(|e| crate::core::error::AppError::Internal(format!("Response error: {e}")))
+}
+
 // ─── EA Form ───
 
 pub async fn list_ea_employees(

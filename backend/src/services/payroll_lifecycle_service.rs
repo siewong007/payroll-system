@@ -16,7 +16,7 @@ async fn load_run(pool: &PgPool, company_id: Uuid, id: Uuid) -> AppResult<Payrol
 
 #[allow(clippy::too_many_arguments)]
 async fn audit_transition(
-    pool: &PgPool,
+    executor: impl sqlx::Executor<'_, Database = sqlx::Postgres>,
     company_id: Uuid,
     actor_user_id: Uuid,
     action: &str,
@@ -25,9 +25,9 @@ async fn audit_transition(
     new_values: serde_json::Value,
     description: String,
     audit_meta: Option<&AuditRequestMeta>,
-) {
-    let _ = crate::services::audit_service::log_action_with_metadata(
-        pool,
+) -> AppResult<()> {
+    crate::services::audit_service::log_action_with_metadata(
+        executor,
         Some(company_id),
         Some(actor_user_id),
         action,
@@ -38,7 +38,7 @@ async fn audit_transition(
         Some(&description),
         audit_meta,
     )
-    .await;
+    .await
 }
 
 pub async fn submit_for_approval(
@@ -48,19 +48,22 @@ pub async fn submit_for_approval(
     actor_user_id: Uuid,
     audit_meta: Option<&AuditRequestMeta>,
 ) -> AppResult<PayrollRun> {
-    let old_run = load_run(pool, company_id, run_id).await?;
+    let mut tx = pool.begin().await?;
+    let old_run = payroll_runs::get_for_company_locked(&mut *tx, run_id, company_id)
+        .await?
+        .ok_or_else(|| AppError::NotFound("Payroll run not found".into()))?;
     if old_run.status != "processed" {
         return Err(AppError::BadRequest(
             "Only processed payroll runs can be submitted for approval".into(),
         ));
     }
 
-    let run = payroll_runs::set_pending_approval(pool, run_id, company_id, actor_user_id)
+    let run = payroll_runs::set_pending_approval(&mut *tx, run_id, company_id, actor_user_id)
         .await?
         .ok_or_else(|| AppError::BadRequest("Payroll run could not be submitted".into()))?;
 
     audit_transition(
-        pool,
+        &mut *tx,
         company_id,
         actor_user_id,
         "submit_approval",
@@ -73,7 +76,9 @@ pub async fn submit_for_approval(
         ),
         audit_meta,
     )
-    .await;
+    .await?;
+
+    tx.commit().await?;
 
     Ok(run)
 }
@@ -130,10 +135,9 @@ pub async fn approve(
     )
     .await?
     .ok_or_else(|| AppError::BadRequest("Payroll run could not be approved".into()))?;
-    tx.commit().await?;
 
     audit_transition(
-        pool,
+        &mut *tx,
         company_id,
         actor_user_id,
         "approve",
@@ -146,11 +150,11 @@ pub async fn approve(
         ),
         audit_meta,
     )
-    .await;
+    .await?;
 
     if is_self_approval && auth.is_super_admin() {
-        let _ = crate::services::audit_service::log_action_with_metadata(
-            pool,
+        crate::services::audit_service::log_action_with_metadata(
+            &mut *tx,
             Some(company_id),
             Some(actor_user_id),
             "self_approval_override",
@@ -164,8 +168,10 @@ pub async fn approve(
             Some("Super admin approved a payroll run they processed or submitted; maker-checker guard overridden"),
             audit_meta,
         )
-        .await;
+        .await?;
     }
+
+    tx.commit().await?;
 
     Ok(run)
 }
@@ -178,25 +184,28 @@ pub async fn return_for_changes(
     reason: Option<String>,
     audit_meta: Option<&AuditRequestMeta>,
 ) -> AppResult<PayrollRun> {
-    let old_run = load_run(pool, company_id, run_id).await?;
-    if old_run.status != "pending_approval" {
-        return Err(AppError::BadRequest(
-            "Only submitted payroll runs can be returned for changes".into(),
-        ));
-    }
-
     let reason = reason
         .as_deref()
         .map(str::trim)
         .filter(|value| !value.is_empty())
         .map(|value| value.chars().take(500).collect::<String>());
 
-    let run = payroll_runs::set_returned(pool, run_id, company_id, actor_user_id)
+    let mut tx = pool.begin().await?;
+    let old_run = payroll_runs::get_for_company_locked(&mut *tx, run_id, company_id)
+        .await?
+        .ok_or_else(|| AppError::NotFound("Payroll run not found".into()))?;
+    if old_run.status != "pending_approval" {
+        return Err(AppError::BadRequest(
+            "Only submitted payroll runs can be returned for changes".into(),
+        ));
+    }
+
+    let run = payroll_runs::set_returned(&mut *tx, run_id, company_id, actor_user_id)
         .await?
         .ok_or_else(|| AppError::BadRequest("Payroll run could not be returned".into()))?;
 
     audit_transition(
-        pool,
+        &mut *tx,
         company_id,
         actor_user_id,
         "return_changes",
@@ -212,7 +221,9 @@ pub async fn return_for_changes(
         ),
         audit_meta,
     )
-    .await;
+    .await?;
+
+    tx.commit().await?;
 
     Ok(run)
 }
@@ -257,7 +268,7 @@ pub async fn cancel(
     let actor_user_id = auth.0.sub;
     let initial_run = load_run(pool, company_id, run_id).await?;
     let mut tx = pool.begin().await?;
-    payroll_runs::acquire_tax_year_lock(&mut *tx, company_id, initial_run.period_year).await?;
+    payroll_runs::acquire_tax_year_lock(&mut *tx, company_id, initial_run.tax_year).await?;
     let old_run = payroll_runs::get_for_company_locked(&mut *tx, run_id, company_id)
         .await?
         .ok_or_else(|| AppError::NotFound("Payroll run not found".into()))?;
@@ -306,10 +317,9 @@ pub async fn cancel(
     .ok_or_else(|| {
         AppError::BadRequest("Payroll run changed state while being cancelled".into())
     })?;
-    tx.commit().await?;
 
     audit_transition(
-        pool,
+        &mut *tx,
         company_id,
         actor_user_id,
         "cancel",
@@ -325,7 +335,9 @@ pub async fn cancel(
         ),
         audit_meta,
     )
-    .await;
+    .await?;
+
+    tx.commit().await?;
 
     Ok(run)
 }
@@ -337,19 +349,22 @@ pub async fn lock_as_paid(
     actor_user_id: Uuid,
     audit_meta: Option<&AuditRequestMeta>,
 ) -> AppResult<PayrollRun> {
-    let old_run = load_run(pool, company_id, run_id).await?;
+    let mut tx = pool.begin().await?;
+    let old_run = payroll_runs::get_for_company_locked(&mut *tx, run_id, company_id)
+        .await?
+        .ok_or_else(|| AppError::NotFound("Payroll run not found".into()))?;
     if old_run.status != "approved" {
         return Err(AppError::BadRequest(
             "Only approved payroll runs can be marked paid and locked".into(),
         ));
     }
 
-    let run = payroll_runs::set_paid(pool, run_id, company_id, actor_user_id)
+    let run = payroll_runs::set_paid(&mut *tx, run_id, company_id, actor_user_id)
         .await?
         .ok_or_else(|| AppError::BadRequest("Payroll run could not be locked".into()))?;
 
     audit_transition(
-        pool,
+        &mut *tx,
         company_id,
         actor_user_id,
         "lock",
@@ -362,7 +377,9 @@ pub async fn lock_as_paid(
         ),
         audit_meta,
     )
-    .await;
+    .await?;
+
+    tx.commit().await?;
 
     let _ = crate::services::notification_service::notify_payroll_paid(
         pool,
@@ -408,7 +425,7 @@ pub async fn reverse_paid_run(
     let actor_user_id = auth.0.sub;
     let initial_run = load_run(pool, company_id, run_id).await?;
     let mut tx = pool.begin().await?;
-    payroll_runs::acquire_tax_year_lock(&mut *tx, company_id, initial_run.period_year).await?;
+    payroll_runs::acquire_tax_year_lock(&mut *tx, company_id, initial_run.tax_year).await?;
     let old_run = payroll_runs::get_for_company_locked(&mut *tx, run_id, company_id)
         .await?
         .ok_or_else(|| AppError::NotFound("Payroll run not found".into()))?;
@@ -433,10 +450,9 @@ pub async fn reverse_paid_run(
         .ok_or_else(|| {
             AppError::BadRequest("Payroll run changed state while being reversed".into())
         })?;
-    tx.commit().await?;
 
     audit_transition(
-        pool,
+        &mut *tx,
         company_id,
         actor_user_id,
         "reverse",
@@ -452,7 +468,9 @@ pub async fn reverse_paid_run(
         ),
         audit_meta,
     )
-    .await;
+    .await?;
+
+    tx.commit().await?;
 
     Ok(run)
 }

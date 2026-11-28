@@ -1,5 +1,18 @@
 import api from './client';
-import type { BackgroundJob, Employee, PaginatedResponse, CreateEmployeeRequest, UpdateEmployeeRequest, SalaryHistory, ImportValidationResponse, ImportConfirmRequest } from '@/types';
+import type {
+  BackgroundJob,
+  Cp38DirectiveRecord,
+  CreateCp38DirectiveRequest,
+  CreateEmployeeRequest,
+  CreateTp1ClaimRequest,
+  Employee,
+  ImportConfirmRequest,
+  ImportValidationResponse,
+  PaginatedResponse,
+  SalaryHistory,
+  Tp1ClaimRecord,
+  UpdateEmployeeRequest,
+} from '@/types';
 
 export async function getEmployees(params?: {
   search?: string;
@@ -72,5 +85,53 @@ export async function validateImport(file: File): Promise<ImportValidationRespon
 /// `result` for the same body the synchronous endpoint used to return.
 export async function confirmImport(req: ImportConfirmRequest): Promise<BackgroundJob> {
   const { data } = await api.post('/employees/import/confirm', req);
+  return data;
+}
+
+// ─── TP1 Tax Relief Claims & CP38 Directives ───
+
+export async function listTp1Claims(
+  employeeId: string,
+  taxYear?: number,
+): Promise<Tp1ClaimRecord[]> {
+  const { data } = await api.get(`/employees/${employeeId}/tp1-claims`, {
+    params: taxYear !== undefined ? { tax_year: taxYear } : undefined,
+  });
+  return data;
+}
+
+export async function createTp1Claim(
+  employeeId: string,
+  req: CreateTp1ClaimRequest,
+): Promise<Tp1ClaimRecord> {
+  const { data } = await api.post(`/employees/${employeeId}/tp1-claims`, req);
+  return data;
+}
+
+export async function listCp38Directives(
+  employeeId: string,
+  taxYear?: number,
+): Promise<Cp38DirectiveRecord[]> {
+  const { data } = await api.get(`/employees/${employeeId}/cp38-directives`, {
+    params: taxYear !== undefined ? { tax_year: taxYear } : undefined,
+  });
+  return data;
+}
+
+export async function createCp38Directive(
+  employeeId: string,
+  req: CreateCp38DirectiveRequest,
+): Promise<Cp38DirectiveRecord> {
+  const { data } = await api.post(`/employees/${employeeId}/cp38-directives`, req);
+  return data;
+}
+
+export async function deactivateCp38Directive(
+  employeeId: string,
+  directiveId: string,
+): Promise<Cp38DirectiveRecord> {
+  const { data } = await api.post(
+    `/employees/${employeeId}/cp38-directives/${directiveId}/deactivate`,
+  );
   return data;
 }

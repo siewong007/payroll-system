@@ -147,7 +147,9 @@ pub async fn insert_batch(
         let mut socso_employers = Vec::with_capacity(len);
         let mut eis_employees = Vec::with_capacity(len);
         let mut eis_employers = Vec::with_capacity(len);
+        let mut lindung_24h_employees = Vec::with_capacity(len);
         let mut pcb_amounts = Vec::with_capacity(len);
+        let mut cp38_amounts = Vec::with_capacity(len);
         let mut zakat_amounts = Vec::with_capacity(len);
         let mut ptptn_amounts = Vec::with_capacity(len);
         let mut tabung_haji_amounts = Vec::with_capacity(len);
@@ -160,6 +162,8 @@ pub async fn insert_batch(
         let mut ytd_pcb = Vec::with_capacity(len);
         let mut ytd_socso_employee = Vec::with_capacity(len);
         let mut ytd_eis_employee = Vec::with_capacity(len);
+        let mut ytd_lindung_24h_employee = Vec::with_capacity(len);
+        let mut ytd_cp38 = Vec::with_capacity(len);
         let mut ytd_zakat = Vec::with_capacity(len);
         let mut ytd_net = Vec::with_capacity(len);
         let mut total_bonus = Vec::with_capacity(len);
@@ -188,7 +192,9 @@ pub async fn insert_batch(
             socso_employers.push(row.socso_employer);
             eis_employees.push(row.eis_employee);
             eis_employers.push(row.eis_employer);
+            lindung_24h_employees.push(row.lindung_24h_employee);
             pcb_amounts.push(row.pcb_amount);
+            cp38_amounts.push(row.cp38_amount);
             zakat_amounts.push(row.zakat_amount);
             ptptn_amounts.push(row.ptptn_amount);
             tabung_haji_amounts.push(row.tabung_haji_amount);
@@ -201,6 +207,8 @@ pub async fn insert_batch(
             ytd_pcb.push(row.ytd_pcb);
             ytd_socso_employee.push(row.ytd_socso_employee);
             ytd_eis_employee.push(row.ytd_eis_employee);
+            ytd_lindung_24h_employee.push(row.ytd_lindung_24h_employee);
+            ytd_cp38.push(row.ytd_cp38);
             ytd_zakat.push(row.ytd_zakat);
             ytd_net.push(row.ytd_net);
             total_bonus.push(row.total_bonus);
@@ -230,7 +238,8 @@ pub async fn insert_batch(
                 working_days, days_worked, is_prorated,
                 unpaid_leave_deduction, unpaid_leave_days,
                 taxable_gross,
-                bank_name, bank_account_number, bank_account_type
+                bank_name, bank_account_number, bank_account_type,
+                lindung_24h_employee, ytd_lindung_24h_employee, cp38_amount, ytd_cp38
             )
             SELECT
                 t.id, $1, t.employee_id,
@@ -245,7 +254,8 @@ pub async fn insert_batch(
                 t.working_days, t.days_worked, t.is_prorated,
                 t.unpaid_leave_deduction, t.unpaid_leave_days,
                 t.taxable_gross,
-                t.bank_name, t.bank_account_number, t.bank_account_type
+                t.bank_name, t.bank_account_number, t.bank_account_type,
+                t.lindung_24h_employee, t.ytd_lindung_24h_employee, t.cp38_amount, t.ytd_cp38
             FROM UNNEST(
                 $2::uuid[], $3::uuid[],
                 $4::bigint[], $5::bigint[], $6::bigint[], $7::bigint[], $8::bigint[],
@@ -259,7 +269,8 @@ pub async fn insert_batch(
                 $32::int4[], $33::numeric[], $34::bool[],
                 $35::bigint[], $36::numeric[],
                 $37::bigint[],
-                $38::text[], $39::text[], $40::text[]
+                $38::text[], $39::text[], $40::text[],
+                $41::bigint[], $42::bigint[], $43::bigint[], $44::bigint[]
             ) AS t(
                 id, employee_id,
                 basic_salary, gross_salary, total_allowances, total_overtime, total_claims,
@@ -273,7 +284,8 @@ pub async fn insert_batch(
                 working_days, days_worked, is_prorated,
                 unpaid_leave_deduction, unpaid_leave_days,
                 taxable_gross,
-                bank_name, bank_account_number, bank_account_type
+                bank_name, bank_account_number, bank_account_type,
+                lindung_24h_employee, ytd_lindung_24h_employee, cp38_amount, ytd_cp38
             )"#,
             payroll_run_id,
             &ids,
@@ -315,6 +327,10 @@ pub async fn insert_batch(
             &bank_names as &[Option<String>],
             &bank_account_numbers as &[Option<String>],
             &bank_account_types as &[Option<String>],
+            &lindung_24h_employees,
+            &ytd_lindung_24h_employee,
+            &cp38_amounts,
+            &ytd_cp38,
         )
         .execute(&mut *executor)
         .await?;

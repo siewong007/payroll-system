@@ -25,19 +25,20 @@ Built as a React single-page application / PWA backed by a Rust Axum API and Pos
 
 Each document type lives in a single canonical file:
 
-| Document                                     | Purpose                                                                                         |
-| -------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| [docs/architecture.md](docs/architecture.md) | System context, backend layering, 4 background loops, RBAC, PWA/Web Push, and invariants        |
-| [docs/database.md](docs/database.md)         | PostgreSQL 19 Beta 2 policy, baseline `1000`–`1001`, migrations `1002`–`1034`, SQLx & backups   |
-| [docs/features.md](docs/features.md)         | End-to-end vs conditional capability catalogue and known limitations                            |
-| [docs/payroll.md](docs/payroll.md)           | Calculation engine, run lifecycle, statutory gate, permissions, and payroll test suites         |
-| [docs/i18n.md](docs/i18n.md)                 | Four-locale architecture (`en`, `ms`, `zh-CN`, `zh-TW`), formatters, terminology, and gates     |
-| [docs/legal.md](docs/legal.md)               | Terms of Use, bilingual EN/BM PDPA Notice (Act 709 / A1727), and 2026 Malaysian Statutory Guide |
-| [AGENTS.md](AGENTS.md)                       | Unified developer & AI coding agent handbook and CodeGraph workflow                             |
-| [CONTRIBUTING.md](CONTRIBUTING.md)           | Setup, architecture rules, SQLx cache regeneration, and PR checks                               |
-| [SECURITY.md](SECURITY.md)                   | Vulnerability reporting, security controls, and prototype boundaries                            |
-| [CHANGELOG.md](CHANGELOG.md)                 | Release history and unreleased changes                                                          |
-| [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)     | Community standards                                                                             |
+| Document                                                             | Purpose                                                                                              |
+| -------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| [docs/architecture.md](docs/architecture.md)                         | System context, backend layering, background workers (`workers.rs`), RBAC, PWA/Web Push & invariants |
+| [docs/database.md](docs/database.md)                                 | PostgreSQL 19 Beta 2 policy, baseline `1000`–`1001`, migrations `1002`–`1042`, SQLx & backups        |
+| [docs/features.md](docs/features.md)                                 | End-to-end vs conditional capability catalogue and known limitations                                 |
+| [docs/payroll.md](docs/payroll.md)                                   | Calculation engine, run lifecycle, statutory gate, permissions, and payroll test suites              |
+| [docs/launch-readiness-dec2026.md](docs/launch-readiness-dec2026.md) | Dec 2026 launch & 2027 transition controls, opening balances, DR drill, and external blockers        |
+| [docs/i18n.md](docs/i18n.md)                                         | Four-locale architecture (`en`, `ms`, `zh-CN`, `zh-TW`), formatters, terminology, and gates          |
+| [docs/legal.md](docs/legal.md)                                       | Terms of Use, bilingual EN/BM PDPA Notice (Act 709 / A1727), and 2026 Malaysian Statutory Guide      |
+| [AGENTS.md](AGENTS.md)                                               | Unified developer & AI coding agent handbook and CodeGraph workflow                                  |
+| [CONTRIBUTING.md](CONTRIBUTING.md)                                   | Setup, architecture rules, SQLx cache regeneration, and PR checks                                    |
+| [SECURITY.md](SECURITY.md)                                           | Vulnerability reporting, security controls, and prototype boundaries                                 |
+| [CHANGELOG.md](CHANGELOG.md)                                         | Release history and unreleased changes                                                               |
+| [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)                             | Community standards                                                                                  |
 
 ## Key Features ✨
 
@@ -60,8 +61,8 @@ Each document type lives in a single canonical file:
 
 | Layer                 | Technology                                                                                                                                              |
 | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Frontend / PWA        | React 19, TypeScript 7, Vite 8, Tailwind CSS 4, React Router 8, TanStack Query 5, i18next 26, Axios, Service Worker + Web Manifest                      |
-| Backend               | Rust 2024, Axum 0.8, Tokio, SQLx 0.8, Tower HTTP, `tower_governor`                                                                                      |
+| Frontend / PWA        | React 19, TypeScript 7, Vite 8, Tailwind CSS 4, React Router 8, TanStack Query 5, i18next 27, Axios, Service Worker + Web Manifest                      |
+| Backend               | Rust 2024, Axum 0.8, Tokio, SQLx 0.9, Tower HTTP, `tower_governor`                                                                                      |
 | Database              | PostgreSQL 19 Beta 2 (native `uuidv7()`)                                                                                                                |
 | Auth, crypto & push   | JWT (HS256 via `aws_lc_rs`), bcrypt, AES-GCM TOTP 2FA, `httpOnly` cookies, WebAuthn (`webauthn-rs`), OAuth2, Turnstile, RFC 8291/8292 Web Push          |
 | Documents and exports | `printpdf`, `rust_xlsxwriter`, `calamine`, `zip`, `csv`, `lettre`                                                                                       |
@@ -79,7 +80,7 @@ flowchart LR
     Repositories --> Postgres[("PostgreSQL 19 Beta 2")]
     Services --> Exports["PDF, CSV, XLSX & local uploads"]
     Services --> Delivery["SMTP outbox & Web Push outbox"]
-    Background["4 background loops & background_jobs"] --> Repositories
+    Background["Scheduled workers (workers.rs) & background_jobs"] --> Repositories
 ```
 
 ```text
@@ -100,7 +101,7 @@ payroll-system/
 │   ├── migrations/
 │   │   ├── 1000_schema.sql      # canonical baseline schema + legacy reconciliation
 │   │   ├── 1001_data.sql        # baseline defaults + prototype fixtures; no credentials
-│   │   └── 1002..1034_*.sql     # immutable forward migrations (2FA, jobs, ops, statutory, security, manager, push)
+│   │   └── 1002..1041_*.sql     # immutable forward migrations (2FA, jobs, statutory, anti-buddy-punching, push, indexes)
 │   ├── src/
 │   │   ├── core/                # config, auth, permissions, Turnstile, SSRF & path guards, redaction
 │   │   ├── handlers/            # thin Axum HTTP handlers
@@ -108,7 +109,8 @@ payroll-system/
 │   │   ├── repositories/        # SQLx data access + reads/ projections
 │   │   ├── routes/              # all /api route definitions
 │   │   ├── services/            # business logic, statutory engine, email & push outbox
-│   │   └── tests/               # 28 backend unit, property, and integration test modules
+│   │   ├── workers.rs           # background retention, auto-absent, email/push outbox & upload sweep loops
+│   │   └── tests/               # 27 backend unit, property, and integration test modules
 │   ├── Cargo.toml
 │   └── .sqlx/                   # committed offline query metadata
 ├── frontend/
@@ -120,7 +122,7 @@ payroll-system/
 │       ├── i18n/                # en, ms, zh-CN, zh-TW locales & serverErrorMap
 │       ├── lib/                 # formatters, WebAuthn, PWA helpers, CSV & centralized ROUTES
 │       ├── pages/               # route-level feature, admin, portal & legal screens
-│       ├── tests/               # 40 Vitest component, parity & unit suites
+│       ├── tests/               # 46 Vitest component, parity & unit suites
 │       └── types/               # TypeScript domain types
 ├── infra/                       # backend Dockerfile
 ├── deploy/                      # production Compose, Caddy example, deploy, backup & watchdog scripts
@@ -196,6 +198,7 @@ See [.env.example](.env.example) for full descriptions.
 | ----------------------------------------------------------------------------------------------- | ------------------ | ---------------------------------------------------------------------------------------- |
 | `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PORT`, `POSTGRES_PASSWORD`                            | Local compose      | Local PostgreSQL 19 Beta 2 settings (default port `5434`)                                |
 | `DATABASE_URL`                                                                                  | Backend            | PostgreSQL connection string                                                             |
+| `DB_MAX_CONNECTIONS`                                                                            | Optional           | PostgreSQL pool max connections (defaults to `10`, clamped to `2..=50`)                  |
 | `JWT_SECRET`                                                                                    | Backend            | Secret used to sign HS256 JWTs                                                           |
 | `TOTP_ENCRYPTION_KEY`                                                                           | Backend            | Dedicated AES key for stored TOTP 2FA secrets (must differ from `JWT_SECRET`)            |
 | `JWT_EXPIRY_HOURS`                                                                              | Backend            | Access token lifetime in hours (defaults to `1`)                                         |

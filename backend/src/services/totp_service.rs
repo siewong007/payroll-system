@@ -266,77 +266,160 @@ pub async fn is_enabled<'e>(
 
 const MAX_2FA_ATTEMPTS: i32 = 5;
 const LOCK_2FA_MINUTES: i64 = 15;
+static DUMMY_BACKUP_BCRYPT_HASH: std::sync::OnceLock<String> = std::sync::OnceLock::new();
 
-/// Verifies a login-time code against a server-tracked single-use MFA challenge
-/// (`jti`), locking both `mfa_challenges` and `user_totp` rows so concurrent
-/// brute-force attempts or token replays serialize cleanly.
-pub async fn verify_login_code_for_challenge(
+pub(crate) fn is_six_ascii_digits(code: &str) -> bool {
+    let trimmed = code.trim();
+    trimmed.len() == 6 && trimmed.bytes().all(|b| b.is_ascii_digit())
+}
+
+pub(crate) async fn equalize_backup_code_timing(code: &str) {
+    let candidate = code.trim().to_ascii_uppercase();
+    let _ = tokio::task::spawn_blocking(move || {
+        let dummy = DUMMY_BACKUP_BCRYPT_HASH.get_or_init(|| {
+            bcrypt::hash("0000-0000-0000-0000", BACKUP_CODE_BCRYPT_COST).unwrap_or_default()
+        });
+        if !dummy.is_empty() {
+            let _ = bcrypt::verify(&candidate, dummy);
+        }
+    })
+    .await;
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum TotpVerificationMode {
+    Challenge(Uuid),
+    CodeLogin,
+    Standard,
+}
+
+async fn record_failure_for_mode(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    user_id: Uuid,
+    mode: TotpVerificationMode,
+) -> AppResult<()> {
+    match mode {
+        TotpVerificationMode::Challenge(jti) => {
+            mfa_challenges::record_failed_attempt(&mut **tx, jti, user_id).await?;
+            user_totp::record_failure(&mut **tx, user_id, MAX_2FA_ATTEMPTS, LOCK_2FA_MINUTES)
+                .await?;
+        }
+        TotpVerificationMode::CodeLogin => {
+            user_totp::record_code_login_failure(
+                &mut **tx,
+                user_id,
+                MAX_2FA_ATTEMPTS,
+                LOCK_2FA_MINUTES,
+            )
+            .await?;
+        }
+        TotpVerificationMode::Standard => {
+            user_totp::record_failure(&mut **tx, user_id, MAX_2FA_ATTEMPTS, LOCK_2FA_MINUTES)
+                .await?;
+        }
+    }
+    Ok(())
+}
+
+async fn verify_code_mode(
     pool: &PgPool,
     user_id: Uuid,
-    jti: Uuid,
     code: &str,
     encryption_key: &str,
+    mode: TotpVerificationMode,
 ) -> AppResult<()> {
-    let mut tx = pool.begin().await?;
+    let trimmed = code.trim();
+    let six_digits = is_six_ascii_digits(trimmed);
 
-    let Some(challenge) = mfa_challenges::find_for_update(&mut *tx, jti, user_id).await? else {
-        return Err(AppError::Unauthorized(
-            "Invalid or expired MFA session".into(),
-        ));
-    };
-    if challenge.consumed_at.is_some()
-        || challenge.expires_at <= chrono::Utc::now()
-        || challenge.attempts >= MAX_2FA_ATTEMPTS
-    {
-        return Err(AppError::Unauthorized(
-            "Invalid or expired MFA session".into(),
-        ));
+    let mut tx = pool.begin().await?;
+    if let TotpVerificationMode::Challenge(jti) = mode {
+        let Some(challenge) = mfa_challenges::find_for_update(&mut *tx, jti, user_id).await? else {
+            return Err(AppError::Unauthorized(
+                "Invalid or expired MFA session".into(),
+            ));
+        };
+        if challenge.consumed_at.is_some()
+            || challenge.expires_at <= chrono::Utc::now()
+            || challenge.attempts >= MAX_2FA_ATTEMPTS
+        {
+            return Err(AppError::Unauthorized(
+                "Invalid or expired MFA session".into(),
+            ));
+        }
     }
 
-    let row = user_totp::find_by_user_for_update(&mut *tx, user_id)
+    let Some(row) = user_totp::find_by_user_for_update(&mut *tx, user_id)
         .await?
         .filter(|r| r.enabled)
-        .ok_or_else(|| AppError::Unauthorized("2FA is not enabled".into()))?;
+    else {
+        drop(tx);
+        if mode == TotpVerificationMode::CodeLogin && !six_digits {
+            equalize_backup_code_timing(trimmed).await;
+        }
+        return Err(AppError::Unauthorized("2FA is not enabled".into()));
+    };
 
-    if row
-        .locked_until
-        .is_some_and(|until| until > chrono::Utc::now())
-    {
+    let locked_until = if mode == TotpVerificationMode::CodeLogin {
+        row.code_login_locked_until
+    } else {
+        row.locked_until
+    };
+    if locked_until.is_some_and(|until| until > chrono::Utc::now()) {
         return Err(AppError::TooManyRequests(
             "Too many failed 2FA attempts. Please try again later.".into(),
         ));
     }
 
-    let trimmed = code.trim();
-
-    if let Ok(totp) =
-        crypto::decrypt_secret_for_user(&row.secret_encrypted, encryption_key, user_id)
+    if six_digits {
+        match crypto::decrypt_secret_for_user(&row.secret_encrypted, encryption_key, user_id)
             .and_then(|secret_b32| build_totp(parse_secret(&secret_b32)?, ""))
-    {
-        let now_step = chrono::Utc::now().timestamp() / 30;
-        let mut matched_step: Option<i64> = None;
-        for offset in [-1i64, 0, 1] {
-            let step = now_step + offset;
-            if step >= 0 {
-                let expected = totp.generate((step as u64) * 30).to_string();
-                if constant_time_eq(trimmed.as_bytes(), expected.as_bytes()) {
-                    matched_step = Some(step);
+        {
+            Ok(totp) => {
+                let now_step = chrono::Utc::now().timestamp() / 30;
+                let mut matched_step: Option<i64> = None;
+                for offset in [-1i64, 0, 1] {
+                    let step = now_step + offset;
+                    if step >= 0 {
+                        let expected = totp.generate((step as u64) * 30).to_string();
+                        if constant_time_eq(trimmed.as_bytes(), expected.as_bytes()) {
+                            matched_step = Some(step);
+                        }
+                    }
+                }
+                if let Some(step) = matched_step {
+                    let step_claimed = if mode == TotpVerificationMode::CodeLogin {
+                        user_totp::claim_code_login_step(&mut *tx, user_id, step).await?
+                    } else {
+                        user_totp::claim_totp_step(&mut *tx, user_id, step).await?
+                    };
+                    let challenge_ok = match mode {
+                        TotpVerificationMode::Challenge(jti) => {
+                            step_claimed
+                                && mfa_challenges::consume(&mut *tx, jti, user_id, MAX_2FA_ATTEMPTS)
+                                    .await?
+                        }
+                        _ => step_claimed,
+                    };
+                    if challenge_ok {
+                        tx.commit().await?;
+                        return Ok(());
+                    }
                 }
             }
-        }
-        if let Some(step) = matched_step {
-            if user_totp::claim_totp_step(&mut *tx, user_id, step).await?
-                && mfa_challenges::consume(&mut *tx, jti, user_id, MAX_2FA_ATTEMPTS).await?
-            {
-                tx.commit().await?;
-                return Ok(());
+            Err(error) => {
+                tracing::warn!(
+                    error = %error,
+                    user_id = %user_id,
+                    "TOTP verification errored"
+                );
             }
-            mfa_challenges::record_failed_attempt(&mut *tx, jti, user_id).await?;
-            user_totp::record_failure(&mut *tx, user_id, MAX_2FA_ATTEMPTS, LOCK_2FA_MINUTES)
-                .await?;
-            tx.commit().await?;
-            return Err(AppError::Unauthorized("Invalid authentication code".into()));
         }
+
+        // Six-digit codes never fall through to bcrypt backup-code scanning:
+        // prevents 10x blocking-pool CPU amplification and timing side-channels.
+        record_failure_for_mode(&mut tx, user_id, mode).await?;
+        tx.commit().await?;
+        return Err(AppError::Unauthorized("Invalid authentication code".into()));
     }
 
     let normalized = trimmed.to_ascii_uppercase();
@@ -346,24 +429,29 @@ pub async fn verify_login_code_for_challenge(
         user_totp_backup_codes::find_unused_by_lookup(&mut *tx, user_id, &lookup_hash).await?;
     let candidates: Vec<(Uuid, String)> = if let Some(candidate) = lookup_candidate {
         vec![(candidate.id, candidate.code_hash)]
-    } else {
+    } else if trimmed.len() >= 8 {
+        // Fallback scans unused codes (<= 10 rows) so pre-lookup legacy rows and
+        // rows indexed under an older rotated TOTP_ENCRYPTION_KEY remain usable.
         user_totp_backup_codes::find_all_unused_for_user(&mut *tx, user_id)
             .await?
             .into_iter()
             .map(|c| (c.id, c.code_hash))
             .collect()
+    } else {
+        Vec::new()
     };
 
+    // Reserve/record the attempt BEFORE releasing the FOR UPDATE lock so
+    // concurrent bcrypt requests cannot race past MAX_2FA_ATTEMPTS.
+    record_failure_for_mode(&mut tx, user_id, mode).await?;
+    tx.commit().await?;
+
     if candidates.is_empty() {
-        mfa_challenges::record_failed_attempt(&mut *tx, jti, user_id).await?;
-        user_totp::record_failure(&mut *tx, user_id, MAX_2FA_ATTEMPTS, LOCK_2FA_MINUTES).await?;
-        tx.commit().await?;
+        if mode == TotpVerificationMode::CodeLogin {
+            equalize_backup_code_timing(trimmed).await;
+        }
         return Err(AppError::Unauthorized("Invalid authentication code".into()));
     }
-
-    // Release row locks and the DB connection before CPU-intensive bcrypt verification
-    // so concurrent login/2FA traffic does not hold DB connections across bcrypt waits.
-    tx.rollback().await?;
 
     let matched_id = tokio::task::spawn_blocking(move || {
         candidates.into_iter().find_map(|(id, hash)| {
@@ -377,46 +465,72 @@ pub async fn verify_login_code_for_challenge(
     .await
     .map_err(|e| AppError::Internal(format!("Backup code verification task failed: {e}")))?;
 
-    let mut tx = pool.begin().await?;
-    let Some(challenge) = mfa_challenges::find_for_update(&mut *tx, jti, user_id).await? else {
-        return Err(AppError::Unauthorized(
-            "Invalid or expired MFA session".into(),
-        ));
+    let Some(id) = matched_id else {
+        return Err(AppError::Unauthorized("Invalid authentication code".into()));
     };
-    if challenge.consumed_at.is_some()
-        || challenge.expires_at <= chrono::Utc::now()
-        || challenge.attempts >= MAX_2FA_ATTEMPTS
-    {
-        return Err(AppError::Unauthorized(
-            "Invalid or expired MFA session".into(),
-        ));
+
+    let mut tx = pool.begin().await?;
+    if let TotpVerificationMode::Challenge(jti) = mode {
+        let Some(challenge) = mfa_challenges::find_for_update(&mut *tx, jti, user_id).await? else {
+            return Err(AppError::Unauthorized(
+                "Invalid or expired MFA session".into(),
+            ));
+        };
+        if challenge.consumed_at.is_some()
+            || challenge.expires_at <= chrono::Utc::now()
+            || challenge.attempts > MAX_2FA_ATTEMPTS
+        {
+            return Err(AppError::Unauthorized(
+                "Invalid or expired MFA session".into(),
+            ));
+        }
     }
-    let row = user_totp::find_by_user_for_update(&mut *tx, user_id)
+
+    let _row = user_totp::find_by_user_for_update(&mut *tx, user_id)
         .await?
         .filter(|r| r.enabled)
         .ok_or_else(|| AppError::Unauthorized("2FA is not enabled".into()))?;
-    if row
-        .locked_until
-        .is_some_and(|until| until > chrono::Utc::now())
-    {
-        return Err(AppError::TooManyRequests(
-            "Too many failed 2FA attempts. Please try again later.".into(),
-        ));
-    }
 
-    if let Some(id) = matched_id
-        && user_totp_backup_codes::mark_used(&mut *tx, id).await?
-        && mfa_challenges::consume(&mut *tx, jti, user_id, MAX_2FA_ATTEMPTS).await?
-    {
-        user_totp::reset_failures(&mut *tx, user_id).await?;
+    let code_marked = user_totp_backup_codes::mark_used(&mut *tx, id).await?;
+    let challenge_ok = match mode {
+        TotpVerificationMode::Challenge(jti) => {
+            code_marked
+                && mfa_challenges::consume(&mut *tx, jti, user_id, MAX_2FA_ATTEMPTS + 1).await?
+        }
+        _ => code_marked,
+    };
+
+    if challenge_ok {
+        if mode == TotpVerificationMode::CodeLogin {
+            user_totp::reset_code_login_failures(&mut *tx, user_id).await?;
+        } else {
+            user_totp::reset_failures(&mut *tx, user_id).await?;
+        }
         tx.commit().await?;
         return Ok(());
     }
 
-    mfa_challenges::record_failed_attempt(&mut *tx, jti, user_id).await?;
-    user_totp::record_failure(&mut *tx, user_id, MAX_2FA_ATTEMPTS, LOCK_2FA_MINUTES).await?;
-    tx.commit().await?;
     Err(AppError::Unauthorized("Invalid authentication code".into()))
+}
+
+/// Verifies a login-time code against a server-tracked single-use MFA challenge
+/// (`jti`), locking both `mfa_challenges` and `user_totp` rows so concurrent
+/// brute-force attempts or token replays serialize cleanly.
+pub async fn verify_login_code_for_challenge(
+    pool: &PgPool,
+    user_id: Uuid,
+    jti: Uuid,
+    code: &str,
+    encryption_key: &str,
+) -> AppResult<()> {
+    verify_code_mode(
+        pool,
+        user_id,
+        code,
+        encryption_key,
+        TotpVerificationMode::Challenge(jti),
+    )
+    .await
 }
 
 /// Verifies a login-time code: a current TOTP code, or (as a fallback) an
@@ -428,7 +542,14 @@ pub async fn verify_login_code(
     code: &str,
     encryption_key: &str,
 ) -> AppResult<()> {
-    verify_code_inner(pool, user_id, code, encryption_key).await
+    verify_code_mode(
+        pool,
+        user_id,
+        code,
+        encryption_key,
+        TotpVerificationMode::Standard,
+    )
+    .await
 }
 
 /// Passwordless `/auth/login/code` variant: verifies the code against its own
@@ -441,241 +562,14 @@ pub async fn verify_code_login(
     code: &str,
     encryption_key: &str,
 ) -> AppResult<()> {
-    let mut tx = pool.begin().await?;
-    let row = user_totp::find_by_user_for_update(&mut *tx, user_id)
-        .await?
-        .filter(|r| r.enabled)
-        .ok_or_else(|| AppError::Unauthorized("2FA is not enabled".into()))?;
-
-    if row
-        .code_login_locked_until
-        .is_some_and(|until| until > chrono::Utc::now())
-    {
-        return Err(AppError::TooManyRequests(
-            "Too many failed 2FA attempts. Please try again later.".into(),
-        ));
-    }
-
-    let trimmed = code.trim();
-
-    if let Ok(totp) =
-        crypto::decrypt_secret_for_user(&row.secret_encrypted, encryption_key, user_id)
-            .and_then(|secret_b32| build_totp(parse_secret(&secret_b32)?, ""))
-    {
-        let now_step = chrono::Utc::now().timestamp() / 30;
-        let mut matched_step: Option<i64> = None;
-        for offset in [-1i64, 0, 1] {
-            let step = now_step + offset;
-            if step >= 0 {
-                let expected = totp.generate((step as u64) * 30).to_string();
-                if constant_time_eq(trimmed.as_bytes(), expected.as_bytes()) {
-                    matched_step = Some(step);
-                }
-            }
-        }
-        if let Some(step) = matched_step {
-            if user_totp::claim_code_login_step(&mut *tx, user_id, step).await? {
-                tx.commit().await?;
-                return Ok(());
-            }
-            user_totp::record_code_login_failure(
-                &mut *tx,
-                user_id,
-                MAX_2FA_ATTEMPTS,
-                LOCK_2FA_MINUTES,
-            )
-            .await?;
-            tx.commit().await?;
-            return Err(AppError::Unauthorized("Invalid authentication code".into()));
-        }
-    }
-
-    let normalized = trimmed.to_ascii_uppercase();
-    let lookup_hash = backup_code_lookup_hash(encryption_key, user_id, &normalized);
-
-    let lookup_candidate =
-        user_totp_backup_codes::find_unused_by_lookup(&mut *tx, user_id, &lookup_hash).await?;
-    let candidates: Vec<(Uuid, String)> = if let Some(candidate) = lookup_candidate {
-        vec![(candidate.id, candidate.code_hash)]
-    } else {
-        user_totp_backup_codes::find_all_unused_for_user(&mut *tx, user_id)
-            .await?
-            .into_iter()
-            .map(|c| (c.id, c.code_hash))
-            .collect()
-    };
-
-    if candidates.is_empty() {
-        user_totp::record_code_login_failure(&mut *tx, user_id, MAX_2FA_ATTEMPTS, LOCK_2FA_MINUTES)
-            .await?;
-        tx.commit().await?;
-        return Err(AppError::Unauthorized("Invalid authentication code".into()));
-    }
-
-    // Release row lock and DB connection before bcrypt verification.
-    tx.rollback().await?;
-
-    let matched_id = tokio::task::spawn_blocking(move || {
-        candidates.into_iter().find_map(|(id, hash)| {
-            if bcrypt::verify(&normalized, &hash).unwrap_or(false) {
-                Some(id)
-            } else {
-                None
-            }
-        })
-    })
+    verify_code_mode(
+        pool,
+        user_id,
+        code,
+        encryption_key,
+        TotpVerificationMode::CodeLogin,
+    )
     .await
-    .map_err(|e| AppError::Internal(format!("Backup code verification task failed: {e}")))?;
-
-    let mut tx = pool.begin().await?;
-    let row = user_totp::find_by_user_for_update(&mut *tx, user_id)
-        .await?
-        .filter(|r| r.enabled)
-        .ok_or_else(|| AppError::Unauthorized("2FA is not enabled".into()))?;
-    if row
-        .code_login_locked_until
-        .is_some_and(|until| until > chrono::Utc::now())
-    {
-        return Err(AppError::TooManyRequests(
-            "Too many failed 2FA attempts. Please try again later.".into(),
-        ));
-    }
-
-    if let Some(id) = matched_id
-        && user_totp_backup_codes::mark_used(&mut *tx, id).await?
-    {
-        user_totp::reset_code_login_failures(&mut *tx, user_id).await?;
-        tx.commit().await?;
-        return Ok(());
-    }
-
-    user_totp::record_code_login_failure(&mut *tx, user_id, MAX_2FA_ATTEMPTS, LOCK_2FA_MINUTES)
-        .await?;
-    tx.commit().await?;
-    Err(AppError::Unauthorized("Invalid authentication code".into()))
-}
-
-async fn verify_code_inner(
-    pool: &PgPool,
-    user_id: Uuid,
-    code: &str,
-    encryption_key: &str,
-) -> AppResult<()> {
-    let mut tx = pool.begin().await?;
-    let row = user_totp::find_by_user_for_update(&mut *tx, user_id)
-        .await?
-        .filter(|r| r.enabled)
-        .ok_or_else(|| AppError::Unauthorized("2FA is not enabled".into()))?;
-
-    if row
-        .locked_until
-        .is_some_and(|until| until > chrono::Utc::now())
-    {
-        return Err(AppError::TooManyRequests(
-            "Too many failed 2FA attempts. Please try again later.".into(),
-        ));
-    }
-
-    let trimmed = code.trim();
-
-    match crypto::decrypt_secret_for_user(&row.secret_encrypted, encryption_key, user_id)
-        .and_then(|secret_b32| build_totp(parse_secret(&secret_b32)?, ""))
-    {
-        Ok(totp) => {
-            let now_step = chrono::Utc::now().timestamp() / 30;
-            let mut matched_step: Option<i64> = None;
-            for offset in [-1i64, 0, 1] {
-                let step = now_step + offset;
-                if step >= 0 {
-                    let expected = totp.generate((step as u64) * 30).to_string();
-                    if constant_time_eq(trimmed.as_bytes(), expected.as_bytes()) {
-                        matched_step = Some(step);
-                    }
-                }
-            }
-            if let Some(step) = matched_step {
-                if user_totp::claim_totp_step(&mut *tx, user_id, step).await? {
-                    tx.commit().await?;
-                    return Ok(());
-                }
-                user_totp::record_failure(&mut *tx, user_id, MAX_2FA_ATTEMPTS, LOCK_2FA_MINUTES)
-                    .await?;
-                tx.commit().await?;
-                return Err(AppError::Unauthorized("Invalid authentication code".into()));
-            }
-        }
-        Err(error) => {
-            tracing::warn!(
-                error = %error,
-                user_id = %user_id,
-                "TOTP verification errored; falling back to backup codes"
-            );
-        }
-    }
-
-    let normalized = trimmed.to_ascii_uppercase();
-    let lookup_hash = backup_code_lookup_hash(encryption_key, user_id, &normalized);
-
-    let lookup_candidate =
-        user_totp_backup_codes::find_unused_by_lookup(&mut *tx, user_id, &lookup_hash).await?;
-    let candidates: Vec<(Uuid, String)> = if let Some(candidate) = lookup_candidate {
-        vec![(candidate.id, candidate.code_hash)]
-    } else {
-        // Fallback scans all unused codes for the user (<= 10 rows) so both
-        // pre-lookup legacy rows AND rows indexed under an older rotated key remain usable.
-        user_totp_backup_codes::find_all_unused_for_user(&mut *tx, user_id)
-            .await?
-            .into_iter()
-            .map(|c| (c.id, c.code_hash))
-            .collect()
-    };
-
-    if candidates.is_empty() {
-        user_totp::record_failure(&mut *tx, user_id, MAX_2FA_ATTEMPTS, LOCK_2FA_MINUTES).await?;
-        tx.commit().await?;
-        return Err(AppError::Unauthorized("Invalid authentication code".into()));
-    }
-
-    // Release row locks before bcrypt verification so pool connections aren't held idle.
-    tx.rollback().await?;
-
-    let matched_id = tokio::task::spawn_blocking(move || {
-        candidates.into_iter().find_map(|(id, hash)| {
-            if bcrypt::verify(&normalized, &hash).unwrap_or(false) {
-                Some(id)
-            } else {
-                None
-            }
-        })
-    })
-    .await
-    .map_err(|e| AppError::Internal(format!("Backup code verification task failed: {e}")))?;
-
-    let mut tx = pool.begin().await?;
-    let row = user_totp::find_by_user_for_update(&mut *tx, user_id)
-        .await?
-        .filter(|r| r.enabled)
-        .ok_or_else(|| AppError::Unauthorized("2FA is not enabled".into()))?;
-    if row
-        .locked_until
-        .is_some_and(|until| until > chrono::Utc::now())
-    {
-        return Err(AppError::TooManyRequests(
-            "Too many failed 2FA attempts. Please try again later.".into(),
-        ));
-    }
-
-    if let Some(id) = matched_id
-        && user_totp_backup_codes::mark_used(&mut *tx, id).await?
-    {
-        user_totp::reset_failures(&mut *tx, user_id).await?;
-        tx.commit().await?;
-        return Ok(());
-    }
-
-    user_totp::record_failure(&mut *tx, user_id, MAX_2FA_ATTEMPTS, LOCK_2FA_MINUTES).await?;
-    tx.commit().await?;
-    Err(AppError::Unauthorized("Invalid authentication code".into()))
 }
 
 /// Step-up verification for authenticated sensitive mutations: when 2FA is enabled
@@ -698,7 +592,15 @@ pub async fn verify_step_up_if_enabled(
         .filter(|c| !c.is_empty())
         .ok_or_else(|| AppError::BadRequest("Two-factor authentication code is required".into()))?;
 
-    match verify_code_inner(pool, user_id, trimmed, encryption_key).await {
+    match verify_code_mode(
+        pool,
+        user_id,
+        trimmed,
+        encryption_key,
+        TotpVerificationMode::Standard,
+    )
+    .await
+    {
         Ok(()) => Ok(()),
         Err(AppError::TooManyRequests(msg)) => Err(AppError::TooManyRequests(msg)),
         Err(AppError::Unauthorized(_)) => {

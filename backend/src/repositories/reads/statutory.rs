@@ -5,7 +5,7 @@ use sqlx::{Executor, Postgres};
 use uuid::Uuid;
 
 use crate::core::error::AppResult;
-use crate::models::statutory::{CompanyStatutoryInfo, StatutoryRow};
+use crate::models::statutory::{CompanyStatutoryInfo, FormERow, StatutoryRow};
 
 pub async fn company_statutory_info(
     executor: impl Executor<'_, Database = Postgres>,
@@ -21,12 +21,13 @@ pub async fn company_statutory_info(
     Ok(company)
 }
 
-/// Per-employee statutory contribution rows for an approved/paid period.
+/// Per-employee statutory contribution rows for an approved/paid statutory
+/// contribution month (`contribution_year`, `contribution_month`).
 pub async fn statutory_rows(
     executor: impl Executor<'_, Database = Postgres>,
     company_id: Uuid,
-    year: i32,
-    month: i32,
+    contribution_year: i32,
+    contribution_month: i32,
 ) -> AppResult<Vec<StatutoryRow>> {
     let rows = sqlx::query_as!(
         StatutoryRow,
@@ -37,16 +38,95 @@ pub async fn statutory_rows(
             pi.epf_employee, pi.epf_employer,
             pi.socso_employee, pi.socso_employer,
             pi.eis_employee, pi.eis_employer,
-            pi.pcb_amount
+            pi.lindung_24h_employee,
+            pi.pcb_amount, pi.cp38_amount
         FROM payroll_items pi
         JOIN payroll_runs pr ON pi.payroll_run_id = pr.id
         JOIN employees e ON pi.employee_id = e.id
-        WHERE pr.company_id = $1 AND pr.period_year = $2 AND pr.period_month = $3
-        AND pr.status IN ('approved', 'paid')
+        WHERE pr.company_id = $1
+          AND pr.contribution_year = $2
+          AND pr.contribution_month = $3
+          AND pr.status IN ('approved', 'paid')
         ORDER BY e.employee_number"#,
         company_id,
-        year,
-        month,
+        contribution_year,
+        contribution_month,
+    )
+    .fetch_all(executor)
+    .await?;
+    Ok(rows)
+}
+
+/// Combined Form E / CP8D annual remuneration rows for `tax_year` merging
+/// reconciled opening balances with committed (`approved`/`paid`) runs.
+pub async fn form_e_rows(
+    executor: impl Executor<'_, Database = Postgres>,
+    company_id: Uuid,
+    tax_year: i32,
+) -> AppResult<Vec<FormERow>> {
+    let rows = sqlx::query_as!(
+        FormERow,
+        r#"WITH active_opening AS (
+               SELECT id, as_of_month
+               FROM payroll_opening_balance_batches
+               WHERE company_id = $1 AND tax_year = $2 AND status = 'reconciled'
+           ),
+           payroll_agg AS (
+               SELECT
+                   pi.employee_id,
+                   SUM(COALESCE(pi.taxable_gross, GREATEST(pi.gross_salary - pi.unpaid_leave_deduction, 0)))::bigint AS gross_remuneration,
+                   SUM(pi.epf_employee)::bigint AS epf_employee,
+                   SUM(pi.pcb_amount)::bigint AS pcb_amount,
+                   SUM(pi.cp38_amount)::bigint AS cp38_amount,
+                   SUM(pi.zakat_amount)::bigint AS zakat_amount,
+                   COUNT(DISTINCT (pr.period_year, pr.period_month))::int AS months_worked
+               FROM payroll_items pi
+               JOIN payroll_runs pr ON pi.payroll_run_id = pr.id
+               LEFT JOIN active_opening ao ON TRUE
+               WHERE pr.company_id = $1
+                 AND pr.tax_year = $2
+                 AND pr.status IN ('approved', 'paid')
+                 AND (ao.as_of_month IS NULL OR pr.period_year > $2 OR pr.period_month > ao.as_of_month)
+               GROUP BY pi.employee_id
+           ),
+           opening_agg AS (
+               SELECT
+                   eob.employee_id,
+                   eob.taxable_gross_ytd::bigint AS gross_remuneration,
+                   eob.epf_employee_ytd::bigint AS epf_employee,
+                   eob.pcb_ytd::bigint AS pcb_amount,
+                   eob.cp38_ytd::bigint AS cp38_amount,
+                   eob.zakat_ytd::bigint AS zakat_amount,
+                   eob.months_worked::int AS months_worked
+               FROM employee_opening_balances eob
+               JOIN active_opening ao ON ao.id = eob.batch_id
+               WHERE eob.company_id = $1 AND eob.tax_year = $2
+           ),
+           combined AS (
+               SELECT * FROM payroll_agg
+               UNION ALL
+               SELECT * FROM opening_agg
+           )
+           SELECT
+               c.employee_id AS "employee_id!",
+               e.employee_number AS "employee_number!",
+               e.full_name AS "employee_name!",
+               e.ic_number,
+               e.passport_number,
+               e.tax_identification_number,
+               COALESCE(SUM(c.gross_remuneration), 0)::bigint AS "gross_remuneration!",
+               COALESCE(SUM(c.epf_employee), 0)::bigint AS "epf_employee!",
+               COALESCE(SUM(c.pcb_amount), 0)::bigint AS "pcb_amount!",
+               COALESCE(SUM(c.cp38_amount), 0)::bigint AS "cp38_amount!",
+               COALESCE(SUM(c.zakat_amount), 0)::bigint AS "zakat_amount!",
+               LEAST(12, COALESCE(SUM(c.months_worked), 0))::int AS "months_worked!"
+           FROM combined c
+           JOIN employees e ON e.id = c.employee_id
+           WHERE e.company_id = $1
+           GROUP BY c.employee_id, e.employee_number, e.full_name, e.ic_number, e.passport_number, e.tax_identification_number
+           ORDER BY e.employee_number"#,
+        company_id,
+        tax_year,
     )
     .fetch_all(executor)
     .await?;

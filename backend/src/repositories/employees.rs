@@ -57,7 +57,7 @@ pub async fn list(
             date_resigned, resignation_reason, basic_salary, hourly_rate, daily_rate,
             bank_name, bank_account_number, bank_account_type,
             tax_identification_number, epf_number, socso_number, eis_number,
-            working_spouse, num_children, epf_category, is_muslim, zakat_eligible,
+            working_spouse, num_children, epf_category, lindung_24h_opted_out, is_muslim, zakat_eligible,
             zakat_monthly_amount, ptptn_monthly_amount, tabung_haji_amount,
             hrdf_contribution, payroll_group_id, salary_group, is_active,
             deleted_at, created_at, updated_at, created_by, updated_by
@@ -95,7 +95,7 @@ pub async fn get_locked(
             date_resigned, resignation_reason, basic_salary, hourly_rate, daily_rate,
             bank_name, bank_account_number, bank_account_type,
             tax_identification_number, epf_number, socso_number, eis_number,
-            working_spouse, num_children, epf_category, is_muslim, zakat_eligible,
+            working_spouse, num_children, epf_category, lindung_24h_opted_out, is_muslim, zakat_eligible,
             zakat_monthly_amount, ptptn_monthly_amount, tabung_haji_amount,
             hrdf_contribution, payroll_group_id, salary_group, is_active,
             deleted_at, created_at, updated_at, created_by, updated_by
@@ -124,7 +124,7 @@ pub async fn get(
             date_resigned, resignation_reason, basic_salary, hourly_rate, daily_rate,
             bank_name, bank_account_number, bank_account_type,
             tax_identification_number, epf_number, socso_number, eis_number,
-            working_spouse, num_children, epf_category, is_muslim, zakat_eligible,
+            working_spouse, num_children, epf_category, lindung_24h_opted_out, is_muslim, zakat_eligible,
             zakat_monthly_amount, ptptn_monthly_amount, tabung_haji_amount,
             hrdf_contribution, payroll_group_id, salary_group, is_active,
             deleted_at, created_at, updated_at, created_by, updated_by
@@ -151,7 +151,7 @@ pub async fn get_profile(
             date_joined, probation_start, probation_end, confirmation_date, date_resigned,
             resignation_reason, basic_salary, hourly_rate, daily_rate, bank_name,
             bank_account_number, bank_account_type, tax_identification_number, epf_number,
-            socso_number, eis_number, working_spouse, num_children, epf_category, is_muslim,
+            socso_number, eis_number, working_spouse, num_children, epf_category, lindung_24h_opted_out, is_muslim,
             zakat_eligible, zakat_monthly_amount, ptptn_monthly_amount, tabung_haji_amount,
             hrdf_contribution, payroll_group_id, salary_group, is_active, deleted_at,
             created_at, updated_at, created_by, updated_by
@@ -318,7 +318,7 @@ pub async fn list_for_payroll_run(
             date_resigned, resignation_reason, basic_salary, hourly_rate, daily_rate,
             bank_name, bank_account_number, bank_account_type,
             tax_identification_number, epf_number, socso_number, eis_number,
-            working_spouse, num_children, epf_category, is_muslim, zakat_eligible,
+            working_spouse, num_children, epf_category, lindung_24h_opted_out, is_muslim, zakat_eligible,
             zakat_monthly_amount, ptptn_monthly_amount, tabung_haji_amount,
             hrdf_contribution, payroll_group_id, salary_group, is_active,
             deleted_at, created_at, updated_at, created_by, updated_by
@@ -528,7 +528,7 @@ pub async fn insert_bulk_import(
                 basic_salary, hourly_rate, daily_rate,
                 bank_name, bank_account_number, bank_account_type,
                 tax_identification_number, epf_number, socso_number, eis_number,
-                working_spouse, num_children, epf_category,
+                working_spouse, num_children, epf_category, lindung_24h_opted_out,
                 is_muslim, zakat_eligible, zakat_monthly_amount,
                 ptptn_monthly_amount, tabung_haji_amount,
                 payroll_group_id, salary_group,
@@ -539,7 +539,7 @@ pub async fn insert_bulk_import(
                 $13, $14, $15, $16, $17, $18, $19,
                 $20, $21, $22, $23, $24::text::employment_type, $25, $26, $27,
                 $28, $29, $30, $31, $32, $33, $34, $35, $36, $37,
-                $38, $39, $40, $41, $42, $43, $44, $45, $46, $47, $48
+                $38, $39, $40, COALESCE($49, FALSE), $41, $42, $43, $44, $45, $46, $47, $48
             )"#,
         id,
         company_id,
@@ -589,6 +589,7 @@ pub async fn insert_bulk_import(
         req.payroll_group_id,
         req.salary_group,
         created_by,
+        req.lindung_24h_opted_out,
     )
     .execute(executor)
     .await?;
@@ -613,7 +614,7 @@ pub async fn insert(
             basic_salary, hourly_rate, daily_rate,
             bank_name, bank_account_number, bank_account_type,
             tax_identification_number, epf_number, socso_number, eis_number,
-            working_spouse, num_children, epf_category,
+            working_spouse, num_children, epf_category, lindung_24h_opted_out,
             is_muslim, zakat_eligible, zakat_monthly_amount,
             ptptn_monthly_amount, tabung_haji_amount,
             payroll_group_id, salary_group,
@@ -623,7 +624,7 @@ pub async fn insert(
             $13, $14, $15, $16, $17, $18, $19,
             $20, $21, $22, $23, $24::text::employment_type, $25, $26, $27,
             $28, $29, $30, $31, $32, $33, $34, $35, $36, $37,
-            $38, $39, $40, $41, $42, $43, $44, $45, $46, $47, $48
+            $38, $39, $40, COALESCE($49, FALSE), $41, $42, $43, $44, $45, $46, $47, $48
         ) RETURNING id, company_id, employee_number, full_name, ic_number, passport_number,
             date_of_birth, gender::text AS "gender?", nationality, race::text AS "race?", residency_status::text AS "residency_status!",
             marital_status::text AS "marital_status?", email, phone, address_line1, address_line2, city, state, postcode,
@@ -632,7 +633,7 @@ pub async fn insert(
             date_resigned, resignation_reason, basic_salary, hourly_rate, daily_rate,
             bank_name, bank_account_number, bank_account_type,
             tax_identification_number, epf_number, socso_number, eis_number,
-            working_spouse, num_children, epf_category, is_muslim, zakat_eligible,
+            working_spouse, num_children, epf_category, lindung_24h_opted_out, is_muslim, zakat_eligible,
             zakat_monthly_amount, ptptn_monthly_amount, tabung_haji_amount,
             hrdf_contribution, payroll_group_id, salary_group, is_active,
             deleted_at, created_at, updated_at, created_by, updated_by"#,
@@ -684,6 +685,7 @@ pub async fn insert(
         req.payroll_group_id,
         req.salary_group,
         created_by,
+        req.lindung_24h_opted_out,
     )
     .fetch_one(executor)
     .await?;
@@ -746,6 +748,7 @@ pub async fn update(
             working_spouse = COALESCE($39, working_spouse),
             num_children = COALESCE($40, num_children),
             epf_category = CASE WHEN $53::bool THEN NULL ELSE COALESCE($41, epf_category) END,
+            lindung_24h_opted_out = COALESCE($66, lindung_24h_opted_out),
             is_muslim = COALESCE($42, is_muslim),
             zakat_eligible = COALESCE($43, zakat_eligible),
             zakat_monthly_amount = COALESCE($44, zakat_monthly_amount),
@@ -766,7 +769,7 @@ pub async fn update(
             date_resigned, resignation_reason, basic_salary, hourly_rate, daily_rate,
             bank_name, bank_account_number, bank_account_type,
             tax_identification_number, epf_number, socso_number, eis_number,
-            working_spouse, num_children, epf_category, is_muslim, zakat_eligible,
+            working_spouse, num_children, epf_category, lindung_24h_opted_out, is_muslim, zakat_eligible,
             zakat_monthly_amount, ptptn_monthly_amount, tabung_haji_amount,
             hrdf_contribution, payroll_group_id, salary_group, is_active,
             deleted_at, created_at, updated_at, created_by, updated_by"#,
@@ -835,6 +838,7 @@ pub async fn update(
         req.clear_probation_end.unwrap_or(false),
         req.clear_confirmation_date.unwrap_or(false),
         req.clear_salary_group.unwrap_or(false),
+        req.lindung_24h_opted_out,
     )
     .fetch_one(executor)
     .await?;
@@ -868,4 +872,43 @@ pub async fn list_active_ids_and_joined_dates(
     .fetch_all(executor)
     .await?;
     Ok(rows.into_iter().map(|r| (r.id, r.date_joined)).collect())
+}
+
+/// Company-scoped employee identity & banking tuple for opening-balance and
+/// external-verified payroll imports.
+pub type CompanyEmployeeImportRef = (
+    Uuid,
+    String,
+    String,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+);
+
+/// Non-deleted employees in `company_id` for import resolution & banking snapshot.
+pub async fn list_company_import_refs(
+    executor: impl Executor<'_, Database = Postgres>,
+    company_id: Uuid,
+) -> AppResult<Vec<CompanyEmployeeImportRef>> {
+    let rows = sqlx::query!(
+        r#"SELECT id, employee_number, full_name, bank_name, bank_account_number, bank_account_type
+           FROM employees
+           WHERE company_id = $1 AND deleted_at IS NULL"#,
+        company_id,
+    )
+    .fetch_all(executor)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|r| {
+            (
+                r.id,
+                r.employee_number,
+                r.full_name,
+                r.bank_name,
+                r.bank_account_number,
+                r.bank_account_type,
+            )
+        })
+        .collect())
 }

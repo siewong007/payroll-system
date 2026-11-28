@@ -134,6 +134,43 @@ for (const id of registeredIds) {
   }
 }
 
+const reviews = Array.isArray(registry.advisory_reviews) ? registry.advisory_reviews : [];
+for (const entry of reviews) {
+  if (!entry.id || typeof entry.id !== 'string') {
+    errors.push('Advisory review entry is missing string "id"');
+    continue;
+  }
+  if (!['cargo', 'bun'].includes(entry.ecosystem)) {
+    errors.push(`${entry.id}: invalid ecosystem "${entry.ecosystem}"`);
+  }
+  if (!entry.package || typeof entry.package !== 'string') {
+    errors.push(`${entry.id}: missing "package" name`);
+  }
+  if (!entry.reason || typeof entry.reason !== 'string' || entry.reason.trim().length < 10) {
+    errors.push(`${entry.id}: must include a descriptive "reason" (>= 10 chars)`);
+  }
+  if (entry.auto_extend !== false) {
+    errors.push(`${entry.id}: "auto_extend" must be explicitly false (do not auto-extend advisory deadlines)`);
+  }
+  if (!entry.review_by || !DATE_RE.test(entry.review_by) || Number.isNaN(Date.parse(`${entry.review_by}T00:00:00Z`))) {
+    errors.push(`${entry.id}: invalid "review_by" date "${entry.review_by}"`);
+    continue;
+  }
+  if (!entry.deadline || !DATE_RE.test(entry.deadline) || Number.isNaN(Date.parse(`${entry.deadline}T00:00:00Z`))) {
+    errors.push(`${entry.id}: invalid "deadline" date "${entry.deadline}"`);
+    continue;
+  }
+  if (daysBetween(entry.review_by, entry.deadline) < 0) {
+    errors.push(`${entry.id}: review_by (${entry.review_by}) must be on or before deadline (${entry.deadline})`);
+  }
+  const remainingDays = daysBetween(today, entry.deadline);
+  if (remainingDays < 0) {
+    errors.push(`${entry.id} (${entry.ecosystem}/${entry.package}): advisory review deadline ${entry.deadline} PASSED (today ${today})`);
+  } else if (remainingDays > MAX_HORIZON_DAYS) {
+    errors.push(`${entry.id}: deadline ${entry.deadline} is ${remainingDays} days away (max ${MAX_HORIZON_DAYS} days)`);
+  }
+}
+
 if (errors.length > 0) {
   console.error('Audit ignore policy check failed:');
   for (const err of errors) {
@@ -143,5 +180,5 @@ if (errors.length > 0) {
 }
 
 console.log(
-  `Audit ignore policy OK (${registry.ignores.length} active entries verified against ${today}).`,
+  `Audit ignore policy OK (${registry.ignores.length} active ignores, ${reviews.length} scheduled reviews verified against ${today}).`,
 );

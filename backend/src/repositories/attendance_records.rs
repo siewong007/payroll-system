@@ -385,14 +385,14 @@ pub async fn purge_expired_photos(
 ) -> AppResult<Vec<String>> {
     let names = sqlx::query_scalar!(
         r#"WITH expired_in AS (
-               SELECT ar.id, substring(ar.check_in_photo_url FROM 14) AS stored_name
+               SELECT ar.id, ar.company_id, substring(ar.check_in_photo_url FROM 14) AS stored_name
                FROM attendance_records ar
                JOIN companies c ON c.id = ar.company_id
                WHERE ar.check_in_photo_url IS NOT NULL
                  AND ar.check_in_at < NOW() - make_interval(days => c.attendance_photo_retention_days)
            ),
            expired_out AS (
-               SELECT ar.id, substring(ar.check_out_photo_url FROM 14) AS stored_name
+               SELECT ar.id, ar.company_id, substring(ar.check_out_photo_url FROM 14) AS stored_name
                FROM attendance_records ar
                JOIN companies c ON c.id = ar.company_id
                WHERE ar.check_out_photo_url IS NOT NULL
@@ -421,19 +421,62 @@ pub async fn purge_expired_photos(
                RETURNING ar.id
            ),
            to_remove AS (
-               SELECT stored_name FROM expired_in WHERE stored_name IS NOT NULL
+               SELECT company_id, stored_name FROM expired_in WHERE stored_name IS NOT NULL
                UNION
-               SELECT stored_name FROM expired_out WHERE stored_name IS NOT NULL
+               SELECT company_id, stored_name FROM expired_out WHERE stored_name IS NOT NULL
            ),
            deleted_uploads AS (
                DELETE FROM uploaded_files uf
-               WHERE uf.stored_name IN (SELECT stored_name FROM to_remove)
+               USING to_remove tr
+               WHERE uf.company_id = tr.company_id
+                 AND uf.stored_name = tr.stored_name
+                 AND NOT EXISTS (
+                     SELECT 1 FROM claims c
+                     WHERE c.company_id = uf.company_id
+                       AND c.receipt_url = '/api/uploads/' || uf.stored_name
+                 )
+                 AND NOT EXISTS (
+                     SELECT 1 FROM leave_requests lr
+                     WHERE lr.company_id = uf.company_id
+                       AND lr.attachment_url = '/api/uploads/' || uf.stored_name
+                 )
+                 AND NOT EXISTS (
+                     SELECT 1 FROM documents d
+                     WHERE d.company_id = uf.company_id
+                       AND d.file_url = '/api/uploads/' || uf.stored_name
+                       AND d.deleted_at IS NULL
+                 )
+                 AND NOT EXISTS (
+                     SELECT 1 FROM companies co
+                     WHERE co.id = uf.company_id
+                       AND co.logo_url = '/api/uploads/' || uf.stored_name
+                 )
                RETURNING uf.stored_name
            )
-           SELECT stored_name AS "stored_name!"
-           FROM to_remove
-           WHERE EXISTS (SELECT 1 FROM updated LIMIT 1)
-              OR EXISTS (SELECT 1 FROM deleted_uploads LIMIT 1)"#,
+           SELECT tr.stored_name AS "stored_name!"
+           FROM to_remove tr
+           WHERE (EXISTS (SELECT 1 FROM updated LIMIT 1) OR EXISTS (SELECT 1 FROM deleted_uploads LIMIT 1))
+             AND NOT EXISTS (
+                 SELECT 1 FROM claims c
+                 WHERE c.company_id = tr.company_id
+                   AND c.receipt_url = '/api/uploads/' || tr.stored_name
+             )
+             AND NOT EXISTS (
+                 SELECT 1 FROM leave_requests lr
+                 WHERE lr.company_id = tr.company_id
+                   AND lr.attachment_url = '/api/uploads/' || tr.stored_name
+             )
+             AND NOT EXISTS (
+                 SELECT 1 FROM documents d
+                 WHERE d.company_id = tr.company_id
+                   AND d.file_url = '/api/uploads/' || tr.stored_name
+                   AND d.deleted_at IS NULL
+             )
+             AND NOT EXISTS (
+                 SELECT 1 FROM companies co
+                 WHERE co.id = tr.company_id
+                   AND co.logo_url = '/api/uploads/' || tr.stored_name
+             )"#,
     )
     .fetch_all(executor)
     .await?;

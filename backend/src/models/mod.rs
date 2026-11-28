@@ -17,6 +17,7 @@ pub mod employee;
 pub mod employee_import;
 pub mod notification;
 pub mod oauth2;
+pub mod opening_balance;
 pub mod pagination;
 pub mod passkey;
 pub mod payroll;

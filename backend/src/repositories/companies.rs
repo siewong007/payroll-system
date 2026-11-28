@@ -475,9 +475,53 @@ pub async fn delete_company_data(
         .execute(&mut *conn)
         .await?;
 
+    // Remove tenant-scoped opening balances, TP1 claims, and CP38 directives
+    // before deleting employees (`employee_id` carries ON DELETE RESTRICT).
+    sqlx::query!(
+        "DELETE FROM employee_opening_balances WHERE company_id = $1",
+        company_id,
+    )
+    .execute(&mut *conn)
+    .await?;
+    sqlx::query!(
+        "DELETE FROM payroll_opening_balance_batches WHERE company_id = $1",
+        company_id,
+    )
+    .execute(&mut *conn)
+    .await?;
+    sqlx::query!(
+        "DELETE FROM employee_tp1_claims WHERE company_id = $1",
+        company_id,
+    )
+    .execute(&mut *conn)
+    .await?;
+    sqlx::query!(
+        "DELETE FROM employee_cp38_directives WHERE company_id = $1",
+        company_id,
+    )
+    .execute(&mut *conn)
+    .await?;
+
     sqlx::query!("DELETE FROM employees WHERE company_id = $1", company_id)
         .execute(&mut *conn)
         .await?;
+
+    // Clear ephemeral attendance QR secrets and network dismissals anchored directly
+    // to `companies` (ON DELETE CASCADE skips them during an overwrite restore where
+    // the parent `companies` row stays intact). Run after `employees` deletion so
+    // cascaded `attendance_records` no longer hold `qr_token_id` foreign keys.
+    sqlx::query!(
+        "DELETE FROM attendance_qr_tokens WHERE company_id = $1",
+        company_id,
+    )
+    .execute(&mut *conn)
+    .await?;
+    sqlx::query!(
+        "DELETE FROM attendance_network_dismissals WHERE company_id = $1",
+        company_id,
+    )
+    .execute(&mut *conn)
+    .await?;
 
     sqlx::query!("DELETE FROM payroll_runs WHERE company_id = $1", company_id)
         .execute(&mut *conn)

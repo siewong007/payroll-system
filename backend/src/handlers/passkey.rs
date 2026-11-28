@@ -26,9 +26,18 @@ async fn log_passkey_login_failed(
     reason: &str,
     audit_meta: &AuditRequestMeta,
 ) {
+    let company_id = if let Some(uid) = user_id {
+        crate::repositories::users::get_by_id(&state.pool, uid)
+            .await
+            .ok()
+            .flatten()
+            .and_then(|u| u.company_id)
+    } else {
+        None
+    };
     let _ = audit_service::log_action_with_metadata(
         &state.pool,
-        None,
+        company_id,
         user_id,
         "login_failed",
         "auth",
@@ -109,7 +118,17 @@ pub async fn registration_complete(
         .finish_passkey_registration(&req.credential, &reg_state)
         .map_err(|e| AppError::BadRequest(format!("WebAuthn registration failed: {}", e)))?;
 
-    let name = req.name.unwrap_or_else(|| "My Passkey".to_string());
+    let name = match req.name.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        Some(trimmed) => {
+            if trimmed.chars().count() > 100 || trimmed.chars().any(char::is_control) {
+                return Err(AppError::BadRequest(
+                    "Passkey name must be 1-100 characters without control characters".into(),
+                ));
+            }
+            trimmed.to_string()
+        }
+        None => "My Passkey".to_string(),
+    };
     passkey_service::save_passkey(&state.pool, auth.0.sub, &name, &passkey, Some(&audit_meta))
         .await?;
 
@@ -177,11 +196,11 @@ pub async fn discoverable_auth_complete(
     {
         Ok(id) => id,
         Err(e) => {
+            tracing::warn!(error = %e, "Failed to identify discoverable passkey credential");
             log_passkey_login_failed(&state, None, "unknown_credential", &audit_meta).await;
-            return Err(AppError::Unauthorized(format!(
-                "Failed to identify credential: {}",
-                e
-            )));
+            return Err(AppError::Unauthorized(
+                "Passkey authentication failed".into(),
+            ));
         }
     };
 
@@ -207,11 +226,11 @@ pub async fn discoverable_auth_complete(
     ) {
         Ok(res) => res,
         Err(e) => {
+            tracing::warn!(user_id = %user_id, error = %e, "Discoverable passkey assertion failed");
             log_passkey_login_failed(&state, Some(user_id), "invalid_assertion", &audit_meta).await;
-            return Err(AppError::Unauthorized(format!(
-                "Passkey authentication failed: {}",
-                e
-            )));
+            return Err(AppError::Unauthorized(
+                "Passkey authentication failed".into(),
+            ));
         }
     };
 

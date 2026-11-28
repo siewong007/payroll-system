@@ -67,14 +67,18 @@ pub async fn export_company(
             AppError::BadRequest("company_id is required for super_admin backup export".into())
         })?
     } else {
-        user_company_id.unwrap()
+        user_company_id.ok_or_else(|| {
+            AppError::Forbidden("No company assigned for company backup export".into())
+        })?
     };
 
     let backup = backup_service::export_company(&state.pool, company_id).await?;
 
-    let json = serde_json::to_vec_pretty(&backup)
+    let json = serde_json::to_vec(&backup)
         .map_err(|e| AppError::Internal(format!("Serialization failed: {}", e)))?;
 
+    let employee_count = backup.employees.len();
+    let payroll_run_count = backup.payroll_runs.len();
     let filename = format!(
         "backup_{}_{}.json",
         backup
@@ -84,6 +88,7 @@ pub async fn export_company(
             .replace(|c: char| !c.is_ascii_alphanumeric() && c != '_', ""),
         Utc::now().format("%Y%m%d_%H%M%S")
     );
+    drop(backup);
 
     // Best-effort (the dump itself already succeeded), but never silent: a
     // full tenant dump — bank accounts, ICs, TINs — must show up in the
@@ -99,8 +104,8 @@ pub async fn export_company(
         None::<serde_json::Value>,
         Some(serde_json::json!({
             "bytes": json.len(),
-            "employees": backup.employees.len(),
-            "payroll_runs": backup.payroll_runs.len(),
+            "employees": employee_count,
+            "payroll_runs": payroll_run_count,
             "filename": filename,
         })),
         Some("Company backup exported"),
@@ -205,6 +210,8 @@ pub async fn import_company(
 
     let backup: CompanyBackup = serde_json::from_slice(&data)
         .map_err(|e| AppError::BadRequest(format!("Invalid backup file: {}", e)))?;
+    // Release raw compressed/encoded upload buffer before opening DB import transaction.
+    drop(data);
 
     let target_company_id = if auth.has_any_role(&["super_admin"]) {
         if create_new {

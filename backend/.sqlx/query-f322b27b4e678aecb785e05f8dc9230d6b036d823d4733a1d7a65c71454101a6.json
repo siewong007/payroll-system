@@ -475,6 +475,50 @@
             "name": "bank_account_type"
           }
         }
+      },
+      {
+        "ordinal": 43,
+        "name": "lindung_24h_employee",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "payroll_items",
+            "name": "lindung_24h_employee"
+          }
+        }
+      },
+      {
+        "ordinal": 44,
+        "name": "ytd_lindung_24h_employee",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "payroll_items",
+            "name": "ytd_lindung_24h_employee"
+          }
+        }
+      },
+      {
+        "ordinal": 45,
+        "name": "cp38_amount",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "payroll_items",
+            "name": "cp38_amount"
+          }
+        }
+      },
+      {
+        "ordinal": 46,
+        "name": "ytd_cp38",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "payroll_items",
+            "name": "ytd_cp38"
+          }
+        }
       }
     ],
     "parameters": {
@@ -526,7 +570,11 @@
       true,
       true,
       true,
-      true
+      true,
+      false,
+      false,
+      false,
+      false
     ]
   },
   "hash": "f322b27b4e678aecb785e05f8dc9230d6b036d823d4733a1d7a65c71454101a6"

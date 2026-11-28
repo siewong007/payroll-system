@@ -1,0 +1,32 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM attendance_device_challenges\n           WHERE id = $1\n             AND company_id = $2\n             AND user_id = $3\n             AND employee_id = $5\n             AND purpose = $4\n             AND expires_at >= NOW()\n           RETURNING nonce",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "nonce",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "attendance_device_challenges",
+            "name": "nonce"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "cc2c1249521f7c007fd73c9943e62f42246dfab2923381b5ac4bface93309b2c"
+}

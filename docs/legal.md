@@ -114,12 +114,12 @@ Depending on your role and enabled workflows, the Platform processes:
 2. **Contact Data:** Work/personal email address, telephone number, and residential address.
 3. **Employment & Organizational Data:** Department, designation, branch, cost centre, employment type, join/probation/confirmation/resignation dates, work schedule, team membership, and HR letters/documents.
 4. **Compensation, Banking & Statutory Data:** Basic salary, salary change history, allowances, overtime records, expense claims, bank name, bank account number and type, Income Tax TIN, EPF (KWSP) number and Third Schedule category, SOCSO (PERKESO) number, EIS number, Form TP3 prior-employment figures, Zakat, PTPTN, and Tabung Haji deduction instructions.
-5. **Attendance, Location & Network Signals:** Check-in/check-out timestamps, QR scan records, GPS coordinates when geofence verification (`warn` or `enforce`) is enabled, and server-observed egress IP prefixes when office-network binding (`learn`, `warn`, or `enforce`) is active.
+5. **Attendance, Location & Network Signals:** Check-in/check-out timestamps, QR scan records, GPS coordinates when geofence verification (`warn` or `enforce`) is enabled, server-observed egress IP prefixes when office-network binding (`learn`, `warn`, or `enforce`) is active, per-company WebCrypto ECDSA P-256 public keys (`employee_attendance_devices`), a functional `httpOnly` anti-buddy-punching browser marker cookie (`att_device_id`, 1-year TTL), and optional/required live attendance verification photos (EXIF/metadata-stripped JPEG/WebP, auto-purged after 7–90 days per company policy).
 6. **Authentication, Security & Notification Data:** Bcrypt password hashes, AES-GCM encrypted TOTP 2FA secrets (under a dedicated `TOTP_ENCRYPTION_KEY`), keyed SHA-256 backup recovery code hashes, WebAuthn public-key credentials, Google OAuth2 subject links, session device/IP metadata, Cloudflare Turnstile verification tokens, immutable `audit_logs`, and (if subscribed) Web Push subscription endpoints, P-256 ECDH public keys, auth secrets, and user-agent strings.
 7. **Sensitive Personal Data (Section 4 PDPA):**
    - _Health / Medical Data:_ Outpatient sick leave and hospitalization details or medical certificates uploaded to support leave or medical claim approvals.
    - _Religious Indicators:_ Muslim/Zakat eligibility flags where required to process voluntary or state statutory Zakat salary deductions and tax rebates.
-   - _Biometric Boundary Clarification:_ Under the PDPA (Amendment) Act 2024 (effective 1 April 2025), **biometric data** constitutes Sensitive Personal Data. When you use Passkeys or **"Face ID" Attendance** on the Platform, biometric unlocking occurs strictly inside your own device's hardware enclave via W3C WebAuthn; **the Platform never collects, transmits, or stores facial images, fingerprints, or biometric templates**.
+   - _Biometric Boundary Clarification:_ Under the PDPA (Amendment) Act 2024 (effective 1 April 2025), **biometric data** constitutes Sensitive Personal Data. When you use Passkeys or **"Face ID" Attendance** on the Platform, biometric unlocking occurs strictly inside your own device's hardware enclave via W3C WebAuthn; **the Platform never collects, transmits, or stores biometric templates or fingerprint/facial biometric scans**. Where an employer enables optional or required live attendance verification photos, those photos are metadata-stripped visual audit captures stored temporarily and automatically purged after the configured 7–90 day window.
 
 #### 3. Purposes and Lawful Basis of Processing
 
@@ -157,12 +157,14 @@ Under the **1 April 2025** amendment to **Section 129 of the PDPA**, personal da
 
 #### 6. Data Retention Schedule (Section 10 PDPA)
 
-The Platform enforces automated daily retention purges in `backend/src/main.rs` alongside statutory archival horizons:
+The Platform enforces automated daily retention purges in `backend/src/workers.rs` alongside statutory archival horizons:
 
 | Record Category                                               | Retention Period                                | Statutory / Operational Basis                                               |
 | :------------------------------------------------------------ | :---------------------------------------------- | :-------------------------------------------------------------------------- |
 | Payroll runs, payslips, EA records, statutory exports         | **7 years** minimum                             | _Income Tax Act 1967 s.82_ (7 years) & _Employment Act 1955 s.61_ (6 years) |
 | Security & workflow `audit_logs`                              | **2,555 days (~7 years)**                       | Automated daily purge; `user_id` set to `NULL` on account deletion          |
+| Attendance verification photos (metadata-stripped)            | **7–90 days** (company setting, default 30)     | Automated daily purge; visual audit captures excluded from generic uploads  |
+| Stale bound devices (`employee_attendance_devices`)           | **90 days** (revoked) / **30 days** (pending)   | Automated daily purge of retired/unapproved browser keys (`s.10` PDPA)      |
 | Attendance network observations                               | **`OBSERVATION_RETENTION_DAYS`**                | Short rolling window purged daily; PDPA minimization for egress IP prefixes |
 | Email delivery logs (`email_logs`)                            | **180 days**                                    | Operational delivery verification; sensitive body secrets redacted          |
 | User sessions (`user_sessions`)                               | **30 days** (revoked) / **90 days** (inactive)  | Automated daily purge                                                       |
@@ -198,8 +200,8 @@ Notis ini dikeluarkan selaras dengan **Akta Perlindungan Data Peribadi 2010 [Akt
 2. **Data Perhubungan:** Alamat e-mel, nombor telefon, dan alamat kediaman.
 3. **Data Pekerjaan & Organisasi:** Jabatan, jawatan, cawangan, pusat kos, jenis pekerjaan, tarikh mula kerja/percubaan/pengesahan/peletakan jawatan, jadual kerja, dan dokumen HR.
 4. **Data Gaji, Perbankan & Berkanun:** Gaji pokok, sejarah pelarasan gaji, elaun, kerja lebih masa (OT), tuntutan perbelanjaan, nama bank dan nombor akaun, TIN cukai pendapatan, nombor dan kategori Jadual Ketiga KWSP (EPF), nombor PERKESO (SOCSO), nombor SIP (EIS), rekod Borang TP3, Zakat, PTPTN, dan Tabung Haji.
-5. **Data Kehadiran, Lokasi, Rangkaian & Pemberitahuan:** Masa daftar masuk/keluar, imbasan QR, koordinat GPS (apabila mod geofence `warn`/`enforce` diaktifkan), awalan IP rangkaian pejabat, serta titik akhir langganan Web Push (jika pengguna memilih untuk mengaktifkannya).
-6. **Data Peribadi Sensitif (Seksyen 4 PDPA):** Sijil cuti sakit/penghospitalan atau resit perubatan yang dimuat naik bagi tujuan kelulusan cuti/tuntutan, serta penanda kelayakan Zakat. **Data biometrik** (seperti imbasan wajah/cap jari pada peranti anda melalui WebAuthn / "Face ID") diproses sepenuhnya di dalam peranti anda sendiri dan **tidak pernah dihantar atau disimpan di dalam pelayan Platform**.
+5. **Data Kehadiran, Lokasi, Rangkaian & Pemberitahuan:** Masa daftar masuk/keluar, imbasan QR, koordinat GPS (apabila mod geofence `warn`/`enforce` diaktifkan), awalan IP rangkaian pejabat, kunci awam pelayar WebCrypto ECDSA P-256 (`employee_attendance_devices`), kuki penanda pelayar berfungsi anti-daftar masuk proksi `httpOnly` (`att_device_id`, tempoh sah 1 tahun), foto pengesahan kehadiran langsung (JPEG/WebP tanpa metadata EXIF apabila diaktifkan, dipadam automatik selepas 7–90 hari mengikut dasar syarikat), serta titik akhir langganan Web Push (jika pengguna memilih untuk mengaktifkannya).
+6. **Data Peribadi Sensitif (Seksyen 4 PDPA):** Sijil cuti sakit/penghospitalan atau resit perubatan yang dimuat naik bagi tujuan kelulusan cuti/tuntutan, serta penanda kelayakan Zakat. **Data biometrik** (seperti pengesahan wajah/cap jari pada peranti anda melalui WebAuthn / "Face ID") diproses sepenuhnya di dalam perkakasan peranti anda sendiri dan **tidak pernah dihantar atau disimpan di dalam pelayan Platform**. Apabila majikan mengaktifkan tangkapan foto pengesahan kehadiran pilihan atau wajib, foto tersebut telah dibersihkan daripada metadata dan hanya berfungsi sebagai rekod audit visual sementara sepanjang tempoh 7–90 hari sebelum dipadamkan secara automatik.
 
 #### 3. Tujuan Pemprosesan Data Peribadi
 
@@ -217,7 +219,7 @@ Data peribadi anda tidak akan dijual dan hanya dizahirkan mengikut keperluan und
 
 #### 5. Keselamatan, Penyimpanan Data & Pemberitahuan Pelanggaran Data (72 Jam)
 
-- **Keselamatan & Penyimpanan (Seksyen 9 & 10):** Data gaji, cukai, dan log audit disimpan selama **7 tahun (2,555 hari)** selaras dengan **Seksyen 82 Akta Cukai Pendapatan 1967** dan **Seksyen 61 Akta Kerja 1955**, manakala data operasi sementara (pemerhatian rangkaian kehadiran, sesi, token, log e-mel, fail tidak dirujuk, langganan serta baris gilir Web Push) dipadamkan secara automatik mengikut jadual pengekalan harian.
+- **Keselamatan & Penyimpanan (Seksyen 9 & 10):** Data gaji, cukai, dan log audit disimpan selama **7 tahun (2,555 hari)** selaras dengan **Seksyen 82 Akta Cukai Pendapatan 1967** dan **Seksyen 61 Akta Kerja 1955**; foto pengesahan kehadiran (tanpa metadata) dipadamkan secara automatik selepas **7–90 hari** mengikut dasar syarikat; kunci peranti pelayar terikat yang telah dibatalkan atau tertangguh dipadamkan selepas **90/30 hari**; dan data operasi sementara lain (pemerhatian rangkaian kehadiran, sesi, token, log e-mel, fail tidak dirujuk, langganan serta baris gilir Web Push) dipadamkan secara automatik mengikut jadual pengekalan harian.
 - **Pegawai Perlindungan Data (DPO — Seksyen 12A) & Pemberitahuan Pelanggaran Data (DBN — Seksyen 12B):** Majikan yang memenuhi nilai ambang ditetapkan hendaklah melantik **DPO** dan memaklumkan **Pesuruhjaya Perlindungan Data Peribadi dalam tempoh 72 jam** sekiranya berlaku pelanggaran data peribadi yang boleh mendatangkan kemudaratan ketara.
 
 #### 6. Hak Subjek Data & Cara Menghubungi Kami

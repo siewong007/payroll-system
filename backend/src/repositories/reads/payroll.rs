@@ -452,13 +452,14 @@ pub async fn staged_entries_outside_run(
     Ok(rows)
 }
 
-/// Year-to-date statutory figures per employee from prior committed runs this year.
+/// Year-to-date statutory figures per employee from prior committed runs in the same tax year.
 pub async fn payroll_ytd(
     executor: impl Executor<'_, Database = Postgres>,
     company_id: Uuid,
     employee_ids: &[Uuid],
-    year: i32,
-    month: i32,
+    tax_year: i32,
+    period_year: i32,
+    period_month: i32,
 ) -> AppResult<Vec<PayrollYtd>> {
     if employee_ids.is_empty() {
         return Ok(Vec::new());
@@ -473,20 +474,23 @@ pub async fn payroll_ytd(
             COALESCE(SUM(pi.epf_employee), 0)::BIGINT AS "epf!",
             COALESCE(SUM(pi.socso_employee), 0)::BIGINT AS "socso!",
             COALESCE(SUM(pi.eis_employee), 0)::BIGINT AS "eis!",
+            COALESCE(SUM(pi.lindung_24h_employee), 0)::BIGINT AS "lindung_24h!",
+            COALESCE(SUM(pi.cp38_amount), 0)::BIGINT AS "cp38!",
             COALESCE(SUM(pi.zakat_amount), 0)::BIGINT AS "zakat!",
             COALESCE(SUM(pi.net_salary), 0)::BIGINT AS "net!"
         FROM payroll_items pi
         JOIN payroll_runs pr ON pi.payroll_run_id = pr.id
         WHERE pr.company_id = $1
           AND pi.employee_id = ANY($2)
-          AND pr.period_year = $3
-          AND pr.period_month < $4
+          AND pr.tax_year = $3
+          AND (pr.period_year < $4 OR (pr.period_year = $4 AND pr.period_month < $5))
           AND pr.status IN ('processed', 'pending_approval', 'approved', 'paid')
         GROUP BY pi.employee_id"#,
         company_id,
         employee_ids,
-        year,
-        month,
+        tax_year,
+        period_year,
+        period_month,
     )
     .fetch_all(executor)
     .await?;
@@ -542,7 +546,8 @@ pub async fn item_summaries_for_run(
         r#"SELECT pi.employee_id, e.full_name, e.employee_number,
            pi.basic_salary, pi.total_allowances, pi.total_overtime, pi.total_claims,
            pi.gross_salary, pi.total_deductions, pi.net_salary,
-           pi.epf_employee, pi.socso_employee, pi.eis_employee, pi.pcb_amount
+           pi.epf_employee, pi.socso_employee, pi.eis_employee,
+           pi.lindung_24h_employee, pi.pcb_amount, pi.cp38_amount
         FROM payroll_items pi
         JOIN employees e ON pi.employee_id = e.id
         WHERE pi.payroll_run_id = $1
@@ -568,7 +573,9 @@ pub async fn item_summaries_for_run(
             epf_employee: row.epf_employee,
             socso_employee: row.socso_employee,
             eis_employee: row.eis_employee,
+            lindung_24h_employee: row.lindung_24h_employee,
             pcb_amount: row.pcb_amount,
+            cp38_amount: row.cp38_amount,
         })
         .collect())
 }
@@ -583,7 +590,7 @@ pub async fn run_has_later_committed_run(
 ) -> AppResult<bool> {
     let exists = sqlx::query_scalar!(
         r#"WITH target AS (
-               SELECT period_year, period_month FROM payroll_runs WHERE id = $2
+               SELECT tax_year, period_year, period_month FROM payroll_runs WHERE id = $2
            )
            SELECT EXISTS(
                SELECT 1
@@ -593,8 +600,11 @@ pub async fn run_has_later_committed_run(
                WHERE pr.company_id = $1
                  AND pr.id <> $2
                  AND pr.status IN ('processed', 'pending_approval', 'approved', 'paid')
-                 AND pr.period_year = t.period_year
-                 AND pr.period_month > t.period_month
+                 AND pr.tax_year = t.tax_year
+                 AND (
+                     pr.period_year > t.period_year
+                     OR (pr.period_year = t.period_year AND pr.period_month > t.period_month)
+                 )
                  AND pi.employee_id IN (
                      SELECT employee_id FROM payroll_items WHERE payroll_run_id = $2
                  )
@@ -652,6 +662,7 @@ pub async fn employees_with_later_committed_run(
     executor: impl Executor<'_, Database = Postgres>,
     employee_ids: &[Uuid],
     company_id: Uuid,
+    tax_year: i32,
     period_year: i32,
     period_month: i32,
 ) -> AppResult<Vec<LaterCommittedRun>> {
@@ -669,12 +680,16 @@ pub async fn employees_with_later_committed_run(
            WHERE pi.employee_id = ANY($1)
              AND pr.company_id = $2
              AND pr.status IN ('processed', 'pending_approval', 'approved', 'paid')
-             AND pr.period_year = $3
-             AND pr.period_month > $4
+             AND pr.tax_year = $3
+             AND (
+                 pr.period_year > $4
+                 OR (pr.period_year = $4 AND pr.period_month > $5)
+             )
            GROUP BY e.id, e.employee_number, e.full_name
            ORDER BY e.employee_number"#,
         employee_ids,
         company_id,
+        tax_year,
         period_year,
         period_month,
     )
@@ -713,6 +728,7 @@ pub async fn employee_has_later_run(
     executor: impl Executor<'_, Database = Postgres>,
     employee_id: Uuid,
     company_id: Uuid,
+    tax_year: i32,
     period_year: i32,
     period_month: i32,
 ) -> AppResult<bool> {
@@ -724,11 +740,15 @@ pub async fn employee_has_later_run(
             WHERE pi.employee_id = $1
               AND pr.company_id = $2
               AND pr.status IN ('processed', 'pending_approval', 'approved', 'paid')
-              AND pr.period_year = $3
-              AND pr.period_month > $4
+              AND pr.tax_year = $3
+              AND (
+                  pr.period_year > $4
+                  OR (pr.period_year = $4 AND pr.period_month > $5)
+              )
         ) AS "exists!""#,
         employee_id,
         company_id,
+        tax_year,
         period_year,
         period_month,
     )

@@ -375,3 +375,34 @@ pub async fn upsert_carried_forward(
     .await?;
     Ok(())
 }
+
+/// Record/update an employee's opening leave balance snapshot during migration.
+pub async fn upsert_opening_balance(
+    executor: impl Executor<'_, Database = Postgres>,
+    employee_id: Uuid,
+    leave_type_id: Uuid,
+    year: i32,
+    entitled_days: Decimal,
+    taken_days: Decimal,
+    carried_forward: Decimal,
+) -> AppResult<()> {
+    sqlx::query!(
+        r#"INSERT INTO leave_balances (employee_id, leave_type_id, year, entitled_days, taken_days, carried_forward)
+           VALUES ($1, $2, $3, $4, $5, GREATEST($6, 0::numeric))
+           ON CONFLICT (employee_id, leave_type_id, year)
+           DO UPDATE SET
+               entitled_days = EXCLUDED.entitled_days,
+               taken_days = EXCLUDED.taken_days,
+               carried_forward = GREATEST(EXCLUDED.carried_forward, 0::numeric),
+               updated_at = NOW()"#,
+        employee_id,
+        leave_type_id,
+        year,
+        entitled_days,
+        taken_days,
+        carried_forward,
+    )
+    .execute(executor)
+    .await?;
+    Ok(())
+}

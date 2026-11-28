@@ -1,27 +1,27 @@
 {
-  "ignores": [
+  "ignores": [],
+  "advisory_reviews": [
     {
-      "id": "RUSTSEC-2023-0071",
+      "id": "RUSTSEC-2026-0543",
       "ecosystem": "cargo",
-      "package": "rsa",
+      "package": "chrono",
+      "status": "unmaintained",
       "compiled": true,
-      "reason": "Compiled via webauthn-rs 0.6.2 -> webauthn-rs-core -> crypto-glue 0.2.2 -> rsa 0.10.0-rc.19 for RSA public-key signature verification only (no RSA private-key decryption/signing; Marvin attack requires private-key operations). Track upstream webauthn-rs/rsa stable release.",
-      "expires": "2026-12-31"
+      "review_by": "2026-12-28",
+      "deadline": "2026-12-31",
+      "auto_extend": false,
+      "reason": "Direct dependency and transitive via sqlx-core 0.9.1 / serde_with 3.25.0 (webauthn-rs 0.6.2). Warning-only (unmaintained, no known CVE). Evaluate jiff/time migration before 2026-12-28 final review; never auto-extend past 2026-12-31."
     },
     {
-      "id": "RUSTSEC-2026-0459",
+      "id": "RUSTSEC-2026-0555",
       "ecosystem": "cargo",
-      "package": "libsqlite3-sys",
-      "compiled": false,
-      "reason": "Pulled into Cargo.lock only via uncompiled sqlx-sqlite backend; crate enables only sqlx postgres feature.",
-      "expires": "2026-12-31"
-    },
-    {
-      "id": "GHSA-fc5q-39xc-vjpf",
-      "ecosystem": "bun",
-      "package": "picomatch",
-      "reason": "Dev-only transitive dependency of vite/vitest (tinyglobby -> fdir -> picomatch); not bundled into production browser assets.",
-      "expires": "2027-02-28"
+      "package": "chrono-tz",
+      "status": "unmaintained",
+      "compiled": true,
+      "review_by": "2026-12-28",
+      "deadline": "2026-12-31",
+      "auto_extend": false,
+      "reason": "Direct IANA timezone dependency wrapping chrono. Warning-only (unmaintained, no known CVE). Evaluate jiff-tz / time-tz migration before 2026-12-28 final review; never auto-extend past 2026-12-31."
     }
   ]
 }

@@ -98,7 +98,9 @@ pub async fn get_ea_form_data(
         ytd_epf_employee: agg.ytd_epf_employee,
         ytd_socso_employee: agg.ytd_socso_employee,
         ytd_eis_employee: agg.ytd_eis_employee,
+        ytd_lindung_24h_employee: agg.ytd_lindung_24h_employee,
         ytd_pcb: agg.ytd_pcb,
+        ytd_cp38: agg.ytd_cp38,
         ytd_zakat: agg.ytd_zakat,
         tax_year: year,
         months_worked: agg.months_worked as i32,
@@ -331,13 +333,38 @@ pub fn generate_ea_form_pdf(data: &EaFormData) -> AppResult<Vec<u8>> {
     );
     y -= 7.0;
 
-    let deduction_items: Vec<(&str, &str, i64)> = vec![
+    let mut deduction_items: Vec<(&str, &str, i64)> = vec![
         ("1", "EPF / KWSP (Employee)", data.ytd_epf_employee),
         ("2", "SOCSO / PERKESO (Employee)", data.ytd_socso_employee),
         ("3", "EIS / SIP (Employee)", data.ytd_eis_employee),
-        ("4", "Income Tax Deducted (PCB/MTD)", data.ytd_pcb),
-        ("5", "Zakat", data.ytd_zakat),
     ];
+    if data.ytd_lindung_24h_employee > 0 {
+        deduction_items.push((
+            "4",
+            "LINDUNG 24 JAM (SKBBK) (Employee)",
+            data.ytd_lindung_24h_employee,
+        ));
+    }
+    let pcb_num = if data.ytd_lindung_24h_employee > 0 {
+        "5"
+    } else {
+        "4"
+    };
+    deduction_items.push((pcb_num, "Income Tax Deducted (PCB/MTD)", data.ytd_pcb));
+    if data.ytd_cp38 > 0 {
+        let cp38_num = if data.ytd_lindung_24h_employee > 0 {
+            "6"
+        } else {
+            "5"
+        };
+        deduction_items.push((cp38_num, "CP38 Tax Arrears Deduction", data.ytd_cp38));
+    }
+    let zakat_num = match (data.ytd_lindung_24h_employee > 0, data.ytd_cp38 > 0) {
+        (true, true) => "7",
+        (true, false) | (false, true) => "6",
+        (false, false) => "5",
+    };
+    deduction_items.push((zakat_num, "Zakat", data.ytd_zakat));
 
     for (num, label, amount) in &deduction_items {
         add_text(&mut ops, &font, 9.0, left + 3.0, y, num);
@@ -359,7 +386,9 @@ pub fn generate_ea_form_pdf(data: &EaFormData) -> AppResult<Vec<u8>> {
     let total_deductions = data.ytd_epf_employee
         + data.ytd_socso_employee
         + data.ytd_eis_employee
+        + data.ytd_lindung_24h_employee
         + data.ytd_pcb
+        + data.ytd_cp38
         + data.ytd_zakat;
     add_text(&mut ops, &bold, 9.0, left + 3.0, y, "TOTAL DEDUCTIONS");
     add_text_right(

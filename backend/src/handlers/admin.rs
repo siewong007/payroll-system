@@ -64,14 +64,21 @@ pub async fn update_company(
     State(state): State<AppState>,
     auth: AuthUser,
     Path(company_id): Path<Uuid>,
+    audit_meta: AuditRequestMeta,
     Json(req): Json<UpdateCompanyRequest>,
 ) -> AppResult<Json<Company>> {
     auth.require_permission(Permission::ManageCompanies)?;
     require_super_admin(&auth)?;
     let access = crate::services::upload_service::access_from_auth(&auth, company_id);
-    let company =
-        company_service::update_company(&state.pool, company_id, req, auth.0.sub, &access, None)
-            .await?;
+    let company = company_service::update_company(
+        &state.pool,
+        company_id,
+        req,
+        auth.0.sub,
+        &access,
+        Some(&audit_meta),
+    )
+    .await?;
     Ok(Json(company))
 }
 

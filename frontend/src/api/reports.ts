@@ -1,6 +1,6 @@
 import api from './client';
 import { triggerBlobDownload } from '@/lib/download';
-import type { EaEmployeeSummary, ReportPeriodsResponse } from '@/types';
+import type { EaEmployeeSummary, FormESummary, ReportPeriodsResponse } from '@/types';
 
 export interface PayrollSummaryRow {
   period: string;
@@ -90,7 +90,11 @@ export const getReportPeriods = () =>
   api.get<ReportPeriodsResponse>('/reports/periods').then(r => r.data);
 
 // Statutory File Exports
-export const downloadStatutoryExport = async (type: 'epf' | 'socso' | 'eis' | 'pcb', year: number, month: number) => {
+export const downloadStatutoryExport = async (
+  type: 'epf' | 'socso' | 'eis' | 'pcb' | 'lindung-24h',
+  year: number,
+  month: number,
+) => {
   const res = await api.get(`/reports/statutory/${type}-export`, {
     params: { year, month },
     responseType: 'blob',
@@ -99,6 +103,20 @@ export const downloadStatutoryExport = async (type: 'epf' | 'socso' | 'eis' | 'p
   const match = contentDisposition.match(/filename="?([^"]+)"?/);
   const fallbackExt = type === 'pcb' ? 'txt' : 'csv';
   const filename = match?.[1] || `${type}_export_${year}_${month}.${fallbackExt}`;
+  triggerBlobDownload(res.data, filename);
+};
+
+export const getFormESummary = (year: number) =>
+  api.get<FormESummary>('/reports/form-e', { params: { year } }).then(r => r.data);
+
+export const downloadCp8dExport = async (year: number) => {
+  const res = await api.get('/reports/statutory/cp8d-export', {
+    params: { year },
+    responseType: 'blob',
+  });
+  const contentDisposition = res.headers['content-disposition'] || '';
+  const match = contentDisposition.match(/filename="?([^"]+)"?/);
+  const filename = match?.[1] || `CP8D_FormE_${year}.csv`;
   triggerBlobDownload(res.data, filename);
 };
 

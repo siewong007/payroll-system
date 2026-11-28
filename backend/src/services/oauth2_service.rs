@@ -21,6 +21,7 @@ fn oauth_http_client() -> AppResult<&'static reqwest::Client> {
         std::sync::OnceLock::new();
     match CLIENT.get_or_init(|| {
         reqwest::Client::builder()
+            .no_proxy()
             .timeout(std::time::Duration::from_secs(10))
             .connect_timeout(std::time::Duration::from_secs(5))
             .redirect(reqwest::redirect::Policy::none())
@@ -148,10 +149,10 @@ pub async fn consume_oauth2_state(
 
     // Checked before the row is touched: a probe carrying a guessed state must
     // not burn the legitimate user's single-use verifier as a side effect.
-    if binder
-        .map(state_for_binder)
-        .is_none_or(|expected| expected != state)
-    {
+    if binder.map(state_for_binder).is_none_or(|expected| {
+        aws_lc_rs::constant_time::verify_slices_are_equal(expected.as_bytes(), state.as_bytes())
+            .is_err()
+    }) {
         return Err(invalid());
     }
 

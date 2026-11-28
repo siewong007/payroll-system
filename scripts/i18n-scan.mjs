@@ -148,9 +148,11 @@ function scanFrontendFile(file) {
         }
       }
     }
-    // 4. Message calls: setError('X'), getErrorMessage(e, 'X'), alert('X')
+    // 4. Message calls: setError('X'), getErrorMessage(e, 'X'), alert('X'), toast.error('X')
     for (const fn of MESSAGE_CALLS) {
-      const re = new RegExp(`\\b${fn}\\(([^)]*?)\\)`, 'g');
+      const re = fn === 'toast'
+        ? new RegExp(`\\b${fn}(?:\\.\\w+)?\\(([^)]*?)\\)`, 'g')
+        : new RegExp(`\\b${fn}\\(([^)]*?)\\)`, 'g');
       for (const m of line.matchAll(re)) {
         const args = m[1];
         for (const sm of args.matchAll(/(['"])((?:\\.|(?!\1).)+)\1/g)) {
@@ -189,7 +191,7 @@ const normalizeRust = (s) =>
 
 function scanBackend() {
   const messages = new Set();
-  const re = /AppError::(BadRequest|Unauthorized|Forbidden|NotFound|Conflict|Validation|Internal|BadGateway|PayloadTooLarge|TooManyRequests)\(\s*"((?:[^"\\]|\\[\s\S])*)"/g;
+  const re = /AppError::(BadRequest|Unauthorized|Forbidden|NotFound|Conflict|Validation|BadGateway|PayloadTooLarge|TooManyRequests)\(\s*"((?:[^"\\]|\\[\s\S])*)"/g;
   for (const file of walk(BE_SRC)) {
     if (!file.endsWith('.rs') || file.includes('/tests/')) continue;
     const src = readFileSync(file, 'utf8');
@@ -255,4 +257,5 @@ if (json) {
   }
 }
 
-process.exit(process.argv.includes('--ci') && feFindings.length > 0 ? 1 : 0);
+const ciFailed = feFindings.length > 0 || beUnmapped.length > 0;
+process.exit(process.argv.includes('--ci') && ciFailed ? 1 : 0);

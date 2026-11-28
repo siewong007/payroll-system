@@ -12,35 +12,52 @@ use crate::models::payroll::{
     PayrollItemBatchInsert, PayrollPreview, PayrollPreviewEmployee, PayrollRun, PayslipLine,
     PayslipSourceLine, Tp3Totals, YtdTotals, checked_round_sen,
 };
-use crate::models::statutory::{EisContribution, EpfContribution, PcbInput, SocsoContribution};
+use crate::models::statutory::{
+    EisContribution, EpfContribution, Lindung24hContribution, PcbInput, SocsoContribution,
+};
 use crate::repositories::reads::payroll as payroll_reads;
 use crate::repositories::{
-    claims, company_work_schedules, employees as employee_repo, overtime_applications,
-    payroll_entries, payroll_item_details, payroll_items, payroll_runs, tp3_records,
+    claims, company_work_schedules, employees as employee_repo, opening_balances,
+    overtime_applications, payroll_entries, payroll_item_details, payroll_items, payroll_runs,
+    tp3_records,
 };
 use crate::services::audit_service::AuditRequestMeta;
 use crate::services::eis_service;
 use crate::services::epf_service;
+use crate::services::lindung_24h_service;
 use crate::services::pcb_calculator;
 use crate::services::settings_service;
 use crate::services::socso_service;
 use crate::services::statutory_rules;
 use crate::services::statutory_tables::StatutoryTables;
 
-/// The dates a run covers. `effective_date` is the period end: statutory rules
-/// and recurring allowances are effective-dated, and a run is rated as at the
-/// last day of the month it pays.
+/// The dates and statutory reporting dimensions a run covers.
+///
+/// `effective_date` is the wage period end; `tax_year` is the income tax year
+/// of remuneration (`pay_date`'s year by default under LHDN cash/payment basis);
+/// `(contribution_year, contribution_month)` identifies the statutory
+/// remittance month for EPF/SOCSO/EIS/LINDUNG 24h.
 #[derive(Debug, Clone, Copy)]
 struct RunPeriod {
     year: i32,
     month: i32,
+    tax_year: i32,
+    contribution_year: i32,
+    contribution_month: i32,
     period_start: NaiveDate,
     period_end: NaiveDate,
     effective_date: NaiveDate,
 }
 
 impl RunPeriod {
-    fn resolve(year: i32, month: i32) -> AppResult<Self> {
+    fn resolve_with_dimensions(
+        year: i32,
+        month: i32,
+        pay_date: NaiveDate,
+        tax_year: Option<i32>,
+        contribution_year: Option<i32>,
+        contribution_month: Option<i32>,
+    ) -> AppResult<Self> {
         let period_start = NaiveDate::from_ymd_opt(year, month as u32, 1)
             .ok_or_else(|| AppError::BadRequest("Invalid period".into()))?;
         let period_end = if month == 12 {
@@ -51,9 +68,32 @@ impl RunPeriod {
         .and_then(|d| d.pred_opt())
         .ok_or_else(|| AppError::BadRequest("Invalid period".into()))?;
 
+        let resolved_tax_year = tax_year.unwrap_or_else(|| pay_date.year());
+        let resolved_contribution_year = contribution_year.unwrap_or(year);
+        let resolved_contribution_month = contribution_month.unwrap_or(month);
+
+        if !(2000..=2200).contains(&resolved_tax_year) {
+            return Err(AppError::BadRequest(
+                "tax_year must be between 2000 and 2200".into(),
+            ));
+        }
+        if !(2000..=2200).contains(&resolved_contribution_year) {
+            return Err(AppError::BadRequest(
+                "contribution_year must be between 2000 and 2200".into(),
+            ));
+        }
+        if !(1..=12).contains(&resolved_contribution_month) {
+            return Err(AppError::BadRequest(
+                "contribution_month must be between 1 and 12".into(),
+            ));
+        }
+
         Ok(Self {
             year,
             month,
+            tax_year: resolved_tax_year,
+            contribution_year: resolved_contribution_year,
+            contribution_month: resolved_contribution_month,
             period_start,
             period_end,
             effective_date: period_end,
@@ -81,7 +121,9 @@ struct ComputedPayslip {
     epf: EpfContribution,
     socso: SocsoContribution,
     eis: EisContribution,
+    lindung_24h: Lindung24hContribution,
     pcb: i64,
+    cp38: i64,
     zakat: i64,
     ptptn: i64,
     tabung_haji: i64,
@@ -99,6 +141,8 @@ struct ComputedPayslip {
     new_ytd_pcb: i64,
     new_ytd_socso: i64,
     new_ytd_eis: i64,
+    new_ytd_lindung_24h: i64,
+    new_ytd_cp38: i64,
     new_ytd_zakat: i64,
     new_ytd_net: i64,
     total_bonus: i64,
@@ -175,9 +219,11 @@ async fn gather_run_inputs(
     let RunPeriod {
         year,
         month,
+        tax_year,
         period_start,
         period_end,
         effective_date,
+        ..
     } = *period;
 
     let mut employees = employee_repo::list_for_payroll_run(
@@ -407,9 +453,9 @@ async fn gather_run_inputs(
         claims_map.entry(claim.employee_id).or_default().push(claim);
     }
 
-    // 4. Batch fetch TP3 data
+    // 4. Batch fetch TP3 data (keyed by tax year)
     let tp3_map: HashMap<Uuid, Tp3Totals> =
-        tp3_records::list_ytd_for_employees(&mut *conn, &employee_ids, year)
+        tp3_records::list_ytd_for_employees(&mut *conn, &employee_ids, tax_year)
             .await?
             .into_iter()
             .map(|r| {
@@ -426,15 +472,93 @@ async fn gather_run_inputs(
             })
             .collect();
 
-    // 5. Batch fetch YTD figures
+    // 5. Batch fetch YTD figures (prior committed runs + reconciled opening balances)
     let mut ytd_map: HashMap<Uuid, YtdTotals> = HashMap::new();
     let mut taxable_ytd_gross_map: HashMap<Uuid, i64> = HashMap::new();
-    for r in payroll_reads::payroll_ytd(&mut *conn, company_id, &employee_ids, year, month).await? {
+    let mut tp1_relief_ytd_map: HashMap<Uuid, i64> = HashMap::new();
+
+    for r in
+        payroll_reads::payroll_ytd(&mut *conn, company_id, &employee_ids, tax_year, year, month)
+            .await?
+    {
         ytd_map.insert(
             r.employee_id,
-            (r.gross, r.pcb, r.epf, r.socso, r.eis, r.zakat, r.net),
+            (
+                r.gross,
+                r.pcb,
+                r.epf,
+                r.socso,
+                r.eis,
+                r.zakat,
+                r.net,
+                r.lindung_24h,
+                r.cp38,
+            ),
         );
         taxable_ytd_gross_map.insert(r.employee_id, r.taxable_gross);
+    }
+
+    for ob in opening_balances::reconciled_ytd_for_employees(
+        &mut *conn,
+        company_id,
+        &employee_ids,
+        tax_year,
+        year,
+        month,
+    )
+    .await?
+    {
+        let entry = ytd_map
+            .entry(ob.employee_id)
+            .or_insert((0, 0, 0, 0, 0, 0, 0, 0, 0));
+        entry.0 = checked_add_money(entry.0, ob.gross_ytd, "opening_gross_ytd")?;
+        entry.1 = checked_add_money(entry.1, ob.pcb_ytd, "opening_pcb_ytd")?;
+        entry.2 = checked_add_money(entry.2, ob.epf_employee_ytd, "opening_epf_ytd")?;
+        entry.3 = checked_add_money(entry.3, ob.socso_employee_ytd, "opening_socso_ytd")?;
+        entry.4 = checked_add_money(entry.4, ob.eis_employee_ytd, "opening_eis_ytd")?;
+        entry.5 = checked_add_money(entry.5, ob.zakat_ytd, "opening_zakat_ytd")?;
+        entry.6 = checked_add_money(entry.6, ob.net_ytd, "opening_net_ytd")?;
+        entry.7 = checked_add_money(
+            entry.7,
+            ob.lindung_24h_employee_ytd,
+            "opening_lindung_24h_ytd",
+        )?;
+        entry.8 = checked_add_money(entry.8, ob.cp38_ytd, "opening_cp38_ytd")?;
+
+        let tax_entry = taxable_ytd_gross_map.entry(ob.employee_id).or_insert(0);
+        *tax_entry = checked_add_money(*tax_entry, ob.taxable_gross_ytd, "opening_taxable_ytd")?;
+
+        if ob.tp1_relief_ytd > 0 {
+            let tp1_entry = tp1_relief_ytd_map.entry(ob.employee_id).or_insert(0);
+            *tp1_entry = checked_add_money(*tp1_entry, ob.tp1_relief_ytd, "opening_tp1_ytd")?;
+        }
+    }
+
+    for (emp_id, tp1_total) in opening_balances::tp1_totals_up_to_month(
+        &mut *conn,
+        company_id,
+        &employee_ids,
+        tax_year,
+        month,
+    )
+    .await?
+    {
+        let tp1_entry = tp1_relief_ytd_map.entry(emp_id).or_insert(0);
+        *tp1_entry = checked_add_money(*tp1_entry, tp1_total, "tp1_relief_ytd")?;
+    }
+
+    let mut cp38_monthly_map: HashMap<Uuid, i64> = HashMap::new();
+    for (emp_id, cp38_total) in opening_balances::active_cp38_totals_for_period(
+        &mut *conn,
+        company_id,
+        &employee_ids,
+        tax_year,
+        month,
+    )
+    .await?
+    {
+        let entry = cp38_monthly_map.entry(emp_id).or_insert(0);
+        *entry = checked_add_money(*entry, cp38_total, "cp38_monthly")?;
     }
 
     // Read every rule table once. The per-employee calculators are pure over
@@ -457,6 +581,8 @@ async fn gather_run_inputs(
             tp3: tp3_map,
             ytd: ytd_map,
             taxable_ytd_gross: taxable_ytd_gross_map,
+            tp1_relief_ytd: tp1_relief_ytd_map,
+            cp38_monthly: cp38_monthly_map,
             monthly_allowances: monthly_allowances_map,
             bonus_commission: bonus_commission_map,
             taxable_bonus_commission: taxable_bonus_commission_map,
@@ -482,7 +608,9 @@ struct RunTotals {
     total_socso_er: i64,
     total_eis_ee: i64,
     total_eis_er: i64,
+    total_lindung_24h_ee: i64,
     total_pcb: i64,
+    total_cp38: i64,
     total_zakat: i64,
 }
 
@@ -510,7 +638,13 @@ impl RunTotals {
             checked_add_money(self.total_socso_er, c.socso.employer, "socso_employer")?;
         self.total_eis_ee = checked_add_money(self.total_eis_ee, c.eis.employee, "eis_employee")?;
         self.total_eis_er = checked_add_money(self.total_eis_er, c.eis.employer, "eis_employer")?;
+        self.total_lindung_24h_ee = checked_add_money(
+            self.total_lindung_24h_ee,
+            c.lindung_24h.employee,
+            "lindung_24h_employee",
+        )?;
         self.total_pcb = checked_add_money(self.total_pcb, c.pcb, "pcb_amount")?;
+        self.total_cp38 = checked_add_money(self.total_cp38, c.cp38, "cp38_amount")?;
         self.total_zakat = checked_add_money(self.total_zakat, c.zakat, "zakat_amount")?;
         Ok(())
     }
@@ -542,6 +676,15 @@ fn statutory_schedule_problems(statutory: &StatutoryTables) -> Vec<String> {
             if missing.len() == 1 { "a relief" } else { "reliefs" },
             missing.join(", ")
         ));
+    }
+
+    if statutory.effective_date >= statutory_rules::LINDUNG_24H_EFFECTIVE_FROM
+        && !statutory.has_lindung_24h_schedule()
+    {
+        problems.push(
+            "No verified LINDUNG 24 JAM (SKBBK) contribution bands are configured for this effective date. Load an official PERKESO LINDUNG 24 JAM schedule before processing."
+                .into(),
+        );
     }
 
     problems
@@ -587,7 +730,43 @@ pub async fn preview_payroll(
     month: i32,
     pay_date: NaiveDate,
 ) -> AppResult<PayrollPreview> {
-    let period = RunPeriod::resolve(year, month)?;
+    preview_payroll_with_dimensions(
+        pool,
+        company_id,
+        payroll_group_id,
+        year,
+        month,
+        pay_date,
+        None,
+        None,
+        None,
+    )
+    .await
+}
+
+/// Preview a payroll run with explicit tax year and statutory contribution period
+/// dimensions (defaulting `tax_year` to `pay_date.year()` and contribution month
+/// to `(year, month)`).
+#[allow(clippy::too_many_arguments)]
+pub async fn preview_payroll_with_dimensions(
+    pool: &PgPool,
+    company_id: Uuid,
+    payroll_group_id: Uuid,
+    year: i32,
+    month: i32,
+    pay_date: NaiveDate,
+    tax_year: Option<i32>,
+    contribution_year: Option<i32>,
+    contribution_month: Option<i32>,
+) -> AppResult<PayrollPreview> {
+    let period = RunPeriod::resolve_with_dimensions(
+        year,
+        month,
+        pay_date,
+        tax_year,
+        contribution_year,
+        contribution_month,
+    )?;
     let mut blocking = Vec::new();
 
     if payroll_runs::count_active_for_period(pool, company_id, payroll_group_id, year, month)
@@ -610,6 +789,9 @@ pub async fn preview_payroll(
                     payroll_group_id,
                     period_year: year,
                     period_month: month,
+                    tax_year: period.tax_year,
+                    contribution_year: period.contribution_year,
+                    contribution_month: period.contribution_month,
                     period_start: period.period_start,
                     period_end: period.period_end,
                     pay_date,
@@ -624,7 +806,9 @@ pub async fn preview_payroll(
                     total_socso_employer: 0,
                     total_eis_employee: 0,
                     total_eis_employer: 0,
+                    total_lindung_24h_employee: 0,
                     total_pcb: 0,
+                    total_cp38: 0,
                     total_zakat: 0,
                     can_process: false,
                     blocking,
@@ -637,6 +821,18 @@ pub async fn preview_payroll(
     }
 
     let mut conn = pool.acquire().await?;
+    if opening_balances::has_unreconciled_draft_for_year(&mut *conn, company_id, period.tax_year)
+        .await?
+    {
+        blocking.push(PayrollDiagnostic::run(
+            "unreconciled_opening_balances",
+            format!(
+                "An unreconciled opening balance batch exists for tax year {}. Review and reconcile it (four-eyes approval required) before processing payroll.",
+                period.tax_year
+            ),
+        ));
+    }
+
     let inputs = gather_run_inputs(&mut conn, company_id, payroll_group_id, &period, false).await?;
 
     // Schedule-shaped problems, reported once for the run instead of once per
@@ -653,6 +849,7 @@ pub async fn preview_payroll(
         &mut *conn,
         &employee_ids,
         company_id,
+        period.tax_year,
         year,
         month,
     )
@@ -729,6 +926,27 @@ pub async fn preview_payroll(
         .collect();
 
     let mut warnings = Vec::new();
+    if period.tax_year != year {
+        warnings.push(
+            PayrollDiagnostic::run(
+                "cross_year_payment",
+                format!(
+                    "Wage period {:02}/{} has pay date {} in tax year {} (statutory contribution period {:02}/{}).",
+                    month,
+                    year,
+                    pay_date,
+                    period.tax_year,
+                    period.contribution_month,
+                    period.contribution_year
+                ),
+            )
+            .with_params(&[
+                ("tax_year", period.tax_year.to_string()),
+                ("contribution_year", period.contribution_year.to_string()),
+                ("contribution_month", period.contribution_month.to_string()),
+            ]),
+        );
+    }
 
     // A month this group never ran leaves a hole in every later payslip's
     // year-to-date, and PCB's `remaining_months` over-counts against it — so the
@@ -1028,7 +1246,9 @@ pub async fn preview_payroll(
                 epf_employee: computed.map_or(0, |c| c.epf.employee),
                 socso_employee: computed.map_or(0, |c| c.socso.employee),
                 eis_employee: computed.map_or(0, |c| c.eis.employee),
+                lindung_24h_employee: computed.map_or(0, |c| c.lindung_24h.employee),
                 pcb_amount: computed.map_or(0, |c| c.pcb),
+                cp38_amount: computed.map_or(0, |c| c.cp38),
                 total_deductions: computed.map_or(0, |c| c.total_deductions),
                 net_salary: computed.map_or(0, |c| c.net),
                 employer_cost: computed.map_or(0, |c| c.employer_cost),
@@ -1058,6 +1278,9 @@ pub async fn preview_payroll(
         payroll_group_id,
         period_year: year,
         period_month: month,
+        tax_year: period.tax_year,
+        contribution_year: period.contribution_year,
+        contribution_month: period.contribution_month,
         period_start: period.period_start,
         period_end: period.period_end,
         pay_date,
@@ -1072,7 +1295,9 @@ pub async fn preview_payroll(
         total_socso_employer: totals.total_socso_er,
         total_eis_employee: totals.total_eis_ee,
         total_eis_employer: totals.total_eis_er,
+        total_lindung_24h_employee: totals.total_lindung_24h_ee,
         total_pcb: totals.total_pcb,
+        total_cp38: totals.total_cp38,
         total_zakat: totals.total_zakat,
         can_process: blocking.is_empty(),
         blocking,
@@ -1110,13 +1335,16 @@ pub async fn process_payroll(
     notes: Option<String>,
     audit_meta: Option<&AuditRequestMeta>,
 ) -> AppResult<PayrollRun> {
-    process_payroll_inner(
+    process_payroll_inner_with_dimensions(
         pool,
         company_id,
         payroll_group_id,
         year,
         month,
         pay_date,
+        None,
+        None,
+        None,
         processed_by,
         notes,
         audit_meta,
@@ -1129,6 +1357,7 @@ pub async fn process_payroll(
 /// passes one so a polled status can show the run advancing; tests and the
 /// synchronous path pass `None`.
 #[allow(clippy::too_many_arguments)]
+#[allow(dead_code)]
 pub(crate) async fn process_payroll_inner(
     pool: &PgPool,
     company_id: Uuid,
@@ -1136,6 +1365,42 @@ pub(crate) async fn process_payroll_inner(
     year: i32,
     month: i32,
     pay_date: NaiveDate,
+    processed_by: Uuid,
+    notes: Option<String>,
+    audit_meta: Option<&AuditRequestMeta>,
+    progress: Option<&crate::services::job_service::JobProgress>,
+) -> AppResult<PayrollRun> {
+    process_payroll_inner_with_dimensions(
+        pool,
+        company_id,
+        payroll_group_id,
+        year,
+        month,
+        pay_date,
+        None,
+        None,
+        None,
+        processed_by,
+        notes,
+        audit_meta,
+        progress,
+    )
+    .await
+}
+
+/// `process_payroll_inner` with explicit `tax_year`, `contribution_year`, and
+/// `contribution_month` overrides for cross-year payment separation.
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn process_payroll_inner_with_dimensions(
+    pool: &PgPool,
+    company_id: Uuid,
+    payroll_group_id: Uuid,
+    year: i32,
+    month: i32,
+    pay_date: NaiveDate,
+    tax_year: Option<i32>,
+    contribution_year: Option<i32>,
+    contribution_month: Option<i32>,
     processed_by: Uuid,
     notes: Option<String>,
     audit_meta: Option<&AuditRequestMeta>,
@@ -1153,19 +1418,26 @@ pub(crate) async fn process_payroll_inner(
         ));
     }
 
-    let period = RunPeriod::resolve(year, month)?;
+    let period = RunPeriod::resolve_with_dimensions(
+        year,
+        month,
+        pay_date,
+        tax_year,
+        contribution_year,
+        contribution_month,
+    )?;
     let effective_date = period.effective_date;
 
-    // Validate the four statutory domains once per run. Individual lookups
-    // remain linked to verified rule-set IDs, so this avoids four extra
-    // metadata queries for every employee without weakening fail-closed use.
+    // Validate the statutory domains once per run. Individual lookups remain
+    // linked to verified rule-set IDs, so this avoids extra metadata queries
+    // for every employee without weakening fail-closed use.
     statutory_rules::require_all_verified(pool, effective_date).await?;
 
     // Begin transaction and acquire a tax-year-level advisory lock so concurrent
     // payroll runs and cancellations/deletions/PCB edits in the same company and
     // tax year serialize cleanly without corrupting YTD figures.
     let mut tx = pool.begin().await?;
-    payroll_runs::acquire_tax_year_lock(&mut *tx, company_id, year).await?;
+    payroll_runs::acquire_tax_year_lock(&mut *tx, company_id, period.tax_year).await?;
     if payroll_runs::count_active_for_period(&mut *tx, company_id, payroll_group_id, year, month)
         .await?
         > 0
@@ -1176,16 +1448,28 @@ pub(crate) async fn process_payroll_inner(
         ));
     }
 
+    if opening_balances::has_unreconciled_draft_for_year(&mut *tx, company_id, period.tax_year)
+        .await?
+    {
+        return Err(AppError::Validation(format!(
+            "Payroll cannot be processed for tax year {}: an unreconciled opening balance batch exists. Reconcile or supersede it first. Nothing has been saved.",
+            period.tax_year
+        )));
+    }
+
     // Create payroll run
     let run_id = Uuid::now_v7();
     tracing::Span::current().record("run_id", tracing::field::display(run_id));
-    let insert_result = payroll_runs::insert_processing(
+    let insert_result = payroll_runs::insert_processing_with_dimensions(
         &mut *tx,
         run_id,
         company_id,
         payroll_group_id,
         year,
         month,
+        period.tax_year,
+        period.contribution_year,
+        period.contribution_month,
         period.period_start,
         period.period_end,
         pay_date,
@@ -1270,6 +1554,7 @@ pub(crate) async fn process_payroll_inner(
         &mut *tx,
         &employee_ids,
         company_id,
+        period.tax_year,
         year,
         month,
     )
@@ -1363,7 +1648,9 @@ pub(crate) async fn process_payroll_inner(
         total_socso_er,
         total_eis_ee,
         total_eis_er,
+        total_lindung_24h_ee,
         total_pcb,
+        total_cp38,
         total_zakat,
     } = totals;
     let employees = &inputs.employees;
@@ -1371,7 +1658,7 @@ pub(crate) async fn process_payroll_inner(
     let ot_settings = &inputs.ot_settings;
 
     // Update run totals
-    payroll_runs::update_totals(
+    payroll_runs::update_totals_full(
         &mut *tx,
         run_id,
         total_gross,
@@ -1383,7 +1670,9 @@ pub(crate) async fn process_payroll_inner(
         total_socso_er,
         total_eis_ee,
         total_eis_er,
+        total_lindung_24h_ee,
         total_pcb,
+        total_cp38,
         total_zakat,
         employees.len() as i32,
     )
@@ -1407,6 +1696,10 @@ pub(crate) async fn process_payroll_inner(
         run_id,
         serde_json::json!({
             "effective_date": effective_date,
+            "pay_date": pay_date,
+            "tax_year": period.tax_year,
+            "contribution_year": period.contribution_year,
+            "contribution_month": period.contribution_month,
             "statutory_rule_sets": statutory.rule_sets(),
             "overtime_settings": ot_settings,
             "epf_categories": epf_parts,
@@ -1414,16 +1707,10 @@ pub(crate) async fn process_payroll_inner(
     )
     .await?;
 
-    tx.commit().await?;
-
-    info!(
-        total_gross,
-        total_net, total_pcb, total_employer_cost, "payroll run committed"
-    );
-
-    // Audit Log
-    let _ = crate::services::audit_service::log_action_with_metadata(
-        pool,
+    // Atomic audit trail within the payroll creation transaction so a committed
+    // payroll run cannot lose its audit entry if the process exits right after commit.
+    crate::services::audit_service::log_action_with_metadata(
+        &mut *tx,
         Some(company_id),
         Some(processed_by),
         "process",
@@ -1433,14 +1720,26 @@ pub(crate) async fn process_payroll_inner(
         Some(serde_json::json!({
             "year": year,
             "month": month,
+            "tax_year": period.tax_year,
+            "contribution_year": period.contribution_year,
+            "contribution_month": period.contribution_month,
             "total_gross": total_gross,
             "total_net": total_net,
+            "total_lindung_24h_employee": total_lindung_24h_ee,
+            "total_cp38": total_cp38,
             "employee_count": employees.len()
         })),
         Some(&format!("Processed payroll for {:02}/{}", month, year)),
         audit_meta,
     )
-    .await;
+    .await?;
+
+    tx.commit().await?;
+
+    info!(
+        total_gross,
+        total_net, total_pcb, total_employer_cost, "payroll run committed"
+    );
 
     // Return the completed run
     let run = payroll_runs::get_by_id(pool, run_id)
@@ -1462,7 +1761,9 @@ fn compute_payslip(
     statutory: &StatutoryTables,
 ) -> AppResult<ComputedPayslip> {
     let RunPeriod {
+        year,
         month,
+        tax_year,
         period_start: _period_start,
         period_end: _period_end,
         effective_date,
@@ -1730,7 +2031,7 @@ fn compute_payslip(
     )?
     .max(0);
 
-    // EPF / SOCSO / EIS — resolved from the run's rule snapshot, no I/O.
+    // EPF / SOCSO / EIS / LINDUNG 24 JAM — resolved from the run's rule snapshot, no I/O.
     let epf = epf_service::calculate_epf_with(
         statutory,
         statutory_epf_wage,
@@ -1746,11 +2047,31 @@ fn compute_payslip(
     )?;
     let eis =
         eis_service::calculate_eis_with(statutory, statutory_socso_eis_wage, age, is_foreigner)?;
+    let lindung_24h = lindung_24h_service::calculate_lindung_24h_with(
+        statutory,
+        statutory_socso_eis_wage,
+        is_foreigner,
+        emp.lindung_24h_opted_out,
+    )?;
 
-    // Get YTD figures (from previous months this year)
-    let (ytd_gross, ytd_pcb, ytd_epf, ytd_socso, ytd_eis, ytd_zakat, ytd_net) =
-        *bulk.ytd.get(&emp.id).unwrap_or(&(0, 0, 0, 0, 0, 0, 0));
+    // Get YTD figures (from previous months + reconciled opening balances in this tax year)
+    let (
+        ytd_gross,
+        ytd_pcb,
+        ytd_epf,
+        ytd_socso,
+        ytd_eis,
+        ytd_zakat,
+        ytd_net,
+        ytd_lindung_24h,
+        ytd_cp38,
+    ) = *bulk
+        .ytd
+        .get(&emp.id)
+        .unwrap_or(&(0, 0, 0, 0, 0, 0, 0, 0, 0));
     let ytd_taxable_gross = *bulk.taxable_ytd_gross.get(&emp.id).unwrap_or(&ytd_gross);
+    let tp1_relief_ytd = *bulk.tp1_relief_ytd.get(&emp.id).unwrap_or(&0);
+    let cp38 = *bulk.cp38_monthly.get(&emp.id).unwrap_or(&0);
 
     // Get TP3 data if exists
     let (tp3_income, tp3_epf, tp3_pcb, tp3_socso, tp3_zakat) =
@@ -1763,7 +2084,8 @@ fn compute_payslip(
         0
     };
 
-    // PCB
+    // PCB (cross-year cash-basis payment in a new tax year begins at month 1 of that tax year)
+    let pcb_month = if tax_year == year { month } else { 1 };
     let additional_total = checked_add_money(total_bonus, total_commission, "additional_total")?;
     let taxable_additional =
         checked_add_money(taxable_bonus, taxable_commission, "taxable_additional")?;
@@ -1801,13 +2123,14 @@ fn compute_payslip(
             .unwrap_or_else(|| "single".into()),
         working_spouse: emp.working_spouse.unwrap_or(false),
         num_children: emp.num_children.unwrap_or(0),
-        months_worked: month,
+        months_worked: pcb_month,
         ytd_gross: checked_add_money(ytd_taxable_gross, tp3_income, "ytd_taxable_plus_tp3")?,
         ytd_pcb: checked_add_money(ytd_pcb, tp3_pcb, "ytd_pcb_plus_tp3")?,
         ytd_epf: checked_add_money(ytd_epf, tp3_epf, "ytd_epf_plus_tp3")?,
         ytd_socso: checked_add_money(ytd_socso, tp3_socso, "ytd_socso_plus_tp3")?,
         ytd_eis,
         ytd_zakat: checked_add_money(ytd_zakat, tp3_zakat, "ytd_zakat_plus_tp3")?,
+        tp1_relief_ytd,
         bonus_amount,
     };
 
@@ -1822,7 +2145,9 @@ fn compute_payslip(
         epf.employee,
         socso.employee,
         eis.employee,
+        lindung_24h.employee,
         pcb,
+        cp38,
         zakat,
         ptptn,
         tabung_haji,
@@ -1854,6 +2179,9 @@ fn compute_payslip(
     let new_ytd_pcb = checked_add_money(ytd_pcb, pcb, "ytd_pcb")?;
     let new_ytd_socso = checked_add_money(ytd_socso, socso.employee, "ytd_socso")?;
     let new_ytd_eis = checked_add_money(ytd_eis, eis.employee, "ytd_eis")?;
+    let new_ytd_lindung_24h =
+        checked_add_money(ytd_lindung_24h, lindung_24h.employee, "ytd_lindung_24h")?;
+    let new_ytd_cp38 = checked_add_money(ytd_cp38, cp38, "ytd_cp38")?;
     let new_ytd_zakat = checked_add_money(ytd_zakat, zakat, "ytd_zakat")?;
     let new_ytd_net = checked_add_money(ytd_net, net, "ytd_net")?;
 
@@ -1873,7 +2201,9 @@ fn compute_payslip(
         &epf,
         &socso,
         &eis,
+        lindung_24h.employee,
         pcb,
+        cp38,
         zakat,
         ptptn,
         tabung_haji,
@@ -1897,7 +2227,9 @@ fn compute_payslip(
         epf,
         socso,
         eis,
+        lindung_24h,
         pcb,
+        cp38,
         zakat,
         ptptn,
         tabung_haji,
@@ -1925,6 +2257,8 @@ fn compute_payslip(
         new_ytd_pcb,
         new_ytd_socso,
         new_ytd_eis,
+        new_ytd_lindung_24h,
+        new_ytd_cp38,
         new_ytd_zakat,
         new_ytd_net,
         total_bonus,
@@ -1968,7 +2302,9 @@ async fn persist_all_payslips(
             socso_employer: c.socso.employer,
             eis_employee: c.eis.employee,
             eis_employer: c.eis.employer,
+            lindung_24h_employee: c.lindung_24h.employee,
             pcb_amount: c.pcb,
+            cp38_amount: c.cp38,
             zakat_amount: c.zakat,
             ptptn_amount: c.ptptn,
             tabung_haji_amount: c.tabung_haji,
@@ -1981,6 +2317,8 @@ async fn persist_all_payslips(
             ytd_pcb: c.new_ytd_pcb,
             ytd_socso_employee: c.new_ytd_socso,
             ytd_eis_employee: c.new_ytd_eis,
+            ytd_lindung_24h_employee: c.new_ytd_lindung_24h,
+            ytd_cp38: c.new_ytd_cp38,
             ytd_zakat: c.new_ytd_zakat,
             ytd_net: c.new_ytd_net,
             total_bonus: c.total_bonus,
@@ -2073,7 +2411,9 @@ fn build_payslip_lines(
     epf: &EpfContribution,
     socso: &SocsoContribution,
     eis: &EisContribution,
+    lindung_24h: i64,
     pcb: i64,
+    cp38: i64,
     zakat: i64,
     ptptn: i64,
     tabung_haji: i64,
@@ -2143,7 +2483,11 @@ fn build_payslip_lines(
     lines.push(PayslipLine::deduction("epf", "EPF (employee)", epf.employee).statutory());
     lines.push(PayslipLine::deduction("socso", "SOCSO (employee)", socso.employee).statutory());
     lines.push(PayslipLine::deduction("eis", "EIS (employee)", eis.employee).statutory());
+    lines.push(
+        PayslipLine::deduction("lindung_24h", "LINDUNG 24 JAM (SKBBK)", lindung_24h).statutory(),
+    );
     lines.push(PayslipLine::deduction("pcb", "PCB (monthly tax deduction)", pcb).statutory());
+    lines.push(PayslipLine::deduction("cp38", "CP38 tax arrears deduction", cp38).statutory());
     lines.push(PayslipLine::deduction("zakat", "Zakat", zakat));
     lines.push(PayslipLine::deduction("ptptn", "PTPTN", ptptn));
     lines.push(PayslipLine::deduction(
@@ -2296,6 +2640,7 @@ mod payslip_golden_tests {
             working_spouse: None,
             num_children: None,
             epf_category: None,
+            lindung_24h_opted_out: false,
             is_muslim: None,
             zakat_eligible: None,
             zakat_monthly_amount: None,
@@ -2324,6 +2669,9 @@ mod payslip_golden_tests {
         RunPeriod {
             year,
             month,
+            tax_year: year,
+            contribution_year: year,
+            contribution_month: month,
             period_start: start,
             period_end: end,
             effective_date: end,
@@ -2344,6 +2692,8 @@ mod payslip_golden_tests {
             tp3: HashMap::new(),
             ytd: HashMap::new(),
             taxable_ytd_gross: HashMap::new(),
+            tp1_relief_ytd: HashMap::new(),
+            cp38_monthly: HashMap::new(),
             monthly_allowances: HashMap::new(),
             bonus_commission: HashMap::new(),
             taxable_bonus_commission: HashMap::new(),
@@ -2525,6 +2875,8 @@ mod payslip_golden_tests {
                 jan.new_ytd_eis,
                 jan.new_ytd_zakat,
                 jan.new_ytd_net,
+                jan.new_ytd_lindung_24h,
+                jan.new_ytd_cp38,
             ),
         );
         let feb_p = period(2025, 2);
@@ -2781,7 +3133,7 @@ mod payslip_golden_tests {
                 c.other_deductions + c.unpaid_leave_deduction,
                 c.total_deductions
                     - c.epf.employee - c.socso.employee - c.eis.employee
-                    - c.pcb - c.zakat - c.ptptn - c.tabung_haji
+                    - c.lindung_24h.employee - c.pcb - c.cp38 - c.zakat - c.ptptn - c.tabung_haji
             );
             prop_assert_eq!(
                 c.employer_cost,

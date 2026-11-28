@@ -11,7 +11,7 @@ import { PASSWORD_MAX_BYTES, PASSWORD_MIN_LENGTH, passwordPolicyHint, validatePa
 import { getErrorMessage } from '@/lib/utils';
 
 export function ChangePassword() {
-  const { user, logout, isAuthenticated, isLoading } = useAuth();
+  const { logout, isAuthenticated, isLoading } = useAuth();
   const { t } = useTranslation();
   const navigate = useNavigate();
   const [currentPassword, setCurrentPassword] = useState('');
@@ -73,12 +73,6 @@ export function ChangePassword() {
         current_password: currentPassword,
         new_password: newPassword,
       });
-
-      // Update local user state to clear the flag
-      if (user) {
-        const updatedUser = { ...user, must_change_password: false };
-        localStorage.setItem('user', JSON.stringify(updatedUser));
-      }
 
       // Logout so user logs in with new password (token is already revoked server-side)
       await logout({ skipRemotePushDelete: true });

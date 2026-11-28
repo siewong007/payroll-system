@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO leave_balances (employee_id, leave_type_id, year, entitled_days, taken_days, carried_forward)\n           VALUES ($1, $2, $3, $4, $5, GREATEST($6, 0::numeric))\n           ON CONFLICT (employee_id, leave_type_id, year)\n           DO UPDATE SET\n               entitled_days = EXCLUDED.entitled_days,\n               taken_days = EXCLUDED.taken_days,\n               carried_forward = GREATEST(EXCLUDED.carried_forward, 0::numeric),\n               updated_at = NOW()",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Int4",
+        "Numeric",
+        "Numeric",
+        "Numeric"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "daf5f2935d459eed7c781d9310cb1b1fa38dc154fa28397b079895d5daea658f"
+}

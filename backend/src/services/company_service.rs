@@ -106,8 +106,10 @@ pub async fn delete_company(pool: &PgPool, company_id: Uuid, actor_id: Uuid) -> 
     tx.commit().await?;
 
     for stored_name in stored_files {
-        if let Ok(path) = crate::core::upload_path::stored_path(&stored_name) {
-            let _ = tokio::fs::remove_file(&path).await;
+        if let Ok(path) = crate::core::upload_path::stored_path(&stored_name)
+            && let Ok(confined) = crate::core::upload_path::confine_existing_file(&path)
+        {
+            let _ = tokio::fs::remove_file(&confined).await;
         }
     }
 

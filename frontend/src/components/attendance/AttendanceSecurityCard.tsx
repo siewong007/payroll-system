@@ -5,10 +5,15 @@ import { CheckCircle2, Camera, Loader2, Shield, ShieldAlert, Smartphone, XCircle
 import {
   approveAttendanceDevice, getAttendanceSecuritySettings, listCompanyAttendanceDevices,
   revokeAttendanceDevice, updateAttendanceSecuritySettings,
-  type AttendanceSecuritySettings, type DeviceBindingMode, type PhotoCaptureMode,
+  type AttendanceSecuritySettings, type DeviceBindingMode, type EmployeeAttendanceDeviceWithEmployee,
+  type PhotoCaptureMode,
 } from '@/api/attendance';
+import { Modal } from '@/components/ui/Modal';
 import { useToast } from '@/lib/toast';
 import { getErrorMessage } from '@/lib/utils';
+
+const clampRetentionDays = (value: number): number =>
+  Math.min(90, Math.max(7, Number.isFinite(value) ? Math.round(value) : 30));
 
 interface AttendanceSecurityCardProps {
   canManage: boolean;
@@ -21,6 +26,7 @@ export function AttendanceSecurityCard({ canManage }: AttendanceSecurityCardProp
 
   const [deviceFilter, setDeviceFilter] = useState<'pending' | 'approved' | 'revoked' | 'all'>('pending');
   const [draft, setDraft] = useState<Partial<AttendanceSecuritySettings> | null>(null);
+  const [confirmRevokeDevice, setConfirmRevokeDevice] = useState<EmployeeAttendanceDeviceWithEmployee | null>(null);
 
   const { data: settings, isLoading: loadingSettings } = useQuery({
     queryKey: ['attendance-security-settings'],
@@ -40,7 +46,11 @@ export function AttendanceSecurityCard({ canManage }: AttendanceSecurityCardProp
   };
 
   const saveMut = useMutation({
-    mutationFn: () => updateAttendanceSecuritySettings(current),
+    mutationFn: () =>
+      updateAttendanceSecuritySettings({
+        ...current,
+        photo_retention_days: clampRetentionDays(current.photo_retention_days),
+      }),
     onSuccess: () => {
       setDraft(null);
       toast.success(t('attendance.security.saved'));
@@ -63,6 +73,7 @@ export function AttendanceSecurityCard({ canManage }: AttendanceSecurityCardProp
   const revokeMut = useMutation({
     mutationFn: (id: string) => revokeAttendanceDevice(id),
     onSuccess: () => {
+      setConfirmRevokeDevice(null);
       toast.success(t('attendance.security.deviceRevoked'));
       void queryClient.invalidateQueries({ queryKey: ['attendance-company-devices'] });
       void queryClient.invalidateQueries({ queryKey: ['attendance-anomalies'] });
@@ -138,9 +149,18 @@ export function AttendanceSecurityCard({ canManage }: AttendanceSecurityCardProp
               value={current.photo_retention_days}
               disabled={!canManage || saveMut.isPending}
               onChange={(e) => {
-                const v = Math.min(90, Math.max(7, Number(e.target.value) || 30));
-                setDraft({ ...current, photo_retention_days: v });
+                const parsed = Number(e.target.value);
+                setDraft({
+                  ...current,
+                  photo_retention_days: Number.isFinite(parsed) ? parsed : 30,
+                });
               }}
+              onBlur={() =>
+                setDraft({
+                  ...current,
+                  photo_retention_days: clampRetentionDays(current.photo_retention_days),
+                })
+              }
               className="form-input min-h-10 !py-1.5 text-sm tabular-nums"
             />
           </label>
@@ -264,7 +284,7 @@ export function AttendanceSecurityCard({ canManage }: AttendanceSecurityCardProp
                           <button
                             type="button"
                             disabled={revokeMut.isPending}
-                            onClick={() => revokeMut.mutate(dev.id)}
+                            onClick={() => setConfirmRevokeDevice(dev)}
                             className="px-2.5 py-1 rounded-lg bg-red-50 hover:bg-red-100 dark:bg-red-500/15 dark:hover:bg-red-500/25 text-red-700 dark:text-red-300 text-xs font-medium"
                           >
                             {t('attendance.security.revokeDevice')}
@@ -279,6 +299,44 @@ export function AttendanceSecurityCard({ canManage }: AttendanceSecurityCardProp
           </div>
         )}
       </div>
+
+      <Modal
+        open={Boolean(confirmRevokeDevice)}
+        onClose={() => {
+          if (!revokeMut.isPending) setConfirmRevokeDevice(null);
+        }}
+        title={t('attendance.security.revokeConfirmTitle')}
+        maxWidth="max-w-sm"
+        footer={
+          <div className="flex items-center justify-end gap-2">
+            <button
+              type="button"
+              disabled={revokeMut.isPending}
+              onClick={() => setConfirmRevokeDevice(null)}
+              className="btn-secondary"
+            >
+              {t('common.cancel')}
+            </button>
+            <button
+              type="button"
+              disabled={revokeMut.isPending || !confirmRevokeDevice}
+              onClick={() => {
+                if (confirmRevokeDevice) revokeMut.mutate(confirmRevokeDevice.id);
+              }}
+              className="btn-primary bg-red-600 hover:bg-red-700 border-red-600"
+            >
+              {revokeMut.isPending ? t('common.saving') : t('attendance.security.revokeDevice')}
+            </button>
+          </div>
+        }
+      >
+        <p className="text-sm text-gray-600 dark:text-slate-300">
+          {t('attendance.security.revokeConfirmBody', {
+            name: confirmRevokeDevice?.full_name ?? '',
+            device: confirmRevokeDevice?.device_label ?? '',
+          })}
+        </p>
+      </Modal>
     </div>
   );
 }

@@ -37,6 +37,7 @@ pub async fn consume_for_user(
     challenge_id: Uuid,
     company_id: Uuid,
     user_id: Uuid,
+    employee_id: Uuid,
     purpose: &str,
 ) -> AppResult<Option<String>> {
     let nonce = sqlx::query_scalar!(
@@ -44,6 +45,7 @@ pub async fn consume_for_user(
            WHERE id = $1
              AND company_id = $2
              AND user_id = $3
+             AND employee_id = $5
              AND purpose = $4
              AND expires_at >= NOW()
            RETURNING nonce"#,
@@ -51,6 +53,7 @@ pub async fn consume_for_user(
         company_id,
         user_id,
         purpose,
+        employee_id,
     )
     .fetch_optional(executor)
     .await?;

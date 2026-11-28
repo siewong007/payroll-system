@@ -1,0 +1,385 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO payroll_opening_balance_batches (\n            id, company_id, tax_year, as_of_month, source_system, source_filename, source_sha256,\n            status, employee_count,\n            control_total_gross, control_total_taxable_gross, control_total_pcb,\n            control_total_epf_employee, control_total_epf_employer,\n            control_total_socso_employee, control_total_socso_employer,\n            control_total_eis_employee, control_total_eis_employer,\n            control_total_lindung_24h_employee, control_total_cp38, control_total_zakat,\n            notes, imported_by\n        ) VALUES (\n            $1, $2, $3, $4, $5, $6, $7,\n            'draft', $8,\n            $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20,\n            $21, $22\n        ) RETURNING *",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "payroll_opening_balance_batches",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "company_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "payroll_opening_balance_batches",
+            "name": "company_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "tax_year",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "payroll_opening_balance_batches",
+            "name": "tax_year"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "as_of_month",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "payroll_opening_balance_batches",
+            "name": "as_of_month"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "source_system",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "payroll_opening_balance_batches",
+            "name": "source_system"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "source_filename",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "payroll_opening_balance_batches",
+            "name": "source_filename"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "source_sha256",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "payroll_opening_balance_batches",
+            "name": "source_sha256"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "status",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "payroll_opening_balance_batches",
+            "name": "status"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "employee_count",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "payroll_opening_balance_batches",
+            "name": "employee_count"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "control_total_gross",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "payroll_opening_balance_batches",
+            "name": "control_total_gross"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "control_total_taxable_gross",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "payroll_opening_balance_batches",
+            "name": "control_total_taxable_gross"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "control_total_pcb",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "payroll_opening_balance_batches",
+            "name": "control_total_pcb"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "control_total_epf_employee",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "payroll_opening_balance_batches",
+            "name": "control_total_epf_employee"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "control_total_epf_employer",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "payroll_opening_balance_batches",
+            "name": "control_total_epf_employer"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "control_total_socso_employee",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "payroll_opening_balance_batches",
+            "name": "control_total_socso_employee"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "control_total_socso_employer",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "payroll_opening_balance_batches",
+            "name": "control_total_socso_employer"
+          }
+        }
+      },
+      {
+        "ordinal": 16,
+        "name": "control_total_eis_employee",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "payroll_opening_balance_batches",
+            "name": "control_total_eis_employee"
+          }
+        }
+      },
+      {
+        "ordinal": 17,
+        "name": "control_total_eis_employer",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "payroll_opening_balance_batches",
+            "name": "control_total_eis_employer"
+          }
+        }
+      },
+      {
+        "ordinal": 18,
+        "name": "control_total_lindung_24h_employee",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "payroll_opening_balance_batches",
+            "name": "control_total_lindung_24h_employee"
+          }
+        }
+      },
+      {
+        "ordinal": 19,
+        "name": "control_total_cp38",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "payroll_opening_balance_batches",
+            "name": "control_total_cp38"
+          }
+        }
+      },
+      {
+        "ordinal": 20,
+        "name": "control_total_zakat",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "payroll_opening_balance_batches",
+            "name": "control_total_zakat"
+          }
+        }
+      },
+      {
+        "ordinal": 21,
+        "name": "notes",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "payroll_opening_balance_batches",
+            "name": "notes"
+          }
+        }
+      },
+      {
+        "ordinal": 22,
+        "name": "imported_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "payroll_opening_balance_batches",
+            "name": "imported_by"
+          }
+        }
+      },
+      {
+        "ordinal": 23,
+        "name": "imported_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "payroll_opening_balance_batches",
+            "name": "imported_at"
+          }
+        }
+      },
+      {
+        "ordinal": 24,
+        "name": "reconciled_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "payroll_opening_balance_batches",
+            "name": "reconciled_by"
+          }
+        }
+      },
+      {
+        "ordinal": 25,
+        "name": "reconciled_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "payroll_opening_balance_batches",
+            "name": "reconciled_at"
+          }
+        }
+      },
+      {
+        "ordinal": 26,
+        "name": "reconciliation_notes",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "payroll_opening_balance_batches",
+            "name": "reconciliation_notes"
+          }
+        }
+      },
+      {
+        "ordinal": 27,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "payroll_opening_balance_batches",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 28,
+        "name": "updated_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "payroll_opening_balance_batches",
+            "name": "updated_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Int4",
+        "Int4",
+        "Text",
+        "Text",
+        "Varchar",
+        "Int4",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      true,
+      true,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "e973b28117d7abdad9425d117675c41a1b9e5b3e0ec98258ca6d25028d18ea74"
+}

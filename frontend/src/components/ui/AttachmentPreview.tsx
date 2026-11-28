@@ -109,6 +109,7 @@ export function AttachmentPreview({ url, name }: { url: string; name: string | n
           href={safeHref}
           target="_blank"
           rel="noopener noreferrer"
+          download={isManagedUploadUrl(url) ? displayName : undefined}
           className="inline-flex items-center gap-2 px-4 py-3 bg-gray-50 dark:bg-slate-800/80 border border-gray-200 dark:border-slate-700 rounded-lg hover:bg-gray-100 dark:hover:bg-slate-800 hover:border-gray-300 dark:hover:border-slate-600 transition-colors group"
         >
           <div className="w-10 h-10 rounded-lg bg-gray-100 dark:bg-slate-700 flex items-center justify-center shrink-0">

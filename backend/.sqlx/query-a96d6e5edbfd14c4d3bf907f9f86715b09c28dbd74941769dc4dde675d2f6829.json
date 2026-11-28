@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS(\n               SELECT 1 FROM payroll_runs\n               WHERE company_id = $1\n                 AND tax_year = $2\n                 AND status IN ('processed', 'pending_approval', 'approved', 'paid')\n                 AND (period_year > $2 OR period_month > $3)\n           ) AS \"exists!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "exists!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int4",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "a96d6e5edbfd14c4d3bf907f9f86715b09c28dbd74941769dc4dde675d2f6829"
+}

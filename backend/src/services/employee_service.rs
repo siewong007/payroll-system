@@ -141,6 +141,13 @@ pub async fn create_employee(
         .take()
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty());
+    let effective_residency = req.residency_status.as_deref().unwrap_or("citizen");
+    if effective_residency == "foreigner" && req.lindung_24h_opted_out == Some(true) {
+        return Err(AppError::Validation(
+            "Foreign workers cannot opt out of LINDUNG 24 JAM (SKBBK) coverage".into(),
+        ));
+    }
+
     validate_employee_fields(
         req.basic_salary,
         req.hourly_rate,
@@ -405,6 +412,7 @@ fn update_touches_self_restricted_fields(req: &UpdateEmployeeRequest, existing: 
         || req.num_children.is_some()
         || req.epf_category.is_some()
         || req.clear_epf_category == Some(true)
+        || req.lindung_24h_opted_out.is_some()
         || req.is_muslim.is_some()
         || req.zakat_eligible.is_some()
         || req.zakat_monthly_amount.is_some()
@@ -490,6 +498,19 @@ pub async fn update_employee(
             "Resignation date {resigned} is earlier than the date joined {}. Correct the resignation date or clear it.",
             existing.date_joined
         )));
+    }
+
+    let effective_residency = req
+        .residency_status
+        .as_deref()
+        .unwrap_or(&existing.residency_status);
+    let effective_opt_out = req
+        .lindung_24h_opted_out
+        .unwrap_or(existing.lindung_24h_opted_out);
+    if effective_residency == "foreigner" && effective_opt_out {
+        return Err(AppError::Validation(
+            "Foreign workers cannot opt out of LINDUNG 24 JAM (SKBBK) coverage".into(),
+        ));
     }
 
     validate_employee_fields(

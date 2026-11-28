@@ -17,6 +17,7 @@ pub mod health;
 pub mod job;
 pub mod notification;
 pub mod oauth2;
+pub mod opening_balance;
 pub mod passkey;
 pub mod payroll;
 pub mod permission;

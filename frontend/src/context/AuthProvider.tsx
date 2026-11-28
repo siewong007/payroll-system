@@ -7,6 +7,31 @@ import { verifyTwoFactorLogin } from '@/api/totp';
 import { getCurrentPushEndpoint, unsubscribeFromPush, updateAppBadge } from '@/lib/pwa';
 import { AuthContext, type LoginResult } from './AuthContext';
 
+function safeLocalStorageSet(key: string, value: string): void {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // Ignore storage quota or privacy-mode restrictions
+  }
+}
+
+function safeLocalStorageRemove(key: string): void {
+  try {
+    localStorage.removeItem(key);
+  } catch {
+    // Ignore storage restrictions
+  }
+}
+
+async function runSerializedRefresh<T>(fn: () => Promise<T>): Promise<T> {
+  const locks = typeof navigator !== 'undefined' ? navigator.locks : undefined;
+  if (locks?.request) {
+    return locks.request('payrollmy-auth-refresh', fn);
+  }
+  await new Promise((resolve) => setTimeout(resolve, Math.floor(Math.random() * 60)));
+  return fn();
+}
+
 function shouldSkipSessionRestore(pathname: string): boolean {
   return pathname === '/kiosk' || pathname.startsWith('/kiosk/');
 }
@@ -62,27 +87,31 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (!nextUser || typeof nextUser.id !== 'string') return;
         const current = identityRef.current;
         if (!current || current.id !== nextUser.id || current.companyId !== nextUser.company_id) {
+          setIsLoading(true);
           void queryClient.cancelQueries();
           queryClient.clear();
           setAccessToken(null);
           setAuthIdentity(nextUser);
           setToken(null);
           setUser(nextUser);
-          void api
-            .post<LoginResponse>('/auth/refresh', {})
+          void runSerializedRefresh(() => api.post<LoginResponse>('/auth/refresh', {}))
             .then(({ data }) => {
               setAccessToken(data.token);
               setAuthIdentity(data.user);
               setToken(data.token);
               setUser(data.user);
-              localStorage.setItem('user', JSON.stringify(data.user));
+              safeLocalStorageSet('user', JSON.stringify(data.user));
             })
             .catch(() => {
+              // Another tab may already be signing out; clear in-memory auth without
+              // clobbering `localStorage.user` owned by another tab.
               setAccessToken(null);
               setAuthIdentity(null);
               setToken(null);
               setUser(null);
-              localStorage.removeItem('user');
+            })
+            .finally(() => {
+              setIsLoading(false);
             });
         }
       } catch {
@@ -109,7 +138,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setAuthIdentity(data.user);
         setToken(data.token);
         setUser(data.user);
-        localStorage.setItem('user', JSON.stringify(data.user));
+        safeLocalStorageSet('user', JSON.stringify(data.user));
       } catch {
         // No valid session — user needs to log in
         setAccessToken(null);
@@ -189,8 +218,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setAuthIdentity(null);
     setToken(null);
     setUser(null);
-    localStorage.removeItem('user');
-    sessionStorage.clear();
+    safeLocalStorageRemove('user');
+    try {
+      sessionStorage.clear();
+    } catch {
+      // Ignore storage restrictions
+    }
     queryClient.clear();
   }, [queryClient]);
 
@@ -201,7 +234,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setAuthIdentity(data.user);
       setToken(data.token);
       setUser(data.user);
-      localStorage.setItem('user', JSON.stringify(data.user));
+      safeLocalStorageSet('user', JSON.stringify(data.user));
       await queryClient.cancelQueries();
       queryClient.removeQueries();
       await queryClient.invalidateQueries({ refetchType: 'none' });

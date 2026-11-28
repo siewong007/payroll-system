@@ -61,7 +61,7 @@ export function QrPanel({ canGenerate, canManageKiosks = true }: { canGenerate: 
   // Date.now() folded the device's clock offset into the countdown.
   useEffect(() => {
     if (!token || !dataUpdatedAt) return;
-    const ttl = token.ttl_seconds > 0 ? token.ttl_seconds : 300;
+    const ttl = token.ttl_seconds > 0 ? token.ttl_seconds : 60;
     const tick = () => {
       const left = Math.max(0, Math.ceil(ttl - (Date.now() - dataUpdatedAt) / 1000));
       setTimeLeft(left);
@@ -92,7 +92,7 @@ export function QrPanel({ canGenerate, canManageKiosks = true }: { canGenerate: 
     return () => clearTimeout(timer);
   }, [isExpired, showQr, handleRefresh]);
 
-  const ttl = token?.ttl_seconds || 300;
+  const ttl = token?.ttl_seconds || 60;
   const pct = token ? Math.max(0, (timeLeft / ttl) * 100) : 0;
   const ttlMinutes = Math.round(ttl / 60);
 

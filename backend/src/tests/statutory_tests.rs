@@ -400,6 +400,7 @@ fn pcb_input_defaults(monthly_normal_remuneration: i64) -> PcbInput {
         ytd_socso: 0,
         ytd_eis: 0,
         ytd_zakat: 0,
+        tp1_relief_ytd: 0,
         bonus_amount: 0,
     }
 }
@@ -918,6 +919,7 @@ impl PcbVector {
             ytd_socso: self.ytd_socso,
             ytd_eis: self.ytd_eis,
             ytd_zakat: self.ytd_zakat,
+            tp1_relief_ytd: 0,
             bonus_amount: self.bonus_amount,
         }
     }

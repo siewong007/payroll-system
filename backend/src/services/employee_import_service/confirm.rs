@@ -110,6 +110,7 @@ fn row_to_create_request(row: &ImportRowRaw) -> CreateEmployeeRequest {
             .as_ref()
             .map(|s| s.trim().to_uppercase())
             .filter(|s| !s.is_empty()),
+        lindung_24h_opted_out: None,
         is_muslim: row.is_muslim.as_ref().and_then(|s| parse_bool(s).ok()),
         zakat_eligible: row.zakat_eligible.as_ref().and_then(|s| parse_bool(s).ok()),
         zakat_monthly_amount: row

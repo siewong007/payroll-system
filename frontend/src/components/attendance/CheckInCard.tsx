@@ -21,8 +21,9 @@ import {
   parseScheduleTime, shiftStanding, zonedParts, type GeolocationResult, type TodayState,
 } from '@/lib/attendance';
 import {
-  clearDeviceKey, detectDefaultDeviceLabel, deviceScopeKey, getEnrolledDeviceId,
-  getOrCreateDeviceKey, isDeviceKeySupported, setEnrolledDeviceId, signDeviceChallenge,
+  detectDefaultDeviceLabel, deviceScopeKey, getEnrolledDeviceId,
+  getOrCreateDeviceKey, isDeviceKeySupported, rotateDeviceKeyForScope,
+  setEnrolledDeviceId, signDeviceChallenge,
 } from '@/lib/deviceKey';
 import { QrScanSheet } from './QrScanSheet';
 import { LivePhotoCaptureModal } from './LivePhotoCaptureModal';
@@ -166,10 +167,9 @@ export function CheckInCard() {
 
   const enrollMut = useMutation({
     mutationFn: async (replaceRevoked: boolean) => {
-      if (replaceRevoked) {
-        await clearDeviceKey();
-      }
-      const { publicKeyRawB64Url } = await getOrCreateDeviceKey();
+      const { publicKeyRawB64Url } = replaceRevoked
+        ? await rotateDeviceKeyForScope(scopeKey)
+        : await getOrCreateDeviceKey(scopeKey);
       const device = await enrollAttendanceDevice({
         public_key_raw: publicKeyRawB64Url,
         device_label: detectDefaultDeviceLabel(),
@@ -212,11 +212,11 @@ export function CheckInCard() {
         !activeDeviceId &&
         deviceMode !== 'none' &&
         method?.device_auto_approve_first &&
-        myDevices.filter((d) => d.status !== 'revoked').length === 0 &&
+        myDevices.length === 0 &&
         isDeviceKeySupported()
       ) {
         try {
-          const { publicKeyRawB64Url } = await getOrCreateDeviceKey();
+          const { publicKeyRawB64Url } = await getOrCreateDeviceKey(scopeKey);
           const enrolled = await enrollAttendanceDevice({
             public_key_raw: publicKeyRawB64Url,
             device_label: detectDefaultDeviceLabel(),
@@ -766,7 +766,7 @@ export function CheckInCard() {
             ? t('attendance.photo.requiredDescription')
             : t('attendance.photo.optionalDescription')
         }
-        required={photoMode === 'required'}
+        required={state !== 'checked-in' && pendingPhoto?.kind !== 'check_out' && photoMode === 'required'}
         submitting={submitting}
         onConfirm={handlePhotoConfirmed}
         onCancel={() => {

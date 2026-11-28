@@ -61,6 +61,7 @@ pub struct Employee {
     pub working_spouse: Option<bool>,
     pub num_children: Option<i32>,
     pub epf_category: Option<String>,
+    pub lindung_24h_opted_out: bool,
 
     // Islamic / special
     pub is_muslim: Option<bool>,
@@ -121,6 +122,8 @@ pub struct CreateEmployeeRequest {
     pub working_spouse: Option<bool>,
     pub num_children: Option<i32>,
     pub epf_category: Option<String>,
+    #[serde(default)]
+    pub lindung_24h_opted_out: Option<bool>,
     pub is_muslim: Option<bool>,
     pub zakat_eligible: Option<bool>,
     pub zakat_monthly_amount: Option<i64>,
@@ -206,6 +209,8 @@ pub struct UpdateEmployeeRequest {
     pub working_spouse: Option<bool>,
     pub num_children: Option<i32>,
     pub epf_category: Option<String>,
+    #[serde(default)]
+    pub lindung_24h_opted_out: Option<bool>,
     pub is_muslim: Option<bool>,
     pub zakat_eligible: Option<bool>,
     pub zakat_monthly_amount: Option<i64>,

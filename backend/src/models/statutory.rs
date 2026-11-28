@@ -37,6 +37,14 @@ pub struct EisBand {
     pub effective_from: NaiveDate,
 }
 
+#[derive(Debug, Clone)]
+pub struct Lindung24hBand {
+    pub wage_from: i64,
+    pub wage_to: i64,
+    pub employee_contribution: i64,
+    pub effective_from: NaiveDate,
+}
+
 /// A verified rule set covering the run's effective date, recorded on the run so
 /// the figures stay explainable after the rule tables change.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -76,6 +84,11 @@ pub struct EisContribution {
 }
 
 #[derive(Debug, Clone)]
+pub struct Lindung24hContribution {
+    pub employee: i64,
+}
+
+#[derive(Debug, Clone)]
 pub struct SocsoContribution {
     pub employee: i64,
     pub employer: i64,
@@ -110,6 +123,8 @@ pub struct PcbInput {
     pub ytd_socso: i64,
     pub ytd_eis: i64,
     pub ytd_zakat: i64,
+    /// Optional TP1 individual deduction claims declared during the tax year.
+    pub tp1_relief_ytd: i64,
     /// This month's *additional* remuneration (bonus, commission), taxed by the
     /// Schedule 2 differential rather than annualised.
     ///
@@ -138,7 +153,9 @@ pub struct StatutoryRow {
     pub socso_employer: i64,
     pub eis_employee: i64,
     pub eis_employer: i64,
+    pub lindung_24h_employee: i64,
     pub pcb_amount: i64,
+    pub cp38_amount: i64,
 }
 
 #[derive(Debug, sqlx::FromRow)]
@@ -148,4 +165,35 @@ pub struct CompanyStatutoryInfo {
     pub socso_code: Option<String>,
     pub eis_code: Option<String>,
     pub tax_number: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+pub struct FormERow {
+    pub employee_id: Uuid,
+    pub employee_number: String,
+    pub employee_name: String,
+    pub ic_number: Option<String>,
+    pub passport_number: Option<String>,
+    pub tax_identification_number: Option<String>,
+    pub gross_remuneration: i64,
+    pub epf_employee: i64,
+    pub pcb_amount: i64,
+    pub cp38_amount: i64,
+    pub zakat_amount: i64,
+    pub months_worked: i32,
+}
+
+#[derive(Debug, Serialize)]
+pub struct FormESummary {
+    pub tax_year: i32,
+    pub employer_name: String,
+    pub employer_tax_number: Option<String>,
+    pub employer_registration_number: Option<String>,
+    pub total_employees: i32,
+    pub total_gross_remuneration: i64,
+    pub total_epf_employee: i64,
+    pub total_pcb: i64,
+    pub total_cp38: i64,
+    pub total_zakat: i64,
+    pub rows: Vec<FormERow>,
 }

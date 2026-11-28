@@ -114,7 +114,7 @@ pub async fn delete_run(
         .await?
         .ok_or_else(|| AppError::NotFound("Payroll run not found".into()))?;
     let mut tx = pool.begin().await?;
-    payroll_runs::acquire_tax_year_lock(&mut *tx, company_id, existing.period_year).await?;
+    payroll_runs::acquire_tax_year_lock(&mut *tx, company_id, existing.tax_year).await?;
     let run = payroll_runs::get_for_company_locked(&mut *tx, id, company_id)
         .await?
         .ok_or_else(|| AppError::NotFound("Payroll run not found".into()))?;
@@ -154,10 +154,9 @@ pub async fn delete_run(
             "Payroll run was submitted or locked while being deleted".into(),
         ));
     }
-    tx.commit().await?;
 
-    let _ = audit_service::log_action_with_metadata(
-        pool,
+    audit_service::log_action_with_metadata(
+        &mut *tx,
         Some(company_id),
         Some(actor_id),
         "delete",
@@ -171,7 +170,9 @@ pub async fn delete_run(
         )),
         audit_meta,
     )
-    .await;
+    .await?;
+
+    tx.commit().await?;
 
     Ok(())
 }
@@ -209,7 +210,7 @@ pub async fn update_item_pcb(
             "You cannot modify PCB on your own payslip".into(),
         ));
     }
-    payroll_runs::acquire_tax_year_lock(&mut *tx, company_id, existing.period_year).await?;
+    payroll_runs::acquire_tax_year_lock(&mut *tx, company_id, existing.tax_year).await?;
 
     let run_row = payroll_runs::get_status_locked(&mut *tx, run_id, company_id)
         .await?
@@ -225,6 +226,7 @@ pub async fn update_item_pcb(
         &mut *tx,
         employee_id,
         company_id,
+        run_row.tax_year,
         run_row.period_year,
         run_row.period_month,
     )
@@ -257,9 +259,17 @@ pub async fn update_item_pcb(
     let new_total_deductions = current.total_deductions.checked_add(delta).ok_or_else(|| {
         AppError::BadRequest("Payroll calculation overflow in total deductions".into())
     })?;
-    let new_net_salary = current.net_salary - delta;
-    let new_ytd_pcb = current.ytd_pcb + delta;
-    let new_ytd_net = current.ytd_net - delta;
+    let new_net_salary = current
+        .net_salary
+        .checked_sub(delta)
+        .ok_or_else(|| AppError::BadRequest("Payroll calculation overflow in net salary".into()))?;
+    let new_ytd_pcb = current
+        .ytd_pcb
+        .checked_add(delta)
+        .ok_or_else(|| AppError::BadRequest("Payroll calculation overflow in YTD PCB".into()))?;
+    let new_ytd_net = current.ytd_net.checked_sub(delta).ok_or_else(|| {
+        AppError::BadRequest("Payroll calculation overflow in YTD net salary".into())
+    })?;
 
     payroll_items::update_pcb(
         &mut *tx,
@@ -681,12 +691,19 @@ pub async fn journal_preview(
         None
     );
     credit!(
+        "2115",
+        "LINDUNG 24 JAM (SKBBK) payable",
+        run.total_lindung_24h_employee,
+        None
+    );
+    credit!(
         "2120",
         "EIS payable",
         run.total_eis_employee + run.total_eis_employer,
         None
     );
     credit!("2130", "PCB (MTD) payable", run.total_pcb, None);
+    credit!("2135", "CP38 tax arrears payable", run.total_cp38, None);
     credit!("2140", "Zakat payable", run.total_zakat, None);
     credit!("2150", "PTPTN payable", total_ptptn, None);
     credit!("2160", "Tabung Haji payable", total_tabung_haji, None);

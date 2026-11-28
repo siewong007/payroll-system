@@ -44,8 +44,8 @@ use crate::core::rate_limit_key::{ClientIpKeyExtractor, SessionOrIpKeyExtractor}
 use crate::handlers::{
     admin, approval, attendance, attendance_network, audit, auth, backup, calendar, company,
     dashboard, document, email, employee, employee_import, geofence, health, job, notification,
-    oauth2, passkey, payroll, permission, portal, report, settings, team, totp, user_group,
-    work_schedule,
+    oauth2, opening_balance, passkey, payroll, permission, portal, report, settings, team, totp,
+    user_group, work_schedule,
 };
 
 pub fn create_router(state: AppState) -> Router {
@@ -402,6 +402,34 @@ pub fn create_router(state: AppState) -> Router {
             "/attendance/personal-qr",
             post(attendance::create_personal_qr),
         )
+        .route(
+            "/attendance/devices/{id}/approve",
+            post(attendance::approve_device),
+        )
+        .route(
+            "/attendance/devices/{id}/revoke",
+            post(attendance::revoke_device),
+        )
+        .route(
+            "/attendance/security-settings",
+            put(attendance::update_security_settings),
+        )
+        .route(
+            "/payroll/opening-balances/{id}/reconcile",
+            post(opening_balance::reconcile_batch),
+        )
+        .route(
+            "/employees/{id}/tp1-claims",
+            get(opening_balance::list_tp1_claims).post(opening_balance::create_tp1_claim),
+        )
+        .route(
+            "/employees/{id}/cp38-directives",
+            get(opening_balance::list_cp38_directives).post(opening_balance::create_cp38_directive),
+        )
+        .route(
+            "/employees/{id}/cp38-directives/{directive_id}/deactivate",
+            post(opening_balance::deactivate_cp38_directive),
+        )
         .layer(GovernorLayer::new(session_auth_rate_limit.clone()))
         .layer(SetResponseHeaderLayer::overriding(
             header::CACHE_CONTROL,
@@ -426,6 +454,10 @@ pub fn create_router(state: AppState) -> Router {
         .route(
             "/user-groups/{id}/members",
             get(user_group::list_members).post(user_group::add_member),
+        )
+        .route(
+            "/user-groups/{group_id}/members/{user_id}",
+            delete(user_group::remove_member),
         )
         .route(
             "/admin/companies",
@@ -505,6 +537,10 @@ pub fn create_router(state: AppState) -> Router {
         .route("/payroll/run", post(payroll::process))
         .route("/payroll/preview", post(payroll::preview))
         .route(
+            "/payroll/runs/import-external",
+            post(payroll::import_external_verified),
+        )
+        .route(
             "/employees/import/confirm",
             post(employee_import::confirm_import),
         )
@@ -538,8 +574,18 @@ pub fn create_router(state: AppState) -> Router {
         .route("/reports/statutory/socso-export", get(report::export_socso))
         .route("/reports/statutory/eis-export", get(report::export_eis))
         .route("/reports/statutory/pcb-export", get(report::export_pcb))
+        .route(
+            "/reports/statutory/lindung-24h-export",
+            get(report::export_lindung_24h),
+        )
+        .route("/reports/statutory/cp8d-export", get(report::export_cp8d))
         .route("/reports/ea-form", get(report::get_ea_form))
         .route("/attendance/export", get(attendance::export_attendance))
+        .route(
+            "/payroll/runs/{id}/payment-file",
+            get(payroll::download_payment_file),
+        )
+        .route("/attendance/anomalies", get(attendance::get_anomalies))
         .layer(GovernorLayer::new(export_rate_limit))
         .layer(SetResponseHeaderLayer::overriding(
             header::CACHE_CONTROL,
@@ -575,6 +621,10 @@ pub fn create_router(state: AppState) -> Router {
             post(calendar::import_ics_file)
                 .layer(DefaultBodyLimit::max(calendar::ICS_REQUEST_MAX_BYTES)),
         )
+        .route(
+            "/payroll/opening-balances",
+            get(opening_balance::list_batches).post(opening_balance::import_batch),
+        )
         .layer(GovernorLayer::new(import_rate_limit));
 
     let api = Router::new()
@@ -596,11 +646,6 @@ pub fn create_router(state: AppState) -> Router {
         .merge(rate_limited_uploads)
         .merge(rate_limited_imports)
         .merge(auth_unthrottled)
-        // User groups member removal
-        .route(
-            "/user-groups/{group_id}/members/{user_id}",
-            delete(user_group::remove_member),
-        )
         // Platform health
         .route("/admin/platform/health", get(admin::get_platform_health))
         // Employees
@@ -633,11 +678,15 @@ pub fn create_router(state: AppState) -> Router {
             "/payroll/runs/{id}",
             get(payroll::get_run).delete(payroll::delete_run),
         )
-        .route("/payroll/runs/{id}/cancel", put(payroll::cancel_run))
         .route(
-            "/payroll/runs/{id}/payment-file",
-            get(payroll::download_payment_file),
+            "/payroll/opening-balances/{id}",
+            get(opening_balance::get_batch),
         )
+        .route(
+            "/payroll/runs/{id}/parallel-validate",
+            get(payroll::parallel_validate),
+        )
+        .route("/payroll/runs/{id}/cancel", put(payroll::cancel_run))
         .route(
             "/payroll/runs/{id}/journal-preview",
             get(payroll::journal_preview),
@@ -848,8 +897,9 @@ pub fn create_router(state: AppState) -> Router {
             post(employee::initialize_balances),
         )
         .route("/leave/year-end", post(employee::process_carry_forward))
-        // EA Form employee selector
+        // EA Form employee selector & Form E summary
         .route("/reports/ea-form/employees", get(report::list_ea_employees))
+        .route("/reports/form-e", get(report::form_e_summary))
         // ─── Attendance ───
         // Effective method for caller's company (any auth)
         .route("/attendance/method", get(attendance::get_attendance_method))
@@ -862,22 +912,13 @@ pub fn create_router(state: AppState) -> Router {
         .route("/attendance/my/today", get(attendance::my_today))
         .route("/attendance/my", get(attendance::my_attendance))
         .route("/attendance/devices/my", get(attendance::my_devices))
-        // Bound devices & security settings & anomalies (admin)
+        // Bound devices & security settings (admin; mutations rate-limited above)
         .route("/attendance/devices", get(attendance::list_company_devices))
         .route(
-            "/attendance/devices/{id}/approve",
-            post(attendance::approve_device),
-        )
-        .route(
-            "/attendance/devices/{id}/revoke",
-            post(attendance::revoke_device),
-        )
-        .route(
             "/attendance/security-settings",
-            get(attendance::get_security_settings).put(attendance::update_security_settings),
+            get(attendance::get_security_settings),
         )
-        .route("/attendance/anomalies", get(attendance::get_anomalies))
-        // Summary (admin; CSV export is in rate_limited_exports above)
+        // Summary (admin; CSV export & anomalies are in rate_limited_exports above)
         .route("/attendance/summary", get(attendance::attendance_summary))
         // Admin management
         .route("/attendance/records", get(attendance::list_attendance))

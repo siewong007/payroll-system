@@ -1,0 +1,43 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO payroll_runs (\n            id, company_id, payroll_group_id, period_year, period_month,\n            tax_year, contribution_year, contribution_month,\n            period_start, period_end, pay_date, version, status,\n            total_gross, total_net, total_employer_cost,\n            total_epf_employee, total_epf_employer,\n            total_socso_employee, total_socso_employer,\n            total_eis_employee, total_eis_employer,\n            total_lindung_24h_employee, total_pcb, total_cp38, total_zakat,\n            employee_count, calculation_mode,\n            external_source_system, external_source_sha256, external_review_notes,\n            processed_by, processed_at, notes, created_by\n        ) VALUES (\n            $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11,\n            (SELECT COALESCE(MAX(version), 0) + 1\n             FROM payroll_runs\n             WHERE company_id = $2 AND payroll_group_id = $3\n               AND period_year = $4 AND period_month = $5),\n            'processed',\n            $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25,\n            'external_verified', $26, $27, $28,\n            $29, NOW(), $30, $29\n        )",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Int4",
+        "Int4",
+        "Int4",
+        "Int4",
+        "Int4",
+        "Date",
+        "Date",
+        "Date",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int4",
+        "Text",
+        "Varchar",
+        "Text",
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7e4c9051099470147c4bf6d8f03459f3ec696f29653d160cefa62c9ae8eae86a"
+}

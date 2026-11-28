@@ -191,6 +191,10 @@ pub async fn insert_for_admins_returning_ids(
                       AND ug.company_id = $1
                       AND ug.is_active = TRUE
                       AND ugp.permission = 'manage_approvals'
+                      AND NOT (
+                          'exec' = ANY(u.roles)
+                          AND u.roles <@ ARRAY['exec', 'employee']::VARCHAR(50)[]
+                      )
                 )
             )
         RETURNING id"#,

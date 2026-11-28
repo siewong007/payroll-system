@@ -2171,10 +2171,11 @@ async fn bound_device_lifecycle_auto_approve_exclusive_approval_and_cross_employ
     assert_eq!(dev_2.status, "pending");
 
     // HR approval of dev_2 revokes dev_1 exclusively.
-    let approved_2 =
-        attendance_device_service::approve_device(&pool, company_id, dev_2.id, admin_id, None)
-            .await
-            .expect("approve replacement device");
+    let approved_2 = attendance_device_service::approve_device(
+        &pool, company_id, dev_2.id, admin_id, false, None,
+    )
+    .await
+    .expect("approve replacement device");
     assert_eq!(approved_2.status, "approved");
 
     let devices_a = attendance_device_service::list_my_devices(&pool, company_id, emp_a)
@@ -2183,10 +2184,11 @@ async fn bound_device_lifecycle_auto_approve_exclusive_approval_and_cross_employ
     let old_state = devices_a.iter().find(|d| d.id == dev_1.id).unwrap();
     assert_eq!(old_state.status, "revoked");
 
-    let reapprove_err =
-        attendance_device_service::approve_device(&pool, company_id, dev_1.id, admin_id, None)
-            .await
-            .expect_err("revoked device cannot be re-approved");
+    let reapprove_err = attendance_device_service::approve_device(
+        &pool, company_id, dev_1.id, admin_id, false, None,
+    )
+    .await
+    .expect_err("revoked device cannot be re-approved");
     assert!(matches!(reapprove_err, AppError::BadRequest(_)));
 }
 
@@ -2514,4 +2516,248 @@ async fn personal_qr_kiosk_camera_checkin_stores_photo_and_purges_after_retentio
         !disk_path.exists(),
         "purged photo must be removed from disk"
     );
+}
+
+#[tokio::test]
+async fn attendance_photo_survives_24h_unreferenced_purge_and_cannot_be_cross_attached() {
+    let Some(pool) = skip_if_no_db().await else {
+        return;
+    };
+    let company_id = seed_company(&pool).await;
+    let admin_id = seed_user(&pool, company_id, "admin").await;
+    let (emp_id, user_id) = seed_employee_with_user(&pool, company_id).await;
+
+    attendance_device_service::update_security_settings(
+        &pool,
+        company_id,
+        &UpdateAttendanceSecuritySettingsRequest {
+            device_mode: Some("none".into()),
+            device_auto_approve_first: Some(true),
+            photo_mode: Some("required".into()),
+            photo_retention_days: Some(30),
+        },
+        admin_id,
+        None,
+    )
+    .await
+    .expect("enable photo_mode=required");
+
+    let qr = attendance_service::generate_qr_token(&pool, company_id, "https://app.example", None)
+        .await
+        .expect("generate qr");
+
+    let tiny_png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+    let rec = attendance_service::check_in_qr_with_context(
+        &pool,
+        emp_id,
+        company_id,
+        &qr.token,
+        None,
+        None,
+        None,
+        &CheckInContext {
+            user_id: Some(user_id),
+            photo_base64: Some(tiny_png.into()),
+            ..Default::default()
+        },
+    )
+    .await
+    .expect("check-in with photo succeeds");
+
+    let photo_url = rec.check_in_photo_url.expect("photo_url persisted");
+    let stored_name = photo_url
+        .strip_prefix(crate::core::upload_path::UPLOAD_URL_PREFIX)
+        .expect("upload prefix");
+    let disk_path = crate::core::upload_path::stored_path(stored_name).expect("stored path");
+
+    // Backdate uploaded_files row beyond 24h; unreferenced-upload GC must skip attendance photos.
+    sqlx::query(
+        "UPDATE uploaded_files SET created_at = NOW() - INTERVAL '48 hours' WHERE stored_name = $1",
+    )
+    .bind(stored_name)
+    .execute(&pool)
+    .await
+    .expect("age uploaded_files row");
+
+    let _purged = crate::services::upload_service::purge_unreferenced_uploads(&pool, 24)
+        .await
+        .expect("run 24h unreferenced upload purge");
+    assert!(
+        disk_path.exists(),
+        "attendance photo must survive 24h unreferenced-upload purge"
+    );
+
+    // Attendance photos must not be attachable to non-attendance records via UploadAccess.
+    let access = crate::models::upload::UploadAccess {
+        company_id,
+        user_id,
+        employee_id: Some(emp_id),
+        can_view_approvals: true,
+        can_view_documents: true,
+        can_view_confidential: true,
+        can_view_attendance: true,
+    };
+    let err = crate::services::upload_service::ensure_upload_attach_authorized(
+        &pool,
+        &access,
+        Some(&photo_url),
+        true,
+    )
+    .await
+    .expect_err("attaching attendance photo to other record must be forbidden");
+    assert!(matches!(err, AppError::Forbidden(_)));
+
+    let _ = tokio::fs::remove_file(&disk_path).await;
+}
+
+#[tokio::test]
+async fn non_super_admin_cannot_self_approve_device_while_super_admin_audits_override() {
+    let Some(pool) = skip_if_no_db().await else {
+        return;
+    };
+    let company_id = seed_company(&pool).await;
+    let admin_id = seed_user(&pool, company_id, "admin").await;
+    let (emp_id, emp_user_id) = seed_employee_with_user(&pool, company_id).await;
+
+    // Disable auto-approve-first so the enrolled device lands in pending state.
+    attendance_device_service::update_security_settings(
+        &pool,
+        company_id,
+        &UpdateAttendanceSecuritySettingsRequest {
+            device_mode: Some("enforce".into()),
+            device_auto_approve_first: Some(false),
+            photo_mode: Some("none".into()),
+            photo_retention_days: Some(30),
+        },
+        admin_id,
+        None,
+    )
+    .await
+    .expect("configure device_auto_approve_first=false");
+
+    let (_pair, pub_raw) = generate_test_device_keypair();
+    let pending = attendance_device_service::enroll_device(
+        &pool,
+        company_id,
+        emp_id,
+        emp_user_id,
+        &EnrollDeviceRequest {
+            public_key_raw: pub_raw,
+            device_label: Some("Self Approval Device".into()),
+        },
+        None,
+        None,
+        None,
+    )
+    .await
+    .expect("enroll pending device");
+    assert_eq!(pending.status, "pending");
+
+    let err = attendance_device_service::approve_device(
+        &pool,
+        company_id,
+        pending.id,
+        emp_user_id,
+        false,
+        None,
+    )
+    .await
+    .expect_err("non-super_admin cannot approve their own attendance device");
+    assert!(matches!(err, AppError::Forbidden(_)));
+
+    let approved = attendance_device_service::approve_device(
+        &pool,
+        company_id,
+        pending.id,
+        emp_user_id,
+        true,
+        None,
+    )
+    .await
+    .expect("super_admin self-approval override succeeds");
+    assert_eq!(approved.status, "approved");
+
+    let override_logged: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM audit_logs WHERE company_id = $1 AND entity_id = $2 AND entity_type = 'attendance_device' AND action = 'approve' AND new_values @> '{\"self_attendance_override\": true}'::jsonb)",
+    )
+    .bind(company_id)
+    .bind(pending.id)
+    .fetch_one(&pool)
+    .await
+    .expect("query audit_logs");
+    assert!(
+        override_logged,
+        "expected self_attendance_override audit flag on device approval row"
+    );
+}
+
+#[tokio::test]
+async fn personal_qr_check_in_blocked_under_biometric_mode_when_photo_mode_none() {
+    let Some(pool) = skip_if_no_db().await else {
+        return;
+    };
+    let company_id = seed_company(&pool).await;
+    let admin_id = seed_user(&pool, company_id, "admin").await;
+    let (emp_id, user_id) = seed_employee_with_user(&pool, company_id).await;
+
+    attendance_service::set_company_attendance_method(
+        &pool,
+        company_id,
+        Some("face_id"),
+        admin_id,
+        None,
+    )
+    .await
+    .expect("set face_id");
+    attendance_device_service::update_security_settings(
+        &pool,
+        company_id,
+        &UpdateAttendanceSecuritySettingsRequest {
+            device_mode: Some("none".into()),
+            device_auto_approve_first: Some(true),
+            photo_mode: Some("none".into()),
+            photo_retention_days: Some(30),
+        },
+        admin_id,
+        None,
+    )
+    .await
+    .expect("set photo_mode=none");
+
+    let err = attendance_service::create_personal_qr_token(
+        &pool,
+        company_id,
+        emp_id,
+        user_id,
+        &CreatePersonalQrRequest {
+            action: Some("check_in".into()),
+            device_proof: None,
+        },
+        &CheckInContext {
+            user_id: Some(user_id),
+            ..Default::default()
+        },
+    )
+    .await
+    .expect_err("personal QR check-in must be forbidden under face_id when photo_mode=none");
+    assert!(matches!(err, AppError::Forbidden(_)));
+
+    // Check-out personal QR remains allowed so employees can finish shifts on kiosk camera.
+    let pass_out = attendance_service::create_personal_qr_token(
+        &pool,
+        company_id,
+        emp_id,
+        user_id,
+        &CreatePersonalQrRequest {
+            action: Some("check_out".into()),
+            device_proof: None,
+        },
+        &CheckInContext {
+            user_id: Some(user_id),
+            ..Default::default()
+        },
+    )
+    .await
+    .expect("personal QR check-out remains permitted");
+    assert_eq!(pass_out.action, "check_out");
 }

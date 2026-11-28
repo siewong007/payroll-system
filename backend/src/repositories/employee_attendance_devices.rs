@@ -338,3 +338,39 @@ pub async fn count_pending_for_company(
     .await?;
     Ok(count)
 }
+
+pub async fn count_pending_for_employee(
+    executor: impl Executor<'_, Database = Postgres>,
+    company_id: Uuid,
+    employee_id: Uuid,
+) -> AppResult<i64> {
+    let count = sqlx::query_scalar!(
+        r#"SELECT COUNT(*) AS "count!"
+           FROM employee_attendance_devices
+           WHERE company_id = $1 AND employee_id = $2 AND status = 'pending'"#,
+        company_id,
+        employee_id,
+    )
+    .fetch_one(executor)
+    .await?;
+    Ok(count)
+}
+
+pub async fn purge_stale(
+    executor: impl Executor<'_, Database = Postgres>,
+    revoked_retention_days: i32,
+    pending_retention_days: i32,
+) -> AppResult<u64> {
+    let res = sqlx::query!(
+        r#"DELETE FROM employee_attendance_devices
+           WHERE (status = 'revoked'
+                  AND COALESCE(revoked_at, created_at) < NOW() - make_interval(days => $1))
+              OR (status = 'pending'
+                  AND created_at < NOW() - make_interval(days => $2))"#,
+        revoked_retention_days,
+        pending_retention_days,
+    )
+    .execute(executor)
+    .await?;
+    Ok(res.rows_affected())
+}

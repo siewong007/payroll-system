@@ -91,8 +91,13 @@ export function AttendanceKioskPublic() {
   const lastMintRef = useRef(Number.NEGATIVE_INFINITY);
   const mintTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const statusKindRef = useRef<Status['kind']>('loading');
+  const modeRef = useRef(mode);
   const nextRefreshAtRef = useRef(0);
   const fetchTokenRef = useRef<() => Promise<void>>(() => Promise.resolve());
+
+  useEffect(() => {
+    modeRef.current = mode;
+  }, [mode]);
 
   useEffect(() => {
     statusKindRef.current = status.kind;
@@ -388,6 +393,7 @@ export function AttendanceKioskPublic() {
     const handleVisibility = () => {
       if (document.visibilityState !== 'visible') return;
       void acquireWakeLock();
+      if (modeRef.current !== 'qr') return;
       const kind = statusKindRef.current;
       if (kind === 'transient' || (kind === 'ok' && performance.now() >= nextRefreshAtRef.current)) {
         backoffRef.current = 2000;
@@ -396,7 +402,7 @@ export function AttendanceKioskPublic() {
     };
 
     const handleOnline = () => {
-      if (statusKindRef.current === 'transient') {
+      if (modeRef.current === 'qr' && statusKindRef.current === 'transient') {
         backoffRef.current = 2000;
         scheduleMint(0);
       }

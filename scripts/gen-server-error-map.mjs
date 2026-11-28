@@ -40,11 +40,13 @@ const literals = new Set();
 const templates = []; // {tpl, file}
 for (const file of walk(BE_SRC)) {
   const src = readFileSync(file, 'utf8');
-  for (const m of src.matchAll(/AppError::\w+\(\s*"((?:[^"\\]|\\[\s\S])*)"/g)) {
-    literals.add(normalize(m[1]));
+  for (const m of src.matchAll(/AppError::(\w+)\(\s*"((?:[^"\\]|\\[\s\S])*)"/g)) {
+    if (m[1] === 'Internal') continue;
+    literals.add(normalize(m[2]));
   }
-  for (const m of src.matchAll(/AppError::\w+\(\s*format!\(\s*"((?:[^"\\]|\\[\s\S])*)"/g)) {
-    templates.push(normalize(m[1]));
+  for (const m of src.matchAll(/AppError::(\w+)\(\s*format!\(\s*"((?:[^"\\]|\\[\s\S])*)"/g)) {
+    if (m[1] === 'Internal') continue;
+    templates.push(normalize(m[2]));
   }
 }
 

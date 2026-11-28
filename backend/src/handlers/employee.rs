@@ -25,6 +25,7 @@ fn redact_payroll_fields(employee: &mut Employee) {
     employee.eis_number = None;
     employee.working_spouse = None;
     employee.epf_category = None;
+    employee.lindung_24h_opted_out = false;
     employee.is_muslim = None;
     employee.zakat_eligible = None;
     employee.zakat_monthly_amount = None;
@@ -75,6 +76,7 @@ fn create_request_touches_payroll_fields(req: &CreateEmployeeRequest) -> bool {
         || req.eis_number.is_some()
         || req.working_spouse.is_some()
         || req.epf_category.is_some()
+        || req.lindung_24h_opted_out.is_some()
         || req.is_muslim.is_some()
         || req.zakat_eligible.is_some()
         || req.zakat_monthly_amount.is_some()
@@ -90,7 +92,7 @@ fn create_request_touches_payroll_fields(req: &CreateEmployeeRequest) -> bool {
 
 fn update_request_touches_payroll_fields(req: &UpdateEmployeeRequest) -> bool {
     req.basic_salary.is_some()
-        || req.clear_epf_category.is_some()
+        || req.clear_epf_category == Some(true)
         || req.hourly_rate.is_some()
         || req.daily_rate.is_some()
         || req.tax_identification_number.is_some()
@@ -99,6 +101,7 @@ fn update_request_touches_payroll_fields(req: &UpdateEmployeeRequest) -> bool {
         || req.eis_number.is_some()
         || req.working_spouse.is_some()
         || req.epf_category.is_some()
+        || req.lindung_24h_opted_out.is_some()
         || req.is_muslim.is_some()
         || req.zakat_eligible.is_some()
         || req.zakat_monthly_amount.is_some()

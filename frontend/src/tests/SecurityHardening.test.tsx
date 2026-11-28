@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { render, screen, waitFor } from '@testing-library/react';
@@ -49,5 +50,20 @@ describe('SecurityHardening', () => {
     expect(html).toContain(
       "default-src 'none'; img-src 'self'; style-src 'sha256-2ne3uzlLXcFuD/fcSItZ2q3fjzFQwMjCGb7SbnBPSS0=';",
     );
+  });
+
+  it('keeps Caddy and index.html CSP inline-script hashes synced to the inline script body', () => {
+    const indexPath = path.resolve(import.meta.dirname, '../../index.html');
+    const caddyPath = path.resolve(import.meta.dirname, '../../../deploy/payrollmy-site.Caddyfile.example');
+    const indexHtml = fs.readFileSync(indexPath, 'utf8');
+    const caddyConf = fs.readFileSync(caddyPath, 'utf8');
+
+    const match = indexHtml.match(/<script>([\s\S]*?)<\/script>/);
+    expect(match).not.toBeNull();
+    const digest = createHash('sha256').update(match![1], 'utf8').digest('base64');
+    const expectedHash = `'sha256-${digest}'`;
+
+    expect(indexHtml).toContain(expectedHash);
+    expect(caddyConf).toContain(expectedHash);
   });
 });

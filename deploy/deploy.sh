@@ -323,16 +323,35 @@ backup_existing_database() {
   [[ $(docker inspect --format '{{.State.Running}}' payroll-db 2>/dev/null || true) == true ]] || return 0
 
   install -d -m 0700 "$BACKUP_DIR"
-  local timestamp backup_tmp
+  local timestamp backup_tmp age_recipient
   timestamp=$(date -u +%Y%m%dT%H%M%SZ)
-  PREDEPLOY_BACKUP="$BACKUP_DIR/predeploy-$timestamp.dump"
+  age_recipient=${BACKUP_AGE_RECIPIENT:-}
+  if [[ -z "$age_recipient" && -r "$APP_DIR/backup.env" ]]; then
+    age_recipient=$(grep -m1 -E '^[[:space:]]*BACKUP_AGE_RECIPIENT=' "$APP_DIR/backup.env" 2>/dev/null | cut -d= -f2- | tr -d '\r"' | xargs || true)
+  fi
   backup_tmp=$(mktemp "$BACKUP_DIR/.predeploy.XXXXXX")
   log "Creating local pre-deploy database backup"
   if docker exec payroll-db \
     pg_dump --format=custom --no-owner --no-acl -U payroll payroll_db \
     > "$backup_tmp"; then
     chmod 0600 "$backup_tmp"
-    mv "$backup_tmp" "$PREDEPLOY_BACKUP"
+    if [[ -n "$age_recipient" ]] && command -v age >/dev/null 2>&1; then
+      PREDEPLOY_BACKUP="$BACKUP_DIR/predeploy-$timestamp.dump.age"
+      local enc_tmp
+      enc_tmp=$(mktemp "$BACKUP_DIR/.predeploy.age.XXXXXX")
+      if age -r "$age_recipient" -o "$enc_tmp" "$backup_tmp"; then
+        chmod 0600 "$enc_tmp"
+        mv "$enc_tmp" "$PREDEPLOY_BACKUP"
+        rm -f "$backup_tmp"
+      else
+        rm -f "$enc_tmp" "$backup_tmp"
+        PREDEPLOY_BACKUP=""
+        die "encrypted pre-deploy database backup failed; refusing to deploy"
+      fi
+    else
+      PREDEPLOY_BACKUP="$BACKUP_DIR/predeploy-$timestamp.dump"
+      mv "$backup_tmp" "$PREDEPLOY_BACKUP"
+    fi
     log "Pre-deploy database backup: $PREDEPLOY_BACKUP"
   else
     rm -f "$backup_tmp"
@@ -342,7 +361,7 @@ backup_existing_database() {
 
   local backups=() index
   mapfile -t backups < <(
-    find "$BACKUP_DIR" -maxdepth 1 -type f -name 'predeploy-*.dump' -printf '%T@ %p\n' \
+    find "$BACKUP_DIR" -maxdepth 1 -type f \( -name 'predeploy-*.dump' -o -name 'predeploy-*.dump.age' \) -printf '%T@ %p\n' \
       | sort -nr \
       | cut -d' ' -f2-
   )
@@ -366,7 +385,11 @@ report_recovery_options() {
   log "Pre-deploy database backup: ${PREDEPLOY_BACKUP:-<none — payroll-db was not running when this deploy started>}"
   [[ -n "$PREDEPLOY_BACKUP" ]] || return 0
   log "If ${previous_tag:-the previous release} will not start because release $TAG applied a migration, restore the schema with:"
-  log "  docker exec -i payroll-db pg_restore --clean --if-exists --no-owner --no-acl -U payroll -d payroll_db < $PREDEPLOY_BACKUP"
+  if [[ "$PREDEPLOY_BACKUP" == *.age ]]; then
+    log "  age -d -i /path/to/backup-age.key $PREDEPLOY_BACKUP | docker exec -i payroll-db pg_restore --clean --if-exists --no-owner --no-acl -U payroll -d payroll_db"
+  else
+    log "  docker exec -i payroll-db pg_restore --clean --if-exists --no-owner --no-acl -U payroll -d payroll_db < $PREDEPLOY_BACKUP"
+  fi
   log "WARNING: that restore DISCARDS every row committed after the dump was taken."
 }
 

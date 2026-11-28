@@ -99,15 +99,15 @@ This catalogue distinguishes capabilities usable end to end from those gated by 
 | Four-locale internationalization (`en`, `ms`, `zh-CN`, `zh-TW`) | End to end  | Compile-time `Messages` parity, `i18n.test.ts` script purity, `scripts/i18n-scan.mjs --ci`                              |
 | Dark/light/system appearance & command palette (`⌘K`)           | End to end  | Available across `AppLayout` and `PortalLayout`                                                                         |
 | Legal, PDPA & 2026 Malaysian Statutory Guide                    | End to end  | Public & in-app routes (`/terms`, `/privacy`, `/compliance`) + [legal.md](legal.md)                                     |
-| Audit trail & automated daily PDPA retention purges             | End to end  | 7-year (`2,555`-day) audit retention alongside daily operational purges                                                 |
+| Audit trail & automated daily PDPA retention purges             | End to end  | 7-year (`2,555`-day) audit retention alongside daily operational & photo/device purges                                  |
 | Company JSON backup/export and restore/import                   | End to end  | `REPEATABLE READ READ ONLY` snapshot export; filename-contained & magic-byte validated restore                          |
-| Readiness & health telemetry (`/api/health/ready`)              | End to end  | Reports DB, build `revision`, and all 4 background-loop heartbeats; `deploy/payroll-watchdog.sh` host monitoring        |
-| PostgreSQL 19 Beta 2 migrations & CI gates                      | End to end  | Baseline `1000`–`1001` + immutable `1002`–`1034`; CI tests migrations, SQLx cache, clippy, Vitest, Docker, and audits   |
+| Readiness & health telemetry (`/api/health/ready`)              | End to end  | Reports DB, build `revision`, and background-worker heartbeats (`workers.rs`); `deploy/payroll-watchdog.sh` monitoring  |
+| PostgreSQL 19 Beta 2 migrations & CI gates                      | End to end  | Baseline `1000`–`1001` + immutable `1002`–`1041`; CI tests migrations, SQLx cache, clippy, Vitest, Docker, and audits   |
 
 ## Explicit non-features and roadmap boundaries
 
 - **No published OpenAPI spec yet** — backend/frontend DTO parity is maintained manually in `frontend/src/types/`.
-- **WebAuthn "Face ID"** verifies device-local cryptographic assertions; the server never receives or stores facial images or biometric templates.
+- **WebAuthn "Face ID"** verifies device-local cryptographic assertions; the server never receives or stores biometric templates (optional/required attendance photos are EXIF-stripped visual audit captures auto-purged after 7–90 days).
 - **Local storage and single-worker execution** — uploads live on local API disk rather than S3, and background jobs run in-process without a Redis tier.
 - **Manual statutory verification gate** — bundled `1001_data.sql` rows are unverified academic fixtures; production runs require verified KWSP/PERKESO schedules and LHDN computerised-MTD conformance.
 - **Deferred product items** — Form E/CP8D & CP22/CP22A exports, year-end leave carry-forward UI, per-employee work-schedule write UI, leave-type/payroll-group CRUD, automated HRD Corp levy booking, document-expiry/probation alerts, batch/portal EA forms, offboarding settlement, and Playwright browser E2E journeys remain future enhancements.

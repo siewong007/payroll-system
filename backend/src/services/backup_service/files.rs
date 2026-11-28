@@ -56,12 +56,25 @@ const MAX_BACKUP_EXPORT_BLOB_BYTES: usize = 70 * 1024 * 1024;
 /// skipped, never read. The result is embedded in the JSON archive the caller
 /// downloads, so reading whatever path such a value names would hand it the
 /// contents of that file — the exfiltration half of the traversal defect.
+#[cfg(test)]
 pub(super) async fn collect_backup_files(
     documents: &[DocumentExport],
     leave_requests: &[LeaveRequestExport],
     claims: &[ClaimExport],
 ) -> HashMap<String, String> {
+    collect_backup_files_inner(None, documents, leave_requests, claims).await
+}
+
+async fn collect_backup_files_inner(
+    company_logo_url: Option<&String>,
+    documents: &[DocumentExport],
+    leave_requests: &[LeaveRequestExport],
+    claims: &[ClaimExport],
+) -> HashMap<String, String> {
     let mut urls: Vec<&String> = Vec::new();
+    if let Some(url) = company_logo_url {
+        urls.push(url);
+    }
     for document in documents {
         urls.push(&document.file_url);
     }
@@ -116,8 +129,9 @@ pub(super) async fn collect_backup_files(
     files
 }
 
-/// Export variant that also collects `companies.logo_url` and filters out any
-/// local upload whose `uploaded_files` ownership belongs to another company.
+/// Export variant that also collects `companies.logo_url` under the shared 70 MiB
+/// cap and filters out any local upload whose `uploaded_files` ownership belongs
+/// to another company.
 pub(super) async fn collect_backup_files_for_company(
     pool: &sqlx::PgPool,
     company_id: uuid::Uuid,
@@ -126,17 +140,8 @@ pub(super) async fn collect_backup_files_for_company(
     leave_requests: &[LeaveRequestExport],
     claims: &[ClaimExport],
 ) -> AppResult<HashMap<String, String>> {
-    let mut files = collect_backup_files(documents, leave_requests, claims).await;
-    if let Some(url) = company_logo_url
-        && let Ok(Some(path)) = upload_path::local_upload_path(url)
-        && let Ok(confined) = upload_path::confine_existing_file(&path)
-        && let Ok(data) = tokio::fs::read(&confined).await
-    {
-        files.insert(
-            url.clone(),
-            base64::engine::general_purpose::STANDARD.encode(&data),
-        );
-    }
+    let files =
+        collect_backup_files_inner(company_logo_url, documents, leave_requests, claims).await;
 
     let mut checked = HashMap::with_capacity(files.len());
     for (url, encoded) in files {

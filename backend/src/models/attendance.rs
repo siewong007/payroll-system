@@ -59,6 +59,19 @@ pub struct AttendanceRecord {
     pub updated_at: DateTime<Utc>,
 }
 
+impl AttendanceRecord {
+    /// Strip internal anti-buddy-punching forensic metadata before returning
+    /// attendance records to the employee portal.
+    pub fn redact_for_employee(&mut self) {
+        self.check_in_session_id = None;
+        self.check_out_session_id = None;
+        self.check_in_cookie_id = None;
+        self.check_out_cookie_id = None;
+        self.is_untrusted_device = None;
+        self.anomaly_flags.clear();
+    }
+}
+
 /// Extended record that includes employee details for admin list views
 #[derive(Debug, Serialize, sqlx::FromRow)]
 pub struct AttendanceRecordWithEmployee {

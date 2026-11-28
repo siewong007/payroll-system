@@ -7,9 +7,9 @@
 #   3. Filesystem usage under /opt/payroll does not exceed 85%.
 #
 # Optional webhook notification: if ALERT_WEBHOOK_URL is configured in
-# /opt/payroll/secrets.env, failures POST a compact JSON payload (without leaking
+# /opt/payroll/watchdog.env, failures POST a compact JSON payload (without leaking
 # secrets) using curl. Failures are always written to syslog (logger) and
-# /opt/payroll/logs/watchdog.log so systemd journal + logrotate capture them.
+# /opt/payroll/logs/watchdog/watchdog.log so systemd journal + logrotate capture them.
 set -Eeuo pipefail
 
 readonly APP_DIR=/opt/payroll
@@ -87,10 +87,22 @@ issues=()
 if ! ready_json=$(curl -fsS --max-time 10 "$HEALTH_URL" 2>/dev/null); then
   issues+=("API readiness probe failed on $HEALTH_URL")
 else
-  if grep -Eq '"status"[[:space:]]*:[[:space:]]*"degraded"' <<<"$ready_json"; then
-    issues+=("API readiness reports degraded status: $ready_json")
-  elif ! grep -Eq '"status"[[:space:]]*:[[:space:]]*"ready"' <<<"$ready_json"; then
-    issues+=("API readiness reports unexpected status: $ready_json")
+  if command -v jq >/dev/null 2>&1; then
+    ready_status=$(jq -r '.status // empty' <<<"$ready_json" 2>/dev/null || true)
+    unhealthy_jobs=$(jq -r '[.jobs[]? | select(.healthy == false or .stale == true) | .name] | join(",")' <<<"$ready_json" 2>/dev/null || true)
+    if [[ "$ready_status" == "degraded" ]]; then
+      issues+=("API readiness reports degraded status (unhealthy/stale jobs: ${unhealthy_jobs:-unknown})")
+    elif [[ "$ready_status" != "ready" ]]; then
+      issues+=("API readiness reports unexpected status '${ready_status:-missing}': $ready_json")
+    elif [[ -n "$unhealthy_jobs" ]]; then
+      issues+=("Background job health warning on $unhealthy_jobs")
+    fi
+  else
+    if grep -Eq '"status"[[:space:]]*:[[:space:]]*"degraded"' <<<"$ready_json"; then
+      issues+=("API readiness reports degraded status: $ready_json")
+    elif ! grep -Eq '"status"[[:space:]]*:[[:space:]]*"ready"' <<<"$ready_json"; then
+      issues+=("API readiness reports unexpected status: $ready_json")
+    fi
   fi
 fi
 

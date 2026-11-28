@@ -10,13 +10,16 @@ use crate::core::app_state::AppState;
 use crate::core::auth::{AuthUser, Permission};
 use crate::core::error::{AppError, AppResult};
 use crate::models::payroll::{
-    CancelPayrollRunRequest, CreatePayrollEntryRequest, JournalPreview, PayrollEntry,
-    PayrollEntryQuery, PayrollEntryWithEmployee, PayrollGroup, PayrollItem, PayrollOverview,
-    PayrollPreview, PayrollRun, PayrollSummary, PayslipBreakdown, ProcessPayrollRequest,
-    ReturnPayrollRunRequest, UpdatePayrollEntryRequest, UpdatePayrollPcbRequest,
+    CancelPayrollRunRequest, CreatePayrollEntryRequest, ImportExternalPayrollRequest,
+    JournalPreview, ParallelValidatePayrollResponse, PayrollEntry, PayrollEntryQuery,
+    PayrollEntryWithEmployee, PayrollGroup, PayrollItem, PayrollOverview, PayrollPreview,
+    PayrollRun, PayrollSummary, PayslipBreakdown, ProcessPayrollRequest, ReturnPayrollRunRequest,
+    UpdatePayrollEntryRequest, UpdatePayrollPcbRequest,
 };
 use crate::services::audit_service::{AuditLogWithUser, AuditRequestMeta};
-use crate::services::{payroll_engine, payroll_entry_service, payroll_service};
+use crate::services::{
+    payroll_engine, payroll_entry_service, payroll_external_service, payroll_service,
+};
 
 /// Pay date for a request that does not name one: the 28th, falling back to the
 /// 1st only if that day does not exist in the month.
@@ -89,13 +92,16 @@ pub async fn preview(
     auth.require_permission(Permission::ManagePayrollDraft)?;
     let company_id = auth.company_id()?;
 
-    let preview = payroll_engine::preview_payroll(
+    let preview = payroll_engine::preview_payroll_with_dimensions(
         &state.pool,
         company_id,
         req.payroll_group_id,
         req.period_year,
         req.period_month,
         default_pay_date(&req)?,
+        req.tax_year,
+        req.contribution_year,
+        req.contribution_month,
     )
     .await?;
 
@@ -134,6 +140,32 @@ fn mask_payroll_run_privileged_actors(
     mask(&mut run.updated_by);
 }
 
+async fn mask_run_if_needed(
+    pool: &sqlx::PgPool,
+    auth: &AuthUser,
+    run: &mut PayrollRun,
+) -> AppResult<()> {
+    if crate::services::user_service::hides_privileged_users(auth) {
+        let priv_ids = crate::repositories::users::privileged_user_ids(pool).await?;
+        mask_payroll_run_privileged_actors(run, &priv_ids);
+    }
+    Ok(())
+}
+
+async fn mask_runs_if_needed(
+    pool: &sqlx::PgPool,
+    auth: &AuthUser,
+    runs: &mut [PayrollRun],
+) -> AppResult<()> {
+    if !runs.is_empty() && crate::services::user_service::hides_privileged_users(auth) {
+        let priv_ids = crate::repositories::users::privileged_user_ids(pool).await?;
+        for run in runs {
+            mask_payroll_run_privileged_actors(run, &priv_ids);
+        }
+    }
+    Ok(())
+}
+
 pub async fn list_runs(
     State(state): State<AppState>,
     auth: AuthUser,
@@ -145,12 +177,7 @@ pub async fn list_runs(
         .ok_or_else(|| AppError::Forbidden("No company assigned".into()))?;
 
     let mut runs = payroll_service::list_runs(&state.pool, company_id).await?;
-    if crate::services::user_service::hides_privileged_users(&auth) {
-        let priv_ids = crate::repositories::users::privileged_user_ids(&state.pool).await?;
-        for run in &mut runs {
-            mask_payroll_run_privileged_actors(run, &priv_ids);
-        }
-    }
+    mask_runs_if_needed(&state.pool, &auth, &mut runs).await?;
 
     Ok(Json(runs))
 }
@@ -167,10 +194,7 @@ pub async fn get_run(
         .ok_or_else(|| AppError::Forbidden("No company assigned".into()))?;
 
     let mut summary = payroll_service::get_summary(&state.pool, company_id, id).await?;
-    if crate::services::user_service::hides_privileged_users(&auth) {
-        let priv_ids = crate::repositories::users::privileged_user_ids(&state.pool).await?;
-        mask_payroll_run_privileged_actors(&mut summary.payroll_run, &priv_ids);
-    }
+    mask_run_if_needed(&state.pool, &auth, &mut summary.payroll_run).await?;
 
     Ok(Json(summary))
 }
@@ -235,7 +259,7 @@ pub async fn update_item_pcb(
         .company_id
         .ok_or_else(|| AppError::Forbidden("No company assigned".into()))?;
 
-    let summary = payroll_service::update_item_pcb(
+    let mut summary = payroll_service::update_item_pcb(
         &state.pool,
         company_id,
         run_id,
@@ -245,6 +269,7 @@ pub async fn update_item_pcb(
         Some(&audit_meta),
     )
     .await?;
+    mask_run_if_needed(&state.pool, &auth, &mut summary.payroll_run).await?;
 
     Ok(Json(summary))
 }
@@ -260,7 +285,7 @@ pub async fn submit_run_for_approval(
         .0
         .company_id
         .ok_or_else(|| AppError::Forbidden("No company assigned".into()))?;
-    let run = crate::services::payroll_lifecycle_service::submit_for_approval(
+    let mut run = crate::services::payroll_lifecycle_service::submit_for_approval(
         &state.pool,
         company_id,
         id,
@@ -268,6 +293,7 @@ pub async fn submit_run_for_approval(
         Some(&audit_meta),
     )
     .await?;
+    mask_run_if_needed(&state.pool, &auth, &mut run).await?;
 
     Ok(Json(run))
 }
@@ -283,7 +309,7 @@ pub async fn approve_run(
         .0
         .company_id
         .ok_or_else(|| AppError::Forbidden("No company assigned".into()))?;
-    let run = crate::services::payroll_lifecycle_service::approve(
+    let mut run = crate::services::payroll_lifecycle_service::approve(
         &state.pool,
         company_id,
         id,
@@ -291,6 +317,7 @@ pub async fn approve_run(
         Some(&audit_meta),
     )
     .await?;
+    mask_run_if_needed(&state.pool, &auth, &mut run).await?;
 
     Ok(Json(run))
 }
@@ -307,7 +334,7 @@ pub async fn return_run_for_changes(
         .0
         .company_id
         .ok_or_else(|| AppError::Forbidden("No company assigned".into()))?;
-    let run = crate::services::payroll_lifecycle_service::return_for_changes(
+    let mut run = crate::services::payroll_lifecycle_service::return_for_changes(
         &state.pool,
         company_id,
         id,
@@ -316,6 +343,7 @@ pub async fn return_run_for_changes(
         Some(&audit_meta),
     )
     .await?;
+    mask_run_if_needed(&state.pool, &auth, &mut run).await?;
 
     Ok(Json(run))
 }
@@ -331,7 +359,7 @@ pub async fn lock_run(
         .0
         .company_id
         .ok_or_else(|| AppError::Forbidden("No company assigned".into()))?;
-    let run = crate::services::payroll_lifecycle_service::lock_as_paid(
+    let mut run = crate::services::payroll_lifecycle_service::lock_as_paid(
         &state.pool,
         company_id,
         id,
@@ -339,6 +367,7 @@ pub async fn lock_run(
         Some(&audit_meta),
     )
     .await?;
+    mask_run_if_needed(&state.pool, &auth, &mut run).await?;
 
     Ok(Json(run))
 }
@@ -508,9 +537,9 @@ pub async fn overview(
         .company_id
         .ok_or_else(|| AppError::Forbidden("No company assigned".into()))?;
 
-    Ok(Json(
-        payroll_service::overview(&state.pool, company_id).await?,
-    ))
+    let mut overview_data = payroll_service::overview(&state.pool, company_id).await?;
+    mask_runs_if_needed(&state.pool, &auth, &mut overview_data.recent_runs).await?;
+    Ok(Json(overview_data))
 }
 
 /// Cancel a run before money moves: draft/processed by the preparer,
@@ -527,7 +556,7 @@ pub async fn cancel_run(
         .company_id
         .ok_or_else(|| AppError::Forbidden("No company assigned".into()))?;
 
-    let run = crate::services::payroll_lifecycle_service::cancel(
+    let mut run = crate::services::payroll_lifecycle_service::cancel(
         &state.pool,
         company_id,
         id,
@@ -536,6 +565,7 @@ pub async fn cancel_run(
         Some(&audit_meta),
     )
     .await?;
+    mask_run_if_needed(&state.pool, &auth, &mut run).await?;
 
     Ok(Json(run))
 }
@@ -554,7 +584,7 @@ pub async fn reverse_run(
         .company_id
         .ok_or_else(|| AppError::Forbidden("No company assigned".into()))?;
 
-    let run = crate::services::payroll_lifecycle_service::reverse_paid_run(
+    let mut run = crate::services::payroll_lifecycle_service::reverse_paid_run(
         &state.pool,
         company_id,
         id,
@@ -563,6 +593,7 @@ pub async fn reverse_run(
         Some(&audit_meta),
     )
     .await?;
+    mask_run_if_needed(&state.pool, &auth, &mut run).await?;
     Ok(Json(run))
 }
 
@@ -617,5 +648,39 @@ pub async fn journal_preview(
 
     Ok(Json(
         payroll_service::journal_preview(&state.pool, company_id, id).await?,
+    ))
+}
+
+pub async fn import_external_verified(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    audit_meta: AuditRequestMeta,
+    Json(req): Json<ImportExternalPayrollRequest>,
+) -> AppResult<impl IntoResponse> {
+    auth.require_permission(Permission::ManagePayrollDraft)?;
+    let company_id = auth.company_id()?;
+
+    let mut summary = payroll_external_service::import_external_verified_run(
+        &state.pool,
+        company_id,
+        auth.0.sub,
+        req,
+        Some(&audit_meta),
+    )
+    .await?;
+    mask_run_if_needed(&state.pool, &auth, &mut summary.payroll_run).await?;
+    Ok((StatusCode::CREATED, Json(summary)))
+}
+
+pub async fn parallel_validate(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(id): Path<Uuid>,
+) -> AppResult<Json<ParallelValidatePayrollResponse>> {
+    auth.require_permission(Permission::ViewPayroll)?;
+    let company_id = auth.company_id()?;
+
+    Ok(Json(
+        payroll_external_service::parallel_validate_run(&state.pool, company_id, id).await?,
     ))
 }
