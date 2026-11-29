@@ -7,7 +7,7 @@ Wants=network-online.target
 [Service]
 Type=oneshot
 ExecStart=/opt/host-ops/bin/restore-drill.sh
-ExecStopPost=-/opt/host-ops/bin/job-result.sh %n
+ExecStopPost=-+/opt/host-ops/bin/job-result.sh %n
 Nice=10
 IOSchedulingClass=idle
 TimeoutStartSec=2h

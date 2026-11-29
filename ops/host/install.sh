@@ -222,7 +222,7 @@ while read -r u _; do [[ -n "$u" ]] && units+=("$u"); done < <(systemctl list-un
 for u in "${units[@]}"; do
   unit_exists "$u" || continue
   install -d -m 0755 "/etc/systemd/system/$u.d"
-  printf '# Managed by payroll-system ops/host/install.sh\n[Service]\nExecStopPost=-/opt/host-ops/bin/job-result.sh %%n\n' \
+  printf '# Managed by payroll-system ops/host/install.sh\n[Service]\nExecStopPost=-+/opt/host-ops/bin/job-result.sh %%n\n' \
     > "/etc/systemd/system/$u.d/50-host-ops.conf"
   hooked+=("$u")
 done
