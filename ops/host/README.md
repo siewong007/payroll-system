@@ -60,7 +60,12 @@ Actions -> **Host ops (vps-av1w)** -> Run workflow (branch `master`):
 | `staging-start` | Starts the containers in order (db -> backend -> frontend) and waits for health, restores the saved Caddy site config and the timers, removes the marker. |
 | `staging-status` | Read-only state, memory and timers. |
 
-Saved state lives in `/var/lib/host-ops/staging-pause/`. Production saliminn, the HitPay sandbox and other stacks are never touched.
+| `sandbox-stop` | Ekoway HitPay sandbox (`online-shopping-hitpay-sandbox-*`): mutes its workflow-monitor checks (port 4001, containers, hostname), alert-hook mails and heartbeats, swaps its Caddy site block for a 503 "Sandbox is paused" page (original block saved), stops any running sandbox container with restart policy `no`. Never touches volumes or data. |
+| `sandbox-start` | Starts db then backend (waits for health), restores the Caddy block and monitoring. |
+| `sandbox-status` | Read-only. |
+
+Pause registry: `/var/lib/host-ops/paused/<staging|sandbox>`. While a target is listed, `job-result.sh` sends no mail and no heartbeat for its jobs, Host ops mails show it as PAUSED, the uptime check shows PAUSED, and `workflow-monitor.sh` is re-rendered from its saved original (`/var/lib/host-ops/paused/.workflow-monitor.sh.orig`) without that target's checks. Restore drill, off-host copy and the security report never covered staging or the sandbox, and `docker-prune` removes only dangling images and old build cache, never stopped containers or volumes.
+Saved state lives in `/var/lib/host-ops/staging-pause/` and `/var/lib/host-ops/paused/`. Production saliminn, the HitPay sandbox and other stacks are never touched.
 
 ## Recovering off-host backups
 

@@ -44,6 +44,11 @@ grep -q 'https://hc-ping.com/pingkey123/demo-backup?create=1' "$PINGS" || fail "
 : > "$PINGS"; touch "$tmp/PAUSED"
 HOST_OPS_STAGING_MARKER="$tmp/PAUSED" SERVICE_RESULT=success "$here/bin/job-result.sh" saliminn-staging-backup.service
 [[ ! -s "$PINGS" ]] || fail "paused staging job must not ping"
+m=$(mails); HOST_OPS_STAGING_MARKER="$tmp/PAUSED" SERVICE_RESULT=exit-code "$here/bin/job-result.sh" saliminn-staging-backup.service
+[[ $(mails) == "$m" ]] || fail "paused staging job must not mail"
+mkdir -p "$tmp/state/paused"; touch "$tmp/state/paused/sandbox"
+SERVICE_RESULT=exit-code "$here/bin/job-result.sh" online-shopping-hitpay-sandbox-backup.service
+[[ $(mails) == "$m" && ! -s "$PINGS" ]] || fail "paused sandbox job must not mail or ping"
 HOST_OPS_STAGING_MARKER="$tmp/PAUSED" SERVICE_RESULT=success "$here/bin/job-result.sh" saliminn-backup.service
 grep -q '/saliminn-backup?create=1' "$PINGS" || fail "production job must still ping while staging is paused"
 rm "$tmp/secrets/HC_PING_KEY"; : > "$PINGS"

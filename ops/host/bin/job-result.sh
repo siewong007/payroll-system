@@ -22,10 +22,22 @@ slug=${unit%.service}
 slug=${slug//[^a-zA-Z0-9-]/-}
 slug=${slug,,}
 remind=${HOST_OPS_REMIND_SECONDS:-21600}
-# While Salim Inn staging is paused (Host ops mode=staging-stop) its jobs must
-# not create or feed healthchecks.io checks. Failure mails still go out.
+# Jobs of a stack that is paused on purpose (Host ops staging-stop /
+# sandbox-stop, registry in $HOST_OPS_STATE/paused) neither mail nor ping
+# healthchecks.io: a failing or silent job there is expected, not an alert.
+target=""
+case "$slug" in
+  saliminn-staging-*) target=staging ;;
+  *hitpay-sandbox*) target=sandbox ;;
+esac
+if [[ -n "$target" ]]; then
+  if [[ -e "$HOST_OPS_STATE/paused/$target" ]] \
+     || [[ "$target" == staging && -e "${HOST_OPS_STAGING_MARKER:-/opt/saliminn-staging/PAUSED}" ]]; then
+    ho_log INFO "$unit finished (${SERVICE_RESULT:-unknown}) while $target is paused; no mail or heartbeat"
+    exit 0
+  fi
+fi
 hc=true
-if [[ "$slug" == saliminn-staging-* && -e "${HOST_OPS_STAGING_MARKER:-/opt/saliminn-staging/PAUSED}" ]]; then hc=false; fi
 
 result=${SERVICE_RESULT:-unknown}
 code=${EXIT_CODE:-}
