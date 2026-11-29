@@ -50,11 +50,133 @@ pub async fn run_migrations(pool: &PgPool) {
     // and 0002_seed.sql, with forward migrations iterating from 0003_*.sql.
     let mut migrator = sqlx::migrate!("./migrations");
     reject_unknown_migration_history(pool, &migrator).await;
+    adopt_squashed_baseline_checksums(pool, &migrator).await;
     migrator.set_ignore_missing(true);
     migrator
         .run(pool)
         .await
         .expect("Failed to run database migrations");
+}
+
+/// Last migration the squashed `0001`/`0002` baseline replaced.
+///
+/// A database that has applied this version already has the schema those two
+/// files describe. Replaying them hits `VersionMismatch`, because versions 1
+/// and 2 are the retired pre-1000 chain still stored in `_sqlx_migrations`.
+const LEGACY_SQUASH_TIP: i64 = 1042;
+
+/// What to do with one embedded migration on a database that already applied
+/// the pre-squash chain.
+#[derive(Debug, PartialEq, Eq)]
+enum BaselineChecksumAction {
+    /// Fresh database, dirty row, or checksum already belongs to this file.
+    Leave,
+    /// Retired v1–v4 row occupies this version. Point it at the squashed file
+    /// and do not execute the SQL.
+    Update,
+    /// Legacy schema is present but this baseline version was never recorded.
+    /// Insert the applied row so SQLx does not create objects that exist.
+    Insert,
+}
+
+/// `stored` is `(description, success)` when a history row exists.
+fn baseline_checksum_action(
+    legacy_complete: bool,
+    stored: Option<(&str, bool)>,
+    embedded_description: &str,
+) -> BaselineChecksumAction {
+    if !legacy_complete {
+        return BaselineChecksumAction::Leave;
+    }
+    match stored {
+        Some((_, false)) => BaselineChecksumAction::Leave,
+        None => BaselineChecksumAction::Insert,
+        Some((stored, true)) if stored != embedded_description => BaselineChecksumAction::Update,
+        Some(_) => BaselineChecksumAction::Leave,
+    }
+}
+
+/// Production still has the retired v1–v4 checksums plus migrations 1000–1042.
+/// The squash reused versions 1 and 2 for the full schema, so a normal migrate
+/// refuses to start (`VersionMismatch(1)`) and `deploy.sh` rolls back.
+///
+/// When 1042 succeeded, the live schema is already the squashed baseline.
+/// Retarget those history rows (or insert a missing one) and let every later
+/// edit of `0001`/`0002` keep failing the checksum check: after this runs, the
+/// stored description is the embedded one, so a second drift is `Leave`.
+async fn adopt_squashed_baseline_checksums(pool: &PgPool, migrator: &sqlx::migrate::Migrator) {
+    let history_exists: bool =
+        sqlx::query_scalar("SELECT to_regclass('public._sqlx_migrations') IS NOT NULL")
+            .fetch_one(pool)
+            .await
+            .expect("Failed to inspect SQLx migration history");
+    if !history_exists {
+        return;
+    }
+
+    let legacy_complete: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM public._sqlx_migrations WHERE version = $1 AND success)",
+    )
+    .bind(LEGACY_SQUASH_TIP)
+    .fetch_one(pool)
+    .await
+    .expect("Failed to inspect legacy migration chain");
+
+    for migration in migrator.iter() {
+        let stored: Option<(String, bool)> = sqlx::query_as(
+            "SELECT description, success FROM public._sqlx_migrations WHERE version = $1",
+        )
+        .bind(migration.version)
+        .fetch_optional(pool)
+        .await
+        .expect("Failed to read migration history row");
+
+        let action = baseline_checksum_action(
+            legacy_complete,
+            stored
+                .as_ref()
+                .map(|(description, success)| (description.as_str(), *success)),
+            migration.description.as_ref(),
+        );
+
+        match action {
+            BaselineChecksumAction::Leave => {}
+            BaselineChecksumAction::Update => {
+                sqlx::query(
+                    "UPDATE public._sqlx_migrations
+                     SET checksum = $2, description = $3
+                     WHERE version = $1 AND success",
+                )
+                .bind(migration.version)
+                .bind(migration.checksum.as_ref())
+                .bind(migration.description.as_ref())
+                .execute(pool)
+                .await
+                .expect("Failed to adopt squashed baseline checksum");
+                tracing::warn!(
+                    version = migration.version,
+                    "Adopted squashed baseline checksum over a retired migration row; schema SQL was not replayed"
+                );
+            }
+            BaselineChecksumAction::Insert => {
+                sqlx::query(
+                    "INSERT INTO public._sqlx_migrations
+                        (version, description, success, checksum, execution_time)
+                     VALUES ($1, $2, TRUE, $3, -1)",
+                )
+                .bind(migration.version)
+                .bind(migration.description.as_ref())
+                .bind(migration.checksum.as_ref())
+                .execute(pool)
+                .await
+                .expect("Failed to record squashed baseline as already applied");
+                tracing::warn!(
+                    version = migration.version,
+                    "Recorded squashed baseline as already applied on a legacy database; schema SQL was not replayed"
+                );
+            }
+        }
+    }
 }
 
 /// Refuse a *divergent* history before changing the schema so a mistakenly
@@ -121,7 +243,7 @@ fn classify_unexpected_migrations(applied: &[i64], embedded: &[i64]) -> (Vec<i64
 
 #[cfg(test)]
 mod tests {
-    use super::classify_unexpected_migrations;
+    use super::{BaselineChecksumAction, baseline_checksum_action, classify_unexpected_migrations};
 
     #[test]
     fn migration_history_allows_all_current_embedded_versions() {
@@ -185,5 +307,41 @@ mod tests {
         let (ahead, divergent) = classify_unexpected_migrations(&[1, 2], &[]);
         assert_eq!(ahead, [1, 2]);
         assert!(divergent.is_empty());
+    }
+
+    #[test]
+    fn squashed_baseline_checksums_stay_put_without_the_legacy_chain() {
+        assert_eq!(
+            baseline_checksum_action(false, None, "schema"),
+            BaselineChecksumAction::Leave
+        );
+        assert_eq!(
+            baseline_checksum_action(false, Some(("schema core", true)), "schema"),
+            BaselineChecksumAction::Leave
+        );
+    }
+
+    #[test]
+    fn squashed_baseline_retargets_only_a_retired_description() {
+        assert_eq!(
+            baseline_checksum_action(true, Some(("schema core", true)), "schema"),
+            BaselineChecksumAction::Update
+        );
+        assert_eq!(
+            baseline_checksum_action(true, Some(("schema", true)), "schema"),
+            BaselineChecksumAction::Leave
+        );
+    }
+
+    #[test]
+    fn squashed_baseline_records_a_missing_version_and_leaves_a_dirty_row() {
+        assert_eq!(
+            baseline_checksum_action(true, None, "seed"),
+            BaselineChecksumAction::Insert
+        );
+        assert_eq!(
+            baseline_checksum_action(true, Some(("schema core", false)), "schema"),
+            BaselineChecksumAction::Leave
+        );
     }
 }
