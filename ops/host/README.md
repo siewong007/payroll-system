@@ -56,7 +56,7 @@ Actions -> **Host ops (vps-av1w)** -> Run workflow (branch `master`):
 
 | mode | effect |
 |---|---|
-| `staging-stop` | Final staging DB backup (aborts if it fails), disables `saliminn-staging-backup(-health).timer`, serves a 503 "Staging is paused" page on staging.saliminn.my, stops `saliminn-staging-*` containers with restart policy `no`. Volumes, uploads, images and secrets stay. Writes `/opt/saliminn-staging/PAUSED`, which the hotel repo's *Deploy staging* workflow honours. |
+| `staging-stop` | Final staging DB backup (aborts if it fails), disables `saliminn-staging-backup(-health).timer`, mutes the on-host workflow-monitor staging checks (original saved), skips healthchecks.io pings for staging jobs, serves a 503 "Staging is paused" page on staging.saliminn.my, stops `saliminn-staging-*` containers with restart policy `no`. Volumes, uploads, images and secrets stay. Writes `/opt/saliminn-staging/PAUSED`, which the hotel repo's *Deploy staging* workflow honours. |
 | `staging-start` | Starts the containers in order (db -> backend -> frontend) and waits for health, restores the saved Caddy site config and the timers, removes the marker. |
 | `staging-status` | Read-only state, memory and timers. |
 
