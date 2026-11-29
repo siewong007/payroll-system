@@ -153,13 +153,18 @@ ho_last_success() {
 
 # ho_ping SLUG [fail|start]. healthchecks.io ping-key URLs auto-create checks.
 ho_ping() {
-  local slug=$1 kind=${2:-} key url
+  local slug=$1 kind=${2:-} key url out code body
   key=$(ho_secret HC_PING_KEY) || return 0
   [[ "$slug" =~ ^[a-z0-9-]+$ ]] || return 0
   url="https://hc-ping.com/${key}/${slug}"
   [[ -n "$kind" ]] && url="$url/$kind"
-  curl -fsS -m 10 --retry 3 --retry-delay 2 -o /dev/null --proto =https "$url?create=1" 2>/dev/null \
-    || ho_log WARN "healthchecks ping failed for $slug"
+  out=$(curl -sS -m 10 --retry 3 --retry-delay 2 --proto =https -w '\n%{http_code}' "$url?create=1" 2>/dev/null || true)
+  code=$(tail -n 1 <<<"$out")
+  body=$(head -n 1 <<<"$out" | tr -cd 'A-Za-z ()' | cut -c1-40)
+  [[ "$code" =~ ^[0-9]{3}$ ]] || code=000
+  install -d -m 0700 "$HOST_OPS_STATE/pings" 2>/dev/null || true
+  printf '%s %s %s\n' "$code" "${body:-none}" "$(date +%s)" > "$HOST_OPS_STATE/pings/$slug${kind:+-$kind}" 2>/dev/null || true
+  [[ "$code" == 200 || "$code" == 201 ]] || ho_log WARN "healthchecks ping for $slug returned HTTP $code"
   return 0
 }
 

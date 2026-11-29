@@ -51,6 +51,62 @@ apt_update_once() {
 }
 unit_exists() { [[ -n "$(systemctl list-unit-files --no-legend "$1" 2>/dev/null)" ]]; }
 
+# Alloy's own telemetry on 127.0.0.1:12345 - counts only, no labels or secrets.
+alloy_report() {
+  systemctl is-active --quiet alloy 2>/dev/null || return 0
+  local m
+  m=$(curl -fsS -m 10 http://127.0.0.1:12345/metrics 2>/dev/null) || { echo "alloy telemetry: unreachable"; return 0; }
+  sum() { awk -v n="$1" '$1 ~ "^"n"({|$)" {s += $NF} END {printf "%.0f", s}' <<<"$m"; }
+  echo "alloy memory: $(systemctl show alloy -p MemoryCurrent --value | awk '{printf "%d MB", $1/1048576}')"
+  echo "alloy metrics: samples sent $(sum prometheus_remote_storage_samples_total), failed $(sum prometheus_remote_storage_samples_failed_total), retried $(sum prometheus_remote_storage_samples_retried_total), dropped $(sum prometheus_remote_storage_samples_dropped_total)"
+  echo "alloy metrics: last successful send $(awk '$1 ~ /^prometheus_remote_storage_queue_highest_sent_timestamp_seconds/ {print $NF}' <<<"$m" | sort -n | tail -n 1 | xargs -r -I{} date -u -d @{} '+%H:%M:%S UTC' 2>/dev/null || echo never)"
+  echo "alloy logs: entries sent $(sum loki_write_sent_entries_total), dropped $(sum loki_write_dropped_entries_total), journal read $(sum loki_source_journal_target_lines_total)"
+  echo "alloy logs: push responses $(awk '$1 ~ /^loki_write_request_duration_seconds_count/ {match($1, /status_code="[0-9]+"/); c = substr($1, RSTART + 13, 3); n[c] += $NF} END {for (k in n) printf "%s=%d ", k, n[k]}' <<<"$m")"
+  local comps
+  comps=$(curl -fsS -m 10 http://127.0.0.1:12345/api/v0/web/components 2>/dev/null || true)
+  if [[ -n "$comps" ]] && command -v jq >/dev/null 2>&1; then
+    echo "alloy components: $(jq -r '[.[] | .health.state] | group_by(.) | map("\(.[0])=\(length)") | join(" ")' <<<"$comps" 2>/dev/null)"
+    jq -r '.[] | select(.health.state != "healthy") | "  unhealthy: \(.localID): \(.health.message // "" | .[0:160])"' <<<"$comps" 2>/dev/null \
+      | grep -viE 'password|token|authorization' || true
+  fi
+  # Read-back check with the same (normally write-only) token: prints HTTP code and series count only.
+  if ho_has_secret GC_PROM_URL && ho_has_secret GC_PROM_USER && ho_has_secret GC_API_TOKEN; then
+    local q code n
+    q="${HOST_OPS_STATE}/promq.json"
+    code=$(curl -sS -m 15 -o "$q" -w '%{http_code}' -u "$(ho_secret GC_PROM_USER):$(ho_secret GC_API_TOKEN)" \
+      --data-urlencode 'query=count by (__name__) ({instance="vps-av1w", __name__=~"node_cpu_seconds_total|node_memory_MemAvailable_bytes|node_filesystem_avail_bytes"})' \
+      "$(ho_secret GC_PROM_URL | sed 's#/push$##')/api/v1/query" 2>/dev/null || echo 000)
+    n=$( [[ "$code" == 200 ]] && jq -r '[.data.result[] | "\(.metric.__name__)=\(.value[1])"] | join(" ")' "$q" 2>/dev/null)
+    echo "grafana cloud read-back (prometheus): HTTP $code ${n:+- $n}"
+    rm -f "$q"
+  fi
+  if ho_has_secret GC_LOKI_URL && ho_has_secret GC_LOKI_USER && ho_has_secret GC_API_TOKEN; then
+    local q code n
+    q="${HOST_OPS_STATE}/lokiq.json"
+    code=$(curl -sS -m 15 -G -o "$q" -w '%{http_code}' -u "$(ho_secret GC_LOKI_USER):$(ho_secret GC_API_TOKEN)" \
+      --data-urlencode 'query=sum by (job) (count_over_time({host="vps-av1w"}[15m]))' \
+      "$(ho_secret GC_LOKI_URL | sed 's#/loki/api/v1/push$##')/loki/api/v1/query" 2>/dev/null || echo 000)
+    n=$( [[ "$code" == 200 ]] && jq -r '[.data.result[] | "\(.metric.job)=\(.value[1])"] | join(" ")' "$q" 2>/dev/null)
+    echo "grafana cloud read-back (loki, last 15 min): HTTP $code ${n:+- $n}"
+    rm -f "$q"
+  fi
+}
+
+# Last healthchecks.io response per job (slug + HTTP code; never the key).
+ping_report() {
+  local d="${HOST_OPS_STATE}/pings" f n created ok bad
+  [[ -d "$d" ]] || { echo "healthchecks pings: none recorded yet"; return 0; }
+  n=0; created=0; ok=0; bad=0
+  for f in "$d"/*; do
+    [[ -f "$f" ]] || continue
+    n=$((n + 1))
+    read -r code body when < "$f"
+    case "$code" in 200) ok=$((ok + 1)) ;; 201) created=$((created + 1)); ok=$((ok + 1)) ;; *) bad=$((bad + 1)) ;; esac
+    echo "  ping $(basename "$f"): HTTP $code ${body:-} at $(date -u -d "@$when" '+%H:%M UTC' 2>/dev/null)"
+  done
+  echo "healthchecks pings: $n job(s), $ok answered OK ($created newly created on last ping), $bad failing"
+}
+
 report_units() {
   local u result status when
   echo "--- host-ops job status ---"
@@ -74,6 +130,8 @@ report_units() {
   echo "fail2ban: $(systemctl is-active fail2ban 2>/dev/null || true)"
   echo "unattended-upgrades: $(systemctl is-enabled unattended-upgrades 2>/dev/null || true)"
   if unit_exists alloy.service; then echo "alloy: $(systemctl is-active alloy 2>/dev/null || true)"; else echo "alloy: not installed"; fi
+  alloy_report
+  ping_report
   if command -v fail2ban-client >/dev/null 2>&1 && fail2ban-client ping >/dev/null 2>&1; then
     echo "fail2ban sshd: $(fail2ban-client status sshd 2>/dev/null | sed -n 's/.*Total banned:[[:space:]]*/total banned /p')"
   fi
@@ -385,13 +443,74 @@ for z in PAYROLL SALIMINN EKOWAY; do
 done
 
 # ------------------------------------------------ Grafana Alloy (free tier)
+# Two install paths: Grafana's signed apt repo, else the official release
+# binary (checksum-verified) under our own systemd unit. Either way Alloy is
+# capped (GOMEMLIMIT 180 MiB, MemoryMax 320 MB, CPUQuota 25%) for this 2 GB box.
+alloy_from_apt() {
+  install -d -m 0755 /etc/apt/keyrings
+  local key
+  key=$(mktemp)
+  curl -fsSL --retry 3 https://apt.grafana.com/gpg.key -o "$key" || { rm -f "$key"; return 1; }
+  if ! command -v gpg >/dev/null 2>&1; then apt_update_once; apt_install gnupg || true; fi
+  gpg --dearmor --yes -o /etc/apt/keyrings/grafana.gpg < "$key" 2>/dev/null || { rm -f "$key"; return 1; }
+  rm -f "$key"
+  chmod 0644 /etc/apt/keyrings/grafana.gpg
+  echo "deb [signed-by=/etc/apt/keyrings/grafana.gpg] https://apt.grafana.com stable main" > /etc/apt/sources.list.d/grafana.list
+  # apt-daily may hold the lists lock right after unattended-upgrades is enabled;
+  # DPkg::Lock::Timeout does not cover `apt-get update`, so retry it.
+  local out
+  for _ in 1 2 3 4 5 6 7 8 9 10; do
+    out=$(DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=120 \
+            -o Dir::Etc::sourcelist=sources.list.d/grafana.list -o Dir::Etc::sourceparts=- \
+            -o APT::Get::List-Cleanup=0 update 2>&1) && apt-cache policy alloy 2>/dev/null | grep -q 'Candidate: [0-9]' && break
+    grep -q 'Could not get lock\|is held by' <<<"$out" || { printf '%s\n' "$out" | grep -E '^(E|W|Err):' | head -n 5 | sed 's/^/  apt: /'; }
+    sleep 15
+  done
+  apt-cache policy alloy 2>/dev/null | grep -q 'Candidate: [0-9]' || return 1
+  apt_install alloy
+}
+
+alloy_from_release() {
+  local tmp base=https://github.com/grafana/alloy/releases/latest/download
+  tmp=$(mktemp -d)
+  curl -fsSL --retry 3 -o "$tmp/alloy-linux-amd64.zip" "$base/alloy-linux-amd64.zip" \
+    && curl -fsSL --retry 3 -o "$tmp/SHA256SUMS" "$base/SHA256SUMS" || { rm -rf "$tmp"; return 1; }
+  (cd "$tmp" && grep ' alloy-linux-amd64.zip$' SHA256SUMS | sha256sum --check --status -) || { echo "  alloy release checksum mismatch"; rm -rf "$tmp"; return 1; }
+  python3 -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extract("alloy-linux-amd64", sys.argv[2])' \
+    "$tmp/alloy-linux-amd64.zip" "$tmp" || { rm -rf "$tmp"; return 1; }
+  install -m 0755 "$tmp/alloy-linux-amd64" /usr/local/bin/alloy
+  rm -rf "$tmp"
+  id -u alloy >/dev/null 2>&1 || useradd --system --home-dir /var/lib/alloy --shell /usr/sbin/nologin alloy
+  install -d -m 0750 -o alloy -g alloy /var/lib/alloy /var/lib/alloy/data
+  cat > /etc/systemd/system/alloy.service <<'UNIT'
+# Managed by payroll-system ops/host/install.sh (release-binary install)
+[Unit]
+Description=Grafana Alloy (host-ops)
+Wants=network-online.target
+After=network-online.target docker.service
+
+[Service]
+User=alloy
+Group=alloy
+WorkingDirectory=/var/lib/alloy
+ExecStart=/usr/local/bin/alloy run --storage.path=/var/lib/alloy/data --server.http.listen-addr=127.0.0.1:12345 --disable-reporting /etc/alloy/config.alloy
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+}
+
 if has GC_PROM_URL && has GC_PROM_USER && has GC_LOKI_URL && has GC_LOKI_USER && has GC_API_TOKEN; then
+  alloy_via=existing
   if ! command -v alloy >/dev/null 2>&1; then
-    install -d -m 0755 /etc/apt/keyrings
-    if curl -fsSL https://apt.grafana.com/gpg.key | gpg --dearmor --yes -o /etc/apt/keyrings/grafana.gpg 2>/dev/null; then
-      echo "deb [signed-by=/etc/apt/keyrings/grafana.gpg] https://apt.grafana.com stable main" > /etc/apt/sources.list.d/grafana.list
-      apt_updated=false; apt_update_once
-      apt_install alloy || true
+    if alloy_from_apt && command -v alloy >/dev/null 2>&1; then
+      alloy_via="Grafana apt repo"
+    else
+      rm -f /etc/apt/sources.list.d/grafana.list
+      say "Grafana apt repo unavailable here; using the official release binary"
+      if alloy_from_release; then alloy_via="release binary"; else alloy_via=""; fi
     fi
   fi
   if command -v alloy >/dev/null 2>&1; then
@@ -407,22 +526,28 @@ if has GC_PROM_URL && has GC_PROM_USER && has GC_LOKI_URL && has GC_LOKI_USER &&
     } > "$HOST_OPS_DIR/alloy.env"
     umask 022
     chgrp alloy "$HOST_OPS_DIR/alloy.env" 2>/dev/null && chmod 0640 "$HOST_OPS_DIR/alloy.env"
+    # /opt/host-ops is 0755, so the alloy user can reach its env file.
     usermod -aG docker,systemd-journal alloy 2>/dev/null || true
-    install -d -m 0755 /etc/systemd/system/alloy.service.d
-    printf '# Managed by payroll-system ops/host/install.sh\n[Service]\nEnvironmentFile=%s\nMemoryMax=300M\nCPUQuota=25%%\nNice=5\n' \
-      "$HOST_OPS_DIR/alloy.env" > /etc/systemd/system/alloy.service.d/50-host-ops.conf
-    systemctl daemon-reload
-    systemctl enable alloy >/dev/null 2>&1 || true
-    systemctl restart alloy || true
-    sleep 15
-    if systemctl is-active --quiet alloy; then
-      say "Grafana Alloy: running (metrics + logs to Grafana Cloud free tier, capped at 300 MB RAM)"
+    if ! alloy fmt /etc/alloy/config.alloy >/dev/null 2>&1; then
+      say "WARNING: Alloy rejected config.alloy (alloy fmt); not starting"
     else
-      systemctl disable --now alloy >/dev/null 2>&1 || true
-      say "WARNING: Grafana Alloy did not stay up; disabled. Check journalctl -u alloy"
+      install -d -m 0755 /etc/systemd/system/alloy.service.d
+      printf '# Managed by payroll-system ops/host/install.sh\n[Service]\nEnvironmentFile=%s\nEnvironment=GOMEMLIMIT=180MiB\nEnvironment=GOGC=50\nMemoryMax=320M\nMemoryHigh=260M\nCPUQuota=25%%\nNice=5\n' \
+        "$HOST_OPS_DIR/alloy.env" > /etc/systemd/system/alloy.service.d/50-host-ops.conf
+      systemctl daemon-reload
+      systemctl enable alloy >/dev/null 2>&1 || true
+      systemctl restart alloy || true
+      sleep 45
+      if systemctl is-active --quiet alloy; then
+        say "Grafana Alloy: running via ${alloy_via:-?} ($(alloy --version 2>/dev/null | head -n 1 | awk '{print $1, $2, $3}')), capped at 320 MB"
+      else
+        say "WARNING: Grafana Alloy did not stay up; disabled. Last log lines:"
+        journalctl -u alloy -n 8 --no-pager -o cat 2>/dev/null | grep -viE 'password|token|authorization' | cut -c1-200 | sed 's/^/  alloy: /'
+        systemctl disable --now alloy >/dev/null 2>&1 || true
+      fi
     fi
   else
-    say "WARNING: Grafana Alloy could not be installed"
+    say "WARNING: Grafana Alloy could not be installed (apt and release binary both failed)"
   fi
 else
   if systemctl is-enabled --quiet alloy 2>/dev/null; then systemctl disable --now alloy >/dev/null 2>&1 || true; fi
