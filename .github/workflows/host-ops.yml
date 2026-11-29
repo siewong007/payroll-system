@@ -23,9 +23,9 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: 'install = (re)apply ops/host and secrets; report = read-only status'
+        description: 'install = (re)apply ops/host and secrets; report = read-only status; mail-test = send one HTML test email'
         type: choice
-        options: [report, install]
+        options: [report, install, mail-test]
         default: report
       run_drill:
         description: 'Start the restore drill now (install mode only; result is mailed)'

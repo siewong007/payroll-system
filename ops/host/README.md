@@ -10,7 +10,7 @@ over the same pinned SSH path as the app deploys; there is no interactive step.
 
 | Piece | Schedule (MYT) | Needs an account? |
 |---|---|---|
-| Mail alert + recovery mail on every monitored job (6 h reminder while failing) | on each run | No - uses the host's existing postfix/Gmail relay and `ALERT_EMAIL` |
+| HTML (plus plain-text) mail alert + recovery mail on every monitored job (6 h reminder while failing) | on each run | No - uses the host's existing postfix/Gmail relay and `ALERT_EMAIL` |
 | Heartbeats to healthchecks.io for every job (catches jobs that stop running) | on each run | healthchecks.io free (`HC_PING_KEY`) |
 | `host-ops-check`: inode use, container restarts / OOM kills, Docker reclaimable space | hourly | No |
 | `host-ops-graceride-backup`: nightly verified `pg_dump` of grace-ride-db, 14 kept | 01:50 | No |
