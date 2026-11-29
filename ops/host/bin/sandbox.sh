@@ -83,7 +83,7 @@ plan() {
   log "volumes:"; for v in $(volumes | uniq_nonempty); do log "  $v ($(du -sh "$(docker volume inspect -f '{{.Mountpoint}}' "$v")" 2>/dev/null | cut -f1))"; done
   log "networks: $(networks | uniq_nonempty | tr '\n' ' ')"
   log "images:"; for i in $(images | uniq_nonempty); do
-    log "  $i ($(docker image inspect -f '{{.Size}}' "$i" 2>/dev/null | awk '{printf "%d MB", $1/1048576}'))$(in_use_by_others "$i" && echo ' - shared with another container, will be kept')"
+    log "  $i ($(docker image inspect -f '{{.Size}}' "$i" 2>/dev/null | awk '{printf "%d MB", $1/1048576}'))$(if in_use_by_others "$i"; then echo ' - shared with another container, will be kept'; elif [[ "${i%%:*}" != *sandbox* ]]; then echo ' - production image name (possible rollback image), will be kept'; fi)"
   done
   log "caddy site file: $(caddy_file | xargs -r basename)"
   log "registry: $(pause_list | tr '\n' ' ')"
@@ -178,6 +178,7 @@ retire() {
   for n in "${NETS[@]}"; do docker network rm "$n" >/dev/null 2>&1 && log "removed network $n" || log "network $n: kept (in use or gone)"; done
   for i in "${IMGS[@]}"; do
     if in_use_by_others "$i"; then log "image $i: kept (used by another stack)"
+    elif [[ "${i%%:*}" != *sandbox* ]]; then log "image $i: kept (production image name; may be a rollback image - left to that stack's own cleanup)"
     else docker image rm "$i" >/dev/null 2>&1 && log "removed image $i" || log "image $i: kept (in use or gone)"; fi
   done
   if [[ -n "$wd" && -d "$wd" && -n "${B:-}" && -s "$B/app-dir.tar.gz" ]]; then rm -rf -- "$wd" && log "removed app dir $wd"; fi
