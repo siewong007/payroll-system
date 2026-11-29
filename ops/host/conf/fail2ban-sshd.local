@@ -1,0 +1,20 @@
+# Managed by payroll-system ops/host/install.sh - edits are overwritten.
+# Bans hosts that repeatedly fail SSH auth on this container (port 20049 on
+# the shared IPv4 forwards here). Key-based logins (GitHub Actions deploys,
+# the admin key) never fail auth, so they are never banned. Private ranges are
+# ignored so the AIC NAT gateway can never be banned.
+[DEFAULT]
+ignoreip = 127.0.0.0/8 ::1 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16
+bantime = 1h
+bantime.increment = true
+bantime.maxtime = 1w
+findtime = 10m
+maxretry = 6
+backend = systemd
+banaction = @BANACTION@
+banaction_allports = @BANACTION_ALLPORTS@
+
+[sshd]
+enabled = true
+mode = normal
+port = ssh,20049

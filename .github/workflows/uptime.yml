@@ -1,0 +1,71 @@
+name: External uptime check
+
+# Off-host uptime monitor for vps-av1w, free on GitHub-hosted runners. Runs
+# every 10 minutes from outside the server, so it still fires when the whole
+# VPS or the provider is down (on-host monitors cannot). A failed run makes
+# GitHub email the repository owner. GitHub may delay scheduled runs by a few
+# minutes; a dedicated free uptime service (see ops/host/README.md) is faster.
+
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: external-uptime
+  cancel-in-progress: true
+
+jobs:
+  probe:
+    name: Probe public endpoints
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: HTTP, keyword, TLS and SSH checks
+        shell: bash
+        run: |
+          set -uo pipefail
+          fail=0
+          summary="$GITHUB_STEP_SUMMARY"
+          printf '| Check | Result | Detail |\n|---|---|---|\n' >> "$summary"
+          row() { printf '| %s | %s | %s |\n' "$1" "$2" "$3" >> "$summary"; echo "$2 $1 $3"; }
+          http() {
+            local name=$1 url=$2 want=$3 body code t
+            for attempt in 1 2 3; do
+              body=$(curl -sS --max-time 20 -w '\n%{http_code} %{time_total}' "$url" 2>&1) || true
+              code=$(tail -n 1 <<<"$body" | cut -d' ' -f1); t=$(tail -n 1 <<<"$body" | cut -d' ' -f2)
+              if [[ "$code" == 200 ]] && grep -Eq "$want" <<<"$body"; then
+                row "$name" OK "HTTP 200 in ${t}s"; return 0
+              fi
+              sleep 15
+            done
+            row "$name" DOWN "HTTP ${code:-none} after 3 tries"; fail=1
+          }
+          http "PayrollMY site"   https://payrollmy.com/                    '<html|<!doctype'
+          http "PayrollMY API"    https://api.payrollmy.com/api/health/ready '"status" *: *"ready"'
+          http "Salim Inn"        https://saliminn.my/health                'ok'
+          http "Salim Inn staging" https://staging.saliminn.my/health       '.'
+          http "Ekoway"           https://ekowayhardware.com/health          'healthy'
+          http "Grace Ride"       https://graceride.saliminn.my/api/health   '.'
+
+          # SSH port forward on the shared IPv4 (the deploy path for every repo).
+          ssh_ok=false
+          for attempt in 1 2 3; do
+            banner=$(timeout 10 bash -c 'exec 3<>/dev/tcp/162.19.81.122/20049 && head -c 4 <&3' 2>/dev/null || true)
+            [[ "$banner" == "SSH-" ]] && { ssh_ok=true; break; }
+            sleep 10
+          done
+          if $ssh_ok; then row "SSH 162.19.81.122:20049" OK "banner received"; else row "SSH 162.19.81.122:20049" DOWN "no SSH banner"; fail=1; fi
+
+          # Edge certificate expiry (Cloudflare renews these; alert if it stops).
+          for host in payrollmy.com saliminn.my ekowayhardware.com; do
+            end=$(echo | timeout 15 openssl s_client -servername "$host" -connect "$host:443" 2>/dev/null \
+                    | openssl x509 -noout -enddate 2>/dev/null | cut -d= -f2)
+            if [[ -z "$end" ]]; then row "TLS $host" DOWN "could not read certificate"; fail=1; continue; fi
+            days=$(( ( $(date -d "$end" +%s) - $(date +%s) ) / 86400 ))
+            if (( days < 14 )); then row "TLS $host" EXPIRING "$days days left"; fail=1; else row "TLS $host" OK "$days days left"; fi
+          done
+          exit $fail

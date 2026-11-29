@@ -1,0 +1,10 @@
+[Unit]
+Description=Grace Ride nightly database backup schedule (host-ops)
+
+[Timer]
+OnCalendar=*-*-* 01:50:00 Asia/Kuala_Lumpur
+RandomizedDelaySec=120
+Persistent=true
+
+[Install]
+WantedBy=timers.target
