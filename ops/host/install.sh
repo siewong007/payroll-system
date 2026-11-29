@@ -2,7 +2,7 @@
 # Idempotent installer for the vps-av1w host-ops bundle (monitoring, backups,
 # hardening). Run as root by .github/workflows/host-ops.yml:
 #
-#   install.sh <bundle-dir> [install|report]
+#   install.sh <bundle-dir> [install|report|mail-test|staging-status|staging-stop|staging-start]
 #
 # <bundle-dir>/secrets/<NAME> holds one GitHub secret per file (0600). Only the
 # names in ALLOWED_SECRETS are accepted; a name that is absent from the bundle
@@ -35,6 +35,11 @@ OUR_TIMERS=(check graceride-backup offsite restore-drill prune security)
 
 [[ $EUID -eq 0 ]] || { echo "must run as root" >&2; exit 1; }
 [[ -d "$BUNDLE/bin" && -d "$BUNDLE/systemd" && -d "$BUNDLE/conf" ]] || { echo "bad bundle" >&2; exit 1; }
+
+# Salim Inn staging pause/resume (see bin/staging.sh). Touches nothing else.
+case "$MODE" in
+  staging-status|staging-stop|staging-start) exec bash "$BUNDLE/bin/staging.sh" "${MODE#staging-}" ;;
+esac
 
 summary=()    # public, sanitized
 details=()    # mailed only

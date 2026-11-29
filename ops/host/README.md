@@ -50,6 +50,18 @@ you can log in with your own SSH key.
 After adding secrets: Actions -> "Host ops (vps-av1w)" -> Run workflow ->
 mode `install`. Mode `report` prints a read-only status.
 
+## Pausing Salim Inn staging
+
+Actions -> **Host ops (vps-av1w)** -> Run workflow (branch `master`):
+
+| mode | effect |
+|---|---|
+| `staging-stop` | Final staging DB backup (aborts if it fails), disables `saliminn-staging-backup(-health).timer`, serves a 503 "Staging is paused" page on staging.saliminn.my, stops `saliminn-staging-*` containers with restart policy `no`. Volumes, uploads, images and secrets stay. Writes `/opt/saliminn-staging/PAUSED`, which the hotel repo's *Deploy staging* workflow honours. |
+| `staging-start` | Starts the containers in order (db -> backend -> frontend) and waits for health, restores the saved Caddy site config and the timers, removes the marker. |
+| `staging-status` | Read-only state, memory and timers. |
+
+Saved state lives in `/var/lib/host-ops/staging-pause/`. Production saliminn, the HitPay sandbox and other stacks are never touched.
+
 ## Recovering off-host backups
 
 ```bash

@@ -47,7 +47,14 @@ jobs:
           http "PayrollMY site"   https://payrollmy.com/                    '<html|<!doctype'
           http "PayrollMY API"    https://api.payrollmy.com/api/health/ready '"status" *: *"ready"'
           http "Salim Inn"        https://saliminn.my/health                'ok'
-          http "Salim Inn staging" https://staging.saliminn.my/health       '.'
+          # Staging may be paused on purpose (Host ops mode=staging-stop): its
+          # Caddy site then answers 503 "Staging is paused", which is not an outage.
+          staging_body=$(curl -sS --max-time 20 https://staging.saliminn.my/health 2>/dev/null || true)
+          if grep -q 'Staging is paused' <<<"$staging_body"; then
+            row "Salim Inn staging" PAUSED "paused on purpose; Host ops mode=staging-start resumes it"
+          else
+            http "Salim Inn staging" https://staging.saliminn.my/health       '.'
+          fi
           http "Ekoway"           https://ekowayhardware.com/health          'healthy'
           http "Grace Ride"       https://graceride.saliminn.my/api/health   '.'
 
