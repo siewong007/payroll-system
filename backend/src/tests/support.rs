@@ -132,6 +132,23 @@ pub async fn test_pool() -> Option<PgPool> {
             .await
             .expect("enable the PCB calculator for this test run");
 
+            // Keep test runs deterministic on fresh DBs (`1001_data.sql` seeds
+            // `allow_company_override = 'false'`, while parallel attendance tests
+            // exercise company-level overrides and expect the platform default
+            // to stay `'qr_code'`).
+            sqlx::query(
+                r#"
+                INSERT INTO platform_settings (key, value)
+                VALUES
+                    ('attendance_method', 'qr_code'),
+                    ('allow_company_override', 'true')
+                ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()
+                "#,
+            )
+            .execute(&mut *tx)
+            .await
+            .expect("configure deterministic attendance platform settings for test run");
+
             tx.commit().await.expect("commit test fixture setup");
         })
         .await;

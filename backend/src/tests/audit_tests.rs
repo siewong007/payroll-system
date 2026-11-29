@@ -37,13 +37,13 @@ async fn attendance_settings_and_kiosk_mutations_write_audit_logs() {
     let company_id = seed_company(&pool).await;
     let actor_id = seed_user(&pool, company_id, "super_admin").await;
 
-    attendance_service::set_platform_attendance_method(&pool, "face_id", true, actor_id, None)
+    attendance_service::set_platform_attendance_method(&pool, "qr_code", true, actor_id, None)
         .await
         .expect("set platform attendance method");
     attendance_service::set_company_attendance_method(
         &pool,
         company_id,
-        Some("qr_code"),
+        Some("face_id"),
         actor_id,
         None,
     )
