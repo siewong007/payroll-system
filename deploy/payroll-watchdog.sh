@@ -7,15 +7,19 @@
 #   3. Filesystem usage under /opt/payroll does not exceed 85%.
 #
 # Optional webhook notification: if ALERT_WEBHOOK_URL is configured in
-# /opt/payroll/watchdog.env, failures POST a compact JSON payload (without leaking
+# /etc/payroll-watchdog.env, failures POST a compact JSON payload (without leaking
 # secrets) using curl. Failures are always written to syslog (logger) and
-# /opt/payroll/logs/watchdog/watchdog.log so systemd journal + logrotate capture them.
+# /var/log/payroll-watchdog/watchdog.log so systemd journal + logrotate capture them.
+#
+# Runs as the unprivileged payroll-watchdog user, so nothing it needs may live
+# under /opt/payroll (mode 0700 root): the script is installed to
+# /usr/local/libexec, its env file to /etc and its log via systemd LogsDirectory=.
 set -Eeuo pipefail
 
 readonly APP_DIR=/opt/payroll
-readonly LOG_DIR="$APP_DIR/logs/watchdog"
+readonly LOG_DIR="${WATCHDOG_LOG_DIR:-/var/log/payroll-watchdog}"
 readonly LOG_FILE="$LOG_DIR/watchdog.log"
-readonly WATCHDOG_ENV_FILE="$APP_DIR/watchdog.env"
+readonly WATCHDOG_ENV_FILE="${WATCHDOG_ENV_FILE:-/etc/payroll-watchdog.env}"
 readonly HEALTH_URL="http://127.0.0.1:8080/api/health/ready"
 
 mkdir -p "$LOG_DIR"
