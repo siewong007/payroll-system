@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
 # ExecStopPost hook attached (by drop-in) to every monitored systemd job.
 #
-#   ExecStopPost=-/opt/host-ops/bin/job-result.sh %n
+#   ExecStopPost=-+/opt/host-ops/bin/job-result.sh %n
+#
+# The "+" runs the hook outside the unit's User= and sandbox (e.g. payroll-watchdog
+# runs unprivileged under ProtectSystem=strict), so it can read its config and
+# write its state on every unit.
 #
 # systemd passes $SERVICE_RESULT / $EXIT_CODE / $EXIT_STATUS. This script:
 #   1. pings healthchecks.io (success or /fail) when HC_PING_KEY is configured,
