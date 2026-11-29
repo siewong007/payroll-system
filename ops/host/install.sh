@@ -75,7 +75,7 @@ alloy_report() {
     code=$(curl -sS -m 15 -o "$q" -w '%{http_code}' -u "$(ho_secret GC_PROM_USER):$(ho_secret GC_API_TOKEN)" \
       --data-urlencode 'query=count by (__name__) ({instance="vps-av1w", __name__=~"node_cpu_seconds_total|node_memory_MemAvailable_bytes|node_filesystem_avail_bytes"})' \
       "$(ho_secret GC_PROM_URL | sed 's#/push$##')/api/v1/query" 2>/dev/null || echo 000)
-    n=$( [[ "$code" == 200 ]] && jq -r '[.data.result[] | "\(.metric.__name__)=\(.value[1])"] | join(" ")' "$q" 2>/dev/null)
+    n=$( [[ "$code" == 200 ]] && jq -r '[.data.result[] | "\(.metric.__name__)=\(.value[1])"] | join(" ")' "$q" 2>/dev/null || true)
     echo "grafana cloud read-back (prometheus): HTTP $code ${n:+- $n}"
     rm -f "$q"
   fi
@@ -85,7 +85,7 @@ alloy_report() {
     code=$(curl -sS -m 15 -G -o "$q" -w '%{http_code}' -u "$(ho_secret GC_LOKI_USER):$(ho_secret GC_API_TOKEN)" \
       --data-urlencode 'query=sum by (job) (count_over_time({host="vps-av1w"}[15m]))' \
       "$(ho_secret GC_LOKI_URL | sed 's#/loki/api/v1/push$##')/loki/api/v1/query" 2>/dev/null || echo 000)
-    n=$( [[ "$code" == 200 ]] && jq -r '[.data.result[] | "\(.metric.job)=\(.value[1])"] | join(" ")' "$q" 2>/dev/null)
+    n=$( [[ "$code" == 200 ]] && jq -r '[.data.result[] | "\(.metric.job)=\(.value[1])"] | join(" ")' "$q" 2>/dev/null || true)
     echo "grafana cloud read-back (loki, last 15 min): HTTP $code ${n:+- $n}"
     rm -f "$q"
   fi
