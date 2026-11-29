@@ -107,12 +107,15 @@ pub async fn pending_approval_counts(
     let counts = sqlx::query_as!(
         PendingApprovalCounts,
         r#"SELECT
-            (SELECT COUNT(*) FROM leave_requests
-              WHERE company_id = $1 AND status = 'pending')         AS "pending_leave!",
-            (SELECT COUNT(*) FROM claims
-              WHERE company_id = $1 AND status = 'pending')         AS "pending_claims!",
-            (SELECT COUNT(*) FROM overtime_applications
-              WHERE company_id = $1 AND status = 'pending')         AS "pending_overtime!""#,
+            (SELECT COUNT(*) FROM leave_requests lr
+              JOIN employees e ON e.id = lr.employee_id AND e.archived_at IS NULL
+              WHERE lr.company_id = $1 AND lr.status = 'pending')   AS "pending_leave!",
+            (SELECT COUNT(*) FROM claims c
+              JOIN employees e ON e.id = c.employee_id AND e.archived_at IS NULL
+              WHERE c.company_id = $1 AND c.status = 'pending')     AS "pending_claims!",
+            (SELECT COUNT(*) FROM overtime_applications oa
+              JOIN employees e ON e.id = oa.employee_id AND e.archived_at IS NULL
+              WHERE oa.company_id = $1 AND oa.status = 'pending')   AS "pending_overtime!""#,
         company_id,
     )
     .fetch_one(executor)
@@ -130,6 +133,7 @@ pub async fn department_counts(
         r#"SELECT department, COUNT(*) AS "count!"
         FROM employees
         WHERE company_id = $1 AND is_active = TRUE AND deleted_at IS NULL
+          AND archived_at IS NULL
         GROUP BY department ORDER BY COUNT(*) DESC"#,
         company_id,
     )
@@ -148,7 +152,7 @@ pub async fn employee_headcount(
             COUNT(*),
             COUNT(*) FILTER (WHERE is_active = TRUE)
         FROM employees
-        WHERE company_id = $1 AND deleted_at IS NULL"#,
+        WHERE company_id = $1 AND deleted_at IS NULL AND archived_at IS NULL"#,
     )
     .bind(company_id)
     .fetch_one(executor)
@@ -165,7 +169,7 @@ pub async fn employee_department_summary(
         r#"WITH base AS (
             SELECT department, is_active
             FROM employees
-            WHERE company_id = $1 AND deleted_at IS NULL
+            WHERE company_id = $1 AND deleted_at IS NULL AND archived_at IS NULL
         ),
         totals AS (
             SELECT COUNT(*) AS total_employees,

@@ -1,0 +1,37 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT\n            (SELECT COUNT(*) FROM leave_requests lr\n              JOIN employees e ON e.id = lr.employee_id AND e.archived_at IS NULL\n              WHERE lr.company_id = $1 AND lr.status = 'pending')   AS \"pending_leave!\",\n            (SELECT COUNT(*) FROM claims c\n              JOIN employees e ON e.id = c.employee_id AND e.archived_at IS NULL\n              WHERE c.company_id = $1 AND c.status = 'pending')     AS \"pending_claims!\",\n            (SELECT COUNT(*) FROM overtime_applications oa\n              JOIN employees e ON e.id = oa.employee_id AND e.archived_at IS NULL\n              WHERE oa.company_id = $1 AND oa.status = 'pending')   AS \"pending_overtime!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pending_leave!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "pending_claims!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "pending_overtime!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "f11d372c081fc6b47c561136d44e47524802447775769d4b637aa4b308d7109b"
+}

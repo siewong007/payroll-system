@@ -120,6 +120,7 @@ pub async fn team_calendar(
           AND e.company_id = $1
           AND e.is_active = TRUE
           AND e.deleted_at IS NULL
+          AND e.archived_at IS NULL
           AND lr.status = 'approved'
           AND lr.start_date <= $4
           AND lr.end_date >= $3

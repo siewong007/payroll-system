@@ -1,6 +1,6 @@
 //! Data access for the `employees` table.
 //!
-//! NOTE: the 60-column `Employee` projection (with `gender::text AS "gender?"`-style
+//! NOTE: the `Employee` projection (with `gender::text AS "gender?"`-style
 //! enum casts) is repeated across `list`/`get`/`insert`/`update` because sqlx 0.8
 //! requires a string literal in `query_as!` — a shared `const`/`concat!` will not
 //! compile. Keep the four projections in sync until the enum-backed model cleanup
@@ -19,6 +19,7 @@ pub async fn count(
     search: Option<&str>,
     department: Option<&str>,
     is_active: Option<bool>,
+    hide_archived: bool,
 ) -> AppResult<i64> {
     let escaped = search.map(crate::repositories::escape_like);
     let count = sqlx::query_scalar!(
@@ -26,23 +27,27 @@ pub async fn count(
         WHERE company_id = $1 AND deleted_at IS NULL
         AND ($2::bool IS NULL OR is_active = $2)
         AND ($3::text IS NULL OR lower(full_name::text || ' ' || employee_number::text) LIKE '%' || lower($3) || '%' ESCAPE '\')
-        AND ($4::text IS NULL OR department = $4)"#,
+        AND ($4::text IS NULL OR department = $4)
+        AND ($5::bool IS NOT TRUE OR archived_at IS NULL)"#,
         company_id,
         is_active,
         escaped.as_deref(),
         department,
+        hide_archived,
     )
     .fetch_one(executor)
     .await?;
     Ok(count)
 }
 
+#[allow(clippy::too_many_arguments)]
 pub async fn list(
     executor: impl Executor<'_, Database = Postgres>,
     company_id: Uuid,
     search: Option<&str>,
     department: Option<&str>,
     is_active: Option<bool>,
+    hide_archived: bool,
     limit: i64,
     offset: i64,
 ) -> AppResult<Vec<Employee>> {
@@ -59,19 +64,21 @@ pub async fn list(
             tax_identification_number, epf_number, socso_number, eis_number,
             working_spouse, num_children, epf_category, lindung_24h_opted_out, is_muslim, zakat_eligible,
             zakat_monthly_amount, ptptn_monthly_amount, tabung_haji_amount,
-            hrdf_contribution, payroll_group_id, salary_group, is_active,
+            hrdf_contribution, payroll_group_id, salary_group, is_active, archived_at,
             deleted_at, created_at, updated_at, created_by, updated_by
         FROM employees
         WHERE company_id = $1 AND deleted_at IS NULL
         AND ($2::bool IS NULL OR is_active = $2)
         AND ($3::text IS NULL OR lower(full_name::text || ' ' || employee_number::text) LIKE '%' || lower($3) || '%' ESCAPE '\')
         AND ($4::text IS NULL OR department = $4)
+        AND ($5::bool IS NOT TRUE OR archived_at IS NULL)
         ORDER BY employee_number ASC
-        LIMIT $5 OFFSET $6"#,
+        LIMIT $6 OFFSET $7"#,
         company_id,
         is_active,
         escaped.as_deref(),
         department,
+        hide_archived,
         limit,
         offset,
     )
@@ -97,7 +104,7 @@ pub async fn get_locked(
             tax_identification_number, epf_number, socso_number, eis_number,
             working_spouse, num_children, epf_category, lindung_24h_opted_out, is_muslim, zakat_eligible,
             zakat_monthly_amount, ptptn_monthly_amount, tabung_haji_amount,
-            hrdf_contribution, payroll_group_id, salary_group, is_active,
+            hrdf_contribution, payroll_group_id, salary_group, is_active, archived_at,
             deleted_at, created_at, updated_at, created_by, updated_by
         FROM employees WHERE id = $1 AND company_id = $2 AND deleted_at IS NULL
         FOR UPDATE"#,
@@ -126,7 +133,7 @@ pub async fn get(
             tax_identification_number, epf_number, socso_number, eis_number,
             working_spouse, num_children, epf_category, lindung_24h_opted_out, is_muslim, zakat_eligible,
             zakat_monthly_amount, ptptn_monthly_amount, tabung_haji_amount,
-            hrdf_contribution, payroll_group_id, salary_group, is_active,
+            hrdf_contribution, payroll_group_id, salary_group, is_active, archived_at,
             deleted_at, created_at, updated_at, created_by, updated_by
         FROM employees WHERE id = $1 AND company_id = $2 AND deleted_at IS NULL"#,
         id,
@@ -153,7 +160,7 @@ pub async fn get_profile(
             bank_account_number, bank_account_type, tax_identification_number, epf_number,
             socso_number, eis_number, working_spouse, num_children, epf_category, lindung_24h_opted_out, is_muslim,
             zakat_eligible, zakat_monthly_amount, ptptn_monthly_amount, tabung_haji_amount,
-            hrdf_contribution, payroll_group_id, salary_group, is_active, deleted_at,
+            hrdf_contribution, payroll_group_id, salary_group, is_active, archived_at, deleted_at,
             created_at, updated_at, created_by, updated_by
         FROM employees WHERE id = $1 AND deleted_at IS NULL"#,
         id,
@@ -197,7 +204,7 @@ pub async fn get_active_status(
     id: Uuid,
 ) -> AppResult<Option<bool>> {
     let status = sqlx::query_scalar!(
-        r#"SELECT (COALESCE(is_active, FALSE) AND deleted_at IS NULL) AS "is_active!" FROM employees WHERE id = $1"#,
+        r#"SELECT (COALESCE(is_active, FALSE) AND deleted_at IS NULL AND archived_at IS NULL) AS "is_active!" FROM employees WHERE id = $1"#,
         id,
     )
     .fetch_optional(executor)
@@ -252,7 +259,7 @@ pub async fn count_active_and_departments(
                COUNT(*) AS "total_employees!",
                COUNT(DISTINCT department) AS "total_departments!"
            FROM employees
-           WHERE company_id = $1 AND is_active = TRUE AND deleted_at IS NULL"#,
+           WHERE company_id = $1 AND is_active = TRUE AND deleted_at IS NULL AND archived_at IS NULL"#,
         company_id,
     )
     .fetch_one(executor)
@@ -266,7 +273,7 @@ pub async fn count_active(
     company_id: Uuid,
 ) -> AppResult<i64> {
     let count = sqlx::query_scalar!(
-        r#"SELECT COUNT(*) AS "count!" FROM employees WHERE company_id = $1 AND is_active = TRUE AND deleted_at IS NULL"#,
+        r#"SELECT COUNT(*) AS "count!" FROM employees WHERE company_id = $1 AND is_active = TRUE AND deleted_at IS NULL AND archived_at IS NULL"#,
         company_id,
     )
     .fetch_one(executor)
@@ -280,7 +287,7 @@ pub async fn count_distinct_departments(
     company_id: Uuid,
 ) -> AppResult<i64> {
     let count = sqlx::query_scalar!(
-        r#"SELECT COUNT(DISTINCT department) AS "count!" FROM employees WHERE company_id = $1 AND is_active = TRUE AND deleted_at IS NULL AND department IS NOT NULL"#,
+        r#"SELECT COUNT(DISTINCT department) AS "count!" FROM employees WHERE company_id = $1 AND is_active = TRUE AND deleted_at IS NULL AND archived_at IS NULL AND department IS NOT NULL"#,
         company_id,
     )
     .fetch_one(executor)
@@ -320,7 +327,7 @@ pub async fn list_for_payroll_run(
             tax_identification_number, epf_number, socso_number, eis_number,
             working_spouse, num_children, epf_category, lindung_24h_opted_out, is_muslim, zakat_eligible,
             zakat_monthly_amount, ptptn_monthly_amount, tabung_haji_amount,
-            hrdf_contribution, payroll_group_id, salary_group, is_active,
+            hrdf_contribution, payroll_group_id, salary_group, is_active, archived_at,
             deleted_at, created_at, updated_at, created_by, updated_by
         FROM employees
         WHERE company_id = $1 AND payroll_group_id = $2
@@ -635,7 +642,7 @@ pub async fn insert(
             tax_identification_number, epf_number, socso_number, eis_number,
             working_spouse, num_children, epf_category, lindung_24h_opted_out, is_muslim, zakat_eligible,
             zakat_monthly_amount, ptptn_monthly_amount, tabung_haji_amount,
-            hrdf_contribution, payroll_group_id, salary_group, is_active,
+            hrdf_contribution, payroll_group_id, salary_group, is_active, archived_at,
             deleted_at, created_at, updated_at, created_by, updated_by"#,
         id,
         company_id,
@@ -771,7 +778,7 @@ pub async fn update(
             tax_identification_number, epf_number, socso_number, eis_number,
             working_spouse, num_children, epf_category, lindung_24h_opted_out, is_muslim, zakat_eligible,
             zakat_monthly_amount, ptptn_monthly_amount, tabung_haji_amount,
-            hrdf_contribution, payroll_group_id, salary_group, is_active,
+            hrdf_contribution, payroll_group_id, salary_group, is_active, archived_at,
             deleted_at, created_at, updated_at, created_by, updated_by"#,
         id,
         company_id,
@@ -845,6 +852,56 @@ pub async fn update(
     Ok(emp)
 }
 
+/// Mark a leaver archived. Keeps `deleted_at` null so payroll history still joins.
+pub async fn archive(
+    executor: impl Executor<'_, Database = Postgres>,
+    id: Uuid,
+    company_id: Uuid,
+    updated_by: Uuid,
+) -> AppResult<u64> {
+    let rows = sqlx::query!(
+        r#"UPDATE employees
+           SET archived_at = COALESCE(archived_at, NOW()),
+               is_active = FALSE,
+               date_resigned = COALESCE(date_resigned, CURRENT_DATE),
+               updated_by = $3,
+               updated_at = NOW()
+           WHERE id = $1 AND company_id = $2 AND deleted_at IS NULL"#,
+        id,
+        company_id,
+        updated_by,
+    )
+    .execute(executor)
+    .await?
+    .rows_affected();
+    Ok(rows)
+}
+
+/// Clear the archive flag. Leaves `is_active` and `date_resigned` as they are,
+/// so a restored person stays an inactive leaver until someone activates them.
+pub async fn unarchive(
+    executor: impl Executor<'_, Database = Postgres>,
+    id: Uuid,
+    company_id: Uuid,
+    updated_by: Uuid,
+) -> AppResult<u64> {
+    let rows = sqlx::query!(
+        r#"UPDATE employees
+           SET archived_at = NULL,
+               updated_by = $3,
+               updated_at = NOW()
+           WHERE id = $1 AND company_id = $2 AND deleted_at IS NULL
+             AND archived_at IS NOT NULL"#,
+        id,
+        company_id,
+        updated_by,
+    )
+    .execute(executor)
+    .await?
+    .rows_affected();
+    Ok(rows)
+}
+
 pub async fn soft_delete(
     executor: impl Executor<'_, Database = Postgres>,
     id: Uuid,
@@ -866,7 +923,7 @@ pub async fn list_active_ids_and_joined_dates(
     company_id: Uuid,
 ) -> AppResult<Vec<(Uuid, NaiveDate)>> {
     let rows = sqlx::query!(
-        "SELECT id, date_joined FROM employees WHERE company_id = $1 AND is_active = TRUE AND deleted_at IS NULL",
+        "SELECT id, date_joined FROM employees WHERE company_id = $1 AND is_active = TRUE AND deleted_at IS NULL AND archived_at IS NULL",
         company_id,
     )
     .fetch_all(executor)

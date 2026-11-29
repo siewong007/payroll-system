@@ -57,6 +57,16 @@ export async function deleteEmployee(id: string): Promise<void> {
   await api.delete(`/employees/${id}`);
 }
 
+export async function archiveEmployee(id: string): Promise<Employee> {
+  const { data } = await api.post(`/employees/${id}/archive`);
+  return data;
+}
+
+export async function unarchiveEmployee(id: string): Promise<Employee> {
+  const { data } = await api.post(`/employees/${id}/unarchive`);
+  return data;
+}
+
 export async function getSalaryHistory(employeeId: string): Promise<SalaryHistory[]> {
   const { data } = await api.get(`/employees/${employeeId}/salary-history`);
   return data;

@@ -86,6 +86,7 @@ pub async fn list_filtered(
         FROM documents d
         LEFT JOIN employees e ON d.employee_id = e.id
         WHERE d.company_id = $1 AND d.deleted_at IS NULL
+        AND e.archived_at IS NULL
         AND ($2::uuid IS NULL OR d.employee_id = $2)
         AND ($3::uuid IS NULL OR d.category_id = $3)
         AND ($4::text IS NULL OR d.status::text = $4)
@@ -125,7 +126,8 @@ pub async fn get(
             CASE WHEN e.id IS NOT NULL THEN e.employee_number END AS "employee_number?"
         FROM documents d
         LEFT JOIN employees e ON d.employee_id = e.id
-        WHERE d.id = $1 AND d.company_id = $2 AND d.deleted_at IS NULL"#,
+        WHERE d.id = $1 AND d.company_id = $2 AND d.deleted_at IS NULL
+          AND e.archived_at IS NULL"#,
         id,
         company_id,
     )
@@ -296,6 +298,7 @@ pub async fn expiring(
         FROM documents d
         LEFT JOIN employees e ON d.employee_id = e.id
         WHERE d.company_id = $1 AND d.deleted_at IS NULL
+        AND e.archived_at IS NULL
         AND d.expiry_date IS NOT NULL
         AND d.expiry_date <= CURRENT_DATE + $2::int * INTERVAL '1 day'
         AND d.status::text != 'archived'

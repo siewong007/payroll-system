@@ -163,8 +163,9 @@ pub async fn list_with_employee(
 ) -> AppResult<PaginatedAttendance<AttendanceRecordWithEmployee>> {
     let (page, per_page, offset) = resolve_pagination(q);
 
-    let mut count_qb =
-        QueryBuilder::new("SELECT COUNT(*) FROM attendance_records ar WHERE ar.company_id = ");
+    let mut count_qb = QueryBuilder::new(
+        "SELECT COUNT(*) FROM attendance_records ar JOIN employees e ON ar.employee_id = e.id AND e.company_id = ar.company_id AND e.archived_at IS NULL WHERE ar.company_id = ",
+    );
     count_qb.push_bind(company_id);
     push_list_filters(&mut count_qb, tz, q);
     let total: i64 = count_qb.build_query_scalar().fetch_one(pool).await?;
@@ -176,7 +177,7 @@ pub async fn list_with_employee(
     data_qb.push(
         r#"
            FROM attendance_records ar
-           JOIN employees e ON ar.employee_id = e.id AND e.company_id = ar.company_id
+           JOIN employees e ON ar.employee_id = e.id AND e.company_id = ar.company_id AND e.archived_at IS NULL
            LEFT JOIN employee_attendance_devices d_in
              ON d_in.id = ar.check_in_device_id AND d_in.company_id = ar.company_id
            LEFT JOIN employee_attendance_devices d_out
@@ -326,7 +327,7 @@ pub async fn summary(
            WHERE e.company_id = "#,
     );
     qb.push_bind(company_id);
-    qb.push(" AND e.is_active = TRUE AND e.deleted_at IS NULL");
+    qb.push(" AND e.is_active = TRUE AND e.deleted_at IS NULL AND e.archived_at IS NULL");
     if let Some(eid) = q.employee_id {
         qb.push(" AND e.id = ");
         qb.push_bind(eid);
@@ -381,7 +382,7 @@ pub async fn export_rows(
     qb.push(
         r#"
            FROM attendance_records ar
-           JOIN employees e ON ar.employee_id = e.id AND e.company_id = ar.company_id
+           JOIN employees e ON ar.employee_id = e.id AND e.company_id = ar.company_id AND e.archived_at IS NULL
            LEFT JOIN employee_attendance_devices d_in
              ON d_in.id = ar.check_in_device_id AND d_in.company_id = ar.company_id
            LEFT JOIN employee_attendance_devices d_out
@@ -413,7 +414,7 @@ pub async fn list_devices_with_employee(
                   d.revoked_by, d.revoked_at, d.revoke_reason,
                   d.last_used_at, d.created_at
            FROM employee_attendance_devices d
-           JOIN employees e ON e.id = d.employee_id AND e.company_id = d.company_id
+           JOIN employees e ON e.id = d.employee_id AND e.company_id = d.company_id AND e.archived_at IS NULL
            WHERE d.company_id = $1
              AND ($2::text IS NULL OR d.status = $2)
            ORDER BY
@@ -501,7 +502,7 @@ pub async fn shared_device_events(
                   ped.first_event_at AS "check_in_at!"
            FROM shared s
            JOIN per_emp_day ped ON ped.local_date = s.local_date AND ped.cookie_id = s.cookie_id
-           JOIN employees e ON e.id = ped.employee_id AND e.company_id = $1
+           JOIN employees e ON e.id = ped.employee_id AND e.company_id = $1 AND e.archived_at IS NULL
            ORDER BY s.local_date DESC, "device_tag!", ped.first_event_at ASC
            LIMIT 200"#,
         company_id,
@@ -588,8 +589,8 @@ pub async fn paired_checkins(
              ON a.local_date = b.local_date
             AND a.employee_id < b.employee_id
             AND ABS(EXTRACT(EPOCH FROM (a.check_in_at - b.check_in_at))) <= 60
-           JOIN employees ea ON ea.id = a.employee_id AND ea.company_id = $1
-           JOIN employees eb ON eb.id = b.employee_id AND eb.company_id = $1
+           JOIN employees ea ON ea.id = a.employee_id AND ea.company_id = $1 AND ea.archived_at IS NULL
+           JOIN employees eb ON eb.id = b.employee_id AND eb.company_id = $1 AND eb.archived_at IS NULL
            GROUP BY a.employee_id, ea.employee_number, ea.full_name,
                     b.employee_id, eb.employee_number, eb.full_name
            HAVING COUNT(*) >= 3

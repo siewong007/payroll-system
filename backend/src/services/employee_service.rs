@@ -1,5 +1,5 @@
 use chrono::Datelike;
-use sqlx::PgPool;
+use sqlx::{Executor, PgPool, Postgres};
 use uuid::Uuid;
 
 use crate::core::error::{AppError, AppResult};
@@ -12,6 +12,7 @@ use crate::repositories::{
 };
 use crate::services::audit_service::AuditRequestMeta;
 
+#[allow(clippy::too_many_arguments)]
 pub async fn list_employees(
     pool: &PgPool,
     company_id: Uuid,
@@ -20,19 +21,55 @@ pub async fn list_employees(
     is_active: Option<bool>,
     limit: i64,
     offset: i64,
+    hide_archived: bool,
 ) -> AppResult<(Vec<Employee>, i64)> {
-    let total = employees::count(pool, company_id, search, department, is_active).await?;
+    let total = employees::count(
+        pool,
+        company_id,
+        search,
+        department,
+        is_active,
+        hide_archived,
+    )
+    .await?;
     let items = employees::list(
-        pool, company_id, search, department, is_active, limit, offset,
+        pool,
+        company_id,
+        search,
+        department,
+        is_active,
+        hide_archived,
+        limit,
+        offset,
     )
     .await?;
     Ok((items, total))
 }
 
-pub async fn get_employee(pool: &PgPool, id: Uuid, company_id: Uuid) -> AppResult<Employee> {
-    employees::get(pool, id, company_id)
+pub async fn get_employee(
+    executor: impl Executor<'_, Database = Postgres>,
+    id: Uuid,
+    company_id: Uuid,
+) -> AppResult<Employee> {
+    employees::get(executor, id, company_id)
         .await?
         .ok_or_else(|| AppError::NotFound("Employee not found".into()))
+}
+
+/// Same as `get_employee`, except archived people are `NotFound` when
+/// `hide_archived` is set. That flag is `user_service::hides_privileged_users`:
+/// true for manager and every role below admin.
+pub async fn get_visible_employee(
+    pool: &PgPool,
+    id: Uuid,
+    company_id: Uuid,
+    hide_archived: bool,
+) -> AppResult<Employee> {
+    let employee = get_employee(pool, id, company_id).await?;
+    if hide_archived && employee.archived_at.is_some() {
+        return Err(AppError::NotFound("Employee not found".into()));
+    }
+    Ok(employee)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -458,6 +495,14 @@ pub async fn update_employee(
             "Cannot set and clear payroll_group_id in the same request".into(),
         ));
     }
+    if req.is_active == Some(true) {
+        let current = get_employee(pool, id, company_id).await?;
+        if current.archived_at.is_some() {
+            return Err(AppError::BadRequest(
+                "This person is archived. Restore them before marking them active.".into(),
+            ));
+        }
+    }
 
     let mut tx = pool.begin().await?;
     let existing = employees::get_locked(&mut *tx, id, company_id)
@@ -602,6 +647,119 @@ pub async fn update_employee(
     .await;
 
     Ok(emp)
+}
+
+fn require_archive_role(caller_roles: &[String]) -> AppResult<()> {
+    if caller_roles
+        .iter()
+        .any(|role| role == "admin" || role == "super_admin")
+    {
+        return Ok(());
+    }
+    Err(AppError::Forbidden(
+        "Only an admin can archive or restore a person".into(),
+    ))
+}
+
+async fn revoke_linked_login(conn: &mut sqlx::PgConnection, user_id: Uuid) -> AppResult<()> {
+    user_sessions::revoke_all_for_user(&mut *conn, user_id).await?;
+    refresh_tokens::revoke_all_for_user(&mut *conn, user_id).await?;
+    crate::repositories::mfa_challenges::revoke_for_user(&mut *conn, user_id).await?;
+    crate::repositories::push_subscriptions::revoke_all_for_user(&mut *conn, user_id).await?;
+    crate::repositories::password_reset_requests::expire_pending_for_user(&mut *conn, user_id)
+        .await?;
+    Ok(())
+}
+
+/// Archive a leaver. Managers and every role below admin cannot do this, and
+/// afterwards they cannot see the person. Payroll rows are left in place.
+pub async fn archive_employee(
+    pool: &PgPool,
+    id: Uuid,
+    company_id: Uuid,
+    actor_id: Uuid,
+    caller_roles: &[String],
+    audit_meta: Option<&AuditRequestMeta>,
+) -> AppResult<Employee> {
+    require_archive_role(caller_roles)?;
+    let existing = get_employee(pool, id, company_id).await?;
+    if users::is_employee_owned_by_user(pool, actor_id, id, company_id).await? {
+        return Err(AppError::Forbidden(
+            "You cannot archive your own employee record".into(),
+        ));
+    }
+    ensure_may_revoke_linked_logins(pool, id, company_id, caller_roles).await?;
+
+    let mut tx = pool.begin().await?;
+    let rows = employees::archive(&mut *tx, id, company_id, actor_id).await?;
+    if rows == 0 {
+        return Err(AppError::NotFound("Employee not found".into()));
+    }
+    for user_id in users::archive_for_employee(&mut *tx, id).await? {
+        revoke_linked_login(&mut tx, user_id).await?;
+    }
+    let updated = get_employee(&mut *tx, id, company_id).await?;
+    crate::services::audit_service::log_action_with_metadata(
+        &mut *tx,
+        Some(company_id),
+        Some(actor_id),
+        "archive_employee",
+        "employee",
+        Some(id),
+        Some(serde_json::to_value(&existing).unwrap_or_default()),
+        Some(serde_json::json!({ "archived_at": updated.archived_at })),
+        Some(&format!(
+            "Archived employee {} ({})",
+            existing.full_name, existing.employee_number
+        )),
+        audit_meta,
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(updated)
+}
+
+/// Make an archived person visible again. They stay inactive, and the login
+/// stays off until a super admin activates it.
+pub async fn unarchive_employee(
+    pool: &PgPool,
+    id: Uuid,
+    company_id: Uuid,
+    actor_id: Uuid,
+    caller_roles: &[String],
+    audit_meta: Option<&AuditRequestMeta>,
+) -> AppResult<Employee> {
+    require_archive_role(caller_roles)?;
+    let existing = get_employee(pool, id, company_id).await?;
+    if existing.archived_at.is_none() {
+        return Err(AppError::BadRequest("Employee is not archived".into()));
+    }
+
+    let mut tx = pool.begin().await?;
+    let rows = employees::unarchive(&mut *tx, id, company_id, actor_id).await?;
+    if rows == 0 {
+        return Err(AppError::NotFound("Employee not found".into()));
+    }
+    let _ = users::unarchive_for_employee(&mut *tx, id).await?;
+    let updated = get_employee(&mut *tx, id, company_id).await?;
+    crate::services::audit_service::log_action_with_metadata(
+        &mut *tx,
+        Some(company_id),
+        Some(actor_id),
+        "unarchive_employee",
+        "employee",
+        Some(id),
+        Some(serde_json::json!({ "archived_at": existing.archived_at })),
+        Some(serde_json::json!({ "archived_at": updated.archived_at })),
+        Some(&format!(
+            "Restored employee {} ({})",
+            existing.full_name, existing.employee_number
+        )),
+        audit_meta,
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(updated)
 }
 
 /// Soft-delete an employee and tear down their portal login.

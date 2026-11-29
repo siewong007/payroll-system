@@ -39,6 +39,8 @@ pub(super) fn routes() -> Router<AppState> {
                 .put(employee::update)
                 .delete(employee::delete),
         )
+        .route("/employees/{id}/archive", post(employee::archive))
+        .route("/employees/{id}/unarchive", post(employee::unarchive))
         .route(
             "/employees/{id}/salary-history",
             get(employee::salary_history),

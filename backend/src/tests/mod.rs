@@ -1,4 +1,5 @@
 mod approval_flow_tests;
+mod archive_tests;
 mod attendance_tests;
 mod audit_regression_tests;
 mod audit_tests;

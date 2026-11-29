@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE employees\n           SET archived_at = NULL,\n               updated_by = $3,\n               updated_at = NOW()\n           WHERE id = $1 AND company_id = $2 AND deleted_at IS NULL\n             AND archived_at IS NOT NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6a82ab1895234d7c626e8a17a2419595ba019786dcb14f9eecd33626f55d1101"
+}

@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE users\n           SET archived_at = NULL,\n               updated_at = NOW()\n           WHERE employee_id = $1 AND deleted_at IS NULL AND archived_at IS NOT NULL\n           RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "6c2717ba3defa3707faf36c5ef5952b2e0fc2af0d089edbc375208df3b261046"
+}

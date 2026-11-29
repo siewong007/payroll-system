@@ -102,7 +102,8 @@ pub async fn leave_report(
         JOIN employees e ON lb.employee_id = e.id
         JOIN leave_types lt ON lb.leave_type_id = lt.id
         WHERE e.company_id = $1 AND lb.year = $2
-          AND e.is_active = TRUE AND e.deleted_at IS NULL AND lt.is_active = TRUE
+          AND e.is_active = TRUE AND e.deleted_at IS NULL AND e.archived_at IS NULL
+          AND lt.is_active = TRUE
         ORDER BY e.full_name, lt.name"#,
         company_id,
         year,
@@ -136,6 +137,7 @@ pub async fn claims_report(
         JOIN employees e ON c.employee_id = e.id
         WHERE c.company_id = $1 AND c.expense_date BETWEEN $2 AND $3
           AND c.status NOT IN ('draft', 'cancelled')
+          AND e.archived_at IS NULL
         GROUP BY e.id, e.full_name, e.employee_number, e.department
         ORDER BY COALESCE(SUM(c.amount), 0) DESC"#,
         company_id,

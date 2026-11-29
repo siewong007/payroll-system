@@ -33,18 +33,18 @@ This catalogue distinguishes capabilities usable end to end from those gated by 
 
 ## Company and employee management
 
-| Capability                                                                 | Status     | Notes                                                                                                  |
-| -------------------------------------------------------------------------- | ---------- | ------------------------------------------------------------------------------------------------------ |
-| Company profile, payroll defaults, attendance settings, summary statistics | End to end | Company-scoped                                                                                         |
-| Employee list/search/filter, create, edit, soft delete                     | End to end | Trigram-indexed search, `date_resigned` editing, non-negative/chronological DB checks                  |
-| Archive and restore leavers                                               | End to end | Admin/`super_admin` only; `archived_at` hides the person from `manager` and below, keeps payroll history, and revokes linked sessions and logins |
-| Employment, bank, statutory, compensation, and contact fields              | End to end | Payroll fields gated behind payroll permissions                                                        |
-| Salary history with change classification                                  | End to end | `change_type` vocabulary + notes, round-trips through backup/restore                                   |
-| TP3 records                                                                | End to end | Backend, employee detail flow, and non-negative/year checks                                            |
-| Employee portal-account linking/provisioning                               | End to end | Random initial passwords (redacted from `email_logs`) with forced first-login password change          |
-| CSV/XLSX import template, validation preview, confirmation                 | End to end | Zip-bomb guarded XLSX parsing; async confirmation via `background_jobs` (`202` + `GET /api/jobs/{id}`) |
-| Default payroll group selection                                            | End to end | Provisioned per company; multi-group management CRUD is on the roadmap                                 |
-| Work schedules                                                             | End to end | Company default schedule and timezone; per-employee override write UI is on the roadmap                |
+| Capability                                                                 | Status     | Notes                                                                                                                                            |
+| -------------------------------------------------------------------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Company profile, payroll defaults, attendance settings, summary statistics | End to end | Company-scoped                                                                                                                                   |
+| Employee list/search/filter, create, edit, soft delete                     | End to end | Trigram-indexed search, `date_resigned` editing, non-negative/chronological DB checks                                                            |
+| Archive and restore leavers                                                | End to end | Admin/`super_admin` only; `archived_at` hides the person from `manager` and below, keeps payroll history, and revokes linked sessions and logins |
+| Employment, bank, statutory, compensation, and contact fields              | End to end | Payroll fields gated behind payroll permissions                                                                                                  |
+| Salary history with change classification                                  | End to end | `change_type` vocabulary + notes, round-trips through backup/restore                                                                             |
+| TP3 records                                                                | End to end | Backend, employee detail flow, and non-negative/year checks                                                                                      |
+| Employee portal-account linking/provisioning                               | End to end | Random initial passwords (redacted from `email_logs`) with forced first-login password change                                                    |
+| CSV/XLSX import template, validation preview, confirmation                 | End to end | Zip-bomb guarded XLSX parsing; async confirmation via `background_jobs` (`202` + `GET /api/jobs/{id}`)                                           |
+| Default payroll group selection                                            | End to end | Provisioned per company; multi-group management CRUD is on the roadmap                                                                           |
+| Work schedules                                                             | End to end | Company default schedule and timezone; per-employee override write UI is on the roadmap                                                          |
 
 ## Payroll and statutory processing
 
@@ -89,6 +89,17 @@ This catalogue distinguishes capabilities usable end to end from those gated by 
 | Letter/email templates, preview, async outbox & logs      | Conditional | Requires SMTP for delivery; retryable outbox, initial passwords redacted from `email_logs`                |
 | Teams and team membership                                 | End to end  | Company-scoped teams and calendar integration                                                             |
 
+## Merit and demerit scoring
+
+| Capability                           | Status     | Notes                                                                                                                                            |
+| ------------------------------------ | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Company merit/demerit catalog        | End to end | `manage_merit` permission; department-scoped items with fixed merits (+1 to +50), fixed demerits (−1 to −50), or per-minute demerits (−1 to −60) |
+| Monthly scores and performance bands | End to end | Every month starts at `100`; totals map to excellent (≥95), very good (≥85), good (≥75), satisfactory (≥60), or needs improvement                |
+| Record, list, and delete marks       | End to end | Per-employee entries with date, quantity, note, and an immutable `points_applied` snapshot; every mutation is audit logged                       |
+| Printed hotel sheet template         | End to end | One-click load of the 71-row Housekeeping & Receptionist sheet (17/20 and 16/18 merit/demerit rows, plus a per-minute late row)                  |
+| `/merit` scores and catalog UI       | End to end | Department filter, month picker, score/band table, entry history, catalog editing, and safe deactivation of items already in use                 |
+| Merit catalog audit trail            | End to end | `merit_item` and `merit_entry` create/update/delete/template actions are recorded in `audit_logs`                                                |
+
 ## PWA, notifications, localization, legal, and operations
 
 | Capability                                                      | Status      | Notes                                                                                                                  |
@@ -109,6 +120,7 @@ This catalogue distinguishes capabilities usable end to end from those gated by 
 
 - **No published OpenAPI spec yet** — backend/frontend DTO parity is maintained manually in `frontend/src/types/`.
 - **WebAuthn "Face ID"** verifies device-local cryptographic assertions; the server never receives or stores biometric templates (optional/required attendance photos are EXIF-stripped visual audit captures auto-purged after 7–90 days).
+- **Merit scores are an internal HR record** — `merit_entries` do not feed payroll, statutory, or disciplinary workflows; they are a monthly scoring aid with audited manual marks.
 - **Local storage and single-worker execution** — uploads live on local API disk rather than S3, and background jobs run in-process without a Redis tier.
 - **Manual statutory verification gate** — bundled `0002_seed.sql` rows are unverified academic fixtures; production runs require verified KWSP/PERKESO schedules and LHDN computerised-MTD conformance.
 - **Deferred product items** — Form E/CP8D & CP22/CP22A exports, year-end leave carry-forward UI, per-employee work-schedule write UI, leave-type/payroll-group CRUD, automated HRD Corp levy booking, document-expiry/probation alerts, batch/portal EA forms, offboarding settlement, and Playwright browser E2E journeys remain future enhancements.

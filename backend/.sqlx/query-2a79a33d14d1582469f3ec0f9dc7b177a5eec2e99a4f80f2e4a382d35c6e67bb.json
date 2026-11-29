@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT COUNT(*) AS \"count!\" FROM claims c\n        JOIN employees e ON e.id = c.employee_id AND e.archived_at IS NULL\n        WHERE c.company_id = $1\n        AND ($2::text IS NULL OR c.status = $2)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "count!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "2a79a33d14d1582469f3ec0f9dc7b177a5eec2e99a4f80f2e4a382d35c6e67bb"
+}

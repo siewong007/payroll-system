@@ -105,12 +105,18 @@ export function EmployeeProfile({ employeeId }: { employeeId: string }) {
         <div className="flex items-center gap-2 shrink-0">
           <span
             className={`inline-flex px-2.5 py-1 rounded-full text-xs font-medium shrink-0 ${
-              employee.is_active
-                ? 'bg-green-50 text-green-700 dark:bg-emerald-500/15 dark:text-emerald-300'
-                : 'bg-red-50 text-red-700 dark:bg-red-500/15 dark:text-red-300'
+              employee.archived_at
+                ? 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200'
+                : employee.is_active
+                  ? 'bg-green-50 text-green-700 dark:bg-emerald-500/15 dark:text-emerald-300'
+                  : 'bg-red-50 text-red-700 dark:bg-red-500/15 dark:text-red-300'
             }`}
           >
-            {employee.is_active ? t('common.active') : t('common.inactive')}
+            {employee.archived_at
+              ? t('employees.archived')
+              : employee.is_active
+                ? t('common.active')
+                : t('common.inactive')}
           </span>
           <Link
             to={`/employees/${employee.id}`}

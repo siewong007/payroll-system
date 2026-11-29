@@ -50,7 +50,7 @@ pub async fn get_active_by_id(
             employee_id, is_active, must_change_password, last_login, created_at, updated_at,
             failed_login_attempts, login_locked_until,
             step_up_failed_attempts, step_up_locked_until
-        FROM users WHERE id = $1 AND is_active = TRUE AND deleted_at IS NULL"#,
+        FROM users WHERE id = $1 AND is_active = TRUE AND deleted_at IS NULL AND archived_at IS NULL"#,
         id,
     )
     .fetch_optional(executor)
@@ -68,7 +68,7 @@ pub async fn find_active_by_email(
             employee_id, is_active, must_change_password, last_login, created_at, updated_at,
             failed_login_attempts, login_locked_until,
             step_up_failed_attempts, step_up_locked_until
-        FROM users WHERE lower(btrim(email)) = lower(btrim($1)) AND is_active = TRUE AND deleted_at IS NULL"#,
+        FROM users WHERE lower(btrim(email)) = lower(btrim($1)) AND is_active = TRUE AND deleted_at IS NULL AND archived_at IS NULL"#,
         email,
     )
     .fetch_optional(executor)
@@ -82,7 +82,7 @@ pub async fn find_active_contact_by_email(
 ) -> AppResult<Option<UserContact>> {
     let user = sqlx::query_as!(
         UserContact,
-        "SELECT id, email, full_name FROM users WHERE lower(btrim(email)) = lower(btrim($1)) AND is_active = TRUE AND deleted_at IS NULL",
+        "SELECT id, email, full_name FROM users WHERE lower(btrim(email)) = lower(btrim($1)) AND is_active = TRUE AND deleted_at IS NULL AND archived_at IS NULL",
         email,
     )
     .fetch_optional(executor)
@@ -289,7 +289,7 @@ pub async fn count_active_super_admins(
 ) -> AppResult<i64> {
     let ids = sqlx::query_scalar!(
         r#"SELECT id FROM users
-        WHERE roles @> ARRAY['super_admin']::varchar(50)[] AND is_active = TRUE AND deleted_at IS NULL
+        WHERE roles @> ARRAY['super_admin']::varchar(50)[] AND is_active = TRUE AND deleted_at IS NULL AND archived_at IS NULL
         ORDER BY id
         FOR UPDATE"#,
     )
@@ -648,7 +648,7 @@ pub async fn employee_id_for_user(
     user_id: Uuid,
 ) -> AppResult<Option<Uuid>> {
     let employee_id = sqlx::query_scalar!(
-        "SELECT employee_id FROM users WHERE id = $1 AND is_active = TRUE AND deleted_at IS NULL",
+        "SELECT employee_id FROM users WHERE id = $1 AND is_active = TRUE AND deleted_at IS NULL AND archived_at IS NULL",
         user_id,
     )
     .fetch_optional(executor)
@@ -675,9 +675,11 @@ pub async fn is_employee_owned_by_user(
               ON e.id = $2
              AND e.company_id = $3
              AND e.deleted_at IS NULL
+             AND e.archived_at IS NULL
             WHERE u.id = $1
               AND u.is_active = TRUE
               AND u.deleted_at IS NULL
+              AND u.archived_at IS NULL
               AND (
                   u.employee_id = $2
                   OR (
@@ -715,7 +717,9 @@ pub async fn employee_id_for_user_in_company(
         WHERE u.id = $1
           AND u.is_active = TRUE
           AND u.deleted_at IS NULL
+          AND u.archived_at IS NULL
           AND e.deleted_at IS NULL
+          AND e.archived_at IS NULL
         ORDER BY (u.employee_id IS NOT NULL AND e.id = u.employee_id) DESC
         LIMIT 1"#,
         user_id,
@@ -733,12 +737,64 @@ pub async fn active_id_for_employee(
     employee_id: Uuid,
 ) -> AppResult<Option<Uuid>> {
     let user_id = sqlx::query_scalar!(
-        "SELECT id FROM users WHERE employee_id = $1 AND is_active = TRUE AND deleted_at IS NULL",
+        "SELECT id FROM users WHERE employee_id = $1 AND is_active = TRUE AND deleted_at IS NULL AND archived_at IS NULL",
         employee_id,
     )
     .fetch_optional(executor)
     .await?;
     Ok(user_id)
+}
+
+/// True when the account is archived. Missing rows are not archived.
+pub async fn is_archived(
+    executor: impl Executor<'_, Database = Postgres>,
+    id: Uuid,
+) -> AppResult<bool> {
+    let archived = sqlx::query_scalar!(
+        r#"SELECT (archived_at IS NOT NULL) AS "archived!"
+           FROM users WHERE id = $1 AND deleted_at IS NULL"#,
+        id,
+    )
+    .fetch_optional(executor)
+    .await?;
+    Ok(archived.unwrap_or(false))
+}
+
+/// Archive every login linked to an employee and return those user ids.
+pub async fn archive_for_employee(
+    executor: impl Executor<'_, Database = Postgres>,
+    employee_id: Uuid,
+) -> AppResult<Vec<Uuid>> {
+    let rows = sqlx::query!(
+        r#"UPDATE users
+           SET archived_at = COALESCE(archived_at, NOW()),
+               is_active = FALSE,
+               updated_at = NOW()
+           WHERE employee_id = $1 AND deleted_at IS NULL
+           RETURNING id"#,
+        employee_id,
+    )
+    .fetch_all(executor)
+    .await?;
+    Ok(rows.into_iter().map(|row| row.id).collect())
+}
+
+/// Clear `archived_at` on logins linked to an employee. Does not reactivate them.
+pub async fn unarchive_for_employee(
+    executor: impl Executor<'_, Database = Postgres>,
+    employee_id: Uuid,
+) -> AppResult<Vec<Uuid>> {
+    let rows = sqlx::query!(
+        r#"UPDATE users
+           SET archived_at = NULL,
+               updated_at = NOW()
+           WHERE employee_id = $1 AND deleted_at IS NULL AND archived_at IS NOT NULL
+           RETURNING id"#,
+        employee_id,
+    )
+    .fetch_all(executor)
+    .await?;
+    Ok(rows.into_iter().map(|row| row.id).collect())
 }
 
 /// Emails of active users subject to mandatory 2FA (by role or active group permission)

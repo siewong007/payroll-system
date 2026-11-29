@@ -64,12 +64,14 @@ const getColumns = (t: (key: string) => string): Column<Employee>[] => [
     render: (emp) => (
       <span
         className={`inline-flex px-2.5 py-0.5 rounded-full text-xs font-medium whitespace-nowrap ${
-          emp.is_active
-            ? 'bg-green-50 text-green-700 dark:bg-emerald-500/15 dark:text-emerald-300'
-            : 'bg-red-50 text-red-700 dark:bg-red-500/15 dark:text-red-300'
+          emp.archived_at
+            ? 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200'
+            : emp.is_active
+              ? 'bg-green-50 text-green-700 dark:bg-emerald-500/15 dark:text-emerald-300'
+              : 'bg-red-50 text-red-700 dark:bg-red-500/15 dark:text-red-300'
         }`}
       >
-        {emp.is_active ? t('common.active') : t('common.inactive')}
+        {emp.archived_at ? t('employees.archived') : emp.is_active ? t('common.active') : t('common.inactive')}
       </span>
     ),
   },

@@ -37,7 +37,7 @@ pub async fn list_pending_leave(
             e.employee_number AS "employee_number?"
         FROM leave_requests lr
         JOIN leave_types lt ON lr.leave_type_id = lt.id
-        JOIN employees e ON lr.employee_id = e.id
+        JOIN employees e ON lr.employee_id = e.id AND e.archived_at IS NULL
         WHERE lr.company_id = $1
         AND ($2::text IS NULL OR lr.status = $2)
         ORDER BY lr.created_at DESC, lr.id DESC
@@ -60,6 +60,7 @@ pub async fn count_leave(
 ) -> AppResult<i64> {
     let count = sqlx::query_scalar!(
         r#"SELECT COUNT(*) AS "count!" FROM leave_requests lr
+        JOIN employees e ON e.id = lr.employee_id AND e.archived_at IS NULL
         WHERE lr.company_id = $1
         AND ($2::text IS NULL OR lr.status = $2)"#,
         company_id,
@@ -100,7 +101,7 @@ pub async fn overtime_with_employee_by_id(
             e.full_name AS "employee_name?",
             e.employee_number AS "employee_number?"
         FROM overtime_applications oa
-        JOIN employees e ON oa.employee_id = e.id
+        JOIN employees e ON oa.employee_id = e.id AND e.archived_at IS NULL
         WHERE oa.id = $1 AND oa.company_id = $2"#,
         overtime_id,
         company_id,
@@ -127,7 +128,7 @@ pub async fn list_pending_overtime(
             e.full_name AS "employee_name?",
             e.employee_number AS "employee_number?"
         FROM overtime_applications oa
-        JOIN employees e ON oa.employee_id = e.id
+        JOIN employees e ON oa.employee_id = e.id AND e.archived_at IS NULL
         WHERE oa.company_id = $1
         AND ($2::text IS NULL OR oa.status = $2)
         ORDER BY oa.created_at DESC, oa.id DESC
@@ -150,6 +151,7 @@ pub async fn count_overtime(
 ) -> AppResult<i64> {
     let count = sqlx::query_scalar!(
         r#"SELECT COUNT(*) AS "count!" FROM overtime_applications oa
+        JOIN employees e ON e.id = oa.employee_id AND e.archived_at IS NULL
         WHERE oa.company_id = $1
         AND ($2::text IS NULL OR oa.status = $2)"#,
         company_id,
@@ -172,7 +174,7 @@ pub async fn claim_with_employee_by_id(
             e.full_name AS "employee_name?",
             e.employee_number AS "employee_number?"
         FROM claims c
-        JOIN employees e ON c.employee_id = e.id
+        JOIN employees e ON c.employee_id = e.id AND e.archived_at IS NULL
         WHERE c.id = $1 AND c.company_id = $2"#,
         claim_id,
         company_id,
@@ -198,7 +200,7 @@ pub async fn list_pending_claims(
             e.full_name AS "employee_name?",
             e.employee_number AS "employee_number?"
         FROM claims c
-        JOIN employees e ON c.employee_id = e.id
+        JOIN employees e ON c.employee_id = e.id AND e.archived_at IS NULL
         WHERE c.company_id = $1
         AND ($2::text IS NULL OR c.status = $2)
         ORDER BY c.created_at DESC, c.id DESC
@@ -221,6 +223,7 @@ pub async fn count_claims(
 ) -> AppResult<i64> {
     let count = sqlx::query_scalar!(
         r#"SELECT COUNT(*) AS "count!" FROM claims c
+        JOIN employees e ON e.id = c.employee_id AND e.archived_at IS NULL
         WHERE c.company_id = $1
         AND ($2::text IS NULL OR c.status = $2)"#,
         company_id,

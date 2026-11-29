@@ -20,7 +20,7 @@ pub async fn list_with_member_count(
             t.created_at, t.updated_at,
             (SELECT COUNT(*) FROM team_members tm
              JOIN employees e ON e.id = tm.employee_id
-             WHERE tm.team_id = t.id AND e.deleted_at IS NULL) AS member_count
+             WHERE tm.team_id = t.id AND e.deleted_at IS NULL AND e.archived_at IS NULL) AS member_count
         FROM teams t
         WHERE t.company_id = $1
         ORDER BY t.name"#,
@@ -51,6 +51,7 @@ pub async fn list_members(
         JOIN teams t ON t.id = tm.team_id
         JOIN employees e ON tm.employee_id = e.id
         WHERE tm.team_id = $1 AND t.company_id = $2 AND e.deleted_at IS NULL
+          AND e.archived_at IS NULL
         ORDER BY CASE WHEN tm.role = 'lead' THEN 0 ELSE 1 END, e.full_name"#,
         team_id,
         company_id,

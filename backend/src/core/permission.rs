@@ -383,7 +383,8 @@ const ADMIN: &[Permission] = &[
 ///
 /// The second half of the role is a visibility rule, not a permission: a
 /// caller who holds neither `admin` nor `super_admin` is never shown users who
-/// hold those roles in the user directory or group member lists (see
+/// hold those roles, or anyone with `archived_at` set, in the user directory,
+/// group member lists, or employee directory (see
 /// `user_service::hides_privileged_users`).
 const MANAGER: &[Permission] = &[
     P::ViewEmployees,

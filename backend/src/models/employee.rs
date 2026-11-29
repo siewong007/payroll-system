@@ -75,6 +75,9 @@ pub struct Employee {
     pub salary_group: Option<String>,
 
     pub is_active: Option<bool>,
+    /// Set when an admin has archived this person. Managers and every role
+    /// below admin are not shown the row. Distinct from `deleted_at`.
+    pub archived_at: Option<DateTime<Utc>>,
     pub deleted_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,

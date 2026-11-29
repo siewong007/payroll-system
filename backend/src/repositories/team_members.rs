@@ -55,6 +55,7 @@ pub async fn insert(
         JOIN employees e ON e.company_id = t.company_id
         WHERE t.id = $1 AND e.id = $2 AND t.company_id = $3
             AND e.deleted_at IS NULL
+            AND e.archived_at IS NULL
         RETURNING id, team_id, employee_id, role, joined_at,
             (SELECT full_name FROM employees WHERE id = $2) AS employee_name,
             (SELECT employee_number FROM employees WHERE id = $2) AS employee_number,

@@ -50,7 +50,8 @@ pub async fn list_for_company(
              JOIN users u ON u.id = m.user_id
              WHERE m.group_id = g.id
                AND u.deleted_at IS NULL
-               AND NOT ($2::bool AND u.roles && ARRAY['admin', 'super_admin']::varchar[]))
+               AND NOT ($2::bool AND u.roles && ARRAY['admin', 'super_admin']::varchar[])
+               AND ($2::bool IS NOT TRUE OR u.archived_at IS NULL))
                 AS "member_count!: i64"
         FROM user_groups g
         WHERE g.company_id = $1
@@ -314,6 +315,7 @@ pub async fn list_members(
         JOIN users u ON u.id = m.user_id
         WHERE m.group_id = $1 AND g.company_id = $2 AND u.deleted_at IS NULL
           AND NOT ($3::bool AND u.roles && ARRAY['admin', 'super_admin']::varchar[])
+          AND ($3::bool IS NOT TRUE OR u.archived_at IS NULL)
         ORDER BY u.full_name"#,
         group_id,
         company_id,

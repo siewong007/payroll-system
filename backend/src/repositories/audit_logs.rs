@@ -59,6 +59,15 @@ pub async fn count_filtered_scoped(
         AND NOT (
             $8::bool AND (
                 (u.id IS NOT NULL AND u.roles && ARRAY['admin', 'super_admin']::varchar[])
+                OR u.archived_at IS NOT NULL
+                OR EXISTS (
+                    SELECT 1 FROM employees ae
+                    WHERE ae.id = al.entity_id AND ae.archived_at IS NOT NULL
+                )
+                OR EXISTS (
+                    SELECT 1 FROM users au
+                    WHERE au.id = al.entity_id AND au.archived_at IS NOT NULL
+                )
                 OR (
                     al.entity_type = 'user' AND (
                         (al.old_values->'roles') ?| ARRAY['admin', 'super_admin']

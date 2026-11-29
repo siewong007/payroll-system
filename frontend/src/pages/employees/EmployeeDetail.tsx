@@ -1,10 +1,14 @@
 import { useState } from 'react';
 import { useParams, useNavigate } from 'react-router';
 import { useTranslation } from 'react-i18next';
-import { useQuery } from '@tanstack/react-query';
-import { AlertTriangle, DollarSign, Shield, Pencil, Lock, User } from 'lucide-react';
-import { getEmployee, getSalaryHistory } from '@/api/employees';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { AlertTriangle, Archive, ArchiveRestore, DollarSign, Shield, Pencil, Lock, User } from 'lucide-react';
+import { archiveEmployee, getEmployee, getSalaryHistory, unarchiveEmployee } from '@/api/employees';
+import { useAuth } from '@/context/AuthContext';
 import { formatMYR, formatDate, getErrorMessage } from '@/lib/utils';
+import { hidesPrivilegedUsers } from '@/lib/roles';
+import { useConfirm } from '@/lib/confirm';
+import { useToast } from '@/lib/toast';
 import { usePermissions } from '@/hooks/usePermissions';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { PageHeader } from '@/components/ui/PageHeader';
@@ -41,11 +45,31 @@ export function EmployeeDetail() {
   const navigate = useNavigate();
   const { t } = useTranslation();
   const { can } = usePermissions();
+  const { user } = useAuth();
+  const confirm = useConfirm();
+  const toast = useToast();
+  const queryClient = useQueryClient();
   const canViewPayroll = can('view_payroll');
   const canManageEmployees = can('manage_employees');
+  const canArchivePeople = canManageEmployees && !hidesPrivilegedUsers(user?.roles);
   const canViewSalaryHistory = can('view_salary_history');
   const showPersonalSensitive = canViewPayroll || canManageEmployees;
   const [showEdit, setShowEdit] = useState(false);
+
+  const archiveMutation = useMutation({
+    mutationFn: async (archived: boolean) => {
+      if (!id) throw new Error('missing employee');
+      return archived ? unarchiveEmployee(id) : archiveEmployee(id);
+    },
+    onSuccess: async (_data, archived) => {
+      toast.success(t(archived ? 'employees.restoreSuccess' : 'employees.archiveSuccess'));
+      await queryClient.invalidateQueries({ queryKey: ['employee', id] });
+      await queryClient.invalidateQueries({ queryKey: ['employees'] });
+    },
+    onError: (error, archived) => {
+      toast.error(getErrorMessage(error, t(archived ? 'employees.restoreFailed' : 'employees.archiveFailed')));
+    },
+  });
 
   const { data: employee, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['employee', id],
@@ -152,13 +176,43 @@ export function EmployeeDetail() {
           <div className="flex flex-wrap items-center gap-2 shrink-0">
             <span
               className={`inline-flex px-3 py-1 rounded-full text-sm font-medium ${
-                employee.is_active
-                  ? 'bg-green-50 text-green-700 dark:bg-emerald-500/15 dark:text-emerald-300'
-                  : 'bg-red-50 text-red-700 dark:bg-red-500/15 dark:text-red-300'
+                employee.archived_at
+                  ? 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200'
+                  : employee.is_active
+                    ? 'bg-green-50 text-green-700 dark:bg-emerald-500/15 dark:text-emerald-300'
+                    : 'bg-red-50 text-red-700 dark:bg-red-500/15 dark:text-red-300'
               }`}
             >
-              {employee.is_active ? t('common.active') : t('common.inactive')}
+              {employee.archived_at
+                ? t('employees.archived')
+                : employee.is_active
+                  ? t('common.active')
+                  : t('common.inactive')}
             </span>
+            {canArchivePeople && (
+              <button
+                type="button"
+                className="btn-secondary w-full sm:w-auto"
+                disabled={archiveMutation.isPending}
+                onClick={async () => {
+                  const archived = Boolean(employee.archived_at);
+                  const ok = await confirm({
+                    title: t(archived ? 'employees.restoreTitle' : 'employees.archiveTitle'),
+                    description: t(archived ? 'employees.restoreBody' : 'employees.archiveBody'),
+                    confirmLabel: t(archived ? 'employees.restore' : 'employees.archive'),
+                    variant: archived ? 'primary' : 'warning',
+                  });
+                  if (ok) archiveMutation.mutate(archived);
+                }}
+              >
+                {employee.archived_at ? (
+                  <ArchiveRestore className="w-4 h-4" aria-hidden="true" />
+                ) : (
+                  <Archive className="w-4 h-4" aria-hidden="true" />
+                )}
+                {employee.archived_at ? t('employees.restore') : t('employees.archive')}
+              </button>
+            )}
             {canManageEmployees && (
               <button
                 type="button"

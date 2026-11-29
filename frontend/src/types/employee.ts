@@ -51,6 +51,7 @@ export interface Employee {
   payroll_group_id: string | null;
   salary_group: string | null;
   is_active: boolean | null;
+  archived_at: string | null;
   created_at: string;
   updated_at: string;
 }

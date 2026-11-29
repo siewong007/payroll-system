@@ -15,6 +15,10 @@ use crate::models::pagination::PaginatedResponse;
 use crate::services::audit_service::AuditRequestMeta;
 use crate::services::{employee_service, portal_service};
 
+fn hide_archived(auth: &AuthUser) -> bool {
+    crate::services::user_service::hides_privileged_users(auth)
+}
+
 fn redact_payroll_fields(employee: &mut Employee) {
     employee.basic_salary = 0;
     employee.hourly_rate = None;
@@ -145,6 +149,7 @@ pub async fn list(
         query.is_active,
         per_page,
         offset,
+        hide_archived(&auth),
     )
     .await?;
 
@@ -178,7 +183,9 @@ pub async fn get(
         .company_id
         .ok_or_else(|| AppError::Forbidden("No company assigned".into()))?;
 
-    let mut emp = employee_service::get_employee(&state.pool, id, company_id).await?;
+    let mut emp =
+        employee_service::get_visible_employee(&state.pool, id, company_id, hide_archived(&auth))
+            .await?;
     if !auth.is_payroll_privileged() {
         redact_payroll_fields(&mut emp);
         if !auth.can(Permission::ManageEmployees) {
@@ -271,6 +278,9 @@ pub async fn update(
         .company_id
         .ok_or_else(|| AppError::Forbidden("No company assigned".into()))?;
 
+    employee_service::get_visible_employee(&state.pool, id, company_id, hide_archived(&auth))
+        .await?;
+
     if req.is_active == Some(false) {
         employee_service::ensure_may_revoke_linked_logins(
             &state.pool,
@@ -311,6 +321,8 @@ pub async fn delete(
         .company_id
         .ok_or_else(|| AppError::Forbidden("No company assigned".into()))?;
 
+    employee_service::get_visible_employee(&state.pool, id, company_id, hide_archived(&auth))
+        .await?;
     employee_service::ensure_may_revoke_linked_logins(&state.pool, id, company_id, &auth.0.roles)
         .await?;
     employee_service::soft_delete_employee(
@@ -334,7 +346,8 @@ pub async fn salary_history(
     // Tenant isolation: confirm the employee belongs to the caller's company
     // before exposing salary history. `get_employee` is company-scoped and
     // returns NotFound for cross-tenant ids.
-    employee_service::get_employee(&state.pool, id, company_id).await?;
+    employee_service::get_visible_employee(&state.pool, id, company_id, hide_archived(&auth))
+        .await?;
     let history = employee_service::get_salary_history(&state.pool, id, company_id).await?;
     Ok(Json(history))
 }
@@ -349,7 +362,8 @@ pub async fn create_tp3(
     let company_id = auth.company_id()?;
     // Tenant isolation: confirm the employee belongs to the caller's company
     // before writing a TP3 record. `get_employee` is company-scoped.
-    employee_service::get_employee(&state.pool, id, company_id).await?;
+    employee_service::get_visible_employee(&state.pool, id, company_id, hide_archived(&auth))
+        .await?;
     let record = employee_service::create_tp3(&state.pool, id, company_id, req, auth.0.sub).await?;
     Ok(Json(record))
 }
@@ -366,7 +380,9 @@ pub async fn initialize_balances(
         .company_id
         .ok_or_else(|| AppError::Forbidden("No company assigned".into()))?;
 
-    let emp = employee_service::get_employee(&state.pool, id, company_id).await?;
+    let emp =
+        employee_service::get_visible_employee(&state.pool, id, company_id, hide_archived(&auth))
+            .await?;
     let year = q.year.unwrap_or_else(|| chrono::Utc::now().year());
     let balances = portal_service::initialize_leave_balances(
         &state.pool,
@@ -406,6 +422,58 @@ pub async fn process_carry_forward(
         "message": format!("Processed {} leave balance entries", count),
         "count": count,
     })))
+}
+
+pub async fn archive(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    audit_meta: AuditRequestMeta,
+    Path(id): Path<Uuid>,
+) -> AppResult<Json<Employee>> {
+    auth.require_permission(Permission::ManageEmployees)?;
+    let company_id = auth
+        .0
+        .company_id
+        .ok_or_else(|| AppError::Forbidden("No company assigned".into()))?;
+    let mut emp = employee_service::archive_employee(
+        &state.pool,
+        id,
+        company_id,
+        auth.0.sub,
+        &auth.0.roles,
+        Some(&audit_meta),
+    )
+    .await?;
+    if !auth.is_payroll_privileged() {
+        redact_payroll_fields(&mut emp);
+    }
+    Ok(Json(emp))
+}
+
+pub async fn unarchive(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    audit_meta: AuditRequestMeta,
+    Path(id): Path<Uuid>,
+) -> AppResult<Json<Employee>> {
+    auth.require_permission(Permission::ManageEmployees)?;
+    let company_id = auth
+        .0
+        .company_id
+        .ok_or_else(|| AppError::Forbidden("No company assigned".into()))?;
+    let mut emp = employee_service::unarchive_employee(
+        &state.pool,
+        id,
+        company_id,
+        auth.0.sub,
+        &auth.0.roles,
+        Some(&audit_meta),
+    )
+    .await?;
+    if !auth.is_payroll_privileged() {
+        redact_payroll_fields(&mut emp);
+    }
+    Ok(Json(emp))
 }
 
 use chrono::Datelike;

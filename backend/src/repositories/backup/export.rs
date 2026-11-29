@@ -106,7 +106,7 @@ pub async fn employees(
                   working_spouse, num_children, epf_category,
                   is_muslim, zakat_eligible, zakat_monthly_amount, ptptn_monthly_amount, tabung_haji_amount,
                   hrdf_contribution, payroll_group_id, salary_group,
-                  is_active, deleted_at, created_at, updated_at
+                  is_active, deleted_at, created_at, updated_at, archived_at
            FROM employees WHERE company_id = $1 ORDER BY id"#,
         company_id,
     )

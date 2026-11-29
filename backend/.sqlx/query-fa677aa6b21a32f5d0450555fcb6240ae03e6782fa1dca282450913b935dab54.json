@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE users\n           SET archived_at = COALESCE(archived_at, NOW()),\n               is_active = FALSE,\n               updated_at = NOW()\n           WHERE employee_id = $1 AND deleted_at IS NULL\n           RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "fa677aa6b21a32f5d0450555fcb6240ae03e6782fa1dca282450913b935dab54"
+}

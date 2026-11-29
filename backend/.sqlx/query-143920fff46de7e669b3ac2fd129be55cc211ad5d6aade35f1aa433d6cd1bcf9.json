@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id FROM users\n        WHERE roles @> ARRAY['super_admin']::varchar(50)[] AND is_active = TRUE AND deleted_at IS NULL AND archived_at IS NULL\n        ORDER BY id\n        FOR UPDATE",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "143920fff46de7e669b3ac2fd129be55cc211ad5d6aade35f1aa433d6cd1bcf9"
+}

@@ -14,9 +14,11 @@ use crate::models::user_company::{CompanySummary, UserCompanyRow, UserRow};
 /// narrowed to one of those companies and to a name/email search term.
 /// Super-admins use `users::list_page` instead.
 ///
-/// `hide_privileged` drops every user holding `admin` or `super_admin`, for a
-/// caller who holds neither (the `manager` role). It is applied here rather
-/// than after the fetch so the page and its count stay consistent.
+/// `hide_privileged` drops every user holding `admin` or `super_admin`, and
+/// every archived account, for a caller who holds neither (the `manager` role
+/// and anything below it). It is applied here rather than after the fetch so
+/// the page and its count stay consistent. Admin and super_admin pass `false`
+/// and still see archived people.
 pub async fn list_page_for_admin(
     executor: impl Executor<'_, Database = Postgres>,
     caller_id: Uuid,
@@ -42,6 +44,7 @@ pub async fn list_page_for_admin(
               AND ($3::text IS NULL
                     OR lower((u.full_name::text || ' ' || u.email::text)) LIKE '%' || lower($3) || '%' ESCAPE '\')
               AND NOT ($6::bool AND u.roles && ARRAY['admin', 'super_admin']::varchar[])
+              AND ($6::bool IS NOT TRUE OR u.archived_at IS NULL)
             ORDER BY u.created_at DESC
             LIMIT $4 OFFSET $5"#,
         caller_id,
@@ -77,7 +80,8 @@ pub async fn count_for_admin(
                   AND ($2::uuid IS NULL OR uc.company_id = $2))
               AND ($3::text IS NULL
                     OR lower((u.full_name::text || ' ' || u.email::text)) LIKE '%' || lower($3) || '%' ESCAPE '\')
-              AND NOT ($4::bool AND u.roles && ARRAY['admin', 'super_admin']::varchar[])"#,
+              AND NOT ($4::bool AND u.roles && ARRAY['admin', 'super_admin']::varchar[])
+              AND ($4::bool IS NOT TRUE OR u.archived_at IS NULL)"#,
         caller_id,
         company_id,
         escaped.as_deref(),
@@ -116,6 +120,7 @@ pub async fn list_page_for_admin_by_role(
                     OR lower((u.full_name::text || ' ' || u.email::text)) LIKE '%' || lower($3) || '%' ESCAPE '\')
               AND u.roles @> ARRAY[$4]::varchar(50)[]
               AND NOT ($7::bool AND u.roles && ARRAY['admin', 'super_admin']::varchar[])
+              AND ($7::bool IS NOT TRUE OR u.archived_at IS NULL)
             ORDER BY u.created_at DESC
             LIMIT $5 OFFSET $6"#,
     )
@@ -154,7 +159,8 @@ pub async fn count_for_admin_by_role(
               AND ($3::text IS NULL
                     OR lower((u.full_name::text || ' ' || u.email::text)) LIKE '%' || lower($3) || '%' ESCAPE '\')
               AND u.roles @> ARRAY[$4]::varchar(50)[]
-              AND NOT ($5::bool AND u.roles && ARRAY['admin', 'super_admin']::varchar[])"#,
+              AND NOT ($5::bool AND u.roles && ARRAY['admin', 'super_admin']::varchar[])
+              AND ($5::bool IS NOT TRUE OR u.archived_at IS NULL)"#,
     )
     .bind(caller_id)
     .bind(company_id)

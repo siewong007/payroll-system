@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Merit & demerit scoring (`1043_merit_demerit.sql`)** — company-scoped `merit_items` catalog (fixed merits/demerits plus a per-minute late demerit) and `merit_entries` marks. Each month scores from a base of 100 and maps to an excellent / very good / good / satisfactory / needs-improvement band. Adds the `/merit` scores and catalog UI, a loadable printed Housekeeping & Receptionist hotel sheet, the `manage_merit` permission, audit logging, and the `merit` i18n namespace in all four locales.
+- **Archive leavers (`1044_archive_people.sql`)** — `archived_at` on users and employees hides a person from the manager role and every role below admin. Admin and super admin archive and restore them. Login stays off until a super admin activates the account, and payroll history is left in place. Where the row exists, the migration archives the former receptionist supervisor EMP02.
 - **PWA installability & Web Push notifications (`1034_push_notifications.sql`)** —
   added web manifest (`frontend/public/manifest.webmanifest`), service worker
   (`frontend/public/sw.js`) with offline fallback (`/offline.html`) and

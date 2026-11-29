@@ -30,7 +30,7 @@ pub async fn resolve_request_context(
         r#"SELECT
             (u.id IS NOT NULL) AS "user_active!",
             COALESCE(u.must_change_password, FALSE) AS "must_change_password!",
-            e.is_active AS "employee_active?",
+            (e.is_active IS TRUE AND e.archived_at IS NULL) AS "employee_active?",
             EXISTS(
                 SELECT 1 FROM user_sessions
                 WHERE id = $3
@@ -64,6 +64,7 @@ pub async fn resolve_request_context(
           ON u.id = $1
          AND u.is_active = TRUE
          AND u.deleted_at IS NULL
+         AND u.archived_at IS NULL
         LEFT JOIN employees e
           ON e.id = $2
          AND e.deleted_at IS NULL"#,

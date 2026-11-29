@@ -1,0 +1,27 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT COUNT(*) AS \"count!\" FROM employees\n        WHERE company_id = $1 AND deleted_at IS NULL\n        AND ($2::bool IS NULL OR is_active = $2)\n        AND ($3::text IS NULL OR lower(full_name::text || ' ' || employee_number::text) LIKE '%' || lower($3) || '%' ESCAPE '\\')\n        AND ($4::text IS NULL OR department = $4)\n        AND ($5::bool IS NOT TRUE OR archived_at IS NULL)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "count!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bool",
+        "Text",
+        "Text",
+        "Bool"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "a69f66b5cecf78b623c1cbde53cd9d4d1d303feff46b33e60a9d7b6d474d5cf0"
+}

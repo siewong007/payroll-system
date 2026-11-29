@@ -281,12 +281,14 @@ pub async fn create_user(
 /// Roles whose holders are hidden from callers who hold none of them.
 const PRIVILEGED_ROLES: &[&str] = &["admin", "super_admin"];
 
-/// Whether `auth` must not be shown users holding `admin` or `super_admin`.
+/// Whether `auth` must not be shown users holding `admin` or `super_admin`,
+/// or anyone who has been archived.
 ///
 /// True for every directory viewer who is not themselves an admin — in
-/// practice the `manager` role, plus anyone granted `ViewUserDirectory`
-/// through a group. Expressed as "holds none of the privileged roles" rather
-/// than "is a manager", so a role added later is hidden-from by default.
+/// practice the `manager` role and every role below it, plus anyone granted
+/// `ViewUserDirectory` through a group. Expressed as "holds none of the
+/// privileged roles" rather than "is a manager", so a role added later is
+/// hidden-from by default. Admin and super_admin still see archived people.
 pub fn hides_privileged_users(auth: &AuthUser) -> bool {
     !auth.has_any_role(PRIVILEGED_ROLES)
 }
@@ -460,6 +462,11 @@ pub async fn update_user(
     let roles_changed = roles != existing.roles;
     let deactivating = req.is_active == Some(false) && existing.is_active != Some(false);
     let reactivating = req.is_active == Some(true) && existing.is_active != Some(true);
+    if reactivating && users::is_archived(pool, user_id).await? {
+        return Err(AppError::BadRequest(
+            "This account is archived. Restore the employee before activating the login.".into(),
+        ));
+    }
 
     // Self-lockout guard. `delete_user` has always refused self-deletion; the
     // same account could nonetheless demote or deactivate itself here and lose

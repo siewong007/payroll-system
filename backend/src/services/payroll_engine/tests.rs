@@ -118,6 +118,7 @@ mod payslip_golden_tests {
             payroll_group_id: None,
             salary_group: None,
             is_active: Some(true),
+            archived_at: None,
             deleted_at: None,
             created_at: Utc::now(),
             updated_at: Utc::now(),

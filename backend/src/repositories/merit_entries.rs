@@ -39,6 +39,7 @@ pub async fn list_for_month(
              AND me.occurred_on >= $2
              AND me.occurred_on < $3
              AND ($4::uuid IS NULL OR me.employee_id = $4)
+             AND e.archived_at IS NULL
            ORDER BY me.occurred_on DESC, me.created_at DESC"#,
         company_id,
         start,
@@ -76,7 +77,8 @@ pub async fn get_view(
            FROM merit_entries me
            JOIN merit_items i ON i.id = me.item_id AND i.company_id = me.company_id
            JOIN employees e ON e.id = me.employee_id AND e.company_id = me.company_id
-           WHERE me.id = $1 AND me.company_id = $2"#,
+           WHERE me.id = $1 AND me.company_id = $2
+             AND e.archived_at IS NULL"#,
         entry_id,
         company_id,
     )
@@ -107,6 +109,7 @@ pub async fn insert(
            WHERE e.company_id = $1
              AND e.id = $2
              AND e.deleted_at IS NULL
+             AND e.archived_at IS NULL
              AND i.id = $3
              AND i.is_active
            RETURNING *"#,
@@ -182,6 +185,7 @@ pub async fn month_totals(
             AND me.occurred_on < $3
            WHERE e.company_id = $1
              AND e.deleted_at IS NULL
+             AND e.archived_at IS NULL
              AND ($4::text IS NULL OR e.department = $4)
            GROUP BY e.id
            ORDER BY e.full_name, e.employee_number"#,
