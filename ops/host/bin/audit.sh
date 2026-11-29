@@ -7,7 +7,7 @@
 # IPs, e-mail addresses or long tokens; env files are read for key COUNTS and
 # permissions only, never values). The public Actions log gets section names
 # and line counts only.
-set -Uo pipefail
+set -uo pipefail
 # shellcheck source=lib.sh
 source "$(dirname "$(readlink -f "$0")")/lib.sh"
 
@@ -22,9 +22,11 @@ run() { { printf -- '-- %s\n' "$*"; T bash -c "$*" 2>&1 | head -n "${MAXL:-80}";
 redact() {
   sed -E \
     -e 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/<email>/g' \
+    -e 's/\b127\.0\.0\.1\b/LOOPBACK4/g; s/\b0\.0\.0\.0\b/ANY4/g' \
     -e 's/\b(25[0-5]|2[0-4][0-9]|1?[0-9]?[0-9])(\.(25[0-5]|2[0-4][0-9]|1?[0-9]?[0-9])){3}\b/<ip>/g' \
+    -e 's/LOOPBACK4/127.0.0.1/g; s/ANY4/0.0.0.0/g' \
     -e 's/\b([0-9a-fA-F]{1,4}:){3,7}[0-9a-fA-F]{1,4}\b/<ip6>/g' \
-    -e 's/[A-Za-z0-9+\/_-]{48,}={0,2}/<token>/g'
+    -e 's/[A-Za-z0-9+_-]{40,}={0,2}/<token>/g'
 }
 
 # ---------------------------------------------------------------- resources
@@ -38,6 +40,9 @@ TO=90 run 'du -xsh /var/lib/docker /var/lib/docker/volumes /var/lib/docker/overl
 TO=120 MAXL=25 run 'du -xh --max-depth=3 / 2>/dev/null | sort -rh | head -n 25'
 run 'journalctl --disk-usage'
 run 'ls -la /var/lib/host-ops/ 2>/dev/null; for f in /var/lib/host-ops/*disk* /var/lib/host-ops/*/*disk*; do [ -f "$f" ] && { echo "$f:"; tail -n 20 "$f"; }; done'
+MAXL=40 run 'ps -eo comm,pcpu,pmem,rss,etimes --sort=-pcpu | head -n 15; echo; ps -eo comm,rss --sort=-rss | head -n 12'
+MAXL=40 run 'for f in /var/log/sysstat/sa28 /var/log/sysstat/sa29 /var/log/sysstat/sa30; do [ -f "$f" ] && { echo "## $f"; sar -u -f "$f" 2>/dev/null | grep -E "Average|^[0-9]{2}:[0-9]0:" | awk "NR%6==1 || /Average/"; sar -r -f "$f" 2>/dev/null | grep Average; sar -S -f "$f" 2>/dev/null | grep Average; sar -q -f "$f" 2>/dev/null | grep Average; }; done'
+run 'cat /sys/fs/cgroup/cpu.max 2>/dev/null; cat /sys/fs/cgroup/cpu.stat 2>/dev/null | head -n 6; cat /sys/fs/cgroup/memory.max 2>/dev/null'
 run 'ls -1 /var/log/sysstat 2>/dev/null | tail -n 3; command -v sar && sar -r -f "$(ls -1t /var/log/sysstat/sa[0-9]* 2>/dev/null | head -n1)" 2>/dev/null | tail -n 5'
 
 # ---------------------------------------------------------------- OS
@@ -51,6 +56,9 @@ run 'test -f /var/run/reboot-required && { echo REBOOT-REQUIRED; cat /var/run/re
 run 'dpkg -l "linux-image-*" 2>/dev/null | awk "/^ii/{print \$2, \$3}"'
 run 'grep -hvE "^\s*(//|$)" /etc/apt/apt.conf.d/20auto-upgrades /etc/apt/apt.conf.d/50unattended-upgrades 2>/dev/null | head -n 40'
 run 'tail -n 15 /var/log/unattended-upgrades/unattended-upgrades.log 2>/dev/null'
+TO=60 run '/usr/lib/update-notifier/apt-check --human-readable 2>&1'
+run 'ls -la /var/log/unattended-upgrades/ 2>&1; systemctl show apt-daily-upgrade.service -p Result -p ExecMainExitTimestamp; systemctl list-timers apt-daily-upgrade.timer apt-daily.timer --no-legend'
+MAXL=30 run 'journalctl -u apt-daily-upgrade.service -u unattended-upgrades.service --since -14d --no-pager -o short-iso 2>/dev/null | tail -n 20'
 run 'command -v needrestart >/dev/null && needrestart -b -r l 2>/dev/null'
 run 'pro status 2>/dev/null | head -n 15'
 run 'timedatectl 2>/dev/null | grep -E "zone|synchron|NTP"'
@@ -85,7 +93,9 @@ run 'sshd -T 2>/dev/null | grep -Ei "^(port|permitrootlogin|passwordauthenticati
 run 'ssh -V 2>&1'
 run 'for f in /root/.ssh/authorized_keys /home/*/.ssh/authorized_keys; do [ -f "$f" ] && echo "$f: $(grep -cvE "^\s*(#|$)" "$f") keys, types: $(awk "!/^#/ && NF{for(i=1;i<=NF;i++) if(\$i ~ /^(ssh-|ecdsa-|sk-)/){print \$i; break}}" "$f" | sort | uniq -c | tr "\n" " ") perms=$(stat -c %a "$f")"; done'
 run 'getent passwd | awk -F: "\$3>=1000 && \$7 !~ /nologin|false/ {print \$1, \$7}"'
-run 'lastlog 2>/dev/null | grep -v "Never logged in" | awk "{print \$1, \$(NF-5), \$(NF-4), \$(NF-3), \$NF}"'
+run 'last -n 15 -w 2>/dev/null | head -n 15'
+run 'fail2ban-client get sshd logpath 2>/dev/null; fail2ban-client get sshd journalmatch 2>/dev/null; grep -hE "^\s*(backend|port|maxretry|bantime|findtime|enabled)\s*=" /etc/fail2ban/jail.local /etc/fail2ban/jail.d/*.conf 2>/dev/null'
+TO=60 run 'echo "failed ssh logins 7d: $(journalctl --since -7d -u ssh -u sshd --no-pager -o cat 2>/dev/null | grep -cE "Failed password|Invalid user")"; echo "accepted publickey 7d: $(journalctl --since -7d -u ssh -u sshd --no-pager -o cat 2>/dev/null | grep -c "Accepted publickey")"; echo "accepted password 7d: $(journalctl --since -7d -u ssh -u sshd --no-pager -o cat 2>/dev/null | grep -c "Accepted password")"; ls -la /var/log/auth.log 2>&1'
 
 # ---------------------------------------------------------------- caddy
 sec "Caddy and TLS"
@@ -130,6 +140,10 @@ MAXL=40 run 'for u in $(systemctl list-units --all --no-legend --type=service "*
 MAXL=40 run 'for u in $(systemctl list-unit-files --no-legend "*backup*.service" | awk "{print \$1}"); do systemctl cat "$u" 2>/dev/null | grep -E "^(ExecStart|Environment)=" | grep -viE "(pass|key|token|secret)" | sed "s/^/$u: /"; done'
 TO=120 MAXL=60 run 'find / -xdev \( -path /proc -o -path /var/lib/docker -o -path /usr -o -path /snap \) -prune -o -type f \( -name "*.dump" -o -name "*.sql" -o -name "*.sql.gz" -o -name "*.sql.zst" -o -name "*.pgdump" -o -name "*backup*.tar*" -o -name "*.dump.gz" \) -mtime -60 -printf "%h\n" 2>/dev/null | sort | uniq -c | sort -rn | head -n 20'
 TO=120 MAXL=60 run 'for d in $(find / -xdev \( -path /proc -o -path /var/lib/docker -o -path /usr \) -prune -o -type f \( -name "*.dump" -o -name "*.sql.gz" -o -name "*.sql.zst" -o -name "*.pgdump" -o -name "*.dump.gz" \) -mtime -60 -printf "%h\n" 2>/dev/null | sort -u | head -n 15); do n=$(find "$d" -maxdepth 1 -type f | wc -l); s=$(du -sh "$d" | cut -f1); new=$(find "$d" -maxdepth 1 -type f -printf "%T@\n" | sort -n | tail -n1); old=$(find "$d" -maxdepth 1 -type f -printf "%T@\n" | sort -n | head -n1); echo "$d files=$n size=$s newest_h=$(( ( $(date +%s) - ${new%.*} ) / 3600 )) oldest_d=$(( ( $(date +%s) - ${old%.*} ) / 86400 ))"; done'
+run 'ls -1 /root/.config/rclone/ 2>/dev/null; rclone listremotes --config /root/.config/rclone/rclone.conf 2>/dev/null'
+run 'grep -hoE "\"offsite\": *(true|false)" /opt/saliminn/backups/backup-status.json /opt/saliminn-staging/backups/backup-status.json 2>/dev/null'
+run 'grep -oE "^(BACKUP_[A-Z_]+)=" /opt/online-shopping/backup.env 2>/dev/null | tr "\n" " "; echo; grep -E "^BACKUP_(LOCAL_RETENTION_COUNT|REMOTE_DAILY_RETENTION|REMOTE_WEEKLY_RETENTION|REMOTE_MONTHLY_RETENTION|RCLONE_REMOTE|LOCAL_DIR|DIR)=" /opt/online-shopping/backup.env 2>/dev/null'
+run 'journalctl -u online-shopping-backup.service -n 15 --no-pager -o cat 2>/dev/null; journalctl -u saliminn-backup.service -n 8 --no-pager -o cat 2>/dev/null; journalctl -u payroll-backup.service -n 6 --no-pager -o cat 2>/dev/null'
 run 'ls -la /root/retired 2>/dev/null; du -sh /root/retired/* 2>/dev/null'
 run 'ls -la /var/lib/host-ops/jobs/ 2>/dev/null; for f in /var/lib/host-ops/jobs/*.ok; do [ -f "$f" ] && echo "$(basename "$f") age_h=$(( ( $(date +%s) - $(cat "$f") ) / 3600 ))"; done'
 run 'ls -la /var/lib/host-ops/offsite* /var/lib/host-ops/*drill* 2>/dev/null; journalctl -u host-ops-offsite.service -n 12 --no-pager -o cat 2>/dev/null'
@@ -158,6 +172,7 @@ run 'for u in https://api.payrollmy.com/api/health/ready https://payrollmy.com/ 
 # ---------------------------------------------------------------- misc
 sec "Other"
 run 'systemctl list-units --type=service --state=running --no-legend | awk "{print \$1}"'
+run 'systemctl show oci-arm-catcher.service -p MemoryCurrent -p ActiveEnterTimestamp -p ExecStart 2>/dev/null | sed -E "s/argv\[\]=[^;]*/argv=.../"; journalctl -u oci-arm-catcher.service -n 5 --no-pager -o cat 2>/dev/null'
 run 'snap list 2>/dev/null | head -n 10'
 TO=90 run 'find /var/log -xdev -type f -size +50M -printf "%s %p\n" 2>/dev/null | sort -rn | head -n 10'
 run 'ls /var/crash 2>/dev/null | head; dmesg -T 2>/dev/null | grep -iE "oom|killed process|i/o error" | tail -n 10'
