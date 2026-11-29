@@ -39,7 +39,7 @@ OUR_TIMERS=(check graceride-backup offsite restore-drill prune security)
 # Salim Inn staging pause/resume (see bin/staging.sh). Touches nothing else.
 case "$MODE" in
   staging-status|staging-stop|staging-start) exec bash "$BUNDLE/bin/staging.sh" "${MODE#staging-}" ;;
-  sandbox-status|sandbox-stop|sandbox-start) exec bash "$BUNDLE/bin/sandbox.sh" "${MODE#sandbox-}" ;;
+  sandbox-status|sandbox-plan|sandbox-retire) exec bash "$BUNDLE/bin/sandbox.sh" "${MODE#sandbox-}" ;;
 esac
 
 summary=()    # public, sanitized
@@ -158,10 +158,10 @@ report_units() {
 }
 
 # Rows for the HTML status mail: "status|service|detail|last success".
-# Prints the paused target (staging|sandbox) a unit belongs to, if paused.
+# Prints the paused target (staging) a unit belongs to, if paused.
 paused_target_of() {
   local t=""
-  case "$1" in saliminn-staging-*) t=staging ;; *hitpay-sandbox*) t=sandbox ;; esac
+  case "$1" in saliminn-staging-*) t=staging ;; esac
   [[ -n "$t" && -e /var/lib/host-ops/paused/$t ]] && echo "$t"
   [[ "$t" == staging && ! -e /var/lib/host-ops/paused/staging && -e /opt/saliminn-staging/PAUSED ]] && echo staging
   return 0
@@ -169,9 +169,9 @@ paused_target_of() {
 paused_rows() {
   local t name
   [[ -e /opt/saliminn-staging/PAUSED ]] && { install -d -m 0700 /var/lib/host-ops/paused; [[ -e /var/lib/host-ops/paused/staging ]] || head -n 1 /opt/saliminn-staging/PAUSED > /var/lib/host-ops/paused/staging; }
-  for t in staging sandbox; do
+  for t in $(find /var/lib/host-ops/paused -maxdepth 1 -type f ! -name '.*' ! -name '*.*' -printf '%f\n' 2>/dev/null | sort); do
     [[ -e /var/lib/host-ops/paused/$t ]] || continue
-    case $t in staging) name="Salim Inn staging (staging.saliminn.my)" ;; sandbox) name="Ekoway HitPay sandbox (sandbox-payments.ekowayhardware.com)" ;; esac
+    case $t in staging) name="Salim Inn staging (staging.saliminn.my)" ;; *) name=$t ;; esac
     printf 'paused|%s|Paused on purpose since %s; monitoring muted. Resume: Host ops mode=%s-start|\n' "$name" "$(head -n 1 /var/lib/host-ops/paused/$t)" "$t"
   done
 }

@@ -56,17 +56,6 @@ jobs:
             http "Salim Inn staging" https://staging.saliminn.my/health       '.'
           fi
           http "Ekoway"           https://ekowayhardware.com/health          'healthy'
-          # HitPay sandbox (test only): PAUSED when stopped on purpose (Host ops
-          # mode=sandbox-stop). Informational - never fails the run.
-          sb=$(curl -sS --max-time 20 -w '\n%{http_code}' https://sandbox-payments.ekowayhardware.com/ 2>/dev/null || true)
-          sb_code=$(tail -n 1 <<<"$sb")
-          if grep -q 'Sandbox is paused' <<<"$sb"; then
-            row "Ekoway HitPay sandbox" PAUSED "paused on purpose; Host ops mode=sandbox-start resumes it"
-          elif [[ "$sb_code" =~ ^[1-4][0-9][0-9]$ ]]; then
-            row "Ekoway HitPay sandbox" OK "HTTP $sb_code (reachable)"
-          else
-            row "Ekoway HitPay sandbox" INFO "HTTP ${sb_code:-none}; not paused - run Host ops mode=sandbox-stop if it is meant to be off"
-          fi
           http "Grace Ride"       https://graceride.saliminn.my/api/health   '.'
 
           # SSH port forward on the shared IPv4 (the deploy path for every repo).

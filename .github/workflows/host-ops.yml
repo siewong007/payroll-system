@@ -23,9 +23,9 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: 'install = (re)apply ops/host and secrets; report = read-only status; mail-test = send one HTML test email; staging-stop / staging-start = pause or resume staging.saliminn.my (data kept); sandbox-stop / sandbox-start = same for the Ekoway HitPay sandbox; *-status = read-only'
+        description: 'install = (re)apply ops/host and secrets; report = read-only status; mail-test = send one HTML test email; staging-stop / staging-start = pause or resume staging.saliminn.my (data kept); sandbox-plan (read-only) / sandbox-retire = back up and permanently remove the retired Ekoway HitPay sandbox; *-status = read-only'
         type: choice
-        options: [report, install, mail-test, staging-status, staging-stop, staging-start, sandbox-status, sandbox-stop, sandbox-start]
+        options: [report, install, mail-test, staging-status, staging-stop, staging-start, sandbox-status, sandbox-plan, sandbox-retire]
         default: report
       run_drill:
         description: 'Start the restore drill now (install mode only; result is mailed)'
@@ -199,23 +199,12 @@ jobs:
           done
           echo "FAIL staging.saliminn.my/health returned HTTP ${code:-none}"; exit 1
 
-      - name: Verify sandbox state
-        if: env.MODE == 'sandbox-stop' || env.MODE == 'sandbox-start'
+      - name: Check retired sandbox hostname
+        if: env.MODE == 'sandbox-retire'
         shell: bash
         run: |
-          set -euo pipefail
-          for attempt in 1 2 3 4 5 6; do
-            out=$(curl -sS --max-time 20 -w '\n%{http_code}' https://sandbox-payments.ekowayhardware.com/ 2>/dev/null || true)
-            code=$(tail -n 1 <<<"$out")
-            if [[ "$MODE" == sandbox-stop ]] && grep -q 'Sandbox is paused' <<<"$out"; then
-              echo "ok   sandbox-payments.ekowayhardware.com shows the paused page (HTTP $code)"; exit 0
-            fi
-            if [[ "$MODE" == sandbox-start ]] && [[ "$code" =~ ^[1-4][0-9][0-9]$ ]] && ! grep -q 'Sandbox is paused' <<<"$out"; then
-              echo "ok   sandbox-payments.ekowayhardware.com answers HTTP $code"; exit 0
-            fi
-            sleep 10
-          done
-          echo "WARN sandbox-payments.ekowayhardware.com returned HTTP ${code:-none} (see the apply log)"
+          code=$(curl -sS -o /dev/null --max-time 20 -w '%{http_code}' https://sandbox-payments.ekowayhardware.com/ 2>/dev/null || true)
+          echo "sandbox-payments.ekowayhardware.com now answers HTTP ${code:-none} (no origin site; delete the DNS record in Cloudflare)"
 
       - name: Remove ephemeral SSH key and bundle
         if: always()

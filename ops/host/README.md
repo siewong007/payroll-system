@@ -60,9 +60,9 @@ Actions -> **Host ops (vps-av1w)** -> Run workflow (branch `master`):
 | `staging-start` | Starts the containers in order (db -> backend -> frontend) and waits for health, restores the saved Caddy site config and the timers, removes the marker. |
 | `staging-status` | Read-only state, memory and timers. |
 
-| `sandbox-stop` | Ekoway HitPay sandbox (`online-shopping-hitpay-sandbox-*`): mutes its workflow-monitor checks (port 4001, containers, hostname), alert-hook mails and heartbeats, swaps its Caddy site block for a 503 "Sandbox is paused" page (original block saved), stops any running sandbox container with restart policy `no`. Never touches volumes or data. |
-| `sandbox-start` | Starts db then backend (waits for health), restores the Caddy block and monitoring. |
-| `sandbox-status` | Read-only. |
+| `sandbox-plan` | Read-only: what retiring the Ekoway HitPay sandbox would back up and remove. |
+| `sandbox-retire` | The sandbox is retired (29 Nov 2026). Final backup (verified pg_dump, raw volume tarball, app dir, container config, Caddy block) to `/root/retired/hitpay-sandbox-<UTC>/` (0700, files 0600), then removes its containers, volumes, networks, images, app dir and Caddy site, and drops it from workflow-monitor and the pause registry. Aborts with nothing removed if the backup fails. |
+| `sandbox-status` | Read-only: anything of the sandbox still on the host. |
 
 Pause registry: `/var/lib/host-ops/paused/<staging|sandbox>`. While a target is listed, `job-result.sh` sends no mail and no heartbeat for its jobs, Host ops mails show it as PAUSED, the uptime check shows PAUSED, and `workflow-monitor.sh` is re-rendered from its saved original (`/var/lib/host-ops/paused/.workflow-monitor.sh.orig`) without that target's checks. Restore drill, off-host copy and the security report never covered staging or the sandbox, and `docker-prune` removes only dangling images and old build cache, never stopped containers or volumes.
 Saved state lives in `/var/lib/host-ops/staging-pause/` and `/var/lib/host-ops/paused/`. Production saliminn, the HitPay sandbox and other stacks are never touched.

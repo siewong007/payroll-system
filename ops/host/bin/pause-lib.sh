@@ -5,7 +5,7 @@
 #   /var/lib/host-ops/paused/<target>   one file per paused target, first
 #                                       line = "since" timestamp (UTC)
 #
-# Targets: staging (Salim Inn staging), sandbox (Ekoway HitPay sandbox).
+# Targets: staging (Salim Inn staging). "sandbox" rules remain only for the retired HitPay sandbox cleanup.
 # While a target is listed, its checks are removed from the on-host
 # workflow-monitor, its systemd jobs neither mail nor ping healthchecks.io,
 # and Host ops status mails show it as PAUSED.
@@ -24,7 +24,7 @@ pause_sync() {  # staging paused before the registry existed
 }
 pause_set()   { pause_sync; [[ -e "$PAUSE_REG/$1" ]] || date -u '+%Y-%m-%d %H:%M UTC' > "$PAUSE_REG/$1"; }
 pause_clear() { pause_sync; rm -f "$PAUSE_REG/$1"; }
-pause_list()  { pause_sync; find "$PAUSE_REG" -maxdepth 1 -type f ! -name '.*' -printf '%f\n' | sort; }
+pause_list()  { pause_sync; find "$PAUSE_REG" -maxdepth 1 -type f ! -name '.*' ! -name '*.*' -printf '%f\n' | sort; }
 pause_since() { head -n 1 "$PAUSE_REG/$1" 2>/dev/null; }
 wm_muted()    { [[ -f "$WM" ]] && grep -qE "$WM_TAG|staging paused by host-ops" "$WM"; }
 
@@ -76,6 +76,37 @@ PY
   fi
   rm -f "$tmp"
   echo "workflow-monitor: muted for: ${targets:-nothing (all checks active)}"
+}
+
+# Permanently drop the retired HitPay sandbox's checks from workflow-monitor:
+# rewrites the saved original (or the live file when nothing is muted).
+wm_strip_sandbox() {
+  [[ -f "$WM" ]] || return 0
+  pause_sync
+  local base tmp
+  if wm_muted; then
+    [[ -f "$WM_PRISTINE" ]] || { [[ -f "$WM_LEGACY" ]] && cp -p "$WM_LEGACY" "$WM_PRISTINE"; }
+    base=$WM_PRISTINE
+  else
+    base=$WM
+  fi
+  [[ -f "$base" ]] || { echo "workflow-monitor: no original to strip"; return 1; }
+  cp -p "$base" "$PAUSE_REG/.workflow-monitor.sh.before-sandbox-retire"
+  tmp=$(mktemp "$PAUSE_REG/.wm.XXXXXX")
+  python3 - "$base" "$tmp" <<'PY' || { rm -f "$tmp"; return 1; }
+import re, sys
+s = open(sys.argv[1]).read()
+s, a = re.subn(r'"4001 [^"]*"\s*', '', s)
+s, b = re.subn(r'(?m)^(\s*)check_status_json \S*sandbox\S*.*\n', '', s)
+s, c = re.subn(r'(\s)sandbox-payments\.ekowayhardware\.com(?=[\s;\\])', r'\1', s)
+if a > 1 or c > 1:
+    sys.exit("workflow-monitor: unexpected sandbox matches")
+open(sys.argv[2], 'w').write(s)
+print(f"workflow-monitor: sandbox checks removed permanently (port {a}, backup {b}, hostname {c})")
+PY
+  bash -n "$tmp" || { rm -f "$tmp"; echo "workflow-monitor: stripped file failed bash -n"; return 1; }
+  install -m "$(stat -c %a "$base")" -o "$(stat -c %u "$base")" -g "$(stat -c %g "$base")" "$tmp" "$base"
+  rm -f "$tmp"
 }
 
 # Replace one Caddy site block (matched by its single address) with a paused

@@ -22,13 +22,12 @@ slug=${unit%.service}
 slug=${slug//[^a-zA-Z0-9-]/-}
 slug=${slug,,}
 remind=${HOST_OPS_REMIND_SECONDS:-21600}
-# Jobs of a stack that is paused on purpose (Host ops staging-stop /
-# sandbox-stop, registry in $HOST_OPS_STATE/paused) neither mail nor ping
+# Jobs of a stack that is paused on purpose (Host ops staging-stop,
+# its registry entry in $HOST_OPS_STATE/paused) neither mail nor ping
 # healthchecks.io: a failing or silent job there is expected, not an alert.
 target=""
 case "$slug" in
   saliminn-staging-*) target=staging ;;
-  *hitpay-sandbox*) target=sandbox ;;
 esac
 if [[ -n "$target" ]]; then
   if [[ -e "$HOST_OPS_STATE/paused/$target" ]] \
