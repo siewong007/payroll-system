@@ -47,6 +47,16 @@ For local development after a schema reset or clean rebuild, run `bun run db:res
 - `merit_entries` — per-employee marks with `occurred_on`, `quantity` (`1…1440`), an immutable `points_applied` snapshot, optional `note`, and `recorded_by`. `enforce_merit_entry_same_company` rejects an employee or item from another company and rejects inactive items; `(company_id, employee_id, occurred_on)` and `(company_id, occurred_on)` indexes support monthly scoring.
 - `employees.archived_at` / `users.archived_at` — leaver archive markers (`1044`). Unlike `deleted_at`, they preserve payroll, payslip, and statutory history. Archived users fail login lookups (`archived_at IS NULL`) until restored, and restoring an employee leaves both the employee and login inactive until a super admin reactivates them.
 
+### Attendance, identity, and collaboration tables
+
+- `attendance_records`, `attendance_qr_tokens`, `attendance_kiosk_credentials`, `attendance_personal_qr_tokens`, `attendance_device_challenges` — attendance history plus multi-use TTL tokens, kiosk scoping, and anti-buddy-punching challenges (`used` on a QR token means administratively revoked).
+- `employee_attendance_devices`, `attendance_network_observations`, `attendance_network_dismissals`, `company_networks`, `company_locations` — WebCrypto device binding, server-observed network learning/approval, and geofence locations.
+- `company_work_schedules`, `employee_work_schedules`, `working_day_config`, `holidays` — company-timezone schedules, working-day rules, and public holidays.
+- `leave_types`, `leave_balances`, `leave_requests`, `claims`, `overtime_applications` — self-service requests and maker-checker approval state.
+- `teams`, `team_members`, `documents`, `document_categories`, `email_templates`, `email_logs` — collaboration, documents, and transactional email.
+- `users`, `user_companies`, `user_groups`, `user_group_members`, `user_group_permissions`, `user_sessions`, `refresh_tokens`, `mfa_challenges`, `passkey_credentials`, `user_totp`, `user_totp_backup_codes`, `oauth2_accounts`, `oauth2_states` — identity, tenancy, sessions, MFA, and OAuth2 state.
+- `audit_logs`, `platform_settings`, `background_jobs`, `bulk_import_sessions`, `uploaded_files` — audit, platform policy, async jobs, import sessions, and managed uploads.
+
 ### Notifications, uploads, and tenancy
 
 - `push_subscriptions` & `push_outbox` store browser Web Push keys (`endpoint`, `p256dh`, `auth`), failure tracking, revocation timestamps, and durable delivery retries.

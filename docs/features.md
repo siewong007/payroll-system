@@ -48,18 +48,18 @@ This catalogue distinguishes capabilities usable end to end from those gated by 
 
 ## Payroll and statutory processing
 
-| Capability                                              | Status      | Notes                                                                                                                                                     |
-| ------------------------------------------------------- | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Manual payroll entries                                  | End to end  | Earnings/deductions added/edited/removed before processing; OT & leave links prevent collateral cancel deletions                                          |
-| Monthly payroll calculation & preview                   | Conditional | Preview checks Minimum Wages Order 2024 RM1,700, KWSP Parts A–F (`epf_category` auto-derived unless overridden), `taxable_gross`; production fails closed |
-| One active run per group and period                     | End to end  | Enforced by service logic and partial unique indexes on `payroll_runs` and `background_jobs`                                                              |
-| Run detail, breakdown drawer, submit/approve/pay/delete | End to end  | Four-eyes maker-checker (`payroll_admin` vs `finance`), explainable `payroll_item_details`, `calculation_snapshot` provenance                             |
-| Manual PCB adjustment before approval                   | Conditional | Recomputes totals and `payroll_item_details` under row locks on non-production runs; does not enable automatic PCB                                        |
-| Cancel before payment & reverse paid runs               | End to end  | Mandatory reason; `cancel` for pre-paid states, `reverse` for paid runs; reverts staged entries/claims atomically                                         |
-| Payroll overview dashboard (`/payroll`)                 | End to end  | Committed KPIs, status pipeline, prior-period variance, 12-period trend, department labour cost, action queue                                             |
-| Bank payment file CSV & GL journal preview              | End to end  | Formula-neutralised CSV (`mark_payroll_paid`), balanced DR/CR preview (no ledger posting)                                                                 |
-| Individual and batch payslip PDFs                       | End to end  | Generated backend PDFs rendered from `payroll_item_details`                                                                                               |
-| EPF, SOCSO, EIS, PCB exports & Form EA                  | Conditional | Paths implemented and formula-neutralised; live statutory runs require verified official schedules and LHDN conformance                                   |
+| Capability                                              | Status      | Notes                                                                                                                                                                    |
+| ------------------------------------------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Manual payroll entries                                  | End to end  | Earnings/deductions added/edited/removed before processing; OT & leave links prevent collateral cancel deletions                                                         |
+| Monthly payroll calculation & preview                   | Conditional | Preview checks Minimum Wages Order 2024 RM1,700, KWSP Parts A–F (`epf_category` auto-derived unless overridden), `taxable_gross`; production fails closed                |
+| One active run per group and period                     | End to end  | Enforced by service logic and partial unique indexes on `payroll_runs` and `background_jobs`                                                                             |
+| Run detail, breakdown drawer, submit/approve/pay/delete | End to end  | Four-eyes maker-checker (`payroll_admin` vs `finance`), explainable `payroll_item_details`, `calculation_snapshot` provenance                                            |
+| Manual PCB adjustment before approval                   | Conditional | Recomputes totals and `payroll_item_details` under row locks on non-production runs; does not enable automatic PCB                                                       |
+| Cancel before payment & reverse paid runs               | End to end  | Mandatory reason; `cancel` for pre-paid states, `reverse` for paid runs; reverts staged entries/claims atomically                                                        |
+| Payroll overview dashboard (`/payroll`)                 | End to end  | Committed KPIs, status pipeline, prior-period variance, 12-period trend, department labour cost, action queue                                                            |
+| Bank payment file CSV & GL journal preview              | End to end  | Formula-neutralised CSV (`mark_payroll_paid`), balanced DR/CR preview (no ledger posting)                                                                                |
+| Individual and batch payslip PDFs                       | End to end  | Generated backend PDFs rendered from `payroll_item_details`                                                                                                              |
+| EPF, SOCSO, EIS, PCB exports, Form EA, Form E & CP8D    | Conditional | Statutory files plus EA, Form E summary, and CP8D CSV paths implemented; Form E/CP8D are API-only for now, and live runs require verified schedules and LHDN conformance |
 
 ## Attendance, kiosk, and geofence
 
@@ -123,4 +123,4 @@ This catalogue distinguishes capabilities usable end to end from those gated by 
 - **Merit scores are an internal HR record** — `merit_entries` do not feed payroll, statutory, or disciplinary workflows; they are a monthly scoring aid with audited manual marks.
 - **Local storage and single-worker execution** — uploads live on local API disk rather than S3, and background jobs run in-process without a Redis tier.
 - **Manual statutory verification gate** — bundled `0002_seed.sql` rows are unverified academic fixtures; production runs require verified KWSP/PERKESO schedules and LHDN computerised-MTD conformance.
-- **Deferred product items** — Form E/CP8D & CP22/CP22A exports, year-end leave carry-forward UI, per-employee work-schedule write UI, leave-type/payroll-group CRUD, automated HRD Corp levy booking, document-expiry/probation alerts, batch/portal EA forms, offboarding settlement, and Playwright browser E2E journeys remain future enhancements.
+- **Deferred product items** — CP22/CP22A notifications and a dedicated Form E/CP8D report UI (the API exports already exist), year-end leave carry-forward UI, per-employee work-schedule write UI, leave-type/payroll-group CRUD, automated HRD Corp levy booking, document-expiry/probation alerts, batch/portal EA forms, offboarding settlement, and Playwright browser E2E journeys remain future enhancements.
