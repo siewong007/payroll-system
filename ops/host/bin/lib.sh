@@ -10,6 +10,7 @@ HOST_OPS_DIR=${HOST_OPS_DIR:-/opt/host-ops}
 HOST_OPS_SECRETS=${HOST_OPS_SECRETS:-$HOST_OPS_DIR/secrets}
 HOST_OPS_STATE=${HOST_OPS_STATE:-/var/lib/host-ops}
 HOST_OPS_MAIL_CMD=${HOST_OPS_MAIL_CMD:-sendmail -t}
+HOST_OPS_BIN=${HOST_OPS_BIN:-$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")}
 
 ho_log() {
   local level=$1
@@ -74,10 +75,17 @@ ho_alert_from() {
   return 1
 }
 
-# ho_mail SUBJECT  (body on stdin). Never fails the caller.
-ho_mail() {
-  local subject=$1 to from body
-  body=$(cat)
+# ho_mail_rich SUBJECT STATUS HEADLINE INTRO ROWS_FILE NOTES_FILE DETAILS_FILE
+#   STATUS     ok | warn | fail ("" = derive from rows)
+#   ROWS_FILE  lines "status|service|detail|last success" (status ok/warn/fail/skip/info)
+#   NOTES_FILE one action note per line
+#   DETAILS    raw text shown in a monospace block
+# Any file argument may be "" or missing. Sends multipart/alternative
+# (plain text + HTML) through sendmail; falls back to plain text if the
+# renderer is unavailable. Never fails the caller.
+ho_mail_rich() {
+  local subject=$1 status=${2:-} headline=${3:-} intro=${4:-} rows=${5:-} notes=${6:-} details=${7:-}
+  local to from json msg
   if ! to=$(ho_alert_email); then
     ho_log WARN "no alert address configured; mail not sent: $subject"
     return 0
@@ -88,16 +96,59 @@ ho_mail() {
     return 0
   fi
   from=$(ho_alert_from || true)
+  local host
+  host=$(hostname)
+  [[ -n "$rows" && -r "$rows" ]] || rows=/dev/null
+  [[ -n "$notes" && -r "$notes" ]] || notes=/dev/null
+  [[ -n "$details" && -r "$details" ]] || details=/dev/null
+  if command -v python3 >/dev/null 2>&1 && command -v jq >/dev/null 2>&1 \
+     && json=$(jq -n \
+          --arg to "$to" --arg from "$from" --arg subject "[$host] $subject" --arg host "$host" \
+          --arg status "$status" --arg headline "$headline" --arg intro "$intro" \
+          --rawfile rows "$rows" --rawfile notes "$notes" --rawfile details "$details" \
+          '{to:$to, from:$from, subject:$subject, host:$host, status:$status, headline:$headline,
+            intro:$intro, details_title:"Details", details:($details|rtrimstr("\n")),
+            notes:($notes|split("\n")|map(select(length>0))),
+            rows:($rows|split("\n")|map(select(length>0)|split("|")
+                  |{status:.[0], service:.[1], detail:(.[2] // ""), last_success:(.[3] // "")}))}') \
+     && msg=$(python3 "$HOST_OPS_BIN/render-mail.py" <<<"$json" 2>/dev/null) && [[ -n "$msg" ]]; then
+    printf '%s\n' "$msg" | "${mail_cmd[@]}" >/dev/null 2>&1 || ho_log WARN "mail command failed: $subject"
+    return 0
+  fi
+  # Plain-text fallback.
   {
     printf 'To: %s\n' "$to"
     [[ -n "$from" ]] && printf 'From: %s\n' "$from"
-    printf 'Subject: [%s] %s\n' "$(hostname)" "$subject"
-    printf 'Content-Type: text/plain; charset=UTF-8\n'
-    printf 'Auto-Submitted: auto-generated\n\n'
-    printf '%s\n\n' "$body"
-    printf -- '-- \nhost-ops on %s, %s (MYT)\n' "$(hostname)" "$(TZ=Asia/Kuala_Lumpur date '+%a %d %b %Y %H:%M')"
+    printf 'Subject: [%s] %s\nContent-Type: text/plain; charset=UTF-8\nAuto-Submitted: auto-generated\n\n' "$host" "$subject"
+    [[ -n "$headline" ]] && printf '%s\n\n' "$headline"
+    [[ -n "$intro" ]] && printf '%s\n\n' "$intro"
+    tr '|' '\t' < "$rows"
+    printf '\n'
+    sed 's/^/ - /' "$notes"
+    printf '\n'
+    cat "$details"
   } | "${mail_cmd[@]}" >/dev/null 2>&1 || ho_log WARN "mail command failed: $subject"
   return 0
+}
+
+# ho_mail SUBJECT [STATUS] - body on stdin, shown as the Details block.
+ho_mail() {
+  local subject=$1 status=${2:-info} tmp
+  tmp=$(mktemp)
+  cat > "$tmp"
+  ho_mail_rich "$subject" "$status" "$subject" "" "" "" "$tmp"
+  rm -f "$tmp"
+  return 0
+}
+
+# Record / read the last successful run of a job (epoch in a state file).
+ho_mark_success() { install -d -m 0700 "$HOST_OPS_STATE/jobs"; date +%s > "$HOST_OPS_STATE/jobs/$1.ok"; }
+ho_last_success() {
+  local f="$HOST_OPS_STATE/jobs/$1.ok" t
+  [[ -r "$f" ]] || return 1
+  t=$(<"$f")
+  [[ "$t" =~ ^[0-9]+$ ]] || return 1
+  TZ=Asia/Kuala_Lumpur date -d "@$t" '+%d %b %H:%M MYT'
 }
 
 # ho_ping SLUG [fail|start]. healthchecks.io ping-key URLs auto-create checks.

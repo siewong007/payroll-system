@@ -38,15 +38,19 @@ journal_tail() {
     | cut -c1-400 || true
 }
 
+tmpd=$(mktemp -d)
+trap 'rm -rf -- "$tmpd"' EXIT
+
 if $ok; then
   ho_ping "$slug"
+  ho_mark_success "$slug"
   if [[ -f "$state" ]]; then
     since=$(sed -n 's/^since=//p' "$state")
     rm -f "$state"
-    ho_mail "RECOVERED: $unit" <<MAIL
-$unit is succeeding again as of $(ho_myt).
-It had been failing since $(TZ=Asia/Kuala_Lumpur date -d "@${since:-$now}" '+%d %b %H:%M MYT' 2>/dev/null || echo unknown).
-MAIL
+    since_txt=$(TZ=Asia/Kuala_Lumpur date -d "@${since:-$now}" '+%d %b %H:%M MYT' 2>/dev/null || echo unknown)
+    printf 'ok|%s|Succeeding again (had been failing since %s)|%s\n' "$unit" "$since_txt" "$(ho_last_success "$slug" || true)" > "$tmpd/rows"
+    printf 'No action needed.\n' > "$tmpd/notes"
+    ho_mail_rich "RECOVERED: $unit" ok "$unit recovered" "" "$tmpd/rows" "$tmpd/notes" ""
   fi
   exit 0
 fi
@@ -65,16 +69,17 @@ if (( last_mail == 0 || now - last_mail >= remind )); then send=true; fi
 if $send; then
   label="FAILED"
   (( last_mail > 0 )) && label="STILL FAILING"
-  ho_mail "$label: $unit" <<MAIL
-$unit did not succeed at $(ho_myt).
-Result: $result ${code:+(code $code${status:+, status $status})}
-Failing since: $(TZ=Asia/Kuala_Lumpur date -d "@$since" '+%d %b %H:%M MYT')
-
-You will get a reminder every $((remind / 3600)) h while it keeps failing, and one mail when it recovers.
-
-Last journal lines:
-$(journal_tail)
-MAIL
+  since_txt=$(TZ=Asia/Kuala_Lumpur date -d "@$since" '+%d %b %H:%M MYT')
+  printf 'fail|%s|Result %s%s. Failing since %s|%s\n' "$unit" "$result" \
+    "${code:+ ($code${status:+, status $status})}" "$since_txt" "$(ho_last_success "$slug" || echo 'not seen yet')" > "$tmpd/rows"
+  {
+    printf 'Check the journal lines below for the cause.\n'
+    printf 'Run it again by hand: systemctl start %s\n' "$unit"
+    printf 'You will get a reminder every %s h while it keeps failing, and one mail when it recovers.\n' "$((remind / 3600))"
+  } > "$tmpd/notes"
+  journal_tail > "$tmpd/details"
+  ho_mail_rich "$label: $unit" fail "$unit $( [[ $label == FAILED ]] && echo failed || echo 'is still failing')" "" \
+    "$tmpd/rows" "$tmpd/notes" "$tmpd/details"
   last_mail=$now
 fi
 umask 077

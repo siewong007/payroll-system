@@ -93,6 +93,84 @@ report_units() {
   done
 }
 
+# Rows for the HTML status mail: "status|service|detail|last success".
+status_rows() {
+  local u t slug result when last st detail next
+  for t in "${OUR_TIMERS[@]}"; do
+    u="host-ops-$t.service"; slug="host-ops-$t"
+    unit_exists "$u" || continue
+    result=$(systemctl show "$u" -p Result --value 2>/dev/null)
+    when=$(systemctl show "$u" -p ExecMainExitTimestampMonotonic --value 2>/dev/null)
+    next=$(systemctl show "host-ops-$t.timer" -p NextElapseUSecRealtime --value 2>/dev/null)
+    last=$(ho_last_success "$slug" 2>/dev/null || true)
+    if [[ "$when" == 0 || -z "$when" ]]; then st=info; detail="Scheduled, not run yet"
+    elif [[ "$result" == success ]]; then st=ok; detail="Last run succeeded"
+    else st=fail; detail="Last run: $result"; fi
+    [[ -n "$next" ]] && detail="$detail. Next: $(TZ=Asia/Kuala_Lumpur date -d "$next" '+%d %b %H:%M MYT' 2>/dev/null || echo "$next")"
+    printf '%s|%s|%s|%s\n' "$st" "$(systemctl show "$u" -p Description --value | sed 's/ (host-ops)$//')" "$detail" "$last"
+  done
+  for u in "${EXTERNAL_UNITS[@]}" $(systemctl list-unit-files --no-legend 'workflow-monitor*.service' 2>/dev/null | awk '{print $1}'); do
+    unit_exists "$u" || continue
+    result=$(systemctl show "$u" -p Result --value 2>/dev/null)
+    slug=${u%.service}
+    last=$(ho_last_success "$slug" 2>/dev/null || true)
+    if [[ -z "$last" && "$result" == success ]]; then
+      last=$(TZ=Asia/Kuala_Lumpur date -d "$(systemctl show "$u" -p ExecMainExitTimestamp --value)" '+%d %b %H:%M MYT' 2>/dev/null || true)
+    fi
+    if [[ "$result" == success ]]; then st=ok; detail="Last run succeeded"; else st=fail; detail="Last run: $result"; fi
+    printf '%s|%s|%s|%s\n' "$st" "$u" "$detail" "$last"
+  done
+}
+
+feature_rows() {
+  local now z f
+  now=$(ho_myt)
+  if ho_alert_email >/dev/null; then echo "ok|Alert email|Configured; this mail proves delivery|$now"; else echo "fail|Alert email|No address configured|"; fi
+  if ho_has_secret HC_PING_KEY; then echo "ok|healthchecks.io heartbeats|Every job pings after it runs|"; else echo "skip|healthchecks.io heartbeats|Waiting for HC_PING_KEY secret|"; fi
+  if ho_has_secret OFFSITE_RCLONE_CONF && ho_has_secret OFFSITE_CRYPT_PASSWORD; then
+    echo "ok|Off-host backup copy|Encrypted nightly copy at 03:15 MYT|$(ho_last_success host-ops-offsite 2>/dev/null || true)"
+  else echo "skip|Off-host backup copy|Waiting for OFFSITE_RCLONE_CONF and OFFSITE_CRYPT_PASSWORD|"; fi
+  if systemctl is-active --quiet fail2ban 2>/dev/null; then echo "ok|fail2ban (SSH)|sshd jail active|$now"; else echo "fail|fail2ban (SSH)|Not running|"; fi
+  if systemctl is-enabled --quiet unattended-upgrades 2>/dev/null; then echo "ok|Security updates|Installed nightly, no auto-reboot|$now"; else echo "warn|Security updates|unattended-upgrades not enabled|"; fi
+  for z in payroll saliminn ekoway; do
+    f=/etc/caddy/certs/$z-origin.pem
+    if [[ -s "$f" ]]; then echo "ok|Origin certificate ($z)|Installed in Caddy|"; else echo "skip|Origin certificate ($z)|Waiting for CF_ORIGIN_${z^^}_PEM|"; fi
+  done
+  if systemctl is-active --quiet alloy 2>/dev/null; then echo "ok|Grafana Cloud metrics + logs|Alloy running|$now"; else echo "skip|Grafana Cloud metrics + logs|Waiting for GC_* secrets|"; fi
+  if [[ "$(sshd -T 2>/dev/null | awk '$1=="passwordauthentication" {print $2}')" == no ]]; then
+    echo "ok|SSH password login|Off (keys only)|"
+  else echo "warn|SSH password login|Still on|"; fi
+}
+
+send_status_mail() {
+  local subject=$1 intro=$2 d
+  d=$(mktemp -d)
+  { feature_rows; status_rows; } > "$d/rows"
+  {
+    grep -q '^fail|' "$d/rows" && echo "Rows marked FAIL need a look: the job's own failure mail has the journal lines."
+    grep -q 'HC_PING_KEY' "$d/rows" && echo "Add the HC_PING_KEY secret (free healthchecks.io) so a job that stops running is noticed."
+    grep -q 'OFFSITE_RCLONE_CONF' "$d/rows" && echo "Add OFFSITE_RCLONE_CONF and OFFSITE_CRYPT_PASSWORD to turn on the free off-host backup copy."
+    grep -q 'CF_ORIGIN_' "$d/rows" && echo "Add the Cloudflare Origin CA certificates, then switch SSL/TLS to Full (strict)."
+    grep -q 'GC_\* secrets' "$d/rows" && echo "Add the Grafana Cloud free-tier secrets for metrics and log history."
+    grep -q '^warn|SSH password login' "$d/rows" && echo "Set SSH_DISABLE_PASSWORD=true once your own SSH key works."
+    true
+  } > "$d/notes"
+  printf '%s\n' "${details[@]}" > "$d/details"
+  report_units >> "$d/details" 2>/dev/null || true
+  ho_mail_rich "$subject" "" "$subject" "$intro" "$d/rows" "$d/notes" "$d/details"
+  rm -rf "$d"
+}
+
+if [[ "$MODE" == "mail-test" ]]; then
+  # shellcheck source=bin/lib.sh
+  source "$HOST_OPS_DIR/bin/lib.sh"
+  install -m 0755 "$BUNDLE"/bin/*.sh "$BUNDLE"/bin/*.py "$HOST_OPS_DIR/bin/"
+  details=("Test message requested from the Host ops workflow.")
+  send_status_mail "Test: server monitoring report" "This is a test of the new HTML alert format. Real alerts use the same layout."
+  echo "test mail sent"
+  exit 0
+fi
+
 if [[ "$MODE" == "report" ]]; then
   report_units
   exit 0
@@ -101,7 +179,7 @@ fi
 # ---------------------------------------------------------------- files
 install -d -m 0755 "$HOST_OPS_DIR" "$HOST_OPS_DIR/bin" "$HOST_OPS_DIR/conf"
 install -d -m 0700 "$HOST_OPS_DIR/secrets" /var/lib/host-ops
-install -m 0755 "$BUNDLE"/bin/*.sh "$HOST_OPS_DIR/bin/"
+install -m 0755 "$BUNDLE"/bin/*.sh "$BUNDLE"/bin/*.py "$HOST_OPS_DIR/bin/"
 install -m 0644 "$BUNDLE"/conf/* "$HOST_OPS_DIR/conf/"
 for name in "${ALLOWED_SECRETS[@]}"; do
   if [[ -s "$BUNDLE/secrets/$name" ]]; then
@@ -366,9 +444,4 @@ fi
 
 report=$(report_units)
 printf '%s\n' "$report"
-{
-  printf 'host-ops was installed or updated on %s at %s.\n\n' "$(hostname)" "$(ho_myt)"
-  printf '%s\n' "${details[@]}"
-  printf '\n%s\n' "$report"
-  printf '\nThis mail also confirms that alert email delivery works.\n'
-} | ho_mail "host-ops installed: monitoring and backup jobs updated"
+send_status_mail "Monitoring installed or updated" "host-ops was installed or updated on this server. This mail also confirms that alert email delivery works."

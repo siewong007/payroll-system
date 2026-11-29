@@ -103,12 +103,25 @@ done
 
 report=$(printf '%s\n' "${results[@]}")
 printf '%s\n' "$report"
+tmpd=$(mktemp -d)
+for line in "${results[@]}"; do
+  tag=${line%% *}; rest=${line#"$tag"}; rest=${rest# }; rest=${rest# }; rest=${rest# }
+  stack=${rest%%:*}; detail=${rest#*: }
+  case "$tag" in OK) st=ok ;; FAIL) st=fail ;; WARN) st=warn ;; *) st=skip ;; esac
+  last=""; [[ "$st" == ok ]] && last=$(ho_myt)
+  printf '%s|%s|%s|%s\n' "$st" "$stack" "${detail//|//}" "$last"
+done > "$tmpd/rows"
 if (( failures > 0 )); then
+  printf '%s\n' "Look at the FAIL rows: a missing or stale dump means that stack's nightly backup job is not running." \
+    "Restore errors usually mean a dump from an older schema or a missing extension; re-run with: systemctl start host-ops-restore-drill" > "$tmpd/notes"
+  ho_mail_rich "Restore drill FAILED" fail "Monthly restore drill failed" \
+    "Each stack's newest backup was restored into a throwaway database with no network." "$tmpd/rows" "$tmpd/notes" ""
+  rm -rf "$tmpd"
   exit 1
 fi
-ho_mail "Monthly restore drill passed" <<MAIL
-The monthly backup restore drill passed on $(ho_myt).
-
-$report
-MAIL
+printf '%s\n' "No action needed. The next drill runs on the 1st of next month at 04:00 MYT." \
+  "Online-shopping dumps are age-encrypted with an offline key, so only their header and age are checked here." > "$tmpd/notes"
+ho_mail_rich "Restore drill passed" ok "Monthly restore drill passed" \
+  "Each stack's newest backup was restored into a throwaway database with no network, then removed." "$tmpd/rows" "$tmpd/notes" ""
+rm -rf "$tmpd"
 exit 0
