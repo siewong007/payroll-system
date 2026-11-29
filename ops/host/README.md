@@ -48,7 +48,10 @@ Variable (not secret): `SSH_DISABLE_PASSWORD` = `true` once you have confirmed
 you can log in with your own SSH key.
 
 After adding secrets: Actions -> "Host ops (vps-av1w)" -> Run workflow ->
-mode `install`. Mode `report` prints a read-only status.
+mode `install`. Mode `report` prints a read-only status. Mode `audit` takes a
+read-only snapshot (resources, updates, Docker, firewall, SSH, Caddy, PostgreSQL,
+backups, secret-file permissions, timers, response times) and mails it, redacted,
+to the alert address; the public log shows section names only.
 
 ## Pausing Salim Inn staging
 

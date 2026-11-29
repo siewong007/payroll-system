@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Read-only audit (`ops/host/bin/audit.sh`)** — Host ops `mode=audit` collects a redacted snapshot for enhancement reviews and mails it to the alert address. It changes nothing on the server; the public log shows section names only.
 - **Retire the Ekoway HitPay sandbox (`sandbox.sh plan|retire`)** — Host ops `mode=sandbox-retire` takes a verified final backup to `/root/retired/`, then removes the sandbox containers, volumes, networks, images, app dir and Caddy site, and drops it from workflow-monitor, the pause registry and the uptime check.
 - **Pause registry + HitPay sandbox pause (`ops/host/bin/pause-lib.sh`, `sandbox.sh`)** — Host ops `mode=sandbox-stop|start|status`; one registry (`/var/lib/host-ops/paused`) drives workflow-monitor muting, silent job hooks and PAUSED rows in status mails for both staging and the sandbox; the uptime check reports the sandbox as PAUSED.
 - **Pause / resume Salim Inn staging (`ops/host/bin/staging.sh`)** — Host ops `mode=staging-stop` takes a final staging backup, mutes the staging backup timers, swaps staging.saliminn.my to a 503 "Staging is paused" page and stops the `saliminn-staging-*` containers with restart policy `no` (volumes, data, images and secrets kept). `mode=staging-start` restores containers, Caddy config and timers; `mode=staging-status` is read-only. The external uptime check reports a paused staging as PAUSED instead of DOWN.
