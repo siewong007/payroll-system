@@ -169,7 +169,7 @@ if command -v fail2ban-client >/dev/null 2>&1; then
       "$BUNDLE/conf/fail2ban-sshd.local" > /etc/fail2ban/jail.d/host-ops-sshd.local
     chmod 0644 /etc/fail2ban/jail.d/host-ops-sshd.local
     systemctl enable fail2ban >/dev/null 2>&1 || true
-    if systemctl restart fail2ban && sleep 3 && fail2ban-client status sshd >/dev/null 2>&1; then
+    if systemctl restart fail2ban && sleep 6 && fail2ban-client status sshd >/dev/null 2>&1; then
       if [[ "$n_src" -gt 0 && "$n_public" -eq 0 ]]; then
         say "fail2ban: running ($banaction), but SSH clients arrive via a private NAT address, so bans cannot target attackers"
       else
