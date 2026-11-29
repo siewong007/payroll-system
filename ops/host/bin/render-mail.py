@@ -5,7 +5,7 @@ Reads JSON on stdin, writes an RFC 5322 message on stdout for `sendmail -t`.
 
   {"to": "...", "from": "...", "subject": "...", "host": "vps-av1w",
    "status": "ok|warn|fail", "headline": "...", "intro": "...",
-   "rows": [{"service": "...", "status": "ok|warn|fail|skip|info",
+   "rows": [{"service": "...", "status": "ok|warn|fail|skip|info|paused",
              "detail": "...", "last_success": "..."}],
    "notes": ["..."], "details_title": "...", "details": "raw text"}
 
@@ -27,6 +27,7 @@ STYLE = {
     "warn": ("WARN", "#b54708", "#fef0c7"),
     "skip": ("OFF", "#475467", "#f2f4f7"),
     "info": ("INFO", "#175cd3", "#d1e9ff"),
+    "paused": ("PAUSED", "#5925dc", "#ebe9fe"),
 }
 BANNER = {
     "ok": ("All checks passed", "#067647", "#ecfdf3"),
@@ -58,7 +59,7 @@ def render(d):
         status = "fail" if "fail" in sts else "warn" if "warn" in sts else "ok"
     btitle, bink, bbg = BANNER[status]
     counts = {k: sum(1 for r in rows if r.get("status") == k) for k in STYLE}
-    count_bits = [f"{counts[k]} {STYLE[k][0]}" for k in ("ok", "fail", "warn", "skip", "info") if counts[k]]
+    count_bits = [f"{counts[k]} {STYLE[k][0]}" for k in ("ok", "fail", "warn", "skip", "info", "paused") if counts[k]]
 
     # ------------------------------------------------------------- plain
     lines = [f"{d.get('headline') or btitle} - {host}", when, ""]

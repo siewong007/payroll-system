@@ -39,6 +39,7 @@ OUR_TIMERS=(check graceride-backup offsite restore-drill prune security)
 # Salim Inn staging pause/resume (see bin/staging.sh). Touches nothing else.
 case "$MODE" in
   staging-status|staging-stop|staging-start) exec bash "$BUNDLE/bin/staging.sh" "${MODE#staging-}" ;;
+  sandbox-status|sandbox-stop|sandbox-start) exec bash "$BUNDLE/bin/sandbox.sh" "${MODE#sandbox-}" ;;
 esac
 
 summary=()    # public, sanitized
@@ -136,6 +137,7 @@ report_units() {
   if unit_exists alloy.service; then echo "alloy: $(systemctl is-active alloy 2>/dev/null || true)"; else echo "alloy: not installed"; fi
   alloy_report
   ping_report
+  echo "paused on purpose: $(paused_rows | cut -d'|' -f2 | sed 's/ (.*//' | paste -sd, - | sed 's/,/, /g')"
   if command -v fail2ban-client >/dev/null 2>&1 && fail2ban-client ping >/dev/null 2>&1; then
     echo "fail2ban sshd: $(fail2ban-client status sshd 2>/dev/null | sed -n 's/.*Total banned:[[:space:]]*/total banned /p')"
   fi
@@ -156,8 +158,26 @@ report_units() {
 }
 
 # Rows for the HTML status mail: "status|service|detail|last success".
+# Prints the paused target (staging|sandbox) a unit belongs to, if paused.
+paused_target_of() {
+  local t=""
+  case "$1" in saliminn-staging-*) t=staging ;; *hitpay-sandbox*) t=sandbox ;; esac
+  [[ -n "$t" && -e /var/lib/host-ops/paused/$t ]] && echo "$t"
+  [[ "$t" == staging && ! -e /var/lib/host-ops/paused/staging && -e /opt/saliminn-staging/PAUSED ]] && echo staging
+  return 0
+}
+paused_rows() {
+  local t name
+  [[ -e /opt/saliminn-staging/PAUSED ]] && { install -d -m 0700 /var/lib/host-ops/paused; [[ -e /var/lib/host-ops/paused/staging ]] || head -n 1 /opt/saliminn-staging/PAUSED > /var/lib/host-ops/paused/staging; }
+  for t in staging sandbox; do
+    [[ -e /var/lib/host-ops/paused/$t ]] || continue
+    case $t in staging) name="Salim Inn staging (staging.saliminn.my)" ;; sandbox) name="Ekoway HitPay sandbox (sandbox-payments.ekowayhardware.com)" ;; esac
+    printf 'paused|%s|Paused on purpose since %s; monitoring muted. Resume: Host ops mode=%s-start|\n' "$name" "$(head -n 1 /var/lib/host-ops/paused/$t)" "$t"
+  done
+}
+
 status_rows() {
-  local u t slug result when last st detail next
+  local u t slug result when last st detail next pt
   for t in "${OUR_TIMERS[@]}"; do
     u="host-ops-$t.service"; slug="host-ops-$t"
     unit_exists "$u" || continue
@@ -180,6 +200,8 @@ status_rows() {
       last=$(TZ=Asia/Kuala_Lumpur date -d "$(systemctl show "$u" -p ExecMainExitTimestamp --value)" '+%d %b %H:%M MYT' 2>/dev/null || true)
     fi
     if [[ "$result" == success ]]; then st=ok; detail="Last run succeeded"; else st=fail; detail="Last run: $result"; fi
+    pt=$(paused_target_of "$u")
+    [[ -n "$pt" ]] && { st=paused; detail="Paused on purpose with $pt (no alerts). Resume: Host ops mode=$pt-start"; }
     printf '%s|%s|%s|%s\n' "$st" "$u" "$detail" "$last"
   done
 }
@@ -207,7 +229,7 @@ feature_rows() {
 send_status_mail() {
   local subject=$1 intro=$2 d
   d=$(mktemp -d)
-  { feature_rows; status_rows; } > "$d/rows"
+  { feature_rows; paused_rows; status_rows; } > "$d/rows"
   {
     grep -q '^fail|' "$d/rows" && echo "Rows marked FAIL need a look: the job's own failure mail has the journal lines."
     grep -q 'HC_PING_KEY' "$d/rows" && echo "Add the HC_PING_KEY secret (free healthchecks.io) so a job that stops running is noticed."
