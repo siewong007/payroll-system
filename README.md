@@ -28,7 +28,7 @@ Each document type lives in a single canonical file:
 | Document                                                             | Purpose                                                                                                   |
 | -------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
 | [docs/architecture.md](docs/architecture.md)                         | System context, backend layering, background workers (`workers.rs`), RBAC, PWA/Web Push & invariants      |
-| [docs/database.md](docs/database.md)                                 | PostgreSQL 19 Beta 2 policy, clean baseline (`0001`–`0002`), forward migrations (`0003`+), SQLx & backups |
+| [docs/database.md](docs/database.md)                                 | PostgreSQL 19 Beta 2 policy, clean baseline (`0001`–`0002`), forward migrations (`1043`+), SQLx & backups |
 | [docs/features.md](docs/features.md)                                 | End-to-end vs conditional capability catalogue and known limitations                                      |
 | [docs/payroll.md](docs/payroll.md)                                   | Calculation engine, run lifecycle, statutory gate, permissions, and payroll test suites                   |
 | [docs/launch-readiness-dec2026.md](docs/launch-readiness-dec2026.md) | Dec 2026 launch & 2027 transition controls, opening balances, DR drill, and external blockers             |
@@ -46,7 +46,8 @@ Each document type lives in a single canonical file:
 | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Authentication & security | In-memory JWT access tokens, rotated `httpOnly` refresh cookies with reuse detection, AES-GCM TOTP 2FA + O(1) backup recovery codes + code sign-in, WebAuthn passkeys, Google OAuth2, Cloudflare Turnstile, session revocation (`/account`), company switching   |
 | Roles & user groups       | 8 canonical roles (`super_admin`, `admin`, `manager`, `payroll_admin`, `hr_manager`, `finance`, `exec`, `employee`), additive company-scoped `user_groups`, capability-based `PermissionGuard` routing, `/admin/platform` 2FA policy & health console            |
-| Employee management       | Employee CRUD, salary history with `change_type` classification, TP3 records, async CSV/XLSX bulk import (`202` + `/api/jobs/{id}`), portal account provisioning with forced first-login password rotation                                                       |
+| Employee management       | Employee CRUD, salary history with `change_type` classification, TP3 records, async CSV/XLSX bulk import (`202` + `/api/jobs/{id}`), portal account provisioning with forced first-login password rotation, admin-only leaver archive/restore (`archived_at`)    |
+| Merit & demerit           | Company-scoped catalog (`manage_merit`), fixed/per-minute merits and demerits, monthly scores from a base of 100 with performance bands, printed Housekeeping & Receptionist hotel sheet, audited mark recording at `/merit`                                     |
 | Payroll                   | Payroll overview dashboard (`/payroll`), preview with Minimum Wages Order 2024 (RM1,700) & statutory diagnostics, async run processing, four-eyes approval, cancellation, paid-run reversal, `taxable_gross` tracking, bank payment CSV, GL journal preview      |
 | Statutory payroll         | Effective-dated `statutory_rule_sets`, KWSP Third Schedule Parts A–F (incl. Oct 2025 2% foreign-worker Part F & s.43(1) age-75 cessation), PERKESO SOCSO & EIS (RM6,000 ceiling), exports, Form EA; production PCB fails closed pending LHDN conformance         |
 | Attendance                | Multi-use expiring QR kiosk attendance (`/kiosk#<secret>`), server-verified WebAuthn ("Face ID") check-in, 24h overnight check-out, `none`/`warn`/`enforce` geofencing, `none`/`learn`/`warn`/`enforce` office-network binding, auto-absent catch-up, CSV export |
@@ -101,7 +102,7 @@ payroll-system/
 │   ├── migrations/
 │   │   ├── 0001_schema.sql      # canonical baseline schema (PostgreSQL 19 Beta 2)
 │   │   ├── 0002_seed.sql        # reference defaults + prototype fixtures; no credentials
-│   │   └── 0003_*.sql           # immutable forward migrations iterate sequentially from 0003 onward
+│   │   └── 1043_*.sql           # immutable forward migrations (1043 merit, 1044 archive; next 1045)
 │   ├── src/
 │   │   ├── core/                # config, auth, permissions, Turnstile, SSRF & path guards, redaction
 │   │   ├── handlers/            # thin Axum HTTP handlers
@@ -110,7 +111,7 @@ payroll-system/
 │   │   ├── routes/              # all /api route definitions
 │   │   ├── services/            # business logic, statutory engine, email & push outbox
 │   │   ├── workers.rs           # background retention, auto-absent, email/push outbox & upload sweep loops
-│   │   └── tests/               # 27 backend unit, property, and integration test modules
+│   │   └── tests/               # 32 backend unit, property, and integration test modules
 │   ├── Cargo.toml
 │   └── .sqlx/                   # committed offline query metadata
 ├── frontend/
@@ -122,7 +123,7 @@ payroll-system/
 │       ├── i18n/                # en, ms, zh-CN, zh-TW locales & serverErrorMap
 │       ├── lib/                 # formatters, WebAuthn, PWA helpers, CSV & centralized ROUTES
 │       ├── pages/               # route-level feature, admin, portal & legal screens
-│       ├── tests/               # 46 Vitest component, parity & unit suites
+│       ├── tests/               # 49 Vitest component, parity & unit suites
 │       └── types/               # TypeScript domain types
 ├── infra/                       # backend Dockerfile
 ├── deploy/                      # production Compose, Caddy example, deploy, backup & watchdog scripts
@@ -133,6 +134,7 @@ payroll-system/
 │   ├── features.md              # implemented feature catalogue & constraints
 │   ├── payroll.md               # payroll engine, lifecycle, statutory gate & testing
 │   ├── i18n.md                  # 4-locale workflow, terminology dictionary & CI gates
+│   ├── launch-readiness-dec2026.md # Dec 2026 launch controls, DR drill & external blockers
 │   └── legal.md                 # Terms of Use, bilingual PDPA Notice & 2026 Malaysian Statutory Guide
 ├── docker-compose.yml           # local PostgreSQL 19 Beta 2
 ├── AGENTS.md
