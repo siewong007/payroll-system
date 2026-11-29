@@ -10,7 +10,21 @@ export const msMerit: typeof enMerit = {
     scores: 'Markah',
     catalog: 'Senarai perkara',
     loadSheet: 'Muat borang hotel',
-    loadSheetHint: 'Memuatkan borang Housekeeping dan Receptionist. Kelewatan tiada kadar tercetak, jadi setiap minit bermula pada −1 dan boleh diubah pada perkara itu.',
+    loadSheetHint:
+      'Memuatkan borang Housekeeping dan Receptionist. Kelewatan tiada kadar tercetak, jadi setiap minit bermula pada −1 dan boleh diubah pada perkara itu.',
+    reloadSheet:
+      'Muat borang hotel sekali lagi? Markah yang diubah, termasuk kadar seminit, kembali kepada borang tercetak.',
+    searchItems: 'Cari perkara',
+    noItemMatches: 'Tiada perkara yang sepadan.',
+    changeItem: 'Tukar perkara',
+    moreMatches: '{{count}} lagi. Taip untuk mengecilkan senarai.',
+    preview: 'Markah ini mengubah skor sebanyak {{points}}.',
+    quantityInvalid: 'Masukkan nombor bulat dari 1 hingga {{max}}.',
+    dateOutside: 'Pilih tarikh dalam bulan ini.',
+    pointsInvalid:
+      'Penambahan ialah 1 hingga 50. Potongan ialah 1 hingga 50, atau 1 hingga 60 setiap minit.',
+    itemRequired: 'Masukkan nama perkara dan jabatan.',
+    saveRate: 'Simpan kadar untuk {{name}}',
     sheetLoaded: 'Borang hotel dimuatkan',
     sheetFailed: 'Borang hotel tidak dapat dimuatkan',
     loadFailed: 'Markah merit tidak dapat dimuatkan',

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Award, Loader2 } from 'lucide-react';
@@ -21,6 +21,15 @@ import {
   type MeritItem,
   type MeritScore,
 } from '@/api/merit';
+import {
+  appliedPoints,
+  dateInMonth,
+  formatSigned,
+  monthDateRange,
+  quantityLimit,
+} from './meritForm';
+
+const VISIBLE_ITEMS = 6;
 
 function currentMonth(): string {
   const now = new Date();
@@ -29,20 +38,31 @@ function currentMonth(): string {
 
 function localDate(month: string): string {
   const now = new Date();
-  const todayMonth = currentMonth();
-  if (todayMonth === month) {
-    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-  }
-  return `${month}-01`;
+  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  return dateInMonth(today, month) ? today : `${month}-01`;
 }
 
-const BAND_CLASS: Record<MeritScore['band'], string> = {
-  excellent: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200',
-  very_good: 'bg-green-100 text-green-800 dark:bg-green-950 dark:text-green-200',
-  good: 'bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-200',
-  satisfactory: 'bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200',
-  needs_improvement: 'bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-200',
+type ItemDraft = {
+  department: string;
+  polarity: 'merit' | 'demerit';
+  name: string;
+  score_mode: 'fixed' | 'per_minute';
+  points: number;
+  guidance?: string | null;
+  is_active: boolean;
 };
+
+function itemDraft(item: MeritItem, points = item.points, isActive = item.is_active): ItemDraft {
+  return {
+    department: item.department,
+    polarity: item.polarity,
+    name: item.name,
+    score_mode: item.score_mode,
+    points,
+    guidance: item.guidance,
+    is_active: isActive,
+  };
+}
 
 export function MeritPage() {
   const { t } = useTranslation();
@@ -53,21 +73,25 @@ export function MeritPage() {
   const [department, setDepartment] = useState('');
   const [view, setView] = useState<'scores' | 'catalog'>('scores');
   const [showInactive, setShowInactive] = useState(false);
+  const [adding, setAdding] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [itemId, setItemId] = useState('');
   const [occurredOn, setOccurredOn] = useState(() => localDate(currentMonth()));
   const [quantity, setQuantity] = useState('1');
   const [note, setNote] = useState('');
+  const [query, setQuery] = useState('');
+  const [sheet, setSheet] = useState('');
+  const [polarity, setPolarity] = useState<'' | 'merit' | 'demerit'>('');
+  const [dateError, setDateError] = useState('');
   const [newDepartment, setNewDepartment] = useState('Housekeeping');
   const [newName, setNewName] = useState('');
   const [newPolarity, setNewPolarity] = useState<'merit' | 'demerit'>('merit');
   const [newMode, setNewMode] = useState<'fixed' | 'per_minute'>('fixed');
   const [newPoints, setNewPoints] = useState('2');
+  const [nameError, setNameError] = useState('');
+  const [pointsError, setPointsError] = useState('');
 
-  const itemsQuery = useQuery({
-    queryKey: ['merit-items'],
-    queryFn: () => getMeritItems(false),
-  });
+  const itemsQuery = useQuery({ queryKey: ['merit-items'], queryFn: () => getMeritItems(false) });
   const summaryQuery = useQuery({
     queryKey: ['merit-summary', month, department],
     queryFn: () => getMeritSummary(month, department),
@@ -98,6 +122,7 @@ export function MeritPage() {
     onSuccess: async () => {
       toast.success(t('merit.recorded'));
       setNote('');
+      setQuantity('1');
       await invalidate();
     },
     onError: (err) => toast.error(getErrorMessage(err, t('merit.recordFailed'))),
@@ -117,13 +142,16 @@ export function MeritPage() {
     onSuccess: async () => {
       toast.success(t('merit.itemSaved'));
       setNewName('');
+      setNameError('');
+      setPointsError('');
+      setAdding(false);
       await invalidate();
     },
     onError: (err) => toast.error(getErrorMessage(err, t('merit.itemFailed'))),
   });
 
   const changeItem = useMutation({
-    mutationFn: ({ id, body }: { id: string; body: MeritItemInputActive }) => updateMeritItem(id, body),
+    mutationFn: ({ id, body }: { id: string; body: ItemDraft }) => updateMeritItem(id, body),
     onSuccess: async () => {
       toast.success(t('merit.itemSaved'));
       await invalidate();
@@ -141,296 +169,498 @@ export function MeritPage() {
   });
 
   const items = useMemo(() => itemsQuery.data ?? [], [itemsQuery.data]);
-  const departments = useMemo(
-    () => [...new Set(items.map((item) => item.department))].sort(),
-    [items],
+  const rows = useMemo(() => summaryQuery.data?.rows ?? [], [summaryQuery.data]);
+  const activeItems = useMemo(() => items.filter((item) => item.is_active), [items]);
+  const sheetNames = useMemo(
+    () => [...new Set(activeItems.map((item) => item.department))].sort(),
+    [activeItems],
   );
-  const activeItems = items.filter((item) => item.is_active && (!department || item.department === department));
-  const selectedItem = activeItems.find((item) => item.id === itemId) ?? items.find((item) => item.id === itemId);
-  const selectedRow = summaryQuery.data?.rows.find((row) => row.employee_id === selectedId);
+  const departmentOptions = useMemo(() => {
+    const names = new Set<string>(sheetNames);
+    for (const row of rows) {
+      if (row.department) names.add(row.department);
+    }
+    return [...names].sort();
+  }, [sheetNames, rows]);
+  const selectedRow = rows.find((row) => row.employee_id === selectedId) ?? null;
+  const selectedItem = activeItems.find((item) => item.id === itemId) ?? null;
+  const range = monthDateRange(month);
+  const mark = selectedItem
+    ? appliedPoints(selectedItem.points, quantity, selectedItem.score_mode)
+    : null;
+  const quantityError =
+    selectedItem && !mark
+      ? t('merit.quantityInvalid', { max: quantityLimit(selectedItem.score_mode) })
+      : '';
+
+  const matches = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    return activeItems
+      .filter((item) => !sheet || item.department === sheet)
+      .filter((item) => !polarity || item.polarity === polarity)
+      .filter((item) => !needle || item.name.toLowerCase().includes(needle))
+      .sort((a, b) => a.sort_order - b.sort_order || a.name.localeCompare(b.name));
+  }, [activeItems, sheet, polarity, query]);
+
+  useEffect(() => {
+    if (!selectedId || !summaryQuery.isSuccess) return;
+    if (!rows.some((row) => row.employee_id === selectedId)) {
+      setSelectedId(null);
+      setItemId('');
+    }
+  }, [rows, selectedId, summaryQuery.isSuccess]);
+
+  const chooseEmployee = (row: MeritScore) => {
+    setSelectedId(row.employee_id);
+    setItemId('');
+    setQuery('');
+    setPolarity('');
+    setQuantity('1');
+    setNote('');
+    setDateError('');
+    const known = new Set(activeItems.map((item) => item.department));
+    setSheet(row.department && known.has(row.department) ? row.department : '');
+  };
 
   const onMonth = (value: string) => {
     setMonth(value);
     setOccurredOn(localDate(value));
+    setDateError('');
+  };
+
+  const askLoad = async () => {
+    if (items.length > 0) {
+      const ok = await confirmDialog({ description: t('merit.reloadSheet'), variant: 'warning' });
+      if (!ok) return;
+    }
+    loadSheet.mutate();
   };
 
   const submitMark = () => {
-    if (!selectedId || !itemId) return;
-    const parsed = Number(quantity);
+    if (!selectedId || !selectedItem || !mark) return;
+    if (!dateInMonth(occurredOn, month)) {
+      setDateError(t('merit.dateOutside'));
+      return;
+    }
+    setDateError('');
     record.mutate({
       employee_id: selectedId,
-      item_id: itemId,
+      item_id: selectedItem.id,
       occurred_on: occurredOn,
-      quantity: Number.isFinite(parsed) ? parsed : undefined,
+      quantity: mark.quantity,
       note: note.trim() || undefined,
     });
   };
 
   const submitItem = () => {
-    const magnitude = Math.abs(Number(newPoints));
-    if (!newName.trim() || !Number.isFinite(magnitude) || magnitude < 1) return;
-    const polarity = newMode === 'per_minute' ? 'demerit' : newPolarity;
+    const magnitude = Number(newPoints);
+    const max = newMode === 'per_minute' ? 60 : 50;
+    const kind = newMode === 'per_minute' ? 'demerit' : newPolarity;
+    const missing = !newName.trim() || !newDepartment.trim();
+    const badPoints = !Number.isInteger(magnitude) || magnitude < 1 || magnitude > max;
+    setNameError(missing ? t('merit.itemRequired') : '');
+    setPointsError(badPoints ? t('merit.pointsInvalid') : '');
+    if (missing || badPoints) return;
     saveItem.mutate({
       department: newDepartment.trim(),
-      polarity,
+      polarity: kind,
       name: newName.trim(),
       score_mode: newMode,
-      points: polarity === 'merit' ? magnitude : -magnitude,
+      points: kind === 'merit' ? magnitude : -magnitude,
     });
   };
 
-  return (
-    <div className="space-y-6">
-      <PageHeader
-        title={t('merit.title')}
-        subtitle={t('merit.subtitle')}
-        actions={
-          <button
-            type="button"
-            className="btn-secondary w-full sm:w-auto"
-            onClick={() => loadSheet.mutate()}
-            disabled={loadSheet.isPending}
-          >
-            {loadSheet.isPending && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
-            {t('merit.loadSheet')}
-          </button>
-        }
-      />
-      <p className="text-sm text-[var(--muted-foreground)]">{t('merit.loadSheetHint')}</p>
+  const visibleCatalog = items.filter(
+    (item) => (showInactive || item.is_active) && (!department || item.department === department),
+  );
 
-      <div className="flex flex-wrap items-end gap-3">
-        <FormField label={t('merit.month')}>
-          {(aria) => (
-            <input
-              {...aria}
-              type="month"
-              className="form-input"
-              value={month}
-              onChange={(event) => onMonth(event.target.value)}
-            />
-          )}
-        </FormField>
-        <FormField label={t('merit.department')}>
-          {(aria) => (
-            <select
-              {...aria}
-              className="form-input"
-              value={department}
-              onChange={(event) => setDepartment(event.target.value)}
+  return (
+    <div className="space-y-5">
+      <PageHeader title={t('merit.title')} subtitle={t('merit.subtitle')} />
+
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div className="flex flex-wrap items-end gap-3">
+          <FormField label={t('merit.month')}>
+            {(aria) => (
+              <input
+                {...aria}
+                type="month"
+                className="form-input"
+                value={month}
+                onChange={(event) => onMonth(event.target.value)}
+              />
+            )}
+          </FormField>
+          <FormField label={t('merit.department')}>
+            {(aria) => (
+              <select
+                {...aria}
+                className="form-input"
+                value={department}
+                onChange={(event) => setDepartment(event.target.value)}
+              >
+                <option value="">{t('merit.allDepartments')}</option>
+                {departmentOptions.map((name) => (
+                  <option key={name} value={name}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            )}
+          </FormField>
+        </div>
+        <div
+          role="tablist"
+          aria-label={t('merit.title')}
+          className="flex gap-1 border-b border-[var(--border)]"
+        >
+          {(['scores', 'catalog'] as const).map((key) => (
+            <button
+              key={key}
+              type="button"
+              role="tab"
+              aria-selected={view === key}
+              className={`min-h-11 border-b-2 px-3 text-sm -mb-px ${view === key ? 'border-[var(--foreground)] font-medium' : 'border-transparent text-[var(--muted-foreground)]'}`}
+              onClick={() => setView(key)}
             >
-              <option value="">{t('merit.allDepartments')}</option>
-              {departments.map((name) => (
-                <option key={name} value={name}>{name}</option>
-              ))}
-            </select>
-          )}
-        </FormField>
-        <div className="flex gap-2">
-          <button type="button" className={view === 'scores' ? 'btn-primary' : 'btn-secondary'} onClick={() => setView('scores')}>
-            {t('merit.scores')}
-          </button>
-          <button type="button" className={view === 'catalog' ? 'btn-primary' : 'btn-secondary'} onClick={() => setView('catalog')}>
-            {t('merit.catalog')}
-          </button>
+              {t(key === 'scores' ? 'merit.scores' : 'merit.catalog')}
+            </button>
+          ))}
         </div>
       </div>
 
       {view === 'scores' ? (
-        <div className="grid grid-cols-1 gap-6 xl:grid-cols-5">
-          <div className="card !p-0 overflow-hidden xl:col-span-3">
-            {summaryQuery.isError ? (
+        <ScoresView
+          loading={summaryQuery.isLoading || itemsQuery.isLoading}
+          error={
+            summaryQuery.isError ? getErrorMessage(summaryQuery.error, t('merit.loadFailed')) : ''
+          }
+          rows={rows}
+          selectedId={selectedId}
+          onSelect={chooseEmployee}
+          panel={
+            activeItems.length === 0 && !itemsQuery.isLoading ? (
               <EmptyState
                 icon={Award}
-                title={t('merit.loadFailed')}
-                description={getErrorMessage(summaryQuery.error, t('merit.loadFailed'))}
+                title={t('merit.emptyCatalog')}
+                description={t('merit.loadSheetHint')}
+                action={
+                  <LoadButton
+                    pending={loadSheet.isPending}
+                    onClick={askLoad}
+                    label={t('merit.loadSheet')}
+                  />
+                }
               />
-            ) : summaryQuery.isLoading ? (
-              <p className="p-5 text-sm text-[var(--muted-foreground)]">{t('common.loading')}</p>
-            ) : (summaryQuery.data?.rows.length ?? 0) === 0 ? (
-              <EmptyState icon={Award} title={t('merit.noScores')} />
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-sm">
-                  <thead className="text-xs uppercase text-[var(--muted-foreground)]">
-                    <tr>
-                      <th className="px-4 py-3 font-medium">{t('merit.employee')}</th>
-                      <th className="px-4 py-3 font-medium">{t('merit.score')}</th>
-                      <th className="px-4 py-3 font-medium">{t('merit.band')}</th>
-                      <th className="px-4 py-3 font-medium">{t('merit.merits')}</th>
-                      <th className="px-4 py-3 font-medium">{t('merit.demerits')}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {summaryQuery.data?.rows.map((row) => (
-                      <tr
-                        key={row.employee_id}
-                        className={`cursor-pointer border-t border-[var(--border)] ${selectedId === row.employee_id ? 'bg-black/[0.04] dark:bg-white/[0.06]' : ''}`}
-                        onClick={() => setSelectedId(row.employee_id)}
-                      >
-                        <td className="px-4 py-3">
-                          <div className="font-medium">{row.full_name}</div>
-                          <div className="text-xs text-[var(--muted-foreground)]">
-                            {row.employee_number}{row.department ? ` · ${row.department}` : ''}
-                          </div>
-                        </td>
-                        <td className="px-4 py-3 tabular-nums">{row.score}</td>
-                        <td className="px-4 py-3">
-                          <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${BAND_CLASS[row.band]}`}>
-                            {t(`merit.bands.${row.band}`)}
-                          </span>
-                        </td>
-                        <td className="px-4 py-3 tabular-nums">+{row.merit_points}</td>
-                        <td className="px-4 py-3 tabular-nums">{row.demerit_points}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </div>
-
-          <div className="card space-y-4 xl:col-span-2">
-            <h2 className="text-sm font-semibold">
-              {selectedRow ? selectedRow.full_name : t('merit.record')}
-            </h2>
-            {!selectedId ? (
+            ) : !selectedRow ? (
               <p className="text-sm text-[var(--muted-foreground)]">{t('merit.chooseEmployee')}</p>
             ) : (
-              <>
-                <FormField label={t('merit.item')} required>
+              <div className="space-y-4">
+                <div className="flex items-baseline justify-between gap-3">
+                  <h2 className="text-sm font-medium">{selectedRow.full_name}</h2>
+                  <p className="text-sm tabular-nums">
+                    <span className="font-medium">{selectedRow.score}</span>
+                    <span className="ml-2 text-[var(--muted-foreground)]">
+                      {t(`merit.bands.${selectedRow.band}`)}
+                    </span>
+                  </p>
+                </div>
+                {selectedItem ? (
+                  <div className="space-y-3">
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <p className="text-sm">{selectedItem.name}</p>
+                        {selectedItem.guidance && (
+                          <p className="mt-1 text-xs text-[var(--muted-foreground)]">
+                            {selectedItem.guidance}
+                          </p>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        className="btn-ghost shrink-0"
+                        onClick={() => setItemId('')}
+                      >
+                        {t('merit.changeItem')}
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-2 gap-3">
+                      <FormField label={t('merit.date')} required error={dateError || undefined}>
+                        {(aria) => (
+                          <input
+                            {...aria}
+                            type="date"
+                            className="form-input"
+                            min={range?.min}
+                            max={range?.max}
+                            value={occurredOn}
+                            onChange={(event) => {
+                              setOccurredOn(event.target.value);
+                              setDateError('');
+                            }}
+                          />
+                        )}
+                      </FormField>
+                      <FormField
+                        label={
+                          selectedItem.score_mode === 'per_minute'
+                            ? t('merit.minutes')
+                            : t('merit.quantity')
+                        }
+                        required
+                        error={quantityError || undefined}
+                      >
+                        {(aria) => (
+                          <input
+                            {...aria}
+                            inputMode="numeric"
+                            className="form-input"
+                            value={quantity}
+                            onChange={(event) => setQuantity(event.target.value)}
+                          />
+                        )}
+                      </FormField>
+                    </div>
+                    <FormField label={t('merit.note')}>
+                      {(aria) => (
+                        <input
+                          {...aria}
+                          className="form-input"
+                          value={note}
+                          maxLength={500}
+                          onChange={(event) => setNote(event.target.value)}
+                        />
+                      )}
+                    </FormField>
+                    {mark && (
+                      <p className="text-sm text-[var(--muted-foreground)]">
+                        {t('merit.preview', { points: formatSigned(mark.total) })}
+                      </p>
+                    )}
+                    <button
+                      type="button"
+                      className="btn-primary"
+                      onClick={submitMark}
+                      disabled={record.isPending || !mark}
+                    >
+                      {record.isPending && (
+                        <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                      )}
+                      {t('merit.record')}
+                      {mark ? ` · ${formatSigned(mark.total)}` : ''}
+                    </button>
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    <FormField label={t('merit.searchItems')}>
+                      {(aria) => (
+                        <input
+                          {...aria}
+                          className="form-input"
+                          value={query}
+                          onChange={(event) => setQuery(event.target.value)}
+                        />
+                      )}
+                    </FormField>
+                    <div className="flex flex-wrap gap-1">
+                      {sheetNames.length > 1 &&
+                        sheetNames.map((name) => (
+                          <FilterChip
+                            key={name}
+                            pressed={sheet === name}
+                            onClick={() => setSheet(sheet === name ? '' : name)}
+                          >
+                            {name}
+                          </FilterChip>
+                        ))}
+                      <FilterChip
+                        pressed={polarity === 'merit'}
+                        onClick={() => setPolarity(polarity === 'merit' ? '' : 'merit')}
+                      >
+                        {t('merit.polarityMerit')}
+                      </FilterChip>
+                      <FilterChip
+                        pressed={polarity === 'demerit'}
+                        onClick={() => setPolarity(polarity === 'demerit' ? '' : 'demerit')}
+                      >
+                        {t('merit.polarityDemerit')}
+                      </FilterChip>
+                    </div>
+                    {matches.length === 0 ? (
+                      <p className="text-sm text-[var(--muted-foreground)]">
+                        {t('merit.noItemMatches')}
+                      </p>
+                    ) : (
+                      <ul className="divide-y divide-[var(--border)]">
+                        {matches.slice(0, VISIBLE_ITEMS).map((item) => (
+                          <li key={item.id}>
+                            <button
+                              type="button"
+                              className="flex min-h-11 w-full items-center justify-between gap-3 py-2 text-left text-sm"
+                              onClick={() => setItemId(item.id)}
+                            >
+                              <span>{item.name}</span>
+                              <span className="shrink-0 tabular-nums text-[var(--muted-foreground)]">
+                                {formatSigned(item.points)}
+                                {item.score_mode === 'per_minute' ? '/min' : ''}
+                              </span>
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    {matches.length > VISIBLE_ITEMS && (
+                      <p className="text-xs text-[var(--muted-foreground)]">
+                        {t('merit.moreMatches', { count: matches.length - VISIBLE_ITEMS })}
+                      </p>
+                    )}
+                  </div>
+                )}
+                <EntryList
+                  loading={entriesQuery.isLoading}
+                  entries={entriesQuery.data ?? []}
+                  onRemove={async (id) => {
+                    const ok = await confirmDialog({
+                      description: t('merit.removeEntry'),
+                      variant: 'danger',
+                    });
+                    if (ok) removeEntry.mutate(id);
+                  }}
+                />
+              </div>
+            )
+          }
+        />
+      ) : (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() => setAdding((open) => !open)}
+            >
+              {t('merit.addItem')}
+            </button>
+            <LoadButton
+              pending={loadSheet.isPending}
+              onClick={askLoad}
+              label={t('merit.loadSheet')}
+            />
+          </div>
+          {adding && (
+            <div className="card space-y-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <FormField label={t('merit.department')} required>
                   {(aria) => (
-                    <select {...aria} className="form-input" value={itemId} onChange={(event) => setItemId(event.target.value)}>
-                      <option value="">{t('merit.item')}</option>
-                      {activeItems.map((item) => (
-                        <option key={item.id} value={item.id}>
-                          {item.department} · {item.name} ({item.points > 0 ? `+${item.points}` : item.points}{item.score_mode === 'per_minute' ? '/min' : ''})
-                        </option>
-                      ))}
+                    <input
+                      {...aria}
+                      className="form-input"
+                      value={newDepartment}
+                      onChange={(event) => setNewDepartment(event.target.value)}
+                    />
+                  )}
+                </FormField>
+                <FormField label={t('merit.itemName')} required error={nameError || undefined}>
+                  {(aria) => (
+                    <input
+                      {...aria}
+                      className="form-input"
+                      value={newName}
+                      onChange={(event) => {
+                        setNewName(event.target.value);
+                        setNameError('');
+                      }}
+                    />
+                  )}
+                </FormField>
+                <FormField label={t('merit.polarity')}>
+                  {(aria) => (
+                    <select
+                      {...aria}
+                      className="form-input"
+                      value={newPolarity}
+                      disabled={newMode === 'per_minute'}
+                      onChange={(event) =>
+                        setNewPolarity(event.target.value as 'merit' | 'demerit')
+                      }
+                    >
+                      <option value="merit">{t('merit.polarityMerit')}</option>
+                      <option value="demerit">{t('merit.polarityDemerit')}</option>
                     </select>
                   )}
                 </FormField>
-                {selectedItem?.guidance && (
-                  <p className="text-xs text-[var(--muted-foreground)]">{selectedItem.guidance}</p>
-                )}
-                <div className="grid grid-cols-2 gap-3">
-                  <FormField label={t('merit.date')} required>
-                    {(aria) => (
-                      <input {...aria} type="date" className="form-input" value={occurredOn} onChange={(event) => setOccurredOn(event.target.value)} />
-                    )}
-                  </FormField>
-                  <FormField label={selectedItem?.score_mode === 'per_minute' ? t('merit.minutes') : t('merit.quantity')} required>
-                    {(aria) => (
-                      <input {...aria} type="number" min={1} className="form-input" value={quantity} onChange={(event) => setQuantity(event.target.value)} />
-                    )}
-                  </FormField>
-                </div>
-                <FormField label={t('merit.note')}>
+                <FormField label={t('merit.scoreMode')}>
                   {(aria) => (
-                    <input {...aria} className="form-input" value={note} maxLength={500} onChange={(event) => setNote(event.target.value)} />
+                    <select
+                      {...aria}
+                      className="form-input"
+                      value={newMode}
+                      onChange={(event) => setNewMode(event.target.value as 'fixed' | 'per_minute')}
+                    >
+                      <option value="fixed">{t('merit.fixed')}</option>
+                      <option value="per_minute">{t('merit.perMinute')}</option>
+                    </select>
                   )}
                 </FormField>
-                <button type="button" className="btn-primary" onClick={submitMark} disabled={record.isPending || !itemId}>
-                  {t('merit.record')}
-                </button>
-                <h3 className="text-sm font-semibold">{t('merit.entries')}</h3>
-                {entriesQuery.isLoading ? (
-                  <p className="text-sm text-[var(--muted-foreground)]">{t('common.loading')}</p>
-                ) : (entriesQuery.data?.length ?? 0) === 0 ? (
-                  <p className="text-sm text-[var(--muted-foreground)]">{t('merit.noEntries')}</p>
-                ) : (
-                  <ul className="space-y-2">
-                    {entriesQuery.data?.map((entry) => (
-                      <li key={entry.id} className="flex items-start justify-between gap-3 border-t border-[var(--border)] pt-2 text-sm">
-                        <div>
-                          <div>{entry.item_name}</div>
-                          <div className="text-xs text-[var(--muted-foreground)]">
-                            {entry.occurred_on} · {entry.points_applied > 0 ? `+${entry.points_applied}` : entry.points_applied}
-                            {entry.note ? ` · ${entry.note}` : ''}
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          className="btn-danger"
-                          onClick={async () => {
-                            const ok = await confirmDialog({ description: t('merit.removeEntry'), variant: 'danger' });
-                            if (ok) removeEntry.mutate(entry.id);
-                          }}
-                        >
-                          {t('common.delete')}
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </>
-            )}
-          </div>
-        </div>
-      ) : (
-        <div className="space-y-4">
-          <div className="card grid grid-cols-1 gap-3 md:grid-cols-6">
-            <FormField label={t('merit.department')} required>
-              {(aria) => (
-                <input {...aria} className="form-input md:col-span-1" value={newDepartment} onChange={(event) => setNewDepartment(event.target.value)} />
-              )}
-            </FormField>
-            <div className="md:col-span-2">
-              <FormField label={t('merit.itemName')} required>
-                {(aria) => (
-                  <input {...aria} className="form-input" value={newName} onChange={(event) => setNewName(event.target.value)} />
-                )}
-              </FormField>
-            </div>
-            <FormField label={t('merit.polarity')}>
-              {(aria) => (
-                <select {...aria} className="form-input" value={newPolarity} disabled={newMode === 'per_minute'} onChange={(event) => setNewPolarity(event.target.value as 'merit' | 'demerit')}>
-                  <option value="merit">{t('merit.polarityMerit')}</option>
-                  <option value="demerit">{t('merit.polarityDemerit')}</option>
-                </select>
-              )}
-            </FormField>
-            <FormField label={t('merit.scoreMode')}>
-              {(aria) => (
-                <select {...aria} className="form-input" value={newMode} onChange={(event) => setNewMode(event.target.value as 'fixed' | 'per_minute')}>
-                  <option value="fixed">{t('merit.fixed')}</option>
-                  <option value="per_minute">{t('merit.perMinute')}</option>
-                </select>
-              )}
-            </FormField>
-            <FormField label={newMode === 'per_minute' ? t('merit.perMinuteRate') : t('merit.points')} required>
-              {(aria) => (
-                <input {...aria} type="number" min={1} className="form-input" value={newPoints} onChange={(event) => setNewPoints(event.target.value)} />
-              )}
-            </FormField>
-            <div className="md:col-span-6">
-              <button type="button" className="btn-primary" onClick={submitItem} disabled={saveItem.isPending}>
-                {t('merit.addItem')}
+                <FormField
+                  label={newMode === 'per_minute' ? t('merit.perMinuteRate') : t('merit.points')}
+                  required
+                  error={pointsError || undefined}
+                >
+                  {(aria) => (
+                    <input
+                      {...aria}
+                      inputMode="numeric"
+                      className="form-input"
+                      value={newPoints}
+                      onChange={(event) => {
+                        setNewPoints(event.target.value);
+                        setPointsError('');
+                      }}
+                    />
+                  )}
+                </FormField>
+              </div>
+              <button
+                type="button"
+                className="btn-primary"
+                onClick={submitItem}
+                disabled={saveItem.isPending}
+              >
+                {t('common.save')}
               </button>
             </div>
-          </div>
+          )}
           <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={showInactive} onChange={(event) => setShowInactive(event.target.checked)} />
+            <input
+              type="checkbox"
+              checked={showInactive}
+              onChange={(event) => setShowInactive(event.target.checked)}
+            />
             {t('merit.showInactive')}
           </label>
-          {items.filter((item) => (showInactive || item.is_active) && (!department || item.department === department)).length === 0 ? (
-            <EmptyState icon={Award} title={t('merit.emptyCatalog')} />
+          {visibleCatalog.length === 0 ? (
+            <EmptyState
+              icon={Award}
+              title={t('merit.emptyCatalog')}
+              description={items.length === 0 ? t('merit.loadSheetHint') : undefined}
+            />
           ) : (
             <CatalogList
-              items={items.filter((item) => (showInactive || item.is_active) && (!department || item.department === department))}
-              onRate={(item, points) => changeItem.mutate({
-                id: item.id,
-                body: { ...itemFields(item), points, is_active: item.is_active },
-              })}
+              items={visibleCatalog}
+              onRate={(item, points) =>
+                changeItem.mutate({ id: item.id, body: itemDraft(item, points) })
+              }
               onToggle={async (item) => {
                 if (item.is_active) {
-                  const ok = await confirmDialog({ description: t('merit.removeItem'), variant: 'danger' });
+                  const ok = await confirmDialog({
+                    description: t('merit.removeItem'),
+                    variant: 'danger',
+                  });
                   if (ok) dropItem.mutate(item.id);
                   return;
                 }
-                changeItem.mutate({
-                  id: item.id,
-                  body: { ...itemFields(item), is_active: true },
-                });
+                changeItem.mutate({ id: item.id, body: itemDraft(item, item.points, true) });
               }}
             />
           )}
@@ -440,17 +670,151 @@ export function MeritPage() {
   );
 }
 
-type MeritItemInputActive = MeritItemInput & { is_active: boolean };
+function LoadButton({
+  pending,
+  onClick,
+  label,
+}: {
+  pending: boolean;
+  onClick: () => void;
+  label: string;
+}) {
+  return (
+    <button type="button" className="btn-secondary" onClick={onClick} disabled={pending}>
+      {pending && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
+      {label}
+    </button>
+  );
+}
 
-function itemFields(item: MeritItem) {
-  return {
-    department: item.department,
-    polarity: item.polarity,
-    name: item.name,
-    score_mode: item.score_mode,
-    points: item.points,
-    guidance: item.guidance,
-  };
+function FilterChip({
+  pressed,
+  onClick,
+  children,
+}: {
+  pressed: boolean;
+  onClick: () => void;
+  children: string;
+}) {
+  return (
+    <button
+      type="button"
+      aria-pressed={pressed}
+      className={`min-h-11 rounded-full px-3 text-xs focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 sm:min-h-9 ${pressed ? 'bg-[var(--foreground)] text-[var(--background)]' : 'text-[var(--muted-foreground)]'}`}
+      onClick={onClick}
+    >
+      {children}
+    </button>
+  );
+}
+
+function ScoresView({
+  loading,
+  error,
+  rows,
+  selectedId,
+  onSelect,
+  panel,
+}: {
+  loading: boolean;
+  error: string;
+  rows: MeritScore[];
+  selectedId: string | null;
+  onSelect: (row: MeritScore) => void;
+  panel: ReactNode;
+}) {
+  const { t } = useTranslation();
+  if (error) return <EmptyState icon={Award} title={t('merit.loadFailed')} description={error} />;
+  if (loading)
+    return <p className="text-sm text-[var(--muted-foreground)]">{t('common.loading')}</p>;
+  if (rows.length === 0) return <EmptyState icon={Award} title={t('merit.noScores')} />;
+  return (
+    <div className="grid grid-cols-1 gap-6 lg:grid-cols-5">
+      <div className="card !p-0 overflow-hidden lg:col-span-2">
+        <ul>
+          {rows.map((row) => {
+            const selected = selectedId === row.employee_id;
+            return (
+              <li
+                key={row.employee_id}
+                className="border-t border-[var(--border)] first:border-t-0"
+              >
+                <button
+                  type="button"
+                  aria-pressed={selected}
+                  className={`flex min-h-11 w-full items-center justify-between gap-3 px-4 py-3 text-left ${selected ? 'bg-black/[0.04] dark:bg-white/[0.06]' : ''}`}
+                  onClick={() => onSelect(row)}
+                >
+                  <span>
+                    <span className="block text-sm font-medium">{row.full_name}</span>
+                    <span className="block text-xs text-[var(--muted-foreground)]">
+                      {row.employee_number}
+                      {row.department ? ` · ${row.department}` : ''}
+                    </span>
+                  </span>
+                  <span className="text-right">
+                    <span className="block text-sm font-medium tabular-nums">{row.score}</span>
+                    <span className="block text-xs text-[var(--muted-foreground)]">
+                      {t(`merit.bands.${row.band}`)}
+                    </span>
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+      <div className="card lg:col-span-3">{panel}</div>
+    </div>
+  );
+}
+
+function EntryList({
+  loading,
+  entries,
+  onRemove,
+}: {
+  loading: boolean;
+  entries: {
+    id: string;
+    item_name: string;
+    occurred_on: string;
+    points_applied: number;
+    note: string | null;
+  }[];
+  onRemove: (id: string) => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <div className="space-y-2 border-t border-[var(--border)] pt-3">
+      <h3 className="text-sm font-medium">{t('merit.entries')}</h3>
+      {loading ? (
+        <p className="text-sm text-[var(--muted-foreground)]">{t('common.loading')}</p>
+      ) : entries.length === 0 ? (
+        <p className="text-sm text-[var(--muted-foreground)]">{t('merit.noEntries')}</p>
+      ) : (
+        <ul className="divide-y divide-[var(--border)]">
+          {entries.map((entry) => (
+            <li key={entry.id} className="flex items-baseline justify-between gap-3 py-2 text-sm">
+              <span>
+                <span className="block">{entry.item_name}</span>
+                <span className="block text-xs text-[var(--muted-foreground)]">
+                  {entry.occurred_on}
+                  {entry.note ? ` · ${entry.note}` : ''}
+                </span>
+              </span>
+              <span className="flex items-center gap-2">
+                <span className="tabular-nums">{formatSigned(entry.points_applied)}</span>
+                <button type="button" className="btn-ghost" onClick={() => onRemove(entry.id)}>
+                  {t('common.delete')}
+                </button>
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
 }
 
 function CatalogList({
@@ -464,59 +828,98 @@ function CatalogList({
 }) {
   const { t } = useTranslation();
   const [rates, setRates] = useState<Record<string, string>>({});
+  const [rateErrorId, setRateErrorId] = useState<string | null>(null);
+  const groups = new Map<string, MeritItem[]>();
+  for (const item of [...items].sort(
+    (a, b) => a.sort_order - b.sort_order || a.name.localeCompare(b.name),
+  )) {
+    const list = groups.get(item.department) ?? [];
+    list.push(item);
+    groups.set(item.department, list);
+  }
   return (
-    <ul className="card !p-0 divide-y divide-[var(--border)] overflow-hidden">
-      {items.map((item) => (
-        <li key={item.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm">
-          <div>
-            <div className="font-medium">{item.name}</div>
-            <div className="text-xs text-[var(--muted-foreground)]">
-              {item.department} · {item.polarity === 'merit' ? t('merit.polarityMerit') : t('merit.polarityDemerit')}
-              {item.guidance ? ` · ${item.guidance}` : ''}
-              {!item.is_active ? ` · ${t('merit.inactive')}` : ''}
-            </div>
-          </div>
-          <div className="flex items-center gap-2">
-            {item.score_mode === 'per_minute' ? (
-              <>
-                <label className="text-xs text-[var(--muted-foreground)]" htmlFor={`rate-${item.id}`}>{t('merit.perMinuteRate')}</label>
-                <input
-                  id={`rate-${item.id}`}
-                  type="number"
-                  className="form-input w-24"
-                  value={rates[item.id] ?? String(item.points)}
-                  onChange={(event) => setRates((current) => ({ ...current, [item.id]: event.target.value }))}
-                />
-                <button
-                  type="button"
-                  className="btn-secondary"
-                  onClick={() => {
-                    const raw = Number(rates[item.id] ?? item.points);
-                    if (!Number.isFinite(raw) || raw === 0) return;
-                    onRate(item, raw > 0 ? -raw : raw);
-                  }}
-                >
-                  {t('common.save')}
-                </button>
-              </>
-            ) : (
-              <span className="tabular-nums">{item.points > 0 ? `+${item.points}` : item.points}</span>
-            )}
-            <button type="button" className={item.is_active ? 'btn-danger' : 'btn-secondary'} onClick={() => onToggle(item)}>
-              {item.is_active ? t('merit.deactivate') : t('merit.restore')}
-            </button>
-          </div>
-        </li>
+    <div className="space-y-4">
+      {[...groups.entries()].map(([department, group]) => (
+        <section key={department} className="card !p-0 overflow-hidden">
+          <h2 className="px-4 py-2 text-xs font-medium text-[var(--muted-foreground)]">
+            {department}
+          </h2>
+          <ul className="divide-y divide-[var(--border)]">
+            {group.map((item) => (
+              <li
+                key={item.id}
+                className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm"
+              >
+                <div className="min-w-0">
+                  <p className={item.is_active ? '' : 'text-[var(--muted-foreground)]'}>
+                    {item.name}
+                  </p>
+                  <p className="text-xs text-[var(--muted-foreground)]">
+                    {item.polarity === 'merit'
+                      ? t('merit.polarityMerit')
+                      : t('merit.polarityDemerit')}
+                    {item.guidance ? ` · ${item.guidance}` : ''}
+                    {!item.is_active ? ` · ${t('merit.inactive')}` : ''}
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  {item.score_mode === 'per_minute' ? (
+                    <>
+                      <label className="sr-only" htmlFor={`rate-${item.id}`}>
+                        {t('merit.perMinuteRate')}
+                      </label>
+                      <input
+                        id={`rate-${item.id}`}
+                        inputMode="numeric"
+                        className="form-input w-20"
+                        aria-invalid={rateErrorId === item.id || undefined}
+                        aria-describedby={
+                          rateErrorId === item.id ? `rate-error-${item.id}` : undefined
+                        }
+                        value={rates[item.id] ?? String(Math.abs(item.points))}
+                        onChange={(event) => {
+                          setRates((current) => ({ ...current, [item.id]: event.target.value }));
+                          setRateErrorId((current) => (current === item.id ? null : current));
+                        }}
+                      />
+                      <button
+                        type="button"
+                        className="btn-ghost"
+                        aria-label={t('merit.saveRate', { name: item.name })}
+                        onClick={() => {
+                          const raw = Number(rates[item.id] ?? Math.abs(item.points));
+                          if (!Number.isInteger(raw) || raw < 1 || raw > 60) {
+                            setRateErrorId(item.id);
+                            return;
+                          }
+                          setRateErrorId(null);
+                          onRate(item, -raw);
+                        }}
+                      >
+                        {t('common.save')}
+                      </button>
+                      {rateErrorId === item.id && (
+                        <p
+                          id={`rate-error-${item.id}`}
+                          role="alert"
+                          className="w-full text-xs text-red-600 dark:text-red-400"
+                        >
+                          {t('merit.quantityInvalid', { max: 60 })}
+                        </p>
+                      )}
+                    </>
+                  ) : (
+                    <span className="tabular-nums">{formatSigned(item.points)}</span>
+                  )}
+                  <button type="button" className="btn-ghost" onClick={() => onToggle(item)}>
+                    {item.is_active ? t('merit.deactivate') : t('merit.restore')}
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
       ))}
-    </ul>
+    </div>
   );
 }
-
-type MeritItemInput = {
-  department: string;
-  polarity: 'merit' | 'demerit';
-  name: string;
-  score_mode: 'fixed' | 'per_minute';
-  points: number;
-  guidance?: string | null;
-};
