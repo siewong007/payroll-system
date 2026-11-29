@@ -1,106 +1,264 @@
 #!/usr/bin/env bash
-# Pause / resume the Ekoway HitPay sandbox (online-shopping-hitpay-sandbox-*,
-# sandbox-payments.ekowayhardware.com) on vps-av1w.
+# RETIRE the Ekoway HitPay sandbox (online-shopping-hitpay-sandbox-*,
+# sandbox-payments.ekowayhardware.com) on vps-av1w. Authorised by John on
+# 29 Nov 2026 ("You may remove the hitpay sandbox entirely").
 #
-#   sandbox.sh status  read-only
-#   sandbox.sh stop    mark paused: mute its monitoring, serve a 503 "Sandbox is
-#                      paused" page, stop any running sandbox container and set
-#                      restart policy "no". Volumes and data are never touched.
-#   sandbox.sh start   start db then backend (waiting for health), restore the
-#                      Caddy block and monitoring.
+#   sandbox.sh status  read-only: what of the sandbox is still on the host
+#   sandbox.sh plan    read-only: exactly what retire would back up and remove
+#   sandbox.sh retire  1. final backup (pg_dump verified with pg_restore --list,
+#                         raw volume tarball, app dir, container config, Caddy
+#                         block) into /root/retired/hitpay-sandbox-<UTC> (0700,
+#                         files 0600). Any backup failure aborts with nothing
+#                         removed.
+#                      2. remove containers, volumes, networks, images, the
+#                         compose/app directory and the Caddy site block
+#                      3. drop it from the pause registry and, permanently,
+#                         from workflow-monitor
+#   stop / start       retired: print a notice and exit.
 #
-# Run by .github/workflows/host-ops.yml (mode=sandbox-status|stop|start).
+# Run by .github/workflows/host-ops.yml (mode=sandbox-status|plan|retire).
 # Output lands in a PUBLIC Actions log: names, states and sizes only.
 set -Eeuo pipefail
 umask 077
 ACTION=${1:-status}
 HOST=sandbox-payments.ekowayhardware.com
 PREFIX=online-shopping-hitpay-sandbox-
+RETIRED_ROOT=/root/retired
 HERE=$(dirname "$(readlink -f "$0")")
 # shellcheck source=pause-lib.sh
 source "$HERE/pause-lib.sh"
-STATE="$PAUSE_REG/sandbox.state"
-CADDY_STATE="$PAUSE_REG/sandbox.caddy-block"
 
 log() { printf '%s\n' "$*"; }
 die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 [[ $EUID -eq 0 ]] || die "must run as root"
 
-containers() {  # db first, then the rest
-  docker ps -a --format '{{.Names}}' | grep -E "^${PREFIX}" | sort | awk '/-db$/ {print; next} {rest = rest $0 "\n"} END {printf "%s", rest}' || true
+containers() { docker ps -a --format '{{.Names}}' | grep -E "^${PREFIX}" | sort || true; }
+db_container() { containers | grep -E -- '-db$' | head -n 1 || true; }
+label() { docker inspect -f "{{index .Config.Labels \"$2\"}}" "$1" 2>/dev/null || true; }
+project() { local c; c=$(containers | head -n 1); [[ -n "$c" ]] && label "$c" com.docker.compose.project; }
+workdir() { local c; c=$(containers | head -n 1); [[ -n "$c" ]] && label "$c" com.docker.compose.project.working_dir; }
+volumes() {
+  local c p
+  for c in $(containers); do docker inspect -f '{{range .Mounts}}{{if eq .Type "volume"}}{{.Name}}{{"\n"}}{{end}}{{end}}' "$c"; done
+  p=$(project); [[ -n "$p" ]] && docker volume ls -q --filter "label=com.docker.compose.project=$p"
+  docker volume ls -q | grep -E 'hitpay[-_]sandbox' || true
 }
-rows() {
-  local c
-  for c in $(containers); do
-    printf '  %-40s %-8s restart=%-15s volumes=%s\n' "$c" "$(docker inspect -f '{{.State.Status}}' "$c")" \
-      "$(docker inspect -f '{{.HostConfig.RestartPolicy.Name}}' "$c")" \
-      "$(docker inspect -f '{{range .Mounts}}{{if eq .Type "volume"}}{{.Name}} {{end}}{{end}}' "$c")"
+networks() {
+  local c p
+  for c in $(containers); do docker inspect -f '{{range $k, $v := .NetworkSettings.Networks}}{{$k}}{{"\n"}}{{end}}' "$c"; done
+  p=$(project); [[ -n "$p" ]] && docker network ls -q --filter "label=com.docker.compose.project=$p" --format '{{.Name}}'
+  return 0
+}
+images() { local c; for c in $(containers); do docker inspect -f '{{.Config.Image}}' "$c"; done; }
+uniq_nonempty() { sed '/^$/d' | sort -u; }
+binds() { local c; for c in $(containers); do docker inspect -f '{{range .Mounts}}{{if eq .Type "bind"}}{{.Source}}{{"\n"}}{{end}}{{end}}' "$c"; done | uniq_nonempty; }
+caddy_file() {
+  grep -lE "^[[:space:]]*(https?://)?${HOST//./\\.}(:443)?[[:space:]]*\{" /etc/caddy/Caddyfile /etc/caddy/*.Caddyfile /etc/caddy/*.caddy /etc/caddy/conf.d/* 2>/dev/null | head -n 1 || true
+}
+in_use_by_others() {  # image -> 0 if a non-sandbox container uses it
+  docker ps -a --format '{{.Names}} {{.Image}}' | awk -v i="$1" -v p="^$PREFIX" '$2==i && $1 !~ p {f=1} END {exit !f}'
+}
+disk_mb() { df --output=used -B1M / | tail -n 1 | tr -d ' '; }
+
+# Guards: refuse anything that does not look sandbox-only.
+check_guards() {
+  local wd v n
+  wd=$(workdir)
+  if [[ -n "$wd" ]]; then
+    [[ "$wd" == /*sandbox* && "$wd" != / && "$wd" != /opt && "$wd" != /opt/online-shopping ]] \
+      || die "compose working dir '$wd' does not look sandbox-only; refusing"
+  fi
+  for v in $(volumes | uniq_nonempty); do [[ "$v" == *sandbox* ]] || die "volume '$v' does not look sandbox-only; refusing"; done
+  for n in $(networks | uniq_nonempty); do
+    case "$n" in bridge|host|none) die "sandbox uses shared network '$n'; refusing" ;; esac
+    [[ "$n" == *sandbox* ]] || die "network '$n' does not look sandbox-only; refusing"
   done
 }
-mem() { awk '/^MemTotal:/ {t=$2} /^MemAvailable:/ {a=$2} END {printf "used %d MB, available %d MB", (t-a)/1024, a/1024}' /proc/meminfo; }
+
+plan() {
+  log "containers:"; for c in $(containers); do log "  $c ($(docker inspect -f '{{.State.Status}}' "$c"))"; done
+  log "compose project: $(project)"
+  log "compose/app dir: $(workdir) ($(du -sh "$(workdir)" 2>/dev/null | cut -f1))"
+  log "bind mounts: $(binds | tr '\n' ' ')"
+  log "volumes:"; for v in $(volumes | uniq_nonempty); do log "  $v ($(du -sh "$(docker volume inspect -f '{{.Mountpoint}}' "$v")" 2>/dev/null | cut -f1))"; done
+  log "networks: $(networks | uniq_nonempty | tr '\n' ' ')"
+  log "images:"; for i in $(images | uniq_nonempty); do
+    log "  $i ($(docker image inspect -f '{{.Size}}' "$i" 2>/dev/null | awk '{printf "%d MB", $1/1048576}'))$(in_use_by_others "$i" && echo ' - shared with another container, will be kept')"
+  done
+  log "caddy site file: $(caddy_file | xargs -r basename)"
+  log "registry: $(pause_list | tr '\n' ' ')"
+  log "disk used on /: $(disk_mb) MB"
+  check_guards && log "guards: ok"
+}
 
 status() {
-  pause_sync
-  log "sandbox: $([[ -e "$PAUSE_REG/sandbox" ]] && echo "PAUSED since $(pause_since sandbox)" || echo "not paused")"
-  log "paused targets: $(pause_list | tr '\n' ' ')"
-  log "containers:"; rows
-  log "caddy: $(grep -lE "host-ops paused: $HOST" /etc/caddy/Caddyfile /etc/caddy/*.Caddyfile 2>/dev/null | head -n 1 | sed 's/.*/paused page/' || true)"
-  log "caddy site block in: $(grep -lE "^[[:space:]]*(https?://)?${HOST//./\\.}(:443)?[[:space:]]*\{" /etc/caddy/Caddyfile /etc/caddy/*.Caddyfile /etc/caddy/*.caddy 2>/dev/null | xargs -r -n1 basename | tr '\n' ' ')"
-  log "local probe: $(curl -sk -m 10 --resolve "$HOST:443:127.0.0.1" -o /dev/null -w 'HTTP %{http_code}' "https://$HOST/" 2>/dev/null || echo 'no answer')"
-  log "systemd units: $(systemctl list-unit-files --no-legend '*sandbox*' 2>/dev/null | awk '{print $1}' | tr '\n' ' ')"
-  log "workflow-monitor: $(wm_muted && echo "muted for $(pause_list | tr '\n' ' ')" || echo 'all checks active')"
-  log "workflow-monitor sandbox references:"
-  grep -nE 'sandbox|hitpay|4001' "$WM" 2>/dev/null | grep -viE 'pass|token|secret|key=|smtp|auth|@' \
-    | sed -E 's/[0-9]{1,3}(\.[0-9]{1,3}){3}/<ip>/g' | cut -c1-200 | sed 's/^/  /' | head -n 20 || true
-  log "memory: $(mem)"
+  log "sandbox: $([[ -n "$(containers)" ]] && echo 'still present' || echo 'RETIRED (no containers)')"
+  plan
+  log "retired backups: $(find "$RETIRED_ROOT" -maxdepth 1 -name 'hitpay-sandbox-*' -printf '%f ' 2>/dev/null)"
 }
 
-stop() {
-  install -d -m 0700 "$PAUSE_REG"
-  [[ -n "$(containers)" ]] || log "no ${PREFIX}* containers found (marking paused anyway)"
-  log "--- before"; rows; log "memory: $(mem)"
-  pause_set sandbox
-  wm_render || { pause_clear sandbox; wm_render || true; die "could not mute workflow-monitor sandbox checks; nothing changed"; }
-  local c rc=0
-  [[ -s "$STATE" ]] || for c in $(containers); do
-    printf '%s %s\n' "$c" "$(docker inspect -f '{{.HostConfig.RestartPolicy.Name}}' "$c")"
-  done > "$STATE"
-  caddy_block_pause "$HOST" "Sandbox is paused. ekowayhardware.com is not affected." "$CADDY_STATE" || rc=$?
-  (( rc == 0 || rc == 2 )) || log "WARNING: Caddy paused page not applied (sandbox stays muted)"
-  for c in $(containers | tac); do
-    docker update --restart=no "$c" >/dev/null
-    if [[ "$(docker inspect -f '{{.State.Running}}' "$c")" == true ]]; then docker stop -t 60 "$c" >/dev/null; log "stopped $c"; fi
-  done
-  log "--- after"; rows; log "memory: $(mem)"
-  log "local probe: $(curl -sk -m 10 --resolve "$HOST:443:127.0.0.1" -o /dev/null -w 'HTTP %{http_code}' "https://$HOST/" 2>/dev/null || echo 'no answer')"
-}
+retire() {
+  [[ -n "$(containers)" ]] || { log "no sandbox containers left; cleaning registry/monitor only"; }
+  check_guards
+  local before_disk before_mem wd db ts B
+  before_disk=$(disk_mb)
+  before_mem=$(awk '/^MemTotal:/ {t=$2} /^MemAvailable:/ {a=$2} END {printf "%d", (t-a)/1024}' /proc/meminfo)
+  wd=$(workdir); db=$(db_container)
+  mapfile -t VOLS < <(volumes | uniq_nonempty)
+  mapfile -t NETS < <(networks | uniq_nonempty)
+  mapfile -t IMGS < <(images | uniq_nonempty)
+  mapfile -t CTRS < <(containers)
+  log "--- plan"; plan
 
-start() {
-  [[ -n "$(containers)" ]] || die "no ${PREFIX}* containers found"
-  local c pol s ok=true
-  for c in $(containers); do
-    pol=$(awk -v n="$c" '$1==n {print $2}' "$STATE" 2>/dev/null)
-    [[ -z "$pol" || "$pol" == no ]] && pol=unless-stopped
-    docker update --restart="$pol" "$c" >/dev/null
-    docker start "$c" >/dev/null
-    for _ in $(seq 1 36); do
-      s=$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$c")
-      [[ "$s" == healthy || "$s" == running ]] && break
-      sleep 5
+  # ---------------------------------------------------------------- backup
+  if (( ${#CTRS[@]} )); then
+    ts=$(date -u +%Y%m%dT%H%M%SZ)
+    B="$RETIRED_ROOT/hitpay-sandbox-$ts"
+    install -d -m 0700 "$RETIRED_ROOT" "$B"
+    local started=false
+    fail_backup() {
+      $started && docker stop -t 30 "$db" >/dev/null 2>&1 || true
+      rm -rf -- "$B"
+      die "backup failed ($1); nothing was removed"
+    }
+    log "--- final backup -> $B"
+    if [[ -n "$db" ]]; then
+      local img i ready=false
+      img=$(docker inspect -f '{{.Config.Image}}' "$db")
+      # raw volume copy first, while the database is stopped (consistent)
+      if [[ "$(docker inspect -f '{{.State.Running}}' "$db")" != true ]]; then
+        for v in "${VOLS[@]}"; do
+          docker run --rm --network none --entrypoint tar -v "$v:/v:ro" "$img" czf - -C /v . > "$B/volume-$v.tar.gz" \
+            || fail_backup "volume tar $v"
+        done
+      fi
+      docker start "$db" >/dev/null || fail_backup "cannot start db"
+      started=true
+      for i in $(seq 1 60); do
+        docker exec "$db" sh -c 'pg_isready -q -U "${POSTGRES_USER:-postgres}"' >/dev/null 2>&1 && { ready=true; break; }
+        sleep 2
+      done
+      $ready || fail_backup "db did not become ready"
+      docker exec "$db" sh -c 'exec pg_dump -Fc -U "${POSTGRES_USER:-postgres}" "${POSTGRES_DB:-${POSTGRES_USER:-postgres}}"' > "$B/db.dump" \
+        || fail_backup "pg_dump"
+      docker exec "$db" sh -c 'exec pg_dumpall --globals-only -U "${POSTGRES_USER:-postgres}"' > "$B/globals.sql" 2>/dev/null || true
+      local tables
+      tables=$(docker exec -i "$db" pg_restore --list < "$B/db.dump" | grep -c ' TABLE ' || true)
+      [[ -s "$B/db.dump" ]] && docker exec -i "$db" pg_restore --list < "$B/db.dump" >/dev/null || fail_backup "pg_restore --list"
+      log "db dump verified: $tables tables, $(du -h "$B/db.dump" | cut -f1)"
+      docker stop -t 30 "$db" >/dev/null; started=false
+      if ! ls "$B"/volume-*.tar.gz >/dev/null 2>&1; then
+        for v in "${VOLS[@]}"; do
+          docker run --rm --network none --entrypoint tar -v "$v:/v:ro" "$img" czf - -C /v . > "$B/volume-$v.tar.gz" \
+            || fail_backup "volume tar $v"
+        done
+      fi
+    fi
+    for c in "${CTRS[@]}"; do docker inspect "$c" > "$B/inspect-$c.json" || fail_backup "inspect $c"; done
+    if [[ -n "$wd" && -d "$wd" ]]; then
+      tar czf "$B/app-dir.tar.gz" -C "$(dirname "$wd")" "$(basename "$wd")" || fail_backup "app dir tar"
+    fi
+    local b; for b in $(binds); do
+      [[ -n "$wd" && "$b" == "$wd"* ]] && continue
+      [[ "$b" == *sandbox* && -e "$b" ]] && { tar czf "$B/bind-$(echo "$b" | tr '/' '_').tar.gz" -C / "${b#/}" || fail_backup "bind $b"; }
     done
-    log "  $c: $s"
-    [[ "$s" == healthy || "$s" == running ]] || ok=false
+    local cf; cf=$(caddy_file); [[ -n "$cf" ]] && cp -p "$cf" "$B/caddy-$(basename "$cf")"
+    [[ -f "$PAUSE_REG/sandbox.caddy-block" ]] && cp -p "$PAUSE_REG/sandbox.caddy-block" "$B/caddy-original-block.txt"
+    for v in "${VOLS[@]}"; do gzip -t "$B/volume-$v.tar.gz" || fail_backup "volume tar $v corrupt"; done
+    chmod 0600 "$B"/*
+    (cd "$B" && sha256sum -- * > SHA256SUMS && chmod 0600 SHA256SUMS)
+    log "backup complete: $B ($(du -sh "$B" | cut -f1)):"
+    (cd "$B" && find . -maxdepth 1 -type f -printf '  %f %s bytes\n' | sort)
+  fi
+
+  # ---------------------------------------------------------------- remove
+  log "--- removing"
+  for c in "${CTRS[@]}"; do docker rm -f "$c" >/dev/null && log "removed container $c"; done
+  for v in "${VOLS[@]}"; do docker volume rm "$v" >/dev/null && log "removed volume $v" || log "volume $v: could not remove"; done
+  for n in "${NETS[@]}"; do docker network rm "$n" >/dev/null 2>&1 && log "removed network $n" || log "network $n: kept (in use or gone)"; done
+  for i in "${IMGS[@]}"; do
+    if in_use_by_others "$i"; then log "image $i: kept (used by another stack)"
+    else docker image rm "$i" >/dev/null 2>&1 && log "removed image $i" || log "image $i: kept (in use or gone)"; fi
   done
-  $ok || die "a sandbox container did not become healthy; still marked paused"
-  caddy_block_restore "$HOST" "$CADDY_STATE" || ok=false
+  if [[ -n "$wd" && -d "$wd" && -n "${B:-}" && -s "$B/app-dir.tar.gz" ]]; then rm -rf -- "$wd" && log "removed app dir $wd"; fi
+
+  # ---------------------------------------------------------------- caddy
+  local cf ok=true
+  cf=$(caddy_file)
+  if [[ -n "$cf" ]]; then
+    local prevdir; prevdir=$(mktemp -d "$PAUSE_REG/.caddy-retire.XXXXXX")
+    cp -p /etc/caddy/Caddyfile "$prevdir/Caddyfile"; cp -p "$cf" "$prevdir/site"
+    # Does the file hold anything besides the sandbox site (and our markers/comments)?
+    if python3 - "$cf" "$HOST" <<'PY'
+import re, sys
+path, host = sys.argv[1:3]
+lines = open(path).read().split('\n')
+pat = re.compile(r'^\s*(https?://)?' + re.escape(host) + r'(:443)?\s*\{\s*$')
+s = next(i for i, l in enumerate(lines) if pat.match(l))
+d = 0
+for e in range(s, len(lines)):
+    code = re.sub(r'"(\\.|[^"\\])*"', '', lines[e]).split('#', 1)[0]
+    d += code.count('{') - code.count('}')
+    if d == 0: break
+rest = [l for i, l in enumerate(lines) if not s <= i <= e and l.strip() and not l.strip().startswith('#')]
+sys.exit(0 if not rest else 1)
+PY
+    then
+      if [[ "$cf" != /etc/caddy/Caddyfile ]]; then
+        grep -vxE "[[:space:]]*import[[:space:]]+${cf//./\\.}[[:space:]]*" /etc/caddy/Caddyfile > "$prevdir/new" || true
+        if [[ -s "$prevdir/new" ]] && (( $(wc -l < "$prevdir/new") >= $(wc -l < /etc/caddy/Caddyfile) - 1 )); then
+          cat "$prevdir/new" > /etc/caddy/Caddyfile
+        fi
+        rm -f "$cf"
+      fi
+    else
+      python3 - "$cf" "$HOST" <<'PY'
+import re, sys
+path, host = sys.argv[1:3]
+lines = open(path).read().split('\n')
+pat = re.compile(r'^\s*(https?://)?' + re.escape(host) + r'(:443)?\s*\{\s*$')
+s = next(i for i, l in enumerate(lines) if pat.match(l))
+d = 0
+for e in range(s, len(lines)):
+    code = re.sub(r'"(\\.|[^"\\])*"', '', lines[e]).split('#', 1)[0]
+    d += code.count('{') - code.count('}')
+    if d == 0: break
+if s > 0 and lines[s - 1].startswith('# host-ops paused:'): s -= 1
+if e + 1 < len(lines) and lines[e + 1].startswith('# host-ops paused:'): e += 1
+open(path, 'w').write('\n'.join(lines[:s] + lines[e + 1:]))
+PY
+    fi
+    if systemctl reload caddy >/dev/null 2>&1; then
+      log "caddy: $HOST site removed ($(basename "$cf"))"; rm -rf "$prevdir"
+    else
+      cp -p "$prevdir/Caddyfile" /etc/caddy/Caddyfile; cp -p "$prevdir/site" "$cf"; rm -rf "$prevdir"
+      systemctl reload caddy >/dev/null 2>&1 || true
+      log "caddy: reload rejected the removal; site file restored"; ok=false
+    fi
+  else
+    log "caddy: no $HOST site block"
+  fi
+
+  # ---------------------------------------------------------------- monitor
+  wm_strip_sandbox || ok=false
   pause_clear sandbox
+  rm -f "$PAUSE_REG/sandbox.state" "$PAUSE_REG/sandbox.caddy-block"
   wm_render || ok=false
-  rm -f "$STATE"
-  rows; log "memory: $(mem)"
+
+  log "--- result"
+  log "containers left: $(containers | wc -l)"
+  log "volumes left: $(docker volume ls -q | grep -c 'hitpay[-_]sandbox' || true)"
+  log "disk used on /: ${before_disk} MB -> $(disk_mb) MB (freed $((before_disk - $(disk_mb))) MB)"
+  log "memory used: ${before_mem} MB -> $(awk '/^MemTotal:/ {t=$2} /^MemAvailable:/ {a=$2} END {printf "%d", (t-a)/1024}' /proc/meminfo) MB (containers were already stopped)"
+  log "registry: $(pause_list | tr '\n' ' ')"
+  log "local probe $HOST: $(curl -sk -m 10 --resolve "$HOST:443:127.0.0.1" -o /dev/null -w 'HTTP %{http_code}' "https://$HOST/" 2>/dev/null || echo 'no answer (no site)')"
   $ok
 }
 
 case "$ACTION" in
-  status) status ;; stop) stop ;; start) start ;;
-  *) die "usage: sandbox.sh status|stop|start" ;;
+  status) status ;;
+  plan) plan ;;
+  retire) retire ;;
+  stop|start) log "The HitPay sandbox was retired on 29 Nov 2026; there is nothing to $ACTION. Backups: $RETIRED_ROOT/hitpay-sandbox-*"; exit 0 ;;
+  *) die "usage: sandbox.sh status|plan|retire" ;;
 esac
