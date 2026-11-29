@@ -1,61 +1,23 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, ChevronRight, Loader2, Plus, Search, Tag, Trash2, UserPlus, Users, X } from 'lucide-react';
+import { AlertTriangle, ChevronRight, Loader2, Plus, Tag, UserPlus, Users } from 'lucide-react';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { FormField } from '@/components/ui/FormField';
 import { Modal } from '@/components/ui/Modal';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { useConfirm } from '@/lib/confirm';
-import { usePermissions } from '@/lib/usePermissions';
+import { usePermissions } from '@/hooks/usePermissions';
 import { useToast } from '@/lib/toast';
 import { getErrorMessage } from '@/lib/utils';
 import { getTeams, createTeam, updateTeam, deleteTeam, getTeamMembers, addTeamMember, removeTeamMember } from '@/api/teams';
 import { getEmployees } from '@/api/employees';
-import type { TeamWithCount, TeamMember, CreateTeamRequest, UpdateTeamRequest } from '@/types';
-
-const TAG_COLORS: Record<string, { bg: string; text: string; icon: string }> = {
-  engineering: {
-    bg: 'bg-blue-100 dark:bg-blue-500/15',
-    text: 'text-blue-700 dark:text-blue-300',
-    icon: 'bg-blue-600 dark:bg-blue-500',
-  },
-  sales: {
-    bg: 'bg-green-100 dark:bg-emerald-500/15',
-    text: 'text-green-700 dark:text-emerald-300',
-    icon: 'bg-green-600 dark:bg-emerald-500',
-  },
-  marketing: {
-    bg: 'bg-zinc-100 dark:bg-zinc-800',
-    text: 'text-zinc-700 dark:text-zinc-300',
-    icon: 'bg-zinc-600 dark:bg-zinc-500',
-  },
-  support: {
-    bg: 'bg-orange-100 dark:bg-orange-500/15',
-    text: 'text-orange-700 dark:text-orange-300',
-    icon: 'bg-orange-600 dark:bg-orange-500',
-  },
-  corporate: {
-    bg: 'bg-slate-100 dark:bg-slate-700/60',
-    text: 'text-slate-700 dark:text-slate-200',
-    icon: 'bg-slate-600 dark:bg-slate-500',
-  },
-  project: {
-    bg: 'bg-pink-100 dark:bg-pink-500/15',
-    text: 'text-pink-700 dark:text-pink-300',
-    icon: 'bg-pink-600 dark:bg-pink-500',
-  },
-  general: {
-    bg: 'bg-gray-100 dark:bg-slate-800',
-    text: 'text-gray-700 dark:text-slate-300',
-    icon: 'bg-gray-500 dark:bg-slate-600',
-  },
-};
-
-function getTagStyle(tag: string) {
-  return TAG_COLORS[tag.toLowerCase()] || TAG_COLORS.general;
-}
+import type { TeamWithCount, CreateTeamRequest, UpdateTeamRequest } from '@/types';
+import { getTagStyle } from './teamStyles';
+import { MemberRow } from './TeamMemberRow';
+import { EditTeamModal } from './EditTeamModal';
+import { AddTeamMemberModal } from './AddTeamMemberModal';
 
 export function TeamsPage() {
   const { t } = useTranslation();
@@ -627,294 +589,44 @@ export function TeamsPage() {
         </form>
       </Modal>
 
-      {/* Edit Team Modal */}
-      <Modal
+      <EditTeamModal
         open={showEditModal}
-        onClose={() => {
-          if (!updateMutation.isPending) {
-            setShowEditModal(false);
-          }
-        }}
-        title={t('teams.editTitle')}
-        footer={
-          <div className="flex flex-col-reverse sm:flex-row justify-end gap-3">
-            <button
-              type="button"
-              onClick={() => setShowEditModal(false)}
-              disabled={updateMutation.isPending}
-              className="btn-secondary"
-            >
-              {t('common.cancel')}
-            </button>
-            <button type="submit" form={editFormId} disabled={!teamName.trim() || updateMutation.isPending} className="btn-primary">
-              {updateMutation.isPending && <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />}
-              {updateMutation.isPending ? t('common.saving') : t('common.saveChanges')}
-            </button>
-          </div>
-        }
-      >
-        <form
-          id={editFormId}
-          onSubmit={(e) => {
-            e.preventDefault();
-            handleUpdate();
-          }}
-          className="space-y-4"
-        >
-          <FormField label={t('teams.teamName')} required>
-            {(aria) => (
-              <input
-                {...aria}
-                type="text"
-                value={teamName}
-                onChange={(e) => setTeamName(e.target.value)}
-                className="form-input"
-                required
-              />
-            )}
-          </FormField>
-          <FormField label={t('common.description')}>
-            {(aria) => (
-              <textarea
-                {...aria}
-                value={teamDescription}
-                onChange={(e) => setTeamDescription(e.target.value)}
-                className="form-input"
-                rows={3}
-              />
-            )}
-          </FormField>
-          <div>
-            <FormField label={t('teams.tag')}>
-              {(aria) => (
-                <input
-                  {...aria}
-                  type="text"
-                  value={teamTag}
-                  onChange={(e) => setTeamTag(e.target.value)}
-                  className="form-input"
-                  placeholder={t('teams.tagPlaceholder')}
-                />
-              )}
-            </FormField>
-            {existingTags.length > 0 && (
-              <div className="flex flex-wrap gap-1.5 mt-2">
-                {existingTags.map((tag) => {
-                  const style = getTagStyle(tag);
-                  return (
-                    <button
-                      key={tag}
-                      type="button"
-                      aria-pressed={teamTag === tag}
-                      onClick={() => setTeamTag(tag)}
-                      className={`min-h-11 sm:min-h-0 text-xs px-3 py-1.5 sm:py-1 rounded-full font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] ${
-                        teamTag === tag ? `${style.bg} ${style.text} ring-2 ring-offset-1 dark:ring-offset-slate-900 ring-gray-400 dark:ring-slate-500` : `${style.bg} ${style.text} opacity-75 hover:opacity-100`
-                      }`}
-                    >
-                      {tag}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-          <label className="min-h-11 sm:min-h-0 flex items-center gap-2.5 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={teamIsActive}
-              onChange={(e) => setTeamIsActive(e.target.checked)}
-              className="w-4 h-4 rounded border-gray-300 dark:border-slate-700 accent-[var(--accent-1)]"
-            />
-            <span className="text-sm text-gray-700 dark:text-slate-200">{t('common.active')}</span>
-          </label>
-          {updateMutation.isError && (
-            <p role="alert" className="text-sm text-red-600 dark:text-red-400">
-              {getErrorMessage(updateMutation.error, t('teams.updateFailed'))}
-            </p>
-          )}
-        </form>
-      </Modal>
+        editFormId={editFormId}
+        teamName={teamName}
+        setTeamName={setTeamName}
+        teamDescription={teamDescription}
+        setTeamDescription={setTeamDescription}
+        teamTag={teamTag}
+        setTeamTag={setTeamTag}
+        teamIsActive={teamIsActive}
+        setTeamIsActive={setTeamIsActive}
+        existingTags={existingTags}
+        isSaving={updateMutation.isPending}
+        error={updateMutation.isError ? getErrorMessage(updateMutation.error, t('teams.updateFailed')) : ''}
+        onSubmit={handleUpdate}
+        onClose={() => setShowEditModal(false)}
+      />
 
-      {/* Add Member Modal */}
-      <Modal
+      <AddTeamMemberModal
         open={showAddMemberModal}
-        onClose={() => {
-          if (addingEmployeeIds.size === 0) {
-            setShowAddMemberModal(false);
-          }
+        teamName={selectedTeam?.name || ''}
+        memberSearch={memberSearch}
+        setMemberSearch={setMemberSearch}
+        searchTruncated={searchTruncated}
+        shownCount={employeesData?.data.length}
+        employeeTotal={employeeTotal}
+        canViewEmployees={canViewEmployees}
+        loadingAvailableEmployees={loadingAvailableEmployees}
+        availableEmployeesError={availableEmployeesError}
+        availableEmployeesErrorMessage={availableEmployeesError ? getErrorMessage(availableEmployeesErrorObj, t('employees.searchFailed')) : ''}
+        availableEmployees={availableEmployees}
+        addingEmployeeIds={addingEmployeeIds}
+        onRefetch={() => refetchAvailableEmployees()}
+        onAddMember={(employeeId, role) => {
+          addMemberMutation.mutate({ teamId: selectedTeamId!, employeeId, role });
         }}
-        title={t('teams.addMemberTo', { name: selectedTeam?.name || t('teams.title') })}
-        maxWidth="max-w-lg"
-      >
-        <div className="space-y-3">
-          <div className="relative">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-500 dark:text-slate-400 pointer-events-none" aria-hidden="true" />
-            <input
-              type="text"
-              value={memberSearch}
-              onChange={(e) => setMemberSearch(e.target.value)}
-              aria-label={t('teams.searchEmployees')}
-              className="form-input pl-9 pr-11"
-              placeholder={t('teams.searchEmployees')}
-            />
-            {memberSearch && (
-              <button
-                type="button"
-                onClick={() => setMemberSearch('')}
-                aria-label={t('common.clear')}
-                className="absolute right-0.5 top-1/2 -translate-y-1/2 min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 flex items-center justify-center rounded-md text-gray-500 dark:text-slate-400 hover:text-gray-700 dark:hover:text-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
-              >
-                <X className="w-4 h-4" aria-hidden="true" />
-              </button>
-            )}
-          </div>
-          {searchTruncated && (
-            <p className="text-xs text-gray-500 dark:text-slate-400 tabular-nums">
-              {t('employees.showingPartial', { shown: employeesData?.data.length, total: employeeTotal })}
-            </p>
-          )}
-          <div className="max-h-80 overflow-y-auto divide-y divide-gray-100 dark:divide-slate-800 border border-gray-200 dark:border-slate-800 rounded-lg">
-            {!canViewEmployees ? (
-              <div className="p-6 text-center text-sm text-gray-500 dark:text-slate-400">
-                {t('teams.employeeDirectoryRequired')}
-              </div>
-            ) : loadingAvailableEmployees ? (
-              <div
-                role="status"
-                aria-busy="true"
-                aria-label={t('common.loading')}
-                className="p-4 space-y-3"
-              >
-                {[0, 1, 2].map((i) => (
-                  <div key={i} className="flex items-center justify-between gap-3">
-                    <div className="flex-1 space-y-1.5">
-                      <Skeleton className="h-4 w-2/5" />
-                      <Skeleton className="h-3 w-3/5" />
-                    </div>
-                    <Skeleton className="h-8 w-24 rounded-lg" />
-                  </div>
-                ))}
-              </div>
-            ) : availableEmployeesError ? (
-              <div className="p-6 text-center space-y-2">
-                <p role="alert" className="text-sm text-red-600 dark:text-red-400">
-                  {getErrorMessage(availableEmployeesErrorObj, t('employees.searchFailed'))}
-                </p>
-                <button type="button" onClick={() => refetchAvailableEmployees()} className="btn-secondary !py-1.5 !px-3 text-xs">
-                  {t('common.retry')}
-                </button>
-              </div>
-            ) : availableEmployees.length === 0 ? (
-              <div className="p-4">
-                <EmptyState compact title={memberSearch ? t('employees.noMatch') : t('teams.allInTeam')} />
-              </div>
-            ) : (
-              availableEmployees.map((emp) => {
-                const isBusy = addingEmployeeIds.has(emp.id);
-                return (
-                  <div key={emp.id} className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 px-4 py-3 hover:bg-gray-50 dark:hover:bg-slate-800/60">
-                    <div className="min-w-0">
-                      <p className="text-sm font-medium text-gray-900 dark:text-slate-100 truncate">{emp.full_name}</p>
-                      <p className="text-xs text-gray-500 dark:text-slate-400 truncate">
-                        {emp.employee_number}
-                        {emp.department ? ` \u2022 ${emp.department}` : ''}
-                        {emp.designation ? ` \u2022 ${emp.designation}` : ''}
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-2 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          addMemberMutation.mutate({
-                            teamId: selectedTeamId!,
-                            employeeId: emp.id,
-                            role: 'lead',
-                          });
-                        }}
-                        disabled={isBusy}
-                        className="min-h-11 sm:min-h-8 text-xs px-3 py-2 sm:py-1.5 rounded-lg border border-gray-200 dark:border-slate-700 text-gray-700 dark:text-slate-200 hover:bg-gray-100 dark:hover:bg-slate-800 disabled:opacity-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
-                      >
-                        {t('teams.addAsLead')}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          addMemberMutation.mutate({
-                            teamId: selectedTeamId!,
-                            employeeId: emp.id,
-                            role: 'member',
-                          });
-                        }}
-                        disabled={isBusy}
-                        className="min-h-11 sm:min-h-8 inline-flex items-center gap-1 text-xs px-3 py-2 sm:py-1.5 rounded-lg bg-gray-900 dark:bg-slate-100 text-white dark:text-slate-900 hover:bg-gray-800 dark:hover:bg-white disabled:opacity-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
-                      >
-                        {isBusy && <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" />}
-                        {t('common.add')}
-                      </button>
-                    </div>
-                  </div>
-                );
-              })
-            )}
-          </div>
-        </div>
-      </Modal>
-    </div>
-  );
-}
-
-function MemberRow({
-  member,
-  canManage,
-  onRemove,
-  isRemoving,
-}: {
-  member: TeamMember;
-  canManage: boolean;
-  onRemove: () => void;
-  isRemoving: boolean;
-}) {
-  const { t } = useTranslation();
-  return (
-    <div className="flex items-center justify-between gap-3 px-5 sm:px-6 py-3">
-      <div className="flex items-center gap-3 min-w-0">
-        <div className="w-8 h-8 rounded-full bg-gray-100 dark:bg-slate-800 flex items-center justify-center text-xs font-bold text-gray-600 dark:text-slate-300 shrink-0">
-          {(member.employee_name || '?')[0]}
-        </div>
-        <div className="min-w-0">
-          <p className="text-sm font-medium text-gray-900 dark:text-slate-100 truncate">{member.employee_name || t('common.unknown')}</p>
-          <p className="text-xs text-gray-500 dark:text-slate-400 truncate">
-            {member.employee_number}
-            {member.department ? ` \u2022 ${member.department}` : ''}
-            {member.designation ? ` \u2022 ${member.designation}` : ''}
-          </p>
-        </div>
-      </div>
-      <div className="flex items-center gap-2 shrink-0">
-        <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${
-          member.role === 'lead'
-            ? 'bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300'
-            : 'bg-gray-100 text-gray-600 dark:bg-slate-800 dark:text-slate-300'
-        }`}>
-          {t(`teams.roles.${member.role}`, { defaultValue: member.role })}
-        </span>
-        {canManage && (
-          <button
-            type="button"
-            onClick={onRemove}
-            disabled={isRemoving}
-            className="min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 flex items-center justify-center rounded-lg text-gray-500 dark:text-slate-400 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-500/15 disabled:opacity-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
-            aria-label={t('teams.removeMember')}
-            title={t('teams.removeMember')}
-          >
-            {isRemoving ? (
-              <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
-            ) : (
-              <Trash2 className="w-4 h-4" aria-hidden="true" />
-            )}
-          </button>
-        )}
-      </div>
+        onClose={() => setShowAddMemberModal(false)}
+      />
     </div>
   );
 }

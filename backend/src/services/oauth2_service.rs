@@ -1,8 +1,10 @@
+use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use chrono::{Duration, Utc};
 use sha2::{Digest, Sha256};
 use sqlx::PgPool;
 use uuid::Uuid;
 
+use crate::core::crypto::{random_token_b64url, sha256_hex};
 use crate::core::error::{AppError, AppResult};
 use crate::models::oauth2::{GoogleTokenResponse, GoogleUserInfo, LinkedAccount, OAuth2Account};
 use crate::models::user::User;
@@ -33,36 +35,15 @@ fn oauth_http_client() -> AppResult<&'static reqwest::Client> {
     }
 }
 
-fn hash_token(token: &str) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(token.as_bytes());
-    let result = hasher.finalize();
-    result.iter().map(|b| format!("{:02x}", b)).collect()
-}
-
-/// 32 random bytes rendered as 43 base64url chars — the shape both the PKCE
-/// code verifier and the OAuth2 state binder need.
-fn random_secret() -> String {
-    let bytes: [u8; 32] = {
-        let u1 = Uuid::new_v4();
-        let u2 = Uuid::new_v4();
-        let mut buf = [0u8; 32];
-        buf[..16].copy_from_slice(u1.as_bytes());
-        buf[16..].copy_from_slice(u2.as_bytes());
-        buf
-    };
-    base64url_encode(&bytes)
-}
-
 /// Generate a cryptographically random PKCE code verifier (43-128 chars, base64url).
 pub fn generate_code_verifier() -> String {
-    random_secret()
+    random_token_b64url(32)
 }
 
 /// Generate the secret that ties an authorization request to one browser. It is
 /// set as an httpOnly cookie at `/authorize` and never appears in a URL.
 pub fn generate_state_binder() -> String {
-    random_secret()
+    random_token_b64url(32)
 }
 
 /// The `state` value to publish for a binder.
@@ -73,50 +54,13 @@ pub fn generate_state_binder() -> String {
 /// wire value a *commitment*: it proves nothing on its own, and the callback is
 /// only accepted from a browser that can still produce the binder itself.
 pub fn state_for_binder(binder: &str) -> String {
-    hash_token(binder)
+    sha256_hex(binder.as_bytes())
 }
 
 /// Compute S256 code challenge from a code verifier.
 pub fn compute_code_challenge(verifier: &str) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(verifier.as_bytes());
-    let hash = hasher.finalize();
-    base64url_encode(&hash)
-}
-
-/// Base64url encode without padding (per RFC 7636).
-fn base64url_encode(bytes: &[u8]) -> String {
-    let encoded = bytes
-        .chunks(3)
-        .flat_map(|chunk| {
-            let mut buf = [0u8; 4];
-            let len = chunk.len();
-            let mut val: u32 = 0;
-            for (i, &b) in chunk.iter().enumerate() {
-                val |= (b as u32) << (16 - 8 * i);
-            }
-            let chars: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-            buf[0] = chars[(val >> 18 & 0x3F) as usize];
-            buf[1] = chars[(val >> 12 & 0x3F) as usize];
-            buf[2] = if len > 1 {
-                chars[(val >> 6 & 0x3F) as usize]
-            } else {
-                b'='
-            };
-            buf[3] = if len > 2 {
-                chars[(val & 0x3F) as usize]
-            } else {
-                b'='
-            };
-            buf
-        })
-        .collect::<Vec<u8>>();
-    String::from_utf8(encoded)
-        .unwrap()
-        .replace('+', "-")
-        .replace('/', "_")
-        .trim_end_matches('=')
-        .to_string()
+    let hash = Sha256::digest(verifier.as_bytes());
+    URL_SAFE_NO_PAD.encode(hash)
 }
 
 /// Store OAuth2 state + PKCE code verifier in the database.
@@ -168,15 +112,22 @@ pub fn google_authorize_url(
     state: &str,
     code_challenge: &str,
 ) -> String {
-    format!(
-        "{}?client_id={}&redirect_uri={}&response_type=code&scope={}&state={}&access_type=offline&prompt=consent&code_challenge={}&code_challenge_method=S256",
+    url::Url::parse_with_params(
         GOOGLE_AUTH_URL,
-        urlencoding::encode(client_id),
-        urlencoding::encode(redirect_uri),
-        urlencoding::encode("openid email profile"),
-        urlencoding::encode(state),
-        urlencoding::encode(code_challenge),
+        [
+            ("client_id", client_id),
+            ("redirect_uri", redirect_uri),
+            ("response_type", "code"),
+            ("scope", "openid email profile"),
+            ("state", state),
+            ("access_type", "offline"),
+            ("prompt", "consent"),
+            ("code_challenge", code_challenge),
+            ("code_challenge_method", "S256"),
+        ],
     )
+    .expect("GOOGLE_AUTH_URL is a valid URL")
+    .into()
 }
 
 /// Message shown when the user's authorization code is no longer usable. The
@@ -326,8 +277,8 @@ pub async fn link_oauth2_account(
     refresh_token: Option<&str>,
     token_expires_in: Option<i64>,
 ) -> AppResult<OAuth2Account> {
-    let access_token_hash = access_token.map(hash_token);
-    let refresh_token_hash = refresh_token.map(hash_token);
+    let access_token_hash = access_token.map(|t| sha256_hex(t.as_bytes()));
+    let refresh_token_hash = refresh_token.map(|t| sha256_hex(t.as_bytes()));
     let token_expires_at = token_expires_in.map(|secs| Utc::now() + Duration::seconds(secs));
 
     oauth2_accounts::upsert(
@@ -357,8 +308,8 @@ pub async fn update_oauth2_tokens(
     refresh_token: Option<&str>,
     expires_in: Option<i64>,
 ) -> AppResult<()> {
-    let access_hash = hash_token(access_token);
-    let refresh_hash = refresh_token.map(hash_token);
+    let access_hash = sha256_hex(access_token.as_bytes());
+    let refresh_hash = refresh_token.map(|t| sha256_hex(t.as_bytes()));
     let token_expires_at = expires_in.map(|secs| Utc::now() + Duration::seconds(secs));
 
     oauth2_accounts::update_tokens(

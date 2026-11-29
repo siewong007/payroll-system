@@ -6,11 +6,11 @@ import { User, MapPin, Briefcase, Shield, CreditCard, Eye, EyeOff, AlertTriangle
 import { getMyProfile } from '@/api/portal';
 import { formatMYR, formatDate, getErrorMessage } from '@/lib/utils';
 import { useAuth } from '@/context/AuthContext';
-import { ChangePasswordCard } from '@/components/ChangePasswordCard';
-import { TwoFactorSetup } from '@/components/TwoFactorSetup';
-import { PasskeyManagement } from '@/components/PasskeyManagement';
-import { SessionManagement } from '@/components/SessionManagement';
-import { LinkedAccounts } from '@/components/LinkedAccounts';
+import { ChangePasswordCard } from '@/components/security/ChangePasswordCard';
+import { TwoFactorSetup } from '@/components/security/TwoFactorSetup';
+import { PasskeyManagement } from '@/components/security/PasskeyManagement';
+import { SessionManagement } from '@/components/security/SessionManagement';
+import { LinkedAccounts } from '@/components/security/LinkedAccounts';
 import { AppInstallCard } from '@/components/pwa/AppInstallCard';
 import { NotificationActivationCard } from '@/components/pwa/NotificationActivationCard';
 import { CheckInCard } from '@/components/attendance/CheckInCard';

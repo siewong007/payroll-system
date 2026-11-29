@@ -1,7 +1,7 @@
-import { ChangePasswordCard } from '@/components/ChangePasswordCard';
-import { TwoFactorSetup } from '@/components/TwoFactorSetup';
-import { PasskeyManagement } from '@/components/PasskeyManagement';
-import { LinkedAccounts } from '@/components/LinkedAccounts';
+import { ChangePasswordCard } from '@/components/security/ChangePasswordCard';
+import { TwoFactorSetup } from '@/components/security/TwoFactorSetup';
+import { PasskeyManagement } from '@/components/security/PasskeyManagement';
+import { LinkedAccounts } from '@/components/security/LinkedAccounts';
 
 export function SecuritySection() {
   return (

@@ -40,7 +40,7 @@ import { useAuth } from '@/context/AuthContext';
 import { useAppearance } from '@/context/ThemeContext';
 import { subscribeCommandPalette } from '@/lib/commandPalette';
 import { canUseAdminConsole, hasAnyRole, type AppRole } from '@/lib/roles';
-import { userCan, userCanAny } from '@/lib/usePermissions';
+import { userCan, userCanAny } from '@/hooks/usePermissions';
 import type { PermissionKey } from '@/api/permissions';
 
 interface PaletteItem {

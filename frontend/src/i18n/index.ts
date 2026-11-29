@@ -85,7 +85,7 @@ export const i18nReady: Promise<unknown> = i18n
     supportedLngs: [...SUPPORTED_LOCALES],
     load: 'currentOnly',
     // Every supported locale enforces 100% key parity via TypeScript (`Messages`)
-    // and `i18n.test.ts`, so non-English boots do not need to preload `en`.
+    // and `I18n.test.ts`, so non-English boots do not need to preload `en`.
     fallbackLng: (code: string) =>
       SUPPORTED_LOCALES.includes(code as AppLocale) ? [] : ['en'],
     partialBundledLanguages: true,

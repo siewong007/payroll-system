@@ -10,7 +10,7 @@ use crate::tests::support::{
 
 /// End-to-end test: seed one employee on RM5,000 basic, process payroll for
 /// January 2024, verify the resulting `PayrollRun` + `PayrollItem` match the
-/// values derived from the prototype statutory tables in `1001_data.sql`.
+/// values derived from the prototype statutory tables in `0002_seed.sql`.
 #[tokio::test]
 async fn process_payroll_single_employee_rm5000() {
     let Some(pool) = skip_if_no_db().await else {
@@ -262,7 +262,7 @@ async fn committed_payslip_stores_a_reconciling_breakdown() {
     let employee_id = seed_employee(&pool, company_id, Some(group_id), 500_000).await;
     let user_id = seed_user(&pool, company_id, "payroll_admin").await;
 
-    // `company_id` is not optional: migration 1009 anchors the row to its tenant
+    // `company_id` is not optional: tenant anchoring links the row to its company
     // and this seed uses the runtime `sqlx::query`, so a missing column is a
     // not-null violation at run time rather than a compile error.
     sqlx::query(
@@ -1801,7 +1801,7 @@ async fn run_with_staged_earning(
 ///     by the nine remaining months and taxed as if it recurred — which is
 ///     exactly what bonus and commission used to do.
 ///
-/// Derived against the seed rules in `migrations/1001_data.sql` for April 2024,
+/// Derived against the seed rules in `migrations/0002_seed.sql` for April 2024,
 /// nine remaining months, no YTD. Reliefs are identical in all four legs (RM9,000
 /// individual, EPF at its RM3,000 cap either way, SOCSO and EIS at their schedule
 /// ceilings), so the legs differ only in the base they annualise:

@@ -2,13 +2,13 @@
 //! is disabled) and non-destructive parallel-run comparison against the engine.
 
 use std::collections::{HashMap, HashSet};
-use std::fmt::Write as _;
 
 use chrono::{Datelike, NaiveDate};
 use sha2::{Digest, Sha256};
 use sqlx::PgPool;
 use uuid::Uuid;
 
+use crate::core::crypto::hex_encode;
 use crate::core::error::{AppError, AppResult};
 use crate::models::payroll::{
     ImportExternalPayrollRequest, ParallelValidateEmployeeDiff, ParallelValidatePayrollResponse,
@@ -22,15 +22,6 @@ use crate::services::audit_service::{self, AuditRequestMeta};
 use crate::services::{payroll_engine, payroll_service};
 
 type EmployeeBankSnapshot = (Option<String>, Option<String>, Option<String>);
-
-fn sha256_hex(input: &[u8]) -> String {
-    let digest = Sha256::digest(input);
-    let mut out = String::with_capacity(64);
-    for byte in digest {
-        let _ = write!(out, "{byte:02x}");
-    }
-    out
-}
 
 fn checked_add(a: i64, b: i64, ctx: &str) -> AppResult<i64> {
     a.checked_add(b)
@@ -124,7 +115,7 @@ pub async fn import_external_verified_run(
                 hasher.update(item.cp38_amount.to_be_bytes());
                 hasher.update(item.net_salary.to_be_bytes());
             }
-            sha256_hex(&hasher.finalize())
+            hex_encode(&hasher.finalize())
         }
     };
 

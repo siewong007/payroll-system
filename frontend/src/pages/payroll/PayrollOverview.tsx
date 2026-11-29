@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { useQuery } from '@tanstack/react-query';
 import { AlertTriangle, ArrowRight, Ban, Info } from 'lucide-react';
 import { getPayrollOverview } from '@/api/payroll';
-import { usePermissions } from '@/lib/usePermissions';
+import { usePermissions } from '@/hooks/usePermissions';
 import { formatMYR, getErrorMessage } from '@/lib/utils';
 import { formatNumber, formatPeriod } from '@/lib/format';
 import { PAYROLL_STATUS_STYLES, payrollStatusLabel } from './statusMeta';

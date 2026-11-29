@@ -41,8 +41,8 @@ vi.mock('@/context/AuthContext', async (importOriginal) => {
   };
 });
 
-import { TwoFactorSetup } from '@/components/TwoFactorSetup';
-import { PasskeyManagement } from '@/components/PasskeyManagement';
+import { TwoFactorSetup } from '@/components/security/TwoFactorSetup';
+import { PasskeyManagement } from '@/components/security/PasskeyManagement';
 import { StepUpConfirmModal } from '@/components/ui/StepUpConfirmModal';
 
 function renderWithClient(ui: ReactNode) {

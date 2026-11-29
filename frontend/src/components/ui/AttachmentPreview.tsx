@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 
 import { fetchUploadObjectUrl, isManagedUploadUrl } from '@/api/uploads';
 import { toast } from '@/lib/toast';
-import { useAuthorizedFile } from '@/lib/useAuthorizedFile';
+import { useAuthorizedFile } from '@/hooks/useAuthorizedFile';
 import { isImageUrl } from '@/lib/utils';
 
 /**

@@ -25,20 +25,20 @@ Built as a React single-page application / PWA backed by a Rust Axum API and Pos
 
 Each document type lives in a single canonical file:
 
-| Document                                                             | Purpose                                                                                              |
-| -------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| [docs/architecture.md](docs/architecture.md)                         | System context, backend layering, background workers (`workers.rs`), RBAC, PWA/Web Push & invariants |
-| [docs/database.md](docs/database.md)                                 | PostgreSQL 19 Beta 2 policy, baseline `1000`–`1001`, migrations `1002`–`1042`, SQLx & backups        |
-| [docs/features.md](docs/features.md)                                 | End-to-end vs conditional capability catalogue and known limitations                                 |
-| [docs/payroll.md](docs/payroll.md)                                   | Calculation engine, run lifecycle, statutory gate, permissions, and payroll test suites              |
-| [docs/launch-readiness-dec2026.md](docs/launch-readiness-dec2026.md) | Dec 2026 launch & 2027 transition controls, opening balances, DR drill, and external blockers        |
-| [docs/i18n.md](docs/i18n.md)                                         | Four-locale architecture (`en`, `ms`, `zh-CN`, `zh-TW`), formatters, terminology, and gates          |
-| [docs/legal.md](docs/legal.md)                                       | Terms of Use, bilingual EN/BM PDPA Notice (Act 709 / A1727), and 2026 Malaysian Statutory Guide      |
-| [AGENTS.md](AGENTS.md)                                               | Unified developer & AI coding agent handbook and CodeGraph workflow                                  |
-| [CONTRIBUTING.md](CONTRIBUTING.md)                                   | Setup, architecture rules, SQLx cache regeneration, and PR checks                                    |
-| [SECURITY.md](SECURITY.md)                                           | Vulnerability reporting, security controls, and prototype boundaries                                 |
-| [CHANGELOG.md](CHANGELOG.md)                                         | Release history and unreleased changes                                                               |
-| [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)                             | Community standards                                                                                  |
+| Document                                                             | Purpose                                                                                                   |
+| -------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| [docs/architecture.md](docs/architecture.md)                         | System context, backend layering, background workers (`workers.rs`), RBAC, PWA/Web Push & invariants      |
+| [docs/database.md](docs/database.md)                                 | PostgreSQL 19 Beta 2 policy, clean baseline (`0001`–`0002`), forward migrations (`0003`+), SQLx & backups |
+| [docs/features.md](docs/features.md)                                 | End-to-end vs conditional capability catalogue and known limitations                                      |
+| [docs/payroll.md](docs/payroll.md)                                   | Calculation engine, run lifecycle, statutory gate, permissions, and payroll test suites                   |
+| [docs/launch-readiness-dec2026.md](docs/launch-readiness-dec2026.md) | Dec 2026 launch & 2027 transition controls, opening balances, DR drill, and external blockers             |
+| [docs/i18n.md](docs/i18n.md)                                         | Four-locale architecture (`en`, `ms`, `zh-CN`, `zh-TW`), formatters, terminology, and gates               |
+| [docs/legal.md](docs/legal.md)                                       | Terms of Use, bilingual EN/BM PDPA Notice (Act 709 / A1727), and 2026 Malaysian Statutory Guide           |
+| [AGENTS.md](AGENTS.md)                                               | Unified developer & AI coding agent handbook and CodeGraph workflow                                       |
+| [CONTRIBUTING.md](CONTRIBUTING.md)                                   | Setup, architecture rules, SQLx cache regeneration, and PR checks                                         |
+| [SECURITY.md](SECURITY.md)                                           | Vulnerability reporting, security controls, and prototype boundaries                                      |
+| [CHANGELOG.md](CHANGELOG.md)                                         | Release history and unreleased changes                                                                    |
+| [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)                             | Community standards                                                                                       |
 
 ## Key Features ✨
 
@@ -99,9 +99,9 @@ GitHub Actions (`ci.yml` → `deploy.yml` / `deploy-backend.yml`) runs on `main`
 payroll-system/
 ├── backend/
 │   ├── migrations/
-│   │   ├── 1000_schema.sql      # canonical baseline schema + legacy reconciliation
-│   │   ├── 1001_data.sql        # baseline defaults + prototype fixtures; no credentials
-│   │   └── 1002..1041_*.sql     # immutable forward migrations (2FA, jobs, statutory, anti-buddy-punching, push, indexes)
+│   │   ├── 0001_schema.sql      # canonical baseline schema (PostgreSQL 19 Beta 2)
+│   │   ├── 0002_seed.sql        # reference defaults + prototype fixtures; no credentials
+│   │   └── 0003_*.sql           # immutable forward migrations iterate sequentially from 0003 onward
 │   ├── src/
 │   │   ├── core/                # config, auth, permissions, Turnstile, SSRF & path guards, redaction
 │   │   ├── handlers/            # thin Axum HTTP handlers
@@ -265,7 +265,7 @@ All legal and compliance documentation lives in [docs/legal.md](docs/legal.md) a
 ## Limitations
 
 - Distributed under the [MIT License](LICENSE) as an academic/portfolio system; independent legal, tax, and security verification is required before live organizational adoption.
-- Bundled `1001_data.sql` statutory rows are unverified academic fixtures; production payroll fails closed until official KWSP/PERKESO schedules are verified and automatic PCB passes LHDN conformance.
+- Bundled `0002_seed.sql` statutory rows are unverified academic fixtures; production payroll fails closed until official KWSP/PERKESO schedules are verified and automatic PCB passes LHDN conformance.
 - SMTP email, Google OAuth2, WebAuthn origins, Cloudflare Turnstile, and VAPID Web Push require environment-specific configuration.
 - "Face ID" attendance uses device-local W3C WebAuthn assertions and is not a server-side facial recognition service.
 - File uploads reside on the API container's local disk rather than external object storage, and in-process background jobs assume a single active API instance.

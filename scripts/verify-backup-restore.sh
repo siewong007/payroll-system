@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # Automated PostgreSQL 19 Beta 2 + age encrypted backup and clean pg_restore DR drill.
-# Exercises the full migration chain (1000_schema..latest), seeds realistic Dec 2026
+# Exercises the full migration chain (0001_schema..latest), seeds realistic Dec 2026
 # statutory/opening-balance/payroll data, dumps via `pg_dump --format=custom --no-owner --no-acl`,
 # verifies TOC, encrypts with an ephemeral `age` keypair, proves raw ciphertext cannot be
 # read by pg_restore, decrypts, restores into an empty target DB, and asserts identical

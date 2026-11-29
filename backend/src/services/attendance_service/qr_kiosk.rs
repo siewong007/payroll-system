@@ -1,0 +1,700 @@
+use std::net::IpAddr;
+use std::time::Duration;
+
+use chrono::{DateTime, Utc};
+use sqlx::PgPool;
+use uuid::Uuid;
+
+use super::checkin::{
+    determine_checkin_status, ensure_no_active_checkin, insert_checkin, observe_network,
+    push_unique_flag, redact_attendance_for_audit,
+};
+use super::photo::{cleanup_stored_photo, parse_photo_payload, store_attendance_photo};
+use super::settings::{get_company_timezone, get_effective_method};
+use super::{
+    CONSOLE_QR_TOKEN_TTL_SECONDS, CheckInContext, KIOSK_QR_TOKEN_TTL_SECONDS,
+    PERSONAL_QR_TOKEN_TTL_SECONDS, QR_TOKEN_ROTATION_GRACE_SECONDS,
+};
+use crate::core::crypto::sha256_hex;
+use crate::core::error::{AppError, AppResult};
+use crate::models::attendance::{
+    AttendanceRecord, CreatePersonalQrRequest, KioskCheckInRequest, KioskCheckInResponse,
+    PersonalQrResponse, QrTokenResponse,
+};
+use crate::models::attendance_kiosk::KioskCredential;
+use crate::repositories::attendance_records::{CheckInInsertParams, CheckOutUpdateParams};
+use crate::repositories::{
+    attendance_kiosk_credentials, attendance_personal_qr_tokens, attendance_qr_tokens,
+    attendance_records, companies, employees, user_sessions,
+};
+use crate::services::audit_service::{self, AuditRequestMeta};
+use crate::services::{attendance_device_service, settings_service};
+
+// ─── QR Token Management ───
+
+/// Issues a fresh QR token, retiring the previous one from the same display
+/// surface. `kiosk_credential_id` is `None` for the admin console; each kiosk
+/// retires only its own tokens, so kiosks on staggered refresh cycles no longer
+/// revoke each other's still-displayed codes.
+async fn mint_qr_token_on(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    company_id: Uuid,
+    frontend_url: &str,
+    kiosk_credential_id: Option<Uuid>,
+) -> AppResult<QrTokenResponse> {
+    let ttl_seconds = if let Some(kiosk_id) = kiosk_credential_id {
+        attendance_qr_tokens::retire_for_kiosk_rotation(
+            &mut **tx,
+            company_id,
+            kiosk_id,
+            QR_TOKEN_ROTATION_GRACE_SECONDS,
+        )
+        .await?;
+        KIOSK_QR_TOKEN_TTL_SECONDS
+    } else {
+        attendance_qr_tokens::revoke_unused_for_issuer(&mut **tx, company_id, None).await?;
+        CONSOLE_QR_TOKEN_TTL_SECONDS
+    };
+
+    let token = Uuid::new_v4().to_string().replace('-', "");
+    let token_hash = sha256_hex(token.as_bytes());
+    let expires_at = Utc::now() + chrono::Duration::seconds(ttl_seconds);
+
+    attendance_qr_tokens::insert(
+        &mut **tx,
+        company_id,
+        &token_hash,
+        expires_at,
+        kiosk_credential_id,
+    )
+    .await?;
+
+    let scan_url = format!(
+        "{}/attendance/scan#token={}",
+        frontend_url.trim_end_matches('/'),
+        token
+    );
+
+    Ok(QrTokenResponse {
+        token,
+        expires_at,
+        scan_url,
+        ttl_seconds,
+    })
+}
+
+pub async fn generate_qr_token(
+    pool: &PgPool,
+    company_id: Uuid,
+    frontend_url: &str,
+    kiosk_credential_id: Option<Uuid>,
+) -> AppResult<QrTokenResponse> {
+    let mut tx = pool.begin().await?;
+    let resp = mint_qr_token_on(&mut tx, company_id, frontend_url, kiosk_credential_id).await?;
+    tx.commit().await?;
+    Ok(resp)
+}
+
+/// Validate a QR token without consuming it — multiple employees may check in with the
+/// same active token during its TTL window. The `used` flag means admin-revoked (a new
+/// token was generated), not employee-scanned.
+pub async fn validate_qr_token(pool: &PgPool, token: &str, company_id: Uuid) -> AppResult<Uuid> {
+    let (token_id, _) = validate_qr_token_details(pool, token, company_id).await?;
+    Ok(token_id)
+}
+
+pub(super) async fn validate_qr_token_details(
+    pool: &PgPool,
+    token: &str,
+    company_id: Uuid,
+) -> AppResult<(Uuid, bool)> {
+    let token_hash = sha256_hex(token.as_bytes());
+    let row = attendance_qr_tokens::find_by_token(pool, &token_hash).await?;
+
+    match row {
+        Some(t) if t.company_id == company_id && !t.used && t.expires_at >= Utc::now() => {
+            Ok((t.id, t.kiosk_credential_id.is_some()))
+        }
+        _ => Err(AppError::BadRequest("Invalid or expired QR code".into())),
+    }
+}
+
+// ─── Kiosk Credentials (public-URL kiosk display) ───
+
+/// Mint a kiosk credential. Returns the model and the plaintext secret. The plaintext
+/// is the only chance the caller has to learn the secret — the server stores only its
+/// hash. Caller must surface it to the admin once and then drop it.
+pub async fn create_kiosk_credential(
+    pool: &PgPool,
+    company_id: Uuid,
+    label: &str,
+    created_by: Uuid,
+    audit_meta: Option<&AuditRequestMeta>,
+) -> AppResult<(KioskCredential, String)> {
+    let label = label.trim();
+    if label.is_empty() || label.len() > 100 {
+        return Err(AppError::BadRequest(
+            "Label must be 1–100 characters".into(),
+        ));
+    }
+
+    // 64 hex chars = ~244 bits of entropy (2 × Uuid v4). Mirrors the existing token
+    // shape used by `generate_qr_token`. Way beyond brute-forceable, especially with
+    // the route-level rate limit.
+    let secret = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
+    let token_hash = sha256_hex(secret.as_bytes());
+    let token_prefix = secret[..8].to_string();
+
+    let cred = attendance_kiosk_credentials::insert(
+        pool,
+        company_id,
+        label,
+        &token_hash,
+        &token_prefix,
+        created_by,
+    )
+    .await?;
+
+    let _ = audit_service::log_action_with_metadata(
+        pool,
+        Some(company_id),
+        Some(created_by),
+        "create",
+        "attendance_kiosk_credential",
+        Some(cred.id),
+        None,
+        Some(serde_json::json!({
+            "id": cred.id,
+            "company_id": cred.company_id,
+            "label": cred.label,
+            "token_prefix": cred.token_prefix,
+        })),
+        Some("Attendance kiosk credential created"),
+        audit_meta,
+    )
+    .await;
+
+    Ok((cred, secret))
+}
+
+pub async fn list_kiosk_credentials(
+    pool: &PgPool,
+    company_id: Uuid,
+) -> AppResult<Vec<KioskCredential>> {
+    attendance_kiosk_credentials::list_for_company(pool, company_id).await
+}
+
+pub async fn revoke_kiosk_credential(
+    pool: &PgPool,
+    id: Uuid,
+    company_id: Uuid,
+    revoked_by: Uuid,
+    audit_meta: Option<&AuditRequestMeta>,
+) -> AppResult<()> {
+    let existing = attendance_kiosk_credentials::get_active_for_company(pool, id, company_id)
+        .await?
+        .ok_or_else(|| {
+            AppError::NotFound("Kiosk credential not found or already revoked".into())
+        })?;
+
+    let mut tx = pool.begin().await?;
+    let revoked = attendance_kiosk_credentials::revoke(&mut *tx, id, company_id).await?;
+    if !revoked {
+        return Err(AppError::NotFound(
+            "Kiosk credential not found or already revoked".into(),
+        ));
+    }
+    attendance_qr_tokens::revoke_unused_for_issuer(&mut *tx, company_id, Some(id)).await?;
+    tx.commit().await?;
+
+    let _ = audit_service::log_action_with_metadata(
+        pool,
+        Some(company_id),
+        Some(revoked_by),
+        "revoke",
+        "attendance_kiosk_credential",
+        Some(id),
+        Some(serde_json::json!({
+            "id": existing.id,
+            "company_id": existing.company_id,
+            "label": existing.label,
+            "token_prefix": existing.token_prefix,
+            "revoked_at": existing.revoked_at,
+        })),
+        Some(serde_json::json!({ "revoked": true })),
+        Some("Attendance kiosk credential revoked"),
+        audit_meta,
+    )
+    .await;
+
+    Ok(())
+}
+
+/// Validate a kiosk secret presented by an unauthenticated tablet, then mint a fresh
+/// QR token for that kiosk's company. Reuses `generate_qr_token` so the QR rotation
+/// behaviour stays identical across the admin-logged-in flow and the public flow.
+///
+/// SECURITY: never log the presented secret. On rejection, sleep briefly to flatten
+/// any timing variance between "no such hash" and "found but revoked".
+pub async fn generate_qr_via_kiosk(
+    pool: &PgPool,
+    presented_secret: &str,
+    frontend_url: &str,
+    client_ip: Option<&str>,
+) -> AppResult<(QrTokenResponse, Uuid)> {
+    let hash = sha256_hex(presented_secret.as_bytes());
+    let mut tx = pool.begin().await?;
+    let cred = attendance_kiosk_credentials::find_active_by_hash_locked(&mut *tx, &hash).await?;
+
+    let cred = match cred {
+        Some(c) => c,
+        None => {
+            drop(tx);
+            tokio::time::sleep(Duration::from_millis(150)).await;
+            return Err(AppError::Unauthorized("Invalid kiosk credential".into()));
+        }
+    };
+
+    let resp = mint_qr_token_on(&mut tx, cred.company_id, frontend_url, Some(cred.id)).await?;
+    tx.commit().await?;
+
+    // Best-effort heartbeat; failure to record this should not block the kiosk.
+    if let Err(e) = attendance_kiosk_credentials::mark_used(pool, cred.id, client_ip).await {
+        tracing::warn!("Failed to update kiosk last_used: {}", e);
+    }
+
+    Ok((resp, cred.company_id))
+}
+
+// ─── Personal Rotating QR & Kiosk Camera Check-In ───
+
+pub async fn create_personal_qr_token(
+    pool: &PgPool,
+    company_id: Uuid,
+    employee_id: Uuid,
+    user_id: Uuid,
+    req: &CreatePersonalQrRequest,
+    ctx: &CheckInContext,
+) -> AppResult<PersonalQrResponse> {
+    let action = match req.action.as_deref().map(str::trim) {
+        Some("check_in") => "check_in".to_string(),
+        Some("check_out") => "check_out".to_string(),
+        Some(_) => {
+            return Err(AppError::BadRequest(
+                "Personal QR action must be 'check_in' or 'check_out'".into(),
+            ));
+        }
+        None => {
+            if attendance_records::find_latest_open_24h(pool, employee_id, company_id)
+                .await?
+                .is_some()
+            {
+                "check_out".to_string()
+            } else {
+                "check_in".to_string()
+            }
+        }
+    };
+
+    let security = attendance_device_service::get_security_settings(pool, company_id).await?;
+    let effective = get_effective_method(pool, company_id).await?;
+    if action == "check_in"
+        && matches!(effective.method.as_str(), "face_id" | "qr_and_face_id")
+        && security.photo_mode == "none"
+    {
+        return Err(AppError::Forbidden(
+            "Kiosk camera check-in requires live attendance photo verification when Face ID is enabled"
+                .into(),
+        ));
+    }
+
+    let device_outcome = attendance_device_service::verify_device_for_action(
+        pool,
+        company_id,
+        employee_id,
+        user_id,
+        "personal_qr",
+        req.device_proof.as_ref(),
+        ctx.cookie_device_id,
+        action != "check_out",
+    )
+    .await?;
+
+    let token = Uuid::new_v4().simple().to_string();
+    let token_hash = sha256_hex(token.as_bytes());
+    let expires_at = Utc::now() + chrono::Duration::seconds(PERSONAL_QR_TOKEN_TTL_SECONDS);
+
+    let mut tx = pool.begin().await?;
+    employees::lock_for_update(&mut *tx, employee_id, company_id).await?;
+    attendance_personal_qr_tokens::revoke_active_for_employee(&mut *tx, company_id, employee_id)
+        .await?;
+    attendance_personal_qr_tokens::insert(
+        &mut *tx,
+        company_id,
+        employee_id,
+        user_id,
+        &token_hash,
+        &action,
+        device_outcome.verified_device_id,
+        ctx.cookie_device_id,
+        ctx.session_id,
+        ctx.passkey_id,
+        ctx.user_agent.as_deref(),
+        expires_at,
+    )
+    .await?;
+    tx.commit().await?;
+
+    Ok(PersonalQrResponse {
+        qr_payload: format!("payroll-kiosk:{token}"),
+        token,
+        action,
+        expires_at,
+        ttl_seconds: PERSONAL_QR_TOKEN_TTL_SECONDS,
+    })
+}
+
+pub async fn kiosk_camera_check_in(
+    pool: &PgPool,
+    presented_kiosk_secret: &str,
+    req: &KioskCheckInRequest,
+    kiosk_client_ip: Option<&str>,
+    audit_meta: Option<&AuditRequestMeta>,
+) -> AppResult<KioskCheckInResponse> {
+    let kiosk_hash = sha256_hex(presented_kiosk_secret.as_bytes());
+    let mut tx = pool.begin().await?;
+    let cred =
+        attendance_kiosk_credentials::find_active_by_hash_locked(&mut *tx, &kiosk_hash).await?;
+
+    let cred = match cred {
+        Some(c) => c,
+        None => {
+            drop(tx);
+            tokio::time::sleep(Duration::from_millis(150)).await;
+            return Err(AppError::Unauthorized("Invalid kiosk credential".into()));
+        }
+    };
+
+    let security = companies::get_attendance_security_settings(&mut *tx, cred.company_id)
+        .await?
+        .ok_or_else(|| AppError::NotFound("Company not found".into()))?;
+    let raw_photo = if security.photo_mode == "none" {
+        None
+    } else {
+        req.photo_base64
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+    };
+    if let Some(raw) = raw_photo {
+        let _ = parse_photo_payload(raw)?;
+    }
+
+    let raw_token = req
+        .personal_token
+        .trim()
+        .strip_prefix("payroll-kiosk:")
+        .unwrap_or(req.personal_token.trim());
+    if raw_token.is_empty() {
+        return Err(AppError::BadRequest(
+            "Invalid or expired personal attendance QR pass".into(),
+        ));
+    }
+    let token_hash = sha256_hex(raw_token.as_bytes());
+    let personal = attendance_personal_qr_tokens::consume_by_hash_for_company(
+        &mut *tx,
+        &token_hash,
+        cred.company_id,
+    )
+    .await?
+    .ok_or_else(|| AppError::BadRequest("Invalid or expired personal attendance QR pass".into()))?;
+
+    let effective = get_effective_method(pool, cred.company_id).await?;
+    let requires_biometric_photo =
+        matches!(effective.method.as_str(), "face_id" | "qr_and_face_id");
+    if personal.action == "check_in" {
+        if requires_biometric_photo && security.photo_mode == "none" {
+            return Err(AppError::Forbidden(
+                "Kiosk camera check-in requires live attendance photo verification when Face ID is enabled"
+                    .into(),
+            ));
+        }
+        if (security.photo_mode == "required" || requires_biometric_photo) && raw_photo.is_none() {
+            return Err(AppError::BadRequest(
+                "A live kiosk snapshot photo is required for this company".into(),
+            ));
+        }
+    }
+
+    tx.commit().await?;
+
+    let employee = employees::get(pool, personal.employee_id, cred.company_id)
+        .await?
+        .ok_or_else(|| AppError::NotFound("Employee profile not found".into()))?;
+    let tz = get_company_timezone(pool, cred.company_id).await;
+
+    // Validate open-session preconditions BEFORE writing any photo to disk.
+    let preloaded_open = if personal.action == "check_out" {
+        let open =
+            attendance_records::find_latest_open_24h(pool, personal.employee_id, cred.company_id)
+                .await?;
+        if open.is_none() {
+            match attendance_records::find_open_with_local_date(pool, personal.employee_id, &tz)
+                .await?
+            {
+                Some((record, local_date, _)) if record.company_id == cred.company_id => {
+                    return Err(AppError::BadRequest(format!(
+                        "Your session from {local_date} is more than 24 hours old and can no longer be closed here. Ask an administrator to correct it."
+                    )));
+                }
+                _ => {
+                    return Err(AppError::BadRequest(
+                        "No active check-in found. Please check in before checking out.".into(),
+                    ));
+                }
+            }
+        }
+        open
+    } else {
+        ensure_no_active_checkin(pool, personal.employee_id, &tz).await?;
+        None
+    };
+
+    let stored_photo = match raw_photo {
+        Some(raw) => {
+            Some(store_attendance_photo(pool, cred.company_id, Some(personal.user_id), raw).await?)
+        }
+        None => None,
+    };
+    let photo_url = stored_photo.as_ref().map(|(_, url)| url.as_str());
+    let photo_captured = photo_url.is_some();
+    let parsed_kiosk_ip = kiosk_client_ip.and_then(|s| s.parse::<IpAddr>().ok());
+
+    let outcome: Result<(AttendanceRecord, DateTime<Utc>, String), AppError> = async {
+        if personal.action == "check_out" {
+            let max_overtime_hours = settings_service::overtime_settings(pool, cred.company_id)
+                .await
+                .max_overtime_hours_per_day;
+            let untrusted = security.device_mode != "none" && personal.device_id.is_none();
+            let mut flags = Vec::new();
+            if untrusted {
+                push_unique_flag(&mut flags, "untrusted_device");
+            }
+            if let Some(ref open) = preloaded_open {
+                if let Some(in_dev) = open.check_in_device_id {
+                    if personal.device_id != Some(in_dev) {
+                        push_unique_flag(&mut flags, "device_mismatch");
+                    }
+                } else if let (Some(in_cookie), Some(out_cookie)) =
+                    (open.check_in_cookie_id, personal.cookie_device_id)
+                    && in_cookie != out_cookie
+                {
+                    push_unique_flag(&mut flags, "device_mismatch");
+                }
+            }
+
+            let mut check_tx = pool.begin().await?;
+            let mut shared_other_ids = Vec::new();
+            if let Some(cookie_id) = personal.cookie_device_id {
+                shared_other_ids = attendance_records::find_other_employee_records_by_cookie_24h(
+                    &mut *check_tx,
+                    cred.company_id,
+                    personal.employee_id,
+                    cookie_id,
+                )
+                .await?;
+                if !shared_other_ids.is_empty() {
+                    push_unique_flag(&mut flags, "shared_device");
+                }
+            }
+            let updated = attendance_records::check_out_with_context(
+                &mut *check_tx,
+                &CheckOutUpdateParams {
+                    employee_id: personal.employee_id,
+                    latitude: None,
+                    longitude: None,
+                    company_id: cred.company_id,
+                    outside_geofence: false,
+                    offsite_network: false,
+                    max_overtime_hours,
+                    session_id: personal.session_id,
+                    device_id: personal.device_id,
+                    cookie_id: personal.cookie_device_id,
+                    user_agent: personal.user_agent.as_deref(),
+                    untrusted_device: untrusted,
+                    anomaly_flags: &flags,
+                    photo_url,
+                },
+            )
+            .await?;
+            match updated {
+                Some(rec) => {
+                    if !shared_other_ids.is_empty() {
+                        attendance_records::append_anomaly_flag(
+                            &mut *check_tx,
+                            &shared_other_ids,
+                            "shared_device",
+                        )
+                        .await?;
+                    }
+                    check_tx.commit().await?;
+                    let ts = rec.check_out_at.unwrap_or(rec.updated_at);
+                    let st = rec.status.clone();
+                    Ok((rec, ts, st))
+                }
+                None => Err(AppError::BadRequest(
+                    "No active check-in found. Please check in before checking out.".into(),
+                )),
+            }
+        } else {
+            let status =
+                determine_checkin_status(pool, personal.employee_id, cred.company_id, &tz).await?;
+            let untrusted = if security.device_mode == "none" {
+                None
+            } else {
+                Some(personal.device_id.is_none())
+            };
+            let mut flags = Vec::new();
+            if untrusted == Some(true) {
+                push_unique_flag(&mut flags, "untrusted_device");
+            }
+            if let Some(session_id) = personal.session_id
+                && user_sessions::is_fresh_with_prior_session(pool, personal.user_id, session_id)
+                    .await
+                    .unwrap_or(false)
+            {
+                push_unique_flag(&mut flags, "fresh_session");
+            }
+
+            let rec = insert_checkin(pool, personal.employee_id, &tz, || async {
+                let mut in_tx = pool.begin().await?;
+                employees::lock_for_update(&mut *in_tx, personal.employee_id, cred.company_id)
+                    .await?;
+                let mut tx_flags = flags.clone();
+                let mut shared_other_ids = Vec::new();
+                if let Some(cookie_id) = personal.cookie_device_id {
+                    shared_other_ids =
+                        attendance_records::find_other_employee_records_by_cookie_24h(
+                            &mut *in_tx,
+                            cred.company_id,
+                            personal.employee_id,
+                            cookie_id,
+                        )
+                        .await?;
+                    if !shared_other_ids.is_empty() {
+                        push_unique_flag(&mut tx_flags, "shared_device");
+                    }
+                }
+
+                let record = attendance_records::insert_checked_in(
+                    &mut *in_tx,
+                    &CheckInInsertParams {
+                        company_id: cred.company_id,
+                        employee_id: personal.employee_id,
+                        method: "kiosk_photo",
+                        status: &status,
+                        latitude: None,
+                        longitude: None,
+                        qr_token_id: None,
+                        is_outside_geofence: false,
+                        is_offsite_network: None,
+                        session_id: personal.session_id,
+                        device_id: personal.device_id,
+                        cookie_id: personal.cookie_device_id,
+                        passkey_id: personal.passkey_id,
+                        user_agent: personal.user_agent.as_deref(),
+                        is_untrusted_device: untrusted,
+                        anomaly_flags: &tx_flags,
+                        photo_url,
+                    },
+                )
+                .await?;
+
+                if !shared_other_ids.is_empty() {
+                    attendance_records::append_anomaly_flag(
+                        &mut *in_tx,
+                        &shared_other_ids,
+                        "shared_device",
+                    )
+                    .await?;
+                }
+                attendance_records::delete_auto_absent_today(
+                    &mut *in_tx,
+                    personal.employee_id,
+                    &tz,
+                )
+                .await?;
+                in_tx.commit().await?;
+                Ok(record)
+            })
+            .await?;
+
+            observe_network(
+                pool,
+                cred.company_id,
+                personal.employee_id,
+                parsed_kiosk_ip,
+                true,
+            )
+            .await;
+            let ts = rec.check_in_at;
+            let st = rec.status.clone();
+            Ok((rec, ts, st))
+        }
+    }
+    .await;
+
+    let (record, timestamp, status) = match outcome {
+        Ok(res) => {
+            if let Some((ref stored_name, ref expected_url)) = stored_photo {
+                let kept_url = if personal.action == "check_out" {
+                    res.0.check_out_photo_url.as_deref()
+                } else {
+                    res.0.check_in_photo_url.as_deref()
+                };
+                if kept_url != Some(expected_url.as_str()) {
+                    cleanup_stored_photo(pool, stored_name).await;
+                }
+            }
+            res
+        }
+        Err(e) => {
+            if let Some((ref stored_name, _)) = stored_photo {
+                cleanup_stored_photo(pool, stored_name).await;
+            }
+            return Err(e);
+        }
+    };
+
+    let _ = attendance_kiosk_credentials::mark_used(pool, cred.id, kiosk_client_ip).await;
+    let _ = audit_service::log_action_with_metadata(
+        pool,
+        Some(cred.company_id),
+        Some(personal.user_id),
+        if personal.action == "check_out" {
+            "update"
+        } else {
+            "create"
+        },
+        "attendance_record",
+        Some(record.id),
+        None,
+        Some(redact_attendance_for_audit(&record)),
+        Some(if personal.action == "check_out" {
+            "Employee checked out via Kiosk Camera"
+        } else {
+            "Employee checked in via Kiosk Camera"
+        }),
+        audit_meta,
+    )
+    .await;
+
+    Ok(KioskCheckInResponse {
+        action: personal.action,
+        employee_name: employee.full_name,
+        employee_number: employee.employee_number,
+        timestamp,
+        status,
+        photo_captured,
+    })
+}

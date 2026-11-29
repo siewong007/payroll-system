@@ -1,21 +1,14 @@
 use chrono::{Duration, Utc};
-use sha2::{Digest, Sha256};
 use sqlx::PgPool;
 use uuid::Uuid;
 
+use crate::core::crypto::sha256_hex;
 use crate::core::error::{AppError, AppResult};
 use crate::models::audit::AuditRequestMeta;
 use crate::repositories::{
     mfa_challenges, password_reset_requests, refresh_tokens, user_sessions, users,
 };
 use crate::services::audit_service;
-
-fn hash_token(token: &str) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(token.as_bytes());
-    let result = hasher.finalize();
-    result.iter().map(|b| format!("{:02x}", b)).collect()
-}
 
 const RESET_TOKEN_HOURS: i64 = 1;
 
@@ -42,7 +35,7 @@ pub async fn request_reset(
 
     // Generate reset token
     let raw_token = format!("rst_{}_{}", Uuid::new_v4(), Uuid::new_v4());
-    let token_hash = hash_token(&raw_token);
+    let token_hash = sha256_hex(raw_token.as_bytes());
     let expires_at = Utc::now() + Duration::hours(RESET_TOKEN_HOURS);
 
     password_reset_requests::insert_approved(&mut *tx, contact.id, &token_hash, expires_at).await?;
@@ -74,7 +67,7 @@ pub async fn request_reset(
 
 /// Validates a reset token and returns the user_id.
 pub async fn validate_reset_token(pool: &PgPool, raw_token: &str) -> AppResult<Uuid> {
-    let token_hash = hash_token(raw_token);
+    let token_hash = sha256_hex(raw_token.as_bytes());
 
     password_reset_requests::find_user_id_by_valid_token(pool, &token_hash)
         .await?
@@ -90,7 +83,7 @@ pub async fn reset_password(
 ) -> AppResult<()> {
     super::auth_service::validate_password_strength(new_password)?;
 
-    let token_hash = hash_token(raw_token);
+    let token_hash = sha256_hex(raw_token.as_bytes());
 
     // Pre-check before spending bcrypt CPU, then claim atomically in the transaction.
     let _ = password_reset_requests::find_by_valid_token(pool, &token_hash)

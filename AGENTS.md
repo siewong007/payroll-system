@@ -39,7 +39,7 @@ cargo test                  # integration tests require DATABASE_URL + JWT_SECRE
 cargo test <name>           # run a single test by substring
 ```
 
-Migrations live in `backend/migrations/` and are embedded via `sqlx::migrate!` — they run on every `cargo run`. Versions `1000_schema.sql` and `1001_data.sql` form the consolidated baseline, followed by immutable numbered forward migrations (`1002_*.sql` through `1042_*.sql`, with intentional gaps at `1013` and `1028`). Every deployed migration is strictly immutable (enforced by CI); future production changes must add the next numbered migration file, and returning to two files requires an explicit, tested rebaseline.
+Migrations live in `backend/migrations/` and are embedded via `sqlx::migrate!` — they run on every `cargo run`. `0001_schema.sql` and `0002_seed.sql` form the clean baseline, followed by immutable numbered forward migrations (`0003_*.sql` onward). Every deployed migration is strictly immutable (enforced by CI); future production changes must add the next numbered migration file, and returning to two files requires an explicit, tested rebaseline (`[migration-override]`). Use `bun run db:reset` (`./scripts/reset-local-db.sh`) to cleanly reset and migrate the local development database.
 
 Data access lives in `backend/src/repositories/` (including `reads/` projections); handlers and services must not embed request-time SQL. Compile-time-checked `sqlx::query!`/`query_as!`/`query_scalar!` macros are verified against the committed `backend/.sqlx/` offline cache, so CI lint and the Docker build need no database (`SQLX_OFFLINE=true`). **After adding or changing a macro query, regenerate the cache** against a migrated DB and commit it:
 
@@ -49,7 +49,7 @@ DATABASE_URL=postgres://… cargo sqlx prepare   # writes backend/.sqlx/
 
 Forgetting this makes the build fail with "no cached data for this query" — that is the guardrail, not a flake.
 
-The canonical target is **PostgreSQL 19 Beta 2**. `1000_schema.sql` uses native `uuidv7()` and permits PostgreSQL 18 only for the documented AWS RDS 18.4 compatibility exception. Use the pinned `postgres:19beta2-alpine` image locally. A data volume created by an earlier major version cannot be opened directly by 19; use `pg_upgrade` or dump/restore for valuable data, or recreate a disposable local volume. See [docs/database.md](docs/database.md).
+The canonical target is **PostgreSQL 19 Beta 2**. `0001_schema.sql` uses native `uuidv7()` and permits PostgreSQL 18 only for the documented AWS RDS 18.4 compatibility exception. Use the pinned `postgres:19beta2-alpine` image locally. A data volume created by an earlier major version cannot be opened directly by 19; use `pg_upgrade` or dump/restore for valuable data, or recreate a disposable local volume. See [docs/database.md](docs/database.md).
 
 ### Frontend (React 19 + Vite 8 + TS 7)
 
@@ -102,7 +102,7 @@ Five background tasks spawn from `backend/src/workers.rs` alongside the `backgro
 
 Each loop records health heartbeats surfaced on `/api/health/ready` and `/api/admin/platform/health`.
 
-### Attendance subsystem (`services/attendance_service.rs`)
+### Attendance subsystem (`services/attendance_service/`)
 
 - **QR tokens are multi-use within their TTL (30 s kiosk, 60 s admin/personal pass).** `used` on `attendance_qr_tokens` means _admin-revoked_ (set when a new token is generated), not _employee-scanned_. Minting is scoped per display surface (`kiosk_credential_id`, `NULL` = admin console). Do not reintroduce single-use logic.
 - **Check-out matches the most recent open record within 24 hours**, not by calendar date, supporting overnight shifts. When only an older open session exists, check-out instructs the employee to contact an administrator rather than prompting check-in.
@@ -117,20 +117,20 @@ Each loop records health heartbeats surfaced on `/api/health/ready` and `/api/ad
 ### Attendance network binding (`services/attendance_network_service.rs`)
 
 - **Only server-observed client IP is trusted** (`core::client_ip`). Never add a client-supplied SSID/BSSID input.
-- **Proof boundary**: egress prefix proves network path, not physical location (stated in migration `1016` and admin UI).
+- **Proof boundary**: egress prefix proves network path, not physical location (stated in the schema and admin UI).
 - **Learning never self-promotes**: `attendance_network_observations` requires corroboration via a kiosk-minted QR token or `geofence_service::geofence_anchor` (never `!validate_geofence`), and only `ManageAttendanceNetworks` approves `company_networks`.
 - **Anti-lockout & PDPA**: enforcement stays inert with zero approved networks; `set_mode("enforce")` and deleting the last active network while enforcing are refused; check-out never blocks; non-public/unroutable IPs flag rather than block; `denied_count` tracks blocked attempts; no endpoint exposes `employee_id → IP` mappings.
 
-### Payroll engine (`services/payroll_engine.rs`)
+### Payroll engine (`services/payroll_engine/`)
 
-Enforces one active run per `(company, payroll_group, year, month)`, acquires tax-year advisory locks, preflights finite-end source-linked verified statutory rule sets and reconciled opening balances, and composes `epf_service` (KWSP Parts A–F & s.43(1) age-75 cessation) + `socso_service` + `eis_service` (RM6,000 ceiling) + `lindung_24h_service` (SKBBK, effective `2026-06-01`, mandatory for foreigners) + `pcb_calculator` (including TP1 claims & CP38 directives) inside a transaction, surfacing `below_minimum_wage` and `cross_year_payment` warnings. Runs separate wage period (`period_year`/`period_month`), `pay_date`, `tax_year`, and `(contribution_year, contribution_month)` dimensions; external-verified runs (`POST /api/payroll/runs/import-external`) provide an auditable contingency path while automatic PCB remains fail-closed, and `POST /api/payroll/runs/{id}/parallel-validate` supports non-destructive comparator validation. Bundled `1001_data.sql` rows are unverified academic fixtures; production payroll fails closed, and automatic PCB stays disabled until LHDN computerised-MTD conformance passes. See [docs/payroll.md](docs/payroll.md), [docs/legal.md](docs/legal.md), and [docs/launch-readiness-dec2026.md](docs/launch-readiness-dec2026.md).
+Enforces one active run per `(company, payroll_group, year, month)`, acquires tax-year advisory locks, preflights finite-end source-linked verified statutory rule sets and reconciled opening balances, and composes `epf_service` (KWSP Parts A–F & s.43(1) age-75 cessation) + `socso_service` + `eis_service` (RM6,000 ceiling) + `lindung_24h_service` (SKBBK, effective `2026-06-01`, mandatory for foreigners) + `pcb_calculator` (including TP1 claims & CP38 directives) inside a transaction, surfacing `below_minimum_wage` and `cross_year_payment` warnings. Runs separate wage period (`period_year`/`period_month`), `pay_date`, `tax_year`, and `(contribution_year, contribution_month)` dimensions; external-verified runs (`POST /api/payroll/runs/import-external`) provide an auditable contingency path while automatic PCB remains fail-closed, and `POST /api/payroll/runs/{id}/parallel-validate` supports non-destructive comparator validation. Bundled `0002_seed.sql` rows are unverified academic fixtures; production payroll fails closed, and automatic PCB stays disabled until LHDN computerised-MTD conformance passes. See [docs/payroll.md](docs/payroll.md), [docs/legal.md](docs/legal.md), and [docs/launch-readiness-dec2026.md](docs/launch-readiness-dec2026.md).
 
 Preserve these engine invariants:
 
 - **Calculation is separate from persistence**: `compute_payslip` is pure over `BulkPayrollData` + `StatutoryTables`; `process_payroll` computes every employee before `persist_payslip` writes anything.
 - **Statutory rules are read once per run** into `StatutoryTables` (`services/statutory_tables.rs`); calculators are pure (`calculate_*_with`) with zero per-employee queries.
 - **`POST /api/payroll/preview`** shares the exact calculation path without writing, returning `blocking`/`warnings` diagnostics.
-- **Explainability & provenance**: `payroll_item_details` stores itemized lines, `payroll_items.taxable_gross` (`1033`) tracks taxable pay for YTD/EA accuracy, and `payroll_runs.calculation_snapshot` captures the rule sets and overtime settings used.
+- **Explainability & provenance**: `payroll_item_details` stores itemized lines, `payroll_items.taxable_gross` tracks taxable pay for YTD/EA accuracy, and `payroll_runs.calculation_snapshot` captures the rule sets and overtime settings used.
 
 ### Frontend layout
 
@@ -138,7 +138,7 @@ Preserve these engine invariants:
 - Capability-based `PermissionGuard` wraps routes using `user.permissions` (`role_permissions ∪ active user_groups`, with `exec` denied payroll/report/write permissions and `manager` denied payroll).
 - `api/client.ts` — single Axios instance. Access token lives in memory only; refresh uses the `httpOnly` cookie with a single queued 401 refresh. Never create a second HTTP client.
 - `context/AuthProvider.tsx` restores sessions via `/auth/refresh` on mount (`localStorage` mirrors display data only). `PwaProvider`, `manifest.webmanifest`, `sw.js`, `offline.html`, `OfflineBanner`, `AppInstallCard`, and `NotificationActivationCard` handle PWA installability and Web Push subscriptions.
-- **i18n**: four first-class locales (`en`, `ms`, `zh-CN`, `zh-TW`) typed via `Messages = typeof en`, `serverErrorMap.ts`, `lib/format.ts` (`intlLocale()`), `src/tests/i18n.test.ts`, and `node scripts/i18n-scan.mjs --ci` (`// i18n-ok` for intentional literals). See [docs/i18n.md](docs/i18n.md).
+- **i18n**: four first-class locales (`en`, `ms`, `zh-CN`, `zh-TW`) split into domain modules under `i18n/locales/<lang>/` and typed via `Messages = typeof en`, `serverErrorMap.ts`, `lib/format.ts` (`intlLocale()`), `src/tests/I18n.test.ts`, and `node scripts/i18n-scan.mjs --ci` (`// i18n-ok` for intentional literals). See [docs/i18n.md](docs/i18n.md).
 
 ### Infra
 

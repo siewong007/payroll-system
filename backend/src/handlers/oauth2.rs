@@ -31,6 +31,12 @@ pub async fn list_providers(
     Ok(Json(providers))
 }
 
+fn encode_fragment_param(key: &str, value: &str) -> String {
+    url::form_urlencoded::Serializer::new(String::new())
+        .append_pair(key, value)
+        .finish()
+}
+
 /// Send the browser back into the SPA with a message for its error card.
 ///
 /// The message travels in the fragment, not the query string, so it never
@@ -46,9 +52,9 @@ fn oauth2_error_redirect(frontend_url: &str, message: &str) -> Response {
     (
         headers,
         Redirect::temporary(&format!(
-            "{}/oauth2/callback#error={}",
+            "{}/oauth2/callback#{}",
             frontend_url,
-            urlencoding::encode(message),
+            encode_fragment_param("error", message),
         )),
     )
         .into_response()
@@ -238,9 +244,9 @@ async fn google_callback_inner(
             format!("{}/oauth2/callback#status=ok", state.config.frontend_url)
         }
         LoginOutcome::MfaRequired { mfa_token } => format!(
-            "{}/oauth2/callback#mfa_token={}",
+            "{}/oauth2/callback#{}",
             state.config.frontend_url,
-            urlencoding::encode(&mfa_token),
+            encode_fragment_param("mfa_token", &mfa_token),
         ),
     };
 

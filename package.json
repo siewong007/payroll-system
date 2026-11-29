@@ -12,7 +12,8 @@
     "format:check": "cd backend && cargo fmt --check && cd .. && bunx prettier --check \"*.{json,md,yml,yaml}\" \"docs/**/*.md\"",
     "typecheck": "cd frontend && bun run typecheck",
     "test": "cd backend && cargo test && cd ../frontend && bun run test",
-    "build": "cd backend && cargo build && cd ../frontend && bun run build"
+    "build": "cd backend && cargo build && cd ../frontend && bun run build",
+    "db:reset": "./scripts/reset-local-db.sh"
   },
   "devDependencies": {
     "husky": "^9.1.7",

@@ -10,7 +10,7 @@ import { PageHeader } from '@/components/ui/PageHeader';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { StepUpConfirmModal } from '@/components/ui/StepUpConfirmModal';
 import { useAuth } from '@/context/AuthContext';
-import { userCan } from '@/lib/usePermissions';
+import { userCan } from '@/hooks/usePermissions';
 import { getErrorMessage } from '@/lib/utils';
 import { Navigate } from 'react-router';
 import type { StepUpCredentials } from '@/types';

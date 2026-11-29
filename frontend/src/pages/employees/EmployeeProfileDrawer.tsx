@@ -3,7 +3,7 @@ import { Link } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import { AlertTriangle, DollarSign, ExternalLink, Lock, MapPin, Shield, TrendingDown, TrendingUp, User } from 'lucide-react';
 import { getEmployee, getSalaryHistory } from '@/api/employees';
-import { usePermissions } from '@/lib/usePermissions';
+import { usePermissions } from '@/hooks/usePermissions';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { formatDate, formatMYR, getErrorMessage } from '@/lib/utils';

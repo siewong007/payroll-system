@@ -14,7 +14,7 @@ Payroll consumes operational records owned elsewhere without re-owning them:
 | Claims                  | Claim records and approvals                                     | Approved claims as reimbursement lines (outside gross/statutory) |
 | Accounting              | GL, journals, payables, reconciliation                          | Balanced journal **preview** only (no ledger posting)            |
 
-Request flow: `handlers/payroll.rs` (thin, permission-gated) → `services/payroll_service.rs` / `payroll_lifecycle_service.rs` / `payroll_engine.rs` → `repositories/` + `repositories/reads/` → PostgreSQL.
+Request flow: `handlers/payroll.rs` (thin, permission-gated) → `services/payroll_service.rs` / `payroll_lifecycle_service.rs` / `services/payroll_engine/` → `repositories/` + `repositories/reads/` → PostgreSQL.
 
 Read-model modules:
 
@@ -22,9 +22,9 @@ Read-model modules:
 - `repositories/reads/payroll_overview.rs` — powers `GET /api/payroll/overview` (`/payroll` dashboard): committed current-period totals (`processed | pending_approval | approved | paid`), prior-period variance, status pipeline counts, 12-period trend, department split, 5 recent runs, and live `action_queue` checks (pending lifecycle actions, unprocessed staged entries, missing DOB/group/bank/statutory IDs/resignation dates).
 - `repositories/reads/reports.rs` — period and department aggregations reused across reports and overview.
 
-## Calculation engine (`services/payroll_engine.rs`)
+## Calculation engine (`services/payroll_engine/`)
 
-`services/payroll_engine.rs` is the sole payroll calculator.
+`services/payroll_engine/` is the sole payroll calculator.
 
 ### Money and precision
 
@@ -35,7 +35,7 @@ Read-model modules:
 ### Execution structure
 
 1. `RunPeriod::resolve` — resolves period bounds in the **company's validated IANA timezone**.
-2. `gather_run_inputs` — bulk prefetches eligible employees in the payroll group, overlapping recurring allowance windows, staged `payroll_entries`, approved overtime/claims/unpaid leave, prior YTD figures (including `taxable_gross` per `1033_audit_bugfixes.sql`), and a single `StatutoryTables` snapshot (`services/statutory_tables.rs`).
+2. `gather_run_inputs` — bulk prefetches eligible employees in the payroll group, overlapping recurring allowance windows, staged `payroll_entries`, approved overtime/claims/unpaid leave, prior YTD figures (including `taxable_gross`), and a single `StatutoryTables` snapshot (`services/statutory_tables.rs`).
 3. `compute_payslip` — **pure** per-employee calculation over `BulkPayrollData` and `StatutoryTables`:
    - Prorated basic salary (`EA 1955 s.18B` calendar days) and prorated overlapping recurring allowances.
    - Overtime (`EA 1955 s.60I` 26-day ORP, `effective_hours_per_day`, and `1.5×`/`2.0×`/`3.0×` day-type multipliers).
@@ -50,7 +50,7 @@ Read-model modules:
 
 ### Explainability and traceability
 
-Every payslip stores itemized `payroll_item_details` lines (`GET /api/payroll/runs/{run}/items/{emp}/breakdown`), and every run records a `calculation_snapshot` capturing the verified rule-set IDs and overtime configuration used at computation time. Approved `overtime_applications`, `claims`, `leave_requests`, and staged `payroll_entries` (`overtime_application_id`, `leave_request_id` per `1033`) trace directly to the run and revert atomically if a run is deleted, cancelled, or reversed.
+Every payslip stores itemized `payroll_item_details` lines (`GET /api/payroll/runs/{run}/items/{emp}/breakdown`), and every run records a `calculation_snapshot` capturing the verified rule-set IDs and overtime configuration used at computation time. Approved `overtime_applications`, `claims`, `leave_requests`, and staged `payroll_entries` (`overtime_application_id`, `leave_request_id`) trace directly to the run and revert atomically if a run is deleted, cancelled, or reversed.
 
 ## Run lifecycle and workflows
 
@@ -63,7 +63,7 @@ draft → processing → processed → pending_approval → approved → paid
 | Transition       | From → To                                   | Permission           | Notes                                                                                                   |
 | ---------------- | ------------------------------------------- | -------------------- | ------------------------------------------------------------------------------------------------------- |
 | Process          | — → `processing` → `processed`              | `ManagePayrollDraft` | Enqueued via `background_jobs` (`202 Accepted` + `GET /api/jobs/{id}`); one active run per group/period |
-| Submit           | `processed` → `pending_approval`            | `SubmitPayroll`      | Records `submitted_by` (`1030`)                                                                         |
+| Submit           | `processed` → `pending_approval`            | `SubmitPayroll`      | Records `submitted_by`                                                                                  |
 | Approve          | `pending_approval` → `approved`             | `ApprovePayroll`     | Four-eyes check: approver ≠ preparer and ≠ submitter                                                    |
 | Return           | `pending_approval` → `processed`            | `ApprovePayroll`     | Reopens run for controlled PCB adjustments                                                              |
 | Lock / Mark paid | `approved` → `paid`                         | `MarkPayrollPaid`    | Sets `locked_*` timestamps and enables portal payslip visibility                                        |
@@ -82,8 +82,8 @@ draft → processing → processed → pending_approval → approved → paid
 
 EPF, SOCSO, EIS, LINDUNG 24 JAM, and PCB/MTD are table-driven, effective-dated with mandatory finite end dates (`statutory_rule_sets_verified_finite_end_check`), and versioned in `statutory_rule_sets` (`source_version`, `source_sha256`). See [legal.md#part-iii-malaysian-statutory-compliance-guide-2026](legal.md#part-iii-malaysian-statutory-compliance-guide-2026) and [launch-readiness-dec2026.md](launch-readiness-dec2026.md) for statutory rates, controls, and open production blockers.
 
-- **Fail-closed posture**: Seeded rows in `1001_data.sql` are `status = 'prototype'` academic fixtures. Production payroll refuses to run without verified, non-overlapping rule sets covering the effective date across `epf`, `socso`, `eis`, `pcb`, and (from `2026-06-01`) `lindung_24h`, and automatic PCB remains disabled (`platform_settings.pcb_calculator_status <> 'enabled'`) until the calculator passes LHDN computerised-MTD conformance. Verified 2026 rule sets expire cleanly on `2026-12-31` and fail closed for `2027` until verified 2027 schedules are imported.
-- **Age & category rules**: `epf_service::derive_category_for` derives Parts `A`–`F` (including Oct 2025 2%+2% foreign-worker Part F) and `EXEMPT` at age 75+ (`s.43(1)`), honoring explicit `employees.epf_category` overrides (`NULL` default per `1033`). `socso_service` and `eis_service` enforce the RM6,000 ceiling and fail closed on missing DOB, ages 55–59 (SOCSO), ages 57–59 (EIS), and foreign-worker PERKESO schemes lacking entry-age history.
+- **Fail-closed posture**: Seeded rows in `0002_seed.sql` are `status = 'prototype'` academic fixtures. Production payroll refuses to run without verified, non-overlapping rule sets covering the effective date across `epf`, `socso`, `eis`, `pcb`, and (from `2026-06-01`) `lindung_24h`, and automatic PCB remains disabled (`platform_settings.pcb_calculator_status <> 'enabled'`) until the calculator passes LHDN computerised-MTD conformance. Verified 2026 rule sets expire cleanly on `2026-12-31` and fail closed for `2027` until verified 2027 schedules are imported.
+- **Age & category rules**: `epf_service::derive_category_for` derives Parts `A`–`F` (including Oct 2025 2%+2% foreign-worker Part F) and `EXEMPT` at age 75+ (`s.43(1)`), honoring explicit `employees.epf_category` overrides (`NULL` default). `socso_service` and `eis_service` enforce the RM6,000 ceiling and fail closed on missing DOB, ages 55–59 (SOCSO), ages 57–59 (EIS), and foreign-worker PERKESO schemes lacking entry-age history.
 
 ## Permissions and separation of duties
 

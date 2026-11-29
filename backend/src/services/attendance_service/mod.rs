@@ -1,0 +1,79 @@
+mod auto_absent;
+mod checkin;
+mod photo;
+mod qr_kiosk;
+mod records;
+mod settings;
+#[cfg(test)]
+mod tests;
+
+use chrono::{DateTime, Utc};
+use uuid::Uuid;
+
+use crate::models::attendance::DeviceProofRequest;
+
+pub use auto_absent::{
+    mark_absent_for_company_date, mark_absent_for_date, run_auto_absent_catchup,
+    run_auto_absent_catchup_with_health,
+};
+#[cfg(test)]
+pub(crate) use checkin::determine_checkin_status;
+pub(crate) use checkin::redact_attendance_for_audit;
+pub use checkin::{
+    check_in_face_id, check_in_face_id_with_context, check_in_qr, check_in_qr_face_id,
+    check_in_qr_with_context, check_out, check_out_with_context, face_id_begin, face_id_verify,
+};
+pub use photo::purge_expired_attendance_photos;
+pub use qr_kiosk::{
+    create_kiosk_credential, create_personal_qr_token, generate_qr_token, generate_qr_via_kiosk,
+    kiosk_camera_check_in, list_kiosk_credentials, revoke_kiosk_credential, validate_qr_token,
+};
+#[cfg(test)]
+pub(crate) use records::{MAX_EXPORT_RANGE_DAYS, export_attendance_csv_bounded};
+pub use records::{
+    export_attendance_csv, get_attendance_anomalies, get_attendance_summary, get_my_attendance,
+    get_today_checkin, list_attendance, manual_attendance, update_attendance_record,
+};
+pub(crate) use settings::get_company_timezone;
+pub use settings::{
+    EffectiveMethod, get_attendance_bootstrap, get_effective_method, get_platform_allow_override,
+    get_platform_attendance_method, set_company_attendance_method, set_platform_attendance_method,
+};
+
+// ─── QR Token TTLs & Photo Limits ───
+pub(super) const KIOSK_QR_TOKEN_TTL_SECONDS: i64 = 30;
+pub(super) const CONSOLE_QR_TOKEN_TTL_SECONDS: i64 = 60;
+pub(super) const QR_TOKEN_ROTATION_GRACE_SECONDS: i64 = 10;
+pub(super) const PERSONAL_QR_TOKEN_TTL_SECONDS: i64 = 60;
+pub const ATTENDANCE_PHOTO_MAX_BYTES: usize = 512 * 1024;
+pub(super) const MAX_ANOMALY_RANGE_DAYS: i64 = 90;
+
+#[derive(Debug, Default, Clone)]
+pub struct CheckInContext {
+    pub user_id: Option<Uuid>,
+    pub session_id: Option<Uuid>,
+    pub cookie_device_id: Option<Uuid>,
+    pub user_agent: Option<String>,
+    pub passkey_id: Option<Uuid>,
+    pub passkey_is_synced: bool,
+    pub device_proof: Option<DeviceProofRequest>,
+    pub photo_base64: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct FaceIdVerification {
+    pub passkey_id: Uuid,
+    pub is_synced: bool,
+}
+
+pub(super) fn normalize_absent_check_out(
+    status: &str,
+    check_in_at: DateTime<Utc>,
+    check_out_at: Option<DateTime<Utc>>,
+) -> Option<DateTime<Utc>> {
+    if status == "absent" {
+        Some(check_in_at)
+    } else {
+        check_out_at
+    }
+}

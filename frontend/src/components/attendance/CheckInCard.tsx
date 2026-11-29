@@ -2,33 +2,18 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import {
-  AlertCircle, Camera, CheckCircle2, Fingerprint, LogOut, MapPin, QrCode, RefreshCw, ScanLine,
-  ShieldCheck, ShieldAlert, Smartphone, TriangleAlert, Wifi, X,
-} from 'lucide-react';
-import {
-  beginFaceIdCheckIn, checkInFaceId, checkInQr, checkInQrFaceId, checkOut,
-  enrollAttendanceDevice, getAttendanceMethod, getMyAttendanceDevices, getMyTodayAttendance,
-  issueDeviceChallenge, type AttendanceMethodResponse, type AttendanceRecord,
-  type AttendanceCheckOptions,
-} from '@/api/attendance';
+import { AlertCircle, Camera, CheckCircle2, Fingerprint, LogOut, MapPin, QrCode, RefreshCw, ScanLine, ShieldCheck, ShieldAlert, Smartphone, TriangleAlert, Wifi, X } from 'lucide-react';
+import { beginFaceIdCheckIn, checkInFaceId, checkInQr, checkInQrFaceId, checkOut, enrollAttendanceDevice, getAttendanceMethod, getMyAttendanceDevices, getMyTodayAttendance, issueDeviceChallenge, type AttendanceCheckOptions } from '@/api/attendance';
 import { getPasskeyCredential, type AuthenticationResponseJSON } from '@/lib/webauthn';
 import { useAuth } from '@/context/AuthContext';
 import { getErrorMessage } from '@/lib/utils';
-import {
-  buzz, classifyCheckInError, deriveTodayState, formatDuration, formatScheduleTime, formatZonedClock,
-  formatZonedDateLine, formatZonedDateTime, formatZonedTime, getGeolocationResult, isPriorLocalDay,
-  parseScheduleTime, shiftStanding, zonedParts, type GeolocationResult, type TodayState,
-} from '@/lib/attendance';
-import {
-  detectDefaultDeviceLabel, deviceScopeKey, getEnrolledDeviceId,
-  getOrCreateDeviceKey, isDeviceKeySupported, rotateDeviceKeyForScope,
-  setEnrolledDeviceId, signDeviceChallenge,
-} from '@/lib/deviceKey';
+import { buzz, classifyCheckInError, deriveTodayState, formatZonedTime, getGeolocationResult, type GeolocationResult } from '@/lib/attendance';
+import { detectDefaultDeviceLabel, deviceScopeKey, getEnrolledDeviceId, getOrCreateDeviceKey, isDeviceKeySupported, rotateDeviceKeyForScope, setEnrolledDeviceId, signDeviceChallenge } from '@/lib/deviceKey';
 import { QrScanSheet } from './QrScanSheet';
 import { LivePhotoCaptureModal } from './LivePhotoCaptureModal';
 import { PersonalKioskPassModal } from './PersonalKioskPassModal';
-import { Modal } from '@/components/ui/Modal';
+import { CheckInClockDisplay, Shell, Spinner } from './CheckInClockDisplay';
+import { QrFaceIdStepModal } from './QrFaceIdStepModal';
 
 const FALLBACK_TZ = 'Asia/Kuala_Lumpur';
 
@@ -719,40 +704,13 @@ export function CheckInCard() {
         />
       )}
 
-      <Modal
+      <QrFaceIdStepModal
         open={Boolean(pendingQrToken)}
-        onClose={() => !submitting && setPendingQrToken(null)}
-        title={t('attendance.checkin.qrFaceIdStepTitle')}
-        maxWidth="max-w-sm"
-      >
-        <div className="space-y-4 text-center">
-          <div className="mx-auto w-12 h-12 rounded-lg bg-[var(--accent-soft)] flex items-center justify-center">
-            <Fingerprint className="w-6 h-6 text-[var(--accent-1)]" />
-          </div>
-          <p className="text-sm text-[var(--muted-foreground)]">
-            {t('attendance.checkin.qrFaceIdStepBody')}
-          </p>
-          <div className="flex flex-col gap-2">
-            <button
-              type="button"
-              disabled={submitting || !pendingQrToken}
-              onClick={() => pendingQrToken && void runFaceIdCeremony(pendingQrToken)}
-              className="btn-primary w-full justify-center py-2.5"
-            >
-              <Fingerprint className="w-4 h-4" />
-              {submitting ? t('attendance.checkin.checkingIn') : t('attendance.checkin.confirmFaceIdButton')}
-            </button>
-            <button
-              type="button"
-              disabled={submitting}
-              onClick={() => setPendingQrToken(null)}
-              className="btn-secondary w-full justify-center"
-            >
-              {t('common.cancel')}
-            </button>
-          </div>
-        </div>
-      </Modal>
+        submitting={submitting}
+        hasToken={Boolean(pendingQrToken)}
+        onConfirm={() => pendingQrToken && void runFaceIdCeremony(pendingQrToken)}
+        onClose={() => setPendingQrToken(null)}
+      />
 
       <LivePhotoCaptureModal
         open={Boolean(pendingPhoto)}
@@ -783,144 +741,5 @@ export function CheckInCard() {
         scopeKey={scopeKey}
       />
     </>
-  );
-}
-
-/** Isolated 1-second clock/elapsed ticker so CheckInCard buttons & scanner sheet stay calm. */
-function CheckInClockDisplay({
-  state,
-  record,
-  tz,
-  method,
-}: {
-  state: TodayState;
-  record: AttendanceRecord | null;
-  tz: string;
-  method: AttendanceMethodResponse | undefined;
-}) {
-  const { t } = useTranslation();
-  const [now, setNow] = useState(() => new Date());
-
-  useEffect(() => {
-    const id = setInterval(() => setNow(new Date()), 1000);
-    return () => clearInterval(id);
-  }, []);
-
-  const dateLine = formatZonedDateLine(now, tz);
-  const clock = formatZonedClock(now, tz);
-  const { hour, minute } = zonedParts(now, tz);
-  const standing = shiftStanding(
-    hour * 60 + minute,
-    parseScheduleTime(method?.shift_start_time),
-    method?.grace_minutes ?? 0,
-  );
-  const startLabel = formatScheduleTime(method?.shift_start_time);
-
-  const elapsed =
-    record?.check_in_at && state === 'checked-in'
-      ? formatDuration(now.getTime() - new Date(record.check_in_at).getTime())
-      : null;
-  const overnight = record?.check_in_at && state === 'checked-in'
-    ? isPriorLocalDay(record.check_in_at, tz, now)
-    : false;
-
-  const methodLabel =
-    method?.method === 'face_id'
-      ? t('attendance.checkin.faceId')
-      : method?.method === 'qr_and_face_id'
-        ? t('attendance.checkin.qrAndFaceId')
-        : t('attendance.checkin.qrCode');
-  const MethodIcon = method?.method === 'face_id' ? Fingerprint : QrCode;
-
-  return (
-    <>
-      {/* Date + method */}
-      <div className="flex items-start justify-between gap-3">
-        <p className="text-sm text-white/75">{dateLine}</p>
-        {method && (
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-2.5 py-1 text-[11px] font-medium text-white/85 shrink-0">
-            <MethodIcon className="w-3 h-3" /> {methodLabel}
-          </span>
-        )}
-      </div>
-
-      {/* Clock / elapsed */}
-      <div className="mt-3">
-        {state === 'checked-in' && elapsed ? (
-          <>
-            <p className="text-4xl sm:text-5xl font-bold tabular-nums leading-none">{elapsed}</p>
-            <p className="text-sm text-white/75 mt-2">
-              {overnight
-                ? t('attendance.checkin.onTheClockSinceDate', {
-                    dateTime: formatZonedDateTime(record?.check_in_at, tz),
-                  })
-                : t('attendance.checkin.onTheClockSince', {
-                    time: formatZonedTime(record?.check_in_at, tz),
-                  })}
-              {record?.status === 'late' && (
-                <span className="text-amber-300"> · {t('attendance.checkin.markedLate')}</span>
-              )}
-            </p>
-          </>
-        ) : (
-          <>
-            <p
-              className="text-4xl sm:text-5xl font-bold tabular-nums leading-none"
-              aria-label={t('attendance.checkin.currentTime', { time: clock })}
-            >
-              {clock}
-            </p>
-            <p className="text-sm text-white/75 mt-2">
-              {state === 'checked-out' ? (
-                <>
-                  {formatZonedTime(record?.check_in_at, tz)} –{' '}
-                  {formatZonedTime(record?.check_out_at, tz)}
-                  {record?.hours_worked != null && Number.isFinite(Number(record.hours_worked)) && (
-                    <> · {t('attendance.checkin.hoursShort', { count: Number(record.hours_worked) })}</>
-                  )}
-                </>
-              ) : startLabel && standing.kind !== 'unknown' ? (
-                <>
-                  {t('attendance.checkin.shiftStarts', { time: startLabel })}
-                  {standing.kind === 'late' ? (
-                    <span className="text-amber-300">
-                      {' '}
-                      ·{' '}
-                      {t('attendance.checkin.pastGrace', {
-                        duration: formatDuration(standing.minutes * 60_000),
-                      })}
-                    </span>
-                  ) : (
-                    <span className="text-emerald-300"> · {t('attendance.checkin.onTime')}</span>
-                  )}
-                </>
-              ) : (
-                t('attendance.checkin.ready')
-              )}
-            </p>
-          </>
-        )}
-      </div>
-    </>
-  );
-}
-
-/** Brand navy card shell so white ink maintains crisp contrast without decorative gradients. */
-function Shell({ children }: { children: React.ReactNode }) {
-  return (
-    <section className="rounded-xl border border-white/10 bg-[#1B2E4B] dark:bg-[#141417] text-white p-5 sm:p-6">
-      {children}
-    </section>
-  );
-}
-
-function Spinner({ dark }: { dark?: boolean }) {
-  return (
-    <span
-      aria-hidden
-      className={`inline-block h-4 w-4 animate-spin rounded-full border-2 border-transparent ${
-        dark ? 'border-t-[#1B2E4B] border-r-[#1B2E4B]/40' : 'border-t-white border-r-white/40'
-      }`}
-    />
   );
 }

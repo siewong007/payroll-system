@@ -23,8 +23,8 @@ vi.mock('@/context/AuthContext', () => ({ useAuth: authMocks.useAuth }));
 vi.mock('@/api/sessions', () => sessionMocks);
 vi.mock('@/api/geofence', () => geofenceMocks);
 
-import { TwoFactorPrompt } from '@/components/TwoFactorPrompt';
-import { SessionManagement } from '@/components/SessionManagement';
+import { TwoFactorPrompt } from '@/components/security/TwoFactorPrompt';
+import { SessionManagement } from '@/components/security/SessionManagement';
 import { GeofenceCard } from '@/components/attendance/GeofenceCard';
 import { ConfirmProvider } from '@/components/ui/ConfirmDialog';
 

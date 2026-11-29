@@ -33,8 +33,8 @@ import { BrandLogo } from '@/components/ui/BrandLogo';
 import { getAccessToken } from '@/api/client';
 import { getPendingApprovalCounts } from '@/api/approvals';
 import { hasAnyRole, roleList, type AppRole } from '@/lib/roles';
-import { userCan, userCanAny } from '@/lib/usePermissions';
-import { useMediaQuery } from '@/lib/useMediaQuery';
+import { userCan, userCanAny } from '@/hooks/usePermissions';
+import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { prefetchRoute } from '@/lib/routePrefetch';
 import type { PermissionKey } from '@/api/permissions';
 

@@ -1,10 +1,10 @@
 import { useTranslation } from 'react-i18next';
 import { PageHeader } from '@/components/ui/PageHeader';
-import { ChangePasswordCard } from '@/components/ChangePasswordCard';
-import { TwoFactorSetup } from '@/components/TwoFactorSetup';
-import { PasskeyManagement } from '@/components/PasskeyManagement';
-import { LinkedAccounts } from '@/components/LinkedAccounts';
-import { SessionManagement } from '@/components/SessionManagement';
+import { ChangePasswordCard } from '@/components/security/ChangePasswordCard';
+import { TwoFactorSetup } from '@/components/security/TwoFactorSetup';
+import { PasskeyManagement } from '@/components/security/PasskeyManagement';
+import { LinkedAccounts } from '@/components/security/LinkedAccounts';
+import { SessionManagement } from '@/components/security/SessionManagement';
 import { AppInstallCard } from '@/components/pwa/AppInstallCard';
 import { NotificationActivationCard } from '@/components/pwa/NotificationActivationCard';
 

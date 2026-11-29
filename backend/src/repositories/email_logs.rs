@@ -104,6 +104,43 @@ pub async fn insert_with_delivery_state(
     Ok(log)
 }
 
+/// Insert an immediately-due outbox row stamped with PostgreSQL's `NOW()` clock
+/// so `claim_due_outbox` (`next_retry_at <= NOW()`) is never skipped by app/DB clock skew.
+#[allow(clippy::too_many_arguments)]
+pub async fn insert_queued(
+    executor: impl Executor<'_, Database = Postgres>,
+    company_id: Uuid,
+    employee_id: Option<Uuid>,
+    template_id: Option<Uuid>,
+    letter_type: &str,
+    recipient_email: &str,
+    recipient_name: &str,
+    subject: &str,
+    body_html: &str,
+    created_by: Uuid,
+) -> AppResult<EmailLog> {
+    let log = sqlx::query_as!(
+        EmailLog,
+        r#"INSERT INTO email_logs
+        (company_id, employee_id, template_id, letter_type, recipient_email, recipient_name,
+         subject, body_html, status, error_message, attempts, max_attempts, next_retry_at, created_by)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'pending', NULL, 0, 3, NOW(), $9)
+        RETURNING *"#,
+        company_id,
+        employee_id,
+        template_id,
+        letter_type,
+        recipient_email,
+        recipient_name,
+        subject,
+        body_html,
+        created_by,
+    )
+    .fetch_one(executor)
+    .await?;
+    Ok(log)
+}
+
 /// Record a new email as `pending` before the SMTP send is attempted.
 #[allow(clippy::too_many_arguments)]
 pub async fn insert_pending(

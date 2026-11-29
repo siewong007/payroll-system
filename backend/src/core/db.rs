@@ -46,9 +46,8 @@ pub async fn create_pool(database_url: &str) -> PgPool {
 }
 
 pub async fn run_migrations(pool: &PgPool) {
-    // Versions 1-4 were the pre-consolidation migration chain. The canonical
-    // PostgreSQL 19 baseline starts at 1000 so existing installations can keep
-    // their audit history while fresh databases only need the two current files.
+    // The canonical PostgreSQL 19 baseline starts cleanly at 0001_schema.sql
+    // and 0002_seed.sql, with forward migrations iterating from 0003_*.sql.
     let mut migrator = sqlx::migrate!("./migrations");
     reject_unknown_migration_history(pool, &migrator).await;
     migrator.set_ignore_missing(true);
@@ -58,11 +57,10 @@ pub async fn run_migrations(pool: &PgPool) {
         .expect("Failed to run database migrations");
 }
 
-/// `ignore_missing` is required for databases that retain the retired v1-v4
-/// audit rows. Refuse a *divergent* history before changing the schema so a
-/// mistakenly deleted migration cannot be silently accepted — but tolerate a
-/// history that is merely ahead of this build, which is what a rollback looks
-/// like from the older binary's side.
+/// Refuse a *divergent* history before changing the schema so a mistakenly
+/// deleted migration cannot be silently accepted — while tolerating a history
+/// that is strictly ahead of this build, which is what a rollback looks like
+/// from the older binary's side.
 async fn reject_unknown_migration_history(pool: &PgPool, migrator: &sqlx::migrate::Migrator) {
     let history_exists: bool =
         sqlx::query_scalar("SELECT to_regclass('public._sqlx_migrations') IS NOT NULL")
@@ -112,14 +110,12 @@ async fn reject_unknown_migration_history(pool: &PgPool, migrator: &sqlx::migrat
 /// chain. That is what the guard exists for and it still aborts, before the
 /// schema is touched.
 fn classify_unexpected_migrations(applied: &[i64], embedded: &[i64]) -> (Vec<i64>, Vec<i64>) {
-    const RETIRED_VERSIONS: [i64; 4] = [1, 2, 3, 4];
-
     let ceiling = embedded.iter().copied().max().unwrap_or(i64::MIN);
 
     applied
         .iter()
         .copied()
-        .filter(|version| !RETIRED_VERSIONS.contains(version) && !embedded.contains(version))
+        .filter(|version| !embedded.contains(version))
         .partition(|version| *version > ceiling)
 }
 
@@ -128,9 +124,9 @@ mod tests {
     use super::classify_unexpected_migrations;
 
     #[test]
-    fn migration_history_allows_retired_and_all_current_embedded_versions() {
-        let applied = [1, 2, 3, 4, 1000, 1001, 1002];
-        let embedded = [1000, 1001, 1002];
+    fn migration_history_allows_all_current_embedded_versions() {
+        let applied = [1, 2, 3];
+        let embedded = [1, 2, 3];
 
         let (ahead, divergent) = classify_unexpected_migrations(&applied, &embedded);
         assert!(ahead.is_empty());
@@ -138,9 +134,9 @@ mod tests {
     }
 
     #[test]
-    fn migration_history_rejects_non_retired_versions_absent_from_build() {
-        let applied = [1, 1000, 1001, 1002, 9000];
-        let embedded = [1000, 1001, 1002];
+    fn migration_history_flags_versions_above_embedded_ceiling_as_ahead() {
+        let applied = [1, 2, 3, 9000];
+        let embedded = [1, 2, 3];
 
         let (ahead, divergent) = classify_unexpected_migrations(&applied, &embedded);
         assert_eq!(ahead, [9000]);
@@ -152,11 +148,11 @@ mod tests {
     /// with it.
     #[test]
     fn a_version_past_the_newest_embedded_one_is_ahead_not_divergent() {
-        let applied = [1, 2, 3, 4, 1000, 1013, 1014, 1015];
-        let embedded = [1000, 1013, 1014];
+        let applied = [1, 2, 3, 4];
+        let embedded = [1, 2, 3];
 
         let (ahead, divergent) = classify_unexpected_migrations(&applied, &embedded);
-        assert_eq!(ahead, [1015]);
+        assert_eq!(ahead, [4]);
         assert!(divergent.is_empty());
     }
 
@@ -164,30 +160,30 @@ mod tests {
     /// was written for, and stays fatal.
     #[test]
     fn a_version_inside_the_embedded_range_is_divergent() {
-        let applied = [1000, 1005, 1014];
-        let embedded = [1000, 1006, 1014];
+        let applied = [1, 3, 4];
+        let embedded = [1, 2, 4];
 
         let (ahead, divergent) = classify_unexpected_migrations(&applied, &embedded);
         assert!(ahead.is_empty());
-        assert_eq!(divergent, [1005]);
+        assert_eq!(divergent, [3]);
     }
 
     #[test]
     fn both_classes_are_reported_separately() {
-        let applied = [1000, 1005, 1014, 1015];
-        let embedded = [1000, 1006, 1014];
+        let applied = [1, 3, 4, 5];
+        let embedded = [1, 2, 4];
 
         let (ahead, divergent) = classify_unexpected_migrations(&applied, &embedded);
-        assert_eq!(ahead, [1015]);
-        assert_eq!(divergent, [1005]);
+        assert_eq!(ahead, [5]);
+        assert_eq!(divergent, [3]);
     }
 
     /// A build with no embedded migrations has no ceiling to compare against.
     /// It must not panic taking the max of an empty set.
     #[test]
     fn an_empty_embedded_set_does_not_panic() {
-        let (ahead, divergent) = classify_unexpected_migrations(&[1, 2, 3, 4, 1000], &[]);
-        assert_eq!(ahead, [1000]);
+        let (ahead, divergent) = classify_unexpected_migrations(&[1, 2], &[]);
+        assert_eq!(ahead, [1, 2]);
         assert!(divergent.is_empty());
     }
 }

@@ -2,13 +2,12 @@
 //! claims, and CP38 arrears directives for statutory tax-year continuity.
 
 use std::collections::{HashMap, HashSet};
-use std::fmt::Write as _;
 
 use rust_decimal::Decimal;
-use sha2::{Digest, Sha256};
 use sqlx::PgPool;
 use uuid::Uuid;
 
+use crate::core::crypto::sha256_hex;
 use crate::core::error::{AppError, AppResult};
 use crate::models::employee::CreateTp3Request;
 use crate::models::opening_balance::{
@@ -21,15 +20,6 @@ use crate::repositories::{
     employees, leave_balances, leave_types, opening_balances, payroll_runs, tp3_records,
 };
 use crate::services::audit_service::{self, AuditRequestMeta};
-
-fn sha256_hex(input: &[u8]) -> String {
-    let digest = Sha256::digest(input);
-    let mut out = String::with_capacity(64);
-    for byte in digest {
-        let _ = write!(out, "{byte:02x}");
-    }
-    out
-}
 
 fn validate_or_compute_sha256(provided: Option<&str>, canonical_bytes: &[u8]) -> AppResult<String> {
     match provided.map(str::trim).filter(|s| !s.is_empty()) {

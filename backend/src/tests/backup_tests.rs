@@ -270,7 +270,7 @@ async fn a_legacy_archive_does_not_overwrite_the_targets_schedule() {
 }
 
 /// A hand-edited archive — or an honest one naming a zone tzdata has since
-/// retired — used to abort the restore with a bare 500 from migration 1015's
+/// retired — used to abort the restore with a bare 500 from the timezone
 /// trigger and the two CHECK constraints. It has to fall back, and it has to
 /// name what it rejected.
 #[tokio::test]

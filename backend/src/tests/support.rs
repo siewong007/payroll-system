@@ -132,7 +132,7 @@ pub async fn test_pool() -> Option<PgPool> {
             .await
             .expect("enable the PCB calculator for this test run");
 
-            // Keep test runs deterministic on fresh DBs (`1001_data.sql` seeds
+            // Keep test runs deterministic on fresh DBs (`0002_seed.sql` seeds
             // `allow_company_override = 'false'`, while parallel attendance tests
             // exercise company-level overrides and expect the platform default
             // to stay `'qr_code'`).

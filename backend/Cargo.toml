@@ -12,7 +12,7 @@ path = "src/main.rs"
 
 [[bin]]
 name = "seed_scenarios"
-path = "src/bin/seed_scenarios.rs"
+path = "src/bin/seed_scenarios/main.rs"
 required-features = ["dev-seed"]
 
 [dependencies]
@@ -89,7 +89,6 @@ ammonia = "4.2.5"
 # HTTP client
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "json", "form"] }
 sha2 = "0.11.0"
-urlencoding = "2.1.3"
 
 # Rate limiting
 tower_governor = "0.8"

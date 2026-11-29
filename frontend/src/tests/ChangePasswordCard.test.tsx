@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { ChangePasswordCard } from '@/components/ChangePasswordCard';
+import { ChangePasswordCard } from '@/components/security/ChangePasswordCard';
 
 const putMock = vi.fn();
 const logoutMock = vi.fn();

@@ -9,10 +9,10 @@ use base64::{
     engine::general_purpose::{STANDARD, URL_SAFE, URL_SAFE_NO_PAD},
 };
 use chrono::{Duration, Utc};
-use sha2::{Digest, Sha256};
 use sqlx::PgPool;
 use uuid::Uuid;
 
+use crate::core::crypto::sha256_hex;
 use crate::core::error::{AppError, AppResult};
 use crate::models::attendance::{
     AttendanceSecuritySettings, DeviceChallengeResponse, DeviceProofRequest,
@@ -40,18 +40,6 @@ fn is_unique_violation(err: &AppError) -> bool {
 pub struct DeviceVerificationOutcome {
     pub verified_device_id: Option<Uuid>,
     pub is_untrusted: Option<bool>,
-}
-
-fn sha256_hex(bytes: &[u8]) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(bytes);
-    let out = hasher.finalize();
-    let mut s = String::with_capacity(out.len() * 2);
-    for b in out.iter() {
-        use std::fmt::Write;
-        let _ = write!(&mut s, "{:02x}", b);
-    }
-    s
 }
 
 pub(crate) fn decode_base64_flexible(raw: &str) -> Option<Vec<u8>> {

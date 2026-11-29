@@ -8,13 +8,13 @@ import type { EmployeeAccountInfo } from '@/api/employees';
 import { getPayrollGroups } from '@/api/payroll';
 import { getErrorMessage, todayLocalDate } from '@/lib/utils';
 import { stripPayrollFields } from '@/lib/employeeFields';
-import { usePermissions } from '@/lib/usePermissions';
+import { usePermissions } from '@/hooks/usePermissions';
 import { useToast } from '@/lib/toast';
 import { FormField } from '@/components/ui/FormField';
 import { Modal } from '@/components/ui/Modal';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { UnsavedChangesBar } from '@/components/ui/UnsavedChangesBar';
-import { useUnsavedChanges } from '@/lib/useUnsavedChanges';
+import { useUnsavedChanges } from '@/hooks/useUnsavedChanges';
 import type { CreateEmployeeRequest } from '@/types';
 
 const BANKS = [

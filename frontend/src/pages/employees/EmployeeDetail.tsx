@@ -5,7 +5,7 @@ import { useQuery } from '@tanstack/react-query';
 import { AlertTriangle, DollarSign, Shield, Pencil, Lock, User } from 'lucide-react';
 import { getEmployee, getSalaryHistory } from '@/api/employees';
 import { formatMYR, formatDate, getErrorMessage } from '@/lib/utils';
-import { usePermissions } from '@/lib/usePermissions';
+import { usePermissions } from '@/hooks/usePermissions';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { Skeleton } from '@/components/ui/Skeleton';

@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client'
 import './index.css'
 import { i18nReady } from '@/i18n'
 import App from './App'
-import { ErrorBoundary } from './components/ErrorBoundary'
+import { ErrorBoundary } from './components/ui/ErrorBoundary'
 import { initPwaListeners } from '@/lib/pwa'
 import { prefetchInitialRoute } from '@/lib/routePrefetch'
 

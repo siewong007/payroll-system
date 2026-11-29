@@ -1,7 +1,7 @@
 import { createRef } from 'react';
 import { render, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { TurnstileWidget, type TurnstileWidgetRef } from '@/components/TurnstileWidget';
+import { TurnstileWidget, type TurnstileWidgetRef } from '@/components/security/TurnstileWidget';
 
 function mockTurnstile() {
   const api = {

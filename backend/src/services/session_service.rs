@@ -1,8 +1,8 @@
 use chrono::{Duration, Utc};
-use sha2::{Digest, Sha256};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
+use crate::core::crypto::sha256_hex;
 use crate::core::error::{AppError, AppResult};
 use crate::repositories::{refresh_tokens, user_sessions};
 
@@ -25,13 +25,6 @@ const ROTATION_GRACE_SECONDS: f64 = 10.0;
 /// tell an attacker whether a token was ever valid.
 const INVALID_REFRESH_MSG: &str = "Invalid or expired refresh token";
 
-fn hash_token(token: &str) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(token.as_bytes());
-    let result = hasher.finalize();
-    result.iter().map(|b| format!("{:02x}", b)).collect()
-}
-
 /// Creates a new refresh token for a user, returns the raw token string.
 pub async fn create_session(
     pool: &PgPool,
@@ -52,7 +45,7 @@ pub async fn create_refresh_token(
     ip_address: Option<&str>,
 ) -> AppResult<String> {
     let raw_token = format!("rt_{}_{}", Uuid::new_v4(), Uuid::new_v4());
-    let token_hash = hash_token(&raw_token);
+    let token_hash = sha256_hex(raw_token.as_bytes());
     let expires_at = Utc::now() + Duration::days(REFRESH_TOKEN_DAYS);
 
     user_sessions::insert(
@@ -69,7 +62,7 @@ pub async fn create_refresh_token(
 /// Read-only, so it is safe for logout, which only needs to know which session
 /// to tear down. Rotation must not use it — see [`consume_for_rotation`].
 pub async fn verify_refresh_token(pool: &PgPool, raw_token: &str) -> AppResult<(Uuid, Uuid)> {
-    let token_hash = hash_token(raw_token);
+    let token_hash = sha256_hex(raw_token.as_bytes());
 
     refresh_tokens::find_active(pool, &token_hash)
         .await?
@@ -86,7 +79,7 @@ pub async fn consume_for_rotation(
     conn: &mut PgConnection,
     raw_token: &str,
 ) -> AppResult<Option<refresh_tokens::ActiveRefreshToken>> {
-    refresh_tokens::consume_active(conn, &hash_token(raw_token)).await
+    refresh_tokens::consume_active(conn, &sha256_hex(raw_token.as_bytes())).await
 }
 
 /// Mint the successor token and extend the session, in the caller's transaction.
@@ -97,7 +90,7 @@ pub async fn issue_rotated(
     ip_address: Option<&str>,
 ) -> AppResult<String> {
     let raw_token = format!("rt_{}_{}", Uuid::new_v4(), Uuid::new_v4());
-    let token_hash = hash_token(&raw_token);
+    let token_hash = sha256_hex(raw_token.as_bytes());
     let desired_expires = Utc::now() + Duration::days(REFRESH_TOKEN_DAYS);
     let expires_at =
         user_sessions::touch(&mut *conn, session_id, desired_expires, ip_address).await?;
@@ -120,7 +113,7 @@ pub async fn issue_rotated(
 /// problem must not turn a 401 into a 500.
 pub async fn classify_rotation_miss(pool: &PgPool, raw_token: &str) -> AppError {
     let unauthorized = || AppError::Unauthorized(INVALID_REFRESH_MSG.into());
-    let token_hash = hash_token(raw_token);
+    let token_hash = sha256_hex(raw_token.as_bytes());
 
     let owner = match refresh_tokens::find_owner_of_hash(pool, &token_hash).await {
         Ok(Some(owner)) => owner,
@@ -201,7 +194,7 @@ pub async fn revoke_other_sessions(
 /// the only caller is the logout fallback, where an already-dead token is the
 /// desired end state either way.
 pub async fn revoke_refresh_token(pool: &PgPool, raw_token: &str) -> AppResult<()> {
-    let token_hash = hash_token(raw_token);
+    let token_hash = sha256_hex(raw_token.as_bytes());
     refresh_tokens::revoke_by_hash(pool, &token_hash).await?;
     Ok(())
 }

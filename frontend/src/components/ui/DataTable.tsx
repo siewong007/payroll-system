@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight } from 'lucide-react';
 import { Modal } from './Modal';
 import { Skeleton } from './Skeleton';
-import { useMediaQuery } from '@/lib/useMediaQuery';
+import { useMediaQuery } from '@/hooks/useMediaQuery';
 
 export interface Column<T> {
   key: string;

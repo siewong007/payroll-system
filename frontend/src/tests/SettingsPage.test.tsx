@@ -11,19 +11,19 @@ const settingsMocks = vi.hoisted(() => ({
 }));
 
 vi.mock('@/api/settings', () => settingsMocks);
-vi.mock('@/components/SessionManagement', () => ({
+vi.mock('@/components/security/SessionManagement', () => ({
   SessionManagement: () => <div data-testid="session-management" />,
 }));
-vi.mock('@/components/ChangePasswordCard', () => ({
+vi.mock('@/components/security/ChangePasswordCard', () => ({
   ChangePasswordCard: () => <div data-testid="change-password-card" />,
 }));
-vi.mock('@/components/TwoFactorSetup', () => ({
+vi.mock('@/components/security/TwoFactorSetup', () => ({
   TwoFactorSetup: () => <div data-testid="two-factor-setup" />,
 }));
-vi.mock('@/components/PasskeyManagement', () => ({
+vi.mock('@/components/security/PasskeyManagement', () => ({
   PasskeyManagement: () => <div data-testid="passkey-management" />,
 }));
-vi.mock('@/components/LinkedAccounts', () => ({
+vi.mock('@/components/security/LinkedAccounts', () => ({
   LinkedAccounts: () => <div data-testid="linked-accounts" />,
 }));
 

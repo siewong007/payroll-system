@@ -255,21 +255,14 @@ pub fn validate_cookie_csrf_origin(headers: &HeaderMap, frontend_url: &str) -> A
     Ok(())
 }
 
+use crate::core::crypto::hex_encode;
+
 fn att_device_cookie_name(frontend_url: &str) -> &'static str {
     if is_https_frontend(frontend_url) {
         SECURE_ATT_DEVICE_COOKIE_NAME
     } else {
         ATT_DEVICE_COOKIE_NAME
     }
-}
-
-fn hex_encode(bytes: &[u8]) -> String {
-    let mut out = String::with_capacity(bytes.len() * 2);
-    for b in bytes {
-        use std::fmt::Write;
-        let _ = write!(&mut out, "{:02x}", b);
-    }
-    out
 }
 
 fn hex_decode(raw: &str) -> Option<Vec<u8>> {

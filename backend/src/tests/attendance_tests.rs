@@ -858,8 +858,8 @@ async fn absent_bookmark(pool: &sqlx::PgPool, company_id: uuid::Uuid) -> Option<
 
 static GLOBAL_ABSENT_TEST_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
-/// Reproduce a row written before migration 1015 existed. The trigger is the
-/// point of that migration, so planting a value it rejects means stepping
+/// Reproduce a corrupt stored zone bypassing the `assert_valid_timezone` trigger.
+/// The trigger is the database guard, so planting a value it rejects means stepping
 /// around it deliberately — executed atomically inside a single transaction so
 /// concurrent readers/writers never observe the trigger disabled and any error
 /// rolls back the DDL cleanly.
@@ -1001,7 +1001,7 @@ async fn a_wedged_tenant_no_longer_halts_the_absent_run_and_heals_itself() {
     }
 
     // Defence in depth: any write path that skips the service validator is
-    // still refused by the migration-1015 trigger.
+    // still refused by the `assert_valid_timezone` trigger.
     let rejected = sqlx::query(
         "UPDATE company_work_schedules SET timezone = 'Asia/Kuala_Lumpr'
          WHERE company_id = $1 AND is_default = TRUE",
@@ -1208,7 +1208,7 @@ async fn auto_absent_targets_are_ordered_by_company_id() {
     }
 }
 
-// ─── Auto-absent placeholder uniqueness (migration 1019) ───
+// ─── Auto-absent placeholder uniqueness ───
 
 /// Insert one auto-absent-shaped row directly, bypassing `mark_absent`, so the
 /// index predicate itself can be probed. `notes` is the discriminator: only the
@@ -1301,7 +1301,7 @@ async fn a_written_placeholder_carries_the_marker_note() {
     assert_eq!(notes.as_deref(), Some(marker));
 }
 
-/// The other half of the same coupling: 1019's index predicate has to spell the
+/// The other half of the same coupling: the unique index predicate has to spell the
 /// marker note out as a literal (index predicates cannot be parameterised), so
 /// the only thing keeping it in step with the Rust constant is this reflection.
 #[tokio::test]
@@ -1317,7 +1317,7 @@ async fn the_auto_absent_index_predicate_matches_the_marker_note() {
     )
     .fetch_one(&pool)
     .await
-    .expect("migration 1019 must have created the index");
+    .expect("0001_schema.sql must define the auto-absent unique index");
 
     assert!(
         indexdef.contains(attendance_records::AUTO_ABSENT_NOTE),

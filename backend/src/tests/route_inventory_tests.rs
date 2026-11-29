@@ -46,20 +46,27 @@ const PUBLIC_ROUTES: &[(&str, &str)] = &[
 ];
 
 fn registered_paths() -> Vec<String> {
-    let source = include_str!("../routes/mod.rs");
+    let routes_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/routes");
     let mut paths = Vec::new();
-    let mut rest = source;
-    while let Some(pos) = rest.find(".route(") {
-        let after = &rest[pos + ".route(".len()..];
-        let trimmed = after.trim_start();
-        if let Some(open) = trimmed.find('"') {
-            let close = trimmed[open + 1..].find('"').map(|i| i + open + 1);
-            if let Some(close) = close {
-                let path = &trimmed[open + 1..close];
-                paths.push(path.to_string());
-            }
+    for entry in std::fs::read_dir(&routes_dir).expect("read src/routes directory") {
+        let path = entry.expect("route file entry").path();
+        if path.extension().and_then(|e| e.to_str()) != Some("rs") {
+            continue;
         }
-        rest = &rest[pos + 7..];
+        let source = std::fs::read_to_string(&path).expect("read route module");
+        let mut rest = source.as_str();
+        while let Some(pos) = rest.find(".route(") {
+            let after = &rest[pos + ".route(".len()..];
+            let trimmed = after.trim_start();
+            if let Some(open) = trimmed.find('"') {
+                let close = trimmed[open + 1..].find('"').map(|i| i + open + 1);
+                if let Some(close) = close {
+                    let route_path = &trimmed[open + 1..close];
+                    paths.push(route_path.to_string());
+                }
+            }
+            rest = &rest[pos + 7..];
+        }
     }
     paths.sort();
     paths.dedup();

@@ -321,7 +321,7 @@ pub fn filter_group_permissions_for_roles(roles: &[String], keys: &[String]) -> 
 
 /// Every role string the `users_roles_valid` CHECK constraint accepts, in
 /// descending order of privilege. Keep in step with the constraint in
-/// `1000_schema.sql`; `schema_invariant_tests` asserts they agree.
+/// `0001_schema.sql`; `schema_invariant_tests` asserts they agree.
 pub const ALL_ROLES: &[&str] = &[
     "super_admin",
     "admin",

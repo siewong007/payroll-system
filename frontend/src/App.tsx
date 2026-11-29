@@ -5,7 +5,7 @@ import { AuthProvider } from '@/context/AuthProvider';
 import { useAuth } from '@/context/AuthContext';
 import { ThemeProvider } from '@/context/ThemeProvider';
 import { PwaProvider } from '@/context/PwaProvider';
-import { ErrorBoundary } from '@/components/ErrorBoundary';
+import { ErrorBoundary } from '@/components/ui/ErrorBoundary';
 import { ToastProvider } from '@/components/ui/Toast';
 import { ConfirmProvider } from '@/components/ui/ConfirmDialog';
 import { PromptProvider } from '@/components/ui/PromptDialog';
@@ -16,7 +16,7 @@ import { ForbiddenPage, NotFoundPage } from '@/pages/errors/ErrorPage';
 import { canUseAdminConsole, defaultAdminHome } from '@/lib/roles';
 import { ROUTES } from '@/lib/routes';
 import { getErrorMessage } from '@/lib/utils';
-import { userCanAny } from '@/lib/usePermissions';
+import { userCanAny } from '@/hooks/usePermissions';
 import type { PermissionKey } from '@/api/permissions';
 
 function lazyNamed<T extends ComponentType<Record<string, never>>>(
@@ -44,15 +44,15 @@ const PayrollList = lazyNamed(() => import('@/pages/payroll/PayrollList'), 'Payr
 const PayrollOverview = lazyNamed(() => import('@/pages/payroll/PayrollOverview'), 'PayrollOverview');
 const PayrollProcess = lazyNamed(() => import('@/pages/payroll/PayrollProcess'), 'PayrollProcess');
 const PayrollDetail = lazyNamed(() => import('@/pages/payroll/PayrollDetail'), 'PayrollDetail');
-const DocumentList = lazyNamed(() => import('@/pages/documents/DocumentList'), 'DocumentList');
+const DocumentsPage = lazyNamed(() => import('@/pages/documents/DocumentsPage'), 'DocumentsPage');
 const CompanyProfile = lazyNamed(() => import('@/pages/company/CompanyProfile'), 'CompanyProfile');
 const SettingsPage = lazyNamed(() => import('@/pages/settings/SettingsPage'), 'SettingsPage');
 const AccountSecurityPage = lazyNamed(
   () => import('@/pages/settings/AccountSecurityPage'),
   'AccountSecurityPage',
 );
-const Approvals = lazyNamed(() => import('@/pages/approvals/Approvals'), 'Approvals');
-const Reports = lazyNamed(() => import('@/pages/reports/Reports'), 'Reports');
+const ApprovalsPage = lazyNamed(() => import('@/pages/approvals/ApprovalsPage'), 'ApprovalsPage');
+const ReportsPage = lazyNamed(() => import('@/pages/reports/ReportsPage'), 'ReportsPage');
 const CalendarPage = lazyNamed(() => import('@/pages/calendar/CalendarPage'), 'CalendarPage');
 const TeamsPage = lazyNamed(() => import('@/pages/teams/TeamsPage'), 'TeamsPage');
 const CompanyManagement = lazyNamed(() => import('@/pages/admin/CompanyManagement'), 'CompanyManagement');
@@ -316,7 +316,7 @@ export default function App() {
                     path={ROUTES.DOCUMENTS}
                     element={(
                       <PermissionGuard requires="view_documents" requiresCompany>
-                        <DocumentList />
+                        <DocumentsPage />
                       </PermissionGuard>
                     )}
                   />
@@ -340,7 +340,7 @@ export default function App() {
                     path={ROUTES.APPROVALS}
                     element={(
                       <PermissionGuard requires="view_approvals" requiresCompany>
-                        <Approvals />
+                        <ApprovalsPage />
                       </PermissionGuard>
                     )}
                   />
@@ -348,7 +348,7 @@ export default function App() {
                     path={ROUTES.REPORTS}
                     element={(
                       <PermissionGuard requires="view_reports" requiresCompany>
-                        <Reports />
+                        <ReportsPage />
                       </PermissionGuard>
                     )}
                   />

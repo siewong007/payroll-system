@@ -1,123 +1,27 @@
 import { useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { keepPreviousData, useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import {
-  AlertTriangle,
-  AtSign,
-  CheckCircle,
-  Clock,
-  Eye,
-  FileText,
-  Loader2,
-  Mail,
-  Pencil,
-  Plus,
-  Send,
-  Trash2,
-  Users,
-  XCircle,
-} from 'lucide-react';
-import {
-  getEmailTemplates,
-  createEmailTemplate,
-  updateEmailTemplate,
-  deleteEmailTemplate,
-  sendLetter,
-  previewLetter,
-  getEmailLogs,
-} from '@/api/email';
+import { AlertTriangle, AtSign, Clock, Eye, FileText, Loader2, Mail, Pencil, Plus, Trash2, Users } from 'lucide-react';
+import { getEmailTemplates, createEmailTemplate, updateEmailTemplate, deleteEmailTemplate, sendLetter, previewLetter, getEmailLogs } from '@/api/email';
 import { getEmployee } from '@/api/employees';
 import { EmployeePicker } from '@/components/employees/EmployeePicker';
 import { DataTable, type Column } from '@/components/ui/DataTable';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { FormField } from '@/components/ui/FormField';
-import { Modal } from '@/components/ui/Modal';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { useAuth } from '@/context/AuthContext';
 import { useConfirm } from '@/lib/confirm';
-import { buildLetterPreviewSrcDoc } from '@/lib/letterPreview';
 import { SUPER_ADMIN_ROLES, hasAnyRole } from '@/lib/roles';
-import { usePermissions } from '@/lib/usePermissions';
+import { usePermissions } from '@/hooks/usePermissions';
 import { useToast } from '@/lib/toast';
-import { useUnsavedChanges } from '@/lib/useUnsavedChanges';
+import { useUnsavedChanges } from '@/hooks/useUnsavedChanges';
 import { formatDate, getErrorMessage } from '@/lib/utils';
 import type { EmailLog, EmailTemplate, LetterType, PreviewLetterResponse } from '@/types';
-
-const LETTER_TYPE_VALUES: LetterType[] = [
-  'general', 'offer', 'appointment', 'warning', 'termination', 'promotion',
-];
-
-// i18n-ok: merge-field identifiers are API placeholders, not prose copy
-const MERGE_VARIABLES = [
-  '{{employee_name}}',
-  '{{employee_number}}',
-  '{{company_name}}',
-  '{{designation}}',
-  '{{department}}',
-  '{{date_joined}}',
-];
-
-const HISTORY_PER_PAGE = 20;
-
-// i18n-ok: DEFAULT_TEMPLATES is seeded email *content* the admin edits before
-// sending — document text, not UI copy.
-const DEFAULT_TEMPLATES: Record<LetterType, { subject: string; body: string }> = {
-  general: {
-    subject: '',  // i18n-ok: email template content
-    body: '<p>Dear <strong>{{employee_name}}</strong>,</p><p></p><p>Best regards,<br>{{company_name}}</p>',  // i18n-ok: email template content
-  },
-  welcome: {
-    subject: 'Welcome to {{company_name}}',  // i18n-ok: email template content
-    body: '<p>Dear <strong>{{employee_name}}</strong>,</p><p>Welcome to <strong>{{company_name}}</strong>! We are delighted to have you join our team.</p><p>Your employee number is <strong>{{employee_number}}</strong> and your start date is <strong>{{date_joined}}</strong>.</p><p>Best regards,<br>{{company_name}} HR Team</p>',  // i18n-ok: email template content
-  },
-  offer: {
-    subject: 'Offer of Employment - {{company_name}}',  // i18n-ok: email template content
-    body: '<p>Dear <strong>{{employee_name}}</strong>,</p><p>We are pleased to extend this offer of employment for the position of <strong>{{designation}}</strong> in the <strong>{{department}}</strong> department at <strong>{{company_name}}</strong>.</p><p><strong>Start Date:</strong> {{date_joined}}</p><p>Please review the terms and conditions of this offer. We look forward to welcoming you to the team.</p><p>Sincerely,<br>{{company_name}} HR Team</p>',  // i18n-ok: email template content
-  },
-  appointment: {
-    subject: 'Appointment Letter - {{company_name}}',  // i18n-ok: email template content
-    body: '<p>Dear <strong>{{employee_name}}</strong>,</p><p>Following your acceptance of our offer, we are pleased to formally appoint you as <strong>{{designation}}</strong> in the <strong>{{department}}</strong> department at <strong>{{company_name}}</strong>.</p><p><strong>Employee Number:</strong> {{employee_number}}<br><strong>Date of Joining:</strong> {{date_joined}}</p><p>This letter serves as formal confirmation of your employment. The detailed terms and conditions are as discussed.</p><p>We look forward to your contributions to the team.</p><p>Best regards,<br>{{company_name}} HR Team</p>',  // i18n-ok: email template content
-  },
-  warning: {
-    subject: 'Warning Letter - {{company_name}}',  // i18n-ok: email template content
-    body: '<p>Dear <strong>{{employee_name}}</strong>,</p><p>Employee Number: <strong>{{employee_number}}</strong><br>Department: <strong>{{department}}</strong></p><p>This letter serves as a formal warning regarding [describe the issue]. This behaviour/performance is in violation of company policy.</p><p>We expect immediate improvement. Failure to comply may result in further disciplinary action.</p><p>Please acknowledge receipt of this letter.</p><p>Regards,<br>{{company_name}} HR Department</p>',  // i18n-ok: email template content
-  },
-  termination: {
-    subject: 'Termination of Employment - {{company_name}}',  // i18n-ok: email template content
-    body: '<p>Dear <strong>{{employee_name}}</strong>,</p><p>Employee Number: <strong>{{employee_number}}</strong><br>Department: <strong>{{department}}</strong></p><p>We regret to inform you that your employment with <strong>{{company_name}}</strong> is terminated effective [last working day].</p><p><strong>Reason:</strong> [Describe reason]</p><p>Please arrange to return all company property. Settlement of your final pay and benefits will be processed accordingly.</p><p>Regards,<br>{{company_name}} HR Department</p>',  // i18n-ok: email template content
-  },
-  promotion: {
-    subject: 'Congratulations on Your Promotion - {{company_name}}',  // i18n-ok: email template content
-    body: '<p>Dear <strong>{{employee_name}}</strong>,</p><p>We are delighted to inform you that you have been promoted to the position of <strong>[New Position]</strong> effective [effective date].</p><p>This promotion is in recognition of your hard work and contributions to <strong>{{company_name}}</strong>.</p><p>Your new role will include [briefly describe new responsibilities].</p><p>Congratulations and best wishes in your new role!</p><p>Best regards,<br>{{company_name}} HR Team</p>',  // i18n-ok: email template content
-  },
-};
-
-function StatusBadge({ status }: { status: string }) {
-  const { t } = useTranslation();
-  if (status === 'sent') {
-    return (
-      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-green-50 text-green-700 dark:bg-emerald-500/15 dark:text-emerald-300 whitespace-nowrap">
-        <CheckCircle className="w-3 h-3" /> {t('letters.sent')}
-      </span>
-    );
-  }
-  if (status === 'failed') {
-    return (
-      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-red-50 text-red-700 dark:bg-red-500/15 dark:text-red-300 whitespace-nowrap">
-        <XCircle className="w-3 h-3" /> {t('letters.failed')}
-      </span>
-    );
-  }
-  return (
-    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-yellow-50 text-yellow-700 dark:bg-amber-500/15 dark:text-amber-300 whitespace-nowrap">
-      <Clock className="w-3 h-3" /> {t('enums.requestStatus.pending')}
-    </span>
-  );
-}
-
-type RecipientMode = 'employee' | 'custom';
-type LetterTab = 'compose' | 'history' | 'templates';
+import { DEFAULT_TEMPLATES, HISTORY_PER_PAGE, LETTER_TYPE_VALUES, MERGE_VARIABLES, type LetterTab, type RecipientMode } from './letterConfig';
+import { StatusBadge } from './LetterStatusBadge';
+import { LetterPreviewModal } from './LetterPreviewModal';
+import { LetterTemplateModal } from './LetterTemplateModal';
 
 export function LettersPage() {
   const { t } = useTranslation();
@@ -915,210 +819,74 @@ export function LettersPage() {
         )
       )}
 
-      {/* ── Preview Modal ── */}
-      <Modal
+      <LetterPreviewModal
         open={showPreview && preview !== null}
-        onClose={() => { if (!sendMutation.isPending) setShowPreview(false); }}
-        title={t('letters.reviewTitle')}
-        maxWidth="max-w-2xl"
-        footer={
-          <div className="flex flex-col-reverse sm:flex-row justify-end gap-3">
-            <button
-              type="button"
-              onClick={() => setShowPreview(false)}
-              disabled={sendMutation.isPending}
-              className="btn-secondary"
-            >
-              {t('common.cancel')}
-            </button>
-            {canSendLetters && (
-              <button
-                type="button"
-                onClick={handleSend}
-                disabled={sendMutation.isPending}
-                className="btn-primary"
-              >
-                {sendMutation.isPending ? (
-                  <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
-                ) : (
-                  <Send className="w-4 h-4" aria-hidden="true" />
-                )}
-                {sendMutation.isPending ? t('common.sending') : t('letters.sendEmail')}
-              </button>
-            )}
-          </div>
+        preview={preview}
+        canSendLetters={canSendLetters}
+        isSending={sendMutation.isPending}
+        sendError={sendMutation.isError ? getErrorMessage(sendMutation.error, t('letters.sendFailed')) : ''}
+        sendWarning={
+          sendMutation.data && sendMutation.data.status !== 'sent' && sendMutation.data.status !== 'pending'
+            ? (sendMutation.data.error_message || t('letters.recordedNotSent'))
+            : ''
         }
-      >
-        {preview && (
-          <div className="space-y-4">
-            <div>
-              <p className="text-xs text-gray-500 dark:text-slate-400 uppercase font-medium">{t('common.to')}</p>
-              <p className="text-sm text-gray-900 dark:text-slate-100 break-words">
-                {preview.recipient_name
-                  ? `${preview.recipient_name} <${preview.recipient_email}>`
-                  : preview.recipient_email}
-              </p>
-            </div>
-            <div>
-              <p className="text-xs text-gray-500 dark:text-slate-400 uppercase font-medium">{t('letters.subject')}</p>
-              <p className="text-sm font-medium text-gray-900 dark:text-slate-100 break-words">{preview.subject}</p>
-            </div>
-            <div>
-              <p className="text-xs text-gray-500 dark:text-slate-400 uppercase font-medium mb-2">{t('letters.body')}</p>
-              <iframe
-                title={t('letters.previewTitle')}
-                sandbox=""
-                className="w-full min-h-[16rem] border border-gray-200 dark:border-slate-800 rounded-lg bg-white [color-scheme:light]"
-                srcDoc={buildLetterPreviewSrcDoc(preview.body_html)}
-              />
-            </div>
+        onClose={() => setShowPreview(false)}
+        onSend={handleSend}
+      />
 
-            {sendMutation.isError && (
-              <div role="alert" className="bg-red-50 dark:bg-red-500/10 text-red-600 dark:text-red-300 text-sm px-4 py-3 rounded-lg border border-red-200 dark:border-red-500/30">
-                {getErrorMessage(sendMutation.error, t('letters.sendFailed'))}
-              </div>
-            )}
-            {sendMutation.data && sendMutation.data.status !== 'sent' && sendMutation.data.status !== 'pending' && (
-              <div role="alert" className="bg-red-50 dark:bg-red-500/10 text-red-600 dark:text-red-300 text-sm px-4 py-3 rounded-lg border border-red-200 dark:border-red-500/30">
-                {sendMutation.data.error_message || t('letters.recordedNotSent')}
-              </div>
-            )}
-          </div>
-        )}
-      </Modal>
-
-      {/* ── Save / Edit Template Modal ── */}
-      <Modal
-        open={templateModalMode !== null}
+      <LetterTemplateModal
+        mode={templateModalMode}
+        templateFormId={templateFormId}
+        templateName={templateName}
+        setTemplateName={setTemplateName}
+        templateSubject={templateSubject}
+        setTemplateSubject={setTemplateSubject}
+        templateBodyHtml={templateBodyHtml}
+        setTemplateBodyHtml={setTemplateBodyHtml}
+        selectedType={selectedType}
+        isSaving={isSavingTemplate}
+        error={
+          templateFormError ||
+          (saveTemplateMutation.isError || updateTemplateMutation.isError
+            ? getErrorMessage(saveTemplateMutation.error || updateTemplateMutation.error, t('letters.templateSaveFailed'))
+            : '')
+        }
+        onSubmit={() => {
+          setTemplateFormError('');
+          const trimmedName = templateName.trim();
+          if (!trimmedName) return;
+          if (templateModalMode === 'edit' && editingTemplate) {
+            const trimmedSubject = templateSubject.trim();
+            if (!trimmedSubject || !templateBodyHtml.trim()) {
+              setTemplateFormError(t('letters.templateFieldsRequired'));
+              return;
+            }
+            updateTemplateMutation.mutate({
+              id: editingTemplate.id,
+              name: trimmedName,
+              subject: trimmedSubject,
+              body_html: templateBodyHtml,
+            });
+          } else {
+            const trimmedSubject = subject.trim();
+            if (!trimmedSubject || !bodyHtml.trim()) {
+              setTemplateFormError(t('letters.templateFieldsRequired'));
+              return;
+            }
+            saveTemplateMutation.mutate({
+              name: trimmedName,
+              letter_type: selectedType,
+              subject: trimmedSubject,
+              body_html: bodyHtml,
+            });
+          }
+        }}
         onClose={() => {
           setTemplateModalMode(null);
           setEditingTemplate(null);
           setTemplateFormError('');
         }}
-        title={templateModalMode === 'edit' ? t('letters.editTemplate') : t('letters.saveAsTemplate')}
-        maxWidth={templateModalMode === 'edit' ? 'max-w-xl' : 'max-w-md'}
-        footer={
-          <div className="flex flex-col-reverse sm:flex-row justify-end gap-3">
-            <button
-              type="button"
-              onClick={() => {
-                setTemplateModalMode(null);
-                setEditingTemplate(null);
-                setTemplateFormError('');
-              }}
-              className="btn-secondary"
-            >
-              {t('common.cancel')}
-            </button>
-            <button
-              type="submit"
-              form={templateFormId}
-              disabled={
-                !templateName.trim() ||
-                (templateModalMode === 'edit' && (!templateSubject.trim() || !templateBodyHtml.trim())) ||
-                isSavingTemplate
-              }
-              className="btn-primary"
-            >
-              {isSavingTemplate
-                ? t('common.saving')
-                : templateModalMode === 'edit'
-                  ? t('common.saveChanges')
-                  : t('letters.saveTemplate')}
-            </button>
-          </div>
-        }
-      >
-        <form
-          id={templateFormId}
-          onSubmit={(e) => {
-            e.preventDefault();
-            setTemplateFormError('');
-            const trimmedName = templateName.trim();
-            if (!trimmedName) return;
-            if (templateModalMode === 'edit' && editingTemplate) {
-              const trimmedSubject = templateSubject.trim();
-              if (!trimmedSubject || !templateBodyHtml.trim()) {
-                setTemplateFormError(t('letters.templateFieldsRequired'));
-                return;
-              }
-              updateTemplateMutation.mutate({
-                id: editingTemplate.id,
-                name: trimmedName,
-                subject: trimmedSubject,
-                body_html: templateBodyHtml,
-              });
-            } else {
-              const trimmedSubject = subject.trim();
-              if (!trimmedSubject || !bodyHtml.trim()) {
-                setTemplateFormError(t('letters.templateFieldsRequired'));
-                return;
-              }
-              saveTemplateMutation.mutate({
-                name: trimmedName,
-                letter_type: selectedType,
-                subject: trimmedSubject,
-                body_html: bodyHtml,
-              });
-            }
-          }}
-          className="space-y-4"
-        >
-          {(templateFormError || saveTemplateMutation.isError || updateTemplateMutation.isError) && (
-            <div role="alert" className="bg-red-50 dark:bg-red-500/10 text-red-600 dark:text-red-300 text-sm px-3 py-2 rounded-lg border border-red-200 dark:border-red-500/30">
-              {templateFormError || getErrorMessage(
-                saveTemplateMutation.error || updateTemplateMutation.error,
-                t('letters.templateSaveFailed'),
-              )}
-            </div>
-          )}
-          <FormField label={t('letters.templateName')} required>
-            {(aria) => (
-              <input
-                {...aria}
-                type="text"
-                value={templateName}
-                onChange={(e) => setTemplateName(e.target.value)}
-                placeholder={t('letters.templateNamePlaceholder')}
-                className="form-input"
-                required
-              />
-            )}
-          </FormField>
-          {templateModalMode === 'edit' ? (
-            <>
-              <FormField label={t('letters.subject')} required>
-                {(aria) => (
-                  <input
-                    {...aria}
-                    type="text"
-                    value={templateSubject}
-                    onChange={(e) => setTemplateSubject(e.target.value)}
-                    className="form-input"
-                    required
-                  />
-                )}
-              </FormField>
-              <FormField label={t('letters.bodyHtml')} required>
-                {(aria) => (
-                  <textarea
-                    {...aria}
-                    value={templateBodyHtml}
-                    onChange={(e) => setTemplateBodyHtml(e.target.value)}
-                    rows={8}
-                    className="form-input font-mono sm:text-sm"
-                    required
-                  />
-                )}
-              </FormField>
-            </>
-          ) : (
-            <p className="text-sm text-gray-500 dark:text-slate-400">
-              {t('letters.type')}: <span className="font-medium text-gray-900 dark:text-slate-100">{t(`letters.types.${selectedType}`)}</span>
-            </p>
-          )}
-        </form>
-      </Modal>
+      />
     </div>
   );
 }

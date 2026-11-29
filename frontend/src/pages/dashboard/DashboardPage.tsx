@@ -22,7 +22,7 @@ import {
 import { getDashboardSummary } from '@/api/dashboard';
 import { useAuth } from '@/context/AuthContext';
 import { SUPER_ADMIN_ROLES, hasAnyRole } from '@/lib/roles';
-import { userCan } from '@/lib/usePermissions';
+import { userCan } from '@/hooks/usePermissions';
 import { formatNumber, formatPeriod } from '@/lib/format';
 import { formatMYR, getErrorMessage } from '@/lib/utils';
 import { PageHeader } from '@/components/ui/PageHeader';

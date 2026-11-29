@@ -67,8 +67,8 @@ vi.mock('@/api/reports', () => reportsMocks);
 vi.mock('@/api/employees', () => employeeMocks);
 vi.mock('@/api/payroll', () => payrollMocks);
 
-import { Approvals } from '@/pages/approvals/Approvals';
-import { Reports } from '@/pages/reports/Reports';
+import { ApprovalsPage } from '@/pages/approvals/ApprovalsPage';
+import { ReportsPage } from '@/pages/reports/ReportsPage';
 import { EmployeeList } from '@/pages/employees/EmployeeList';
 
 function renderWithProviders(ui: React.ReactElement, initialEntries = ['/']) {
@@ -147,7 +147,7 @@ beforeEach(() => {
 describe('Characterization tests before page modularization', () => {
   it('Approvals renders leave tab, switches to claims tab, and opens create claim modal', async () => {
     const user = userEvent.setup();
-    renderWithProviders(<Approvals />);
+    renderWithProviders(<ApprovalsPage />);
 
     expect(screen.getByRole('heading', { name: i18n.t('approvals.title') })).toBeInTheDocument();
     await waitFor(() => {
@@ -165,7 +165,7 @@ describe('Characterization tests before page modularization', () => {
 
   it('Reports renders payroll tab and switches to leave and EA form tabs', async () => {
     const user = userEvent.setup();
-    renderWithProviders(<Reports />);
+    renderWithProviders(<ReportsPage />);
 
     expect(screen.getByRole('heading', { name: i18n.t('reports.title') })).toBeInTheDocument();
     await waitFor(() => {

@@ -11,7 +11,7 @@ import { Skeleton } from '@/components/ui/Skeleton';
 import { useAuth } from '@/context/AuthContext';
 import { formatDateTime } from '@/lib/format';
 import { useToast } from '@/lib/toast';
-import { userCan } from '@/lib/usePermissions';
+import { userCan } from '@/hooks/usePermissions';
 import { getErrorMessage } from '@/lib/utils';
 
 function notificationTarget(

@@ -7,7 +7,7 @@
  *
  * Writes:
  *   frontend/src/i18n/serverErrorMap.ts   (literal map + regex patterns)
- *   /tmp/serverErrors.en.ts               (paste into locales/en.ts)
+ *   /tmp/serverErrors.en.ts               (paste into locales/en/serverErrors.ts)
  */
 import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';

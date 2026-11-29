@@ -1,0 +1,218 @@
+use chrono::Utc;
+use sqlx::PgPool;
+use uuid::Uuid;
+
+use super::settings::get_company_timezone;
+use crate::core::error::{AppError, AppResult};
+use crate::core::timezone;
+use crate::repositories::reads::attendance as attendance_reads;
+use crate::repositories::{attendance_records, clock, companies};
+
+// ─── Auto-Absent Marking ───
+
+/// Never backfill further than this; on a first run (no bookmark) only the
+/// current day is considered. Per company, so one wedged tenant can no longer
+/// burn the window for everybody else.
+pub(super) const AUTO_ABSENT_MAX_BACKFILL_DAYS: i64 = 14;
+/// Daily cutoff, in each company's *own* local time. The catch-up only treats
+/// *today* as due after this — marking absences at 09:00 would flag everyone
+/// who simply hasn't arrived yet.
+const AUTO_ABSENT_CUTOFF: (u32, u32) = (12, 30);
+
+/// How far back an admin may run the absence backfill. Bounds an accidental
+/// (or hostile) request for an arbitrary historical date.
+const MAX_ABSENT_BACKFILL_DAYS: i64 = 90;
+
+/// Mark active employees as absent for one local calendar date if they have
+/// no attendance record on it. Respects working day config, holidays, and
+/// approved leave. Idempotent per date. `company_id` scopes an admin-run
+/// backfill to that tenant; `None` (the daily job) covers all companies.
+pub async fn mark_absent_for_date(
+    pool: &PgPool,
+    tz: &str,
+    date: chrono::NaiveDate,
+    company_id: Option<Uuid>,
+) -> AppResult<i64> {
+    Ok(attendance_records::mark_absent(pool, tz, date, company_id).await? as i64)
+}
+
+/// Admin backfill for one company and one past local date. Resolves the
+/// company's own timezone so the placeholder lands on the same calendar the
+/// reads (and `delete_auto_absent_today`) bucket by — hardcoding MYT here
+/// would write the row on a different day than the one being corrected.
+pub async fn mark_absent_for_company_date(
+    pool: &PgPool,
+    company_id: Uuid,
+    date: chrono::NaiveDate,
+) -> AppResult<i64> {
+    let tz = get_company_timezone(pool, company_id).await;
+    let (today, _) = clock::date_and_time_in_tz(pool, &tz).await?;
+    if date > today {
+        return Err(AppError::BadRequest(
+            "Cannot mark absences for a future date".into(),
+        ));
+    }
+    if (today - date).num_days() > MAX_ABSENT_BACKFILL_DAYS {
+        return Err(AppError::BadRequest(format!(
+            "Absences can only be backfilled up to {MAX_ABSENT_BACKFILL_DAYS} days in the past"
+        )));
+    }
+    mark_absent_for_date(pool, &tz, date, Some(company_id)).await
+}
+
+/// The inclusive range of local dates the auto-absent job still owes, given
+/// the current local date/time and the last date it completed.
+///
+/// Pure so the arithmetic is testable without a database or a fake clock —
+/// this is where an off-by-one silently marks a whole workforce absent (or
+/// skips a day forever), and neither outcome is visible in a log line.
+/// Returns `None` when nothing is due.
+pub(super) fn auto_absent_due_range(
+    today: chrono::NaiveDate,
+    now_local: chrono::NaiveTime,
+    last_run: Option<chrono::NaiveDate>,
+) -> Option<(chrono::NaiveDate, chrono::NaiveDate)> {
+    let cutoff = chrono::NaiveTime::from_hms_opt(AUTO_ABSENT_CUTOFF.0, AUTO_ABSENT_CUTOFF.1, 0)
+        .expect("valid cutoff time");
+    // Today only becomes due once the daily cutoff has passed — marking at
+    // 09:00 would flag everyone who simply has not arrived yet.
+    let last_due = if now_local >= cutoff {
+        today
+    } else {
+        today - chrono::Duration::days(1)
+    };
+
+    let backfill_floor = last_due - chrono::Duration::days(AUTO_ABSENT_MAX_BACKFILL_DAYS);
+    let start = match last_run {
+        // Never let a long outage (or a hand-edited bookmark) turn into an
+        // unbounded backfill.
+        Some(done) => (done + chrono::Duration::days(1)).max(backfill_floor),
+        // First run ever: no history to reconstruct, start with the current due day.
+        None => last_due,
+    };
+
+    (start <= last_due).then_some((start, last_due))
+}
+
+/// Run auto-absent marking for every local date that is due but not yet done:
+/// each date after that company's last successful run (bounded by the backfill
+/// cap) up to yesterday, plus today once past the daily cutoff. Called at
+/// startup and by the daily scheduler; safe to call repeatedly.
+///
+/// Every tenant is evaluated on *its own* calendar and against *its own*
+/// bookmark. The scheduler's daily tick only paces the job: deciding "today"
+/// once, on one zone, marked a `Pacific/Honolulu` workforce absent for a date
+/// that had not started there yet — a future-dated placeholder the admin
+/// backfill endpoint explicitly refuses to create.
+///
+/// One tenant also can no longer stop the rest. A stored zone that does not
+/// parse, or a failed write, is logged against its company id and that company
+/// alone is left behind; previously the `?` aborted the whole catch-up before
+/// the shared bookmark was written, so the next tick re-failed on the same date
+/// for every tenant until the owed days aged past the backfill cap.
+pub async fn run_auto_absent_catchup(pool: &PgPool) -> AppResult<i64> {
+    let (total, _failures) = run_auto_absent_catchup_with_health(pool).await?;
+    Ok(total)
+}
+
+pub async fn run_auto_absent_catchup_with_health(pool: &PgPool) -> AppResult<(i64, usize)> {
+    // One clock read for the whole run; each company's local date is derived
+    // from this instant in Rust. Converting per company in SQL would put every
+    // tenant back in one failure domain — a single unparseable stored zone
+    // aborts the query for all of them.
+    let (utc_date, utc_time) = clock::date_and_time_in_tz(pool, "UTC").await?;
+    let now_utc =
+        chrono::DateTime::<Utc>::from_naive_utc_and_offset(utc_date.and_time(utc_time), Utc);
+
+    let targets = attendance_reads::auto_absent_targets(pool).await?;
+    let mut total = 0i64;
+    let mut failures = 0usize;
+
+    for target in &targets {
+        let Some(tz) = timezone::parse(&target.timezone) else {
+            tracing::error!(
+                company_id = %target.company_id,
+                timezone = %target.timezone,
+                "auto-absent: skipping company with an unrecognised IANA timezone"
+            );
+            failures += 1;
+            continue;
+        };
+
+        let local = now_utc.with_timezone(&tz);
+        let Some((start, last_due)) =
+            auto_absent_due_range(local.date_naive(), local.time(), target.last_run_date)
+        else {
+            continue;
+        };
+
+        let mut date = start;
+        while date <= last_due {
+            // Pass the canonical zone name, not the raw column value.
+            let outcome = attendance_records::mark_absent_returning(
+                pool,
+                tz.name(),
+                date,
+                Some(target.company_id),
+            )
+            .await;
+            let inserted = match outcome {
+                Ok(rows) => rows,
+                Err(e) => {
+                    tracing::error!(
+                        company_id = %target.company_id,
+                        timezone = %target.timezone,
+                        date = %date,
+                        error = %e,
+                        "auto-absent: company run failed; bookmark not advanced"
+                    );
+                    failures += 1;
+                    break;
+                }
+            };
+            let marked = inserted.len() as i64;
+
+            // Advance the bookmark per date, so a failure part-way through does
+            // not re-run the dates already completed on the next attempt.
+            if let Err(e) =
+                companies::set_auto_absent_last_run_date(pool, target.company_id, date).await
+            {
+                tracing::error!(
+                    company_id = %target.company_id,
+                    date = %date,
+                    error = %e,
+                    "auto-absent: bookmark write failed; this date will be re-run"
+                );
+                failures += 1;
+                break;
+            }
+
+            if marked > 0 {
+                let emp_ids: Vec<Uuid> = inserted.into_iter().map(|(_, emp_id)| emp_id).collect();
+                let _ = crate::services::notification_service::notify_auto_absent(
+                    pool,
+                    target.company_id,
+                    &emp_ids,
+                    date,
+                )
+                .await;
+                tracing::info!(
+                    company_id = %target.company_id,
+                    date = %date,
+                    marked,
+                    "auto-absent: marked absentees"
+                );
+            }
+            total += marked;
+            date += chrono::Duration::days(1);
+        }
+    }
+
+    tracing::info!(
+        companies = targets.len(),
+        marked = total,
+        failures,
+        "auto-absent: catch-up complete"
+    );
+    Ok((total, failures))
+}

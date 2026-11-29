@@ -5,9 +5,9 @@ import { Loader2 } from 'lucide-react';
 import { forgotPassword } from '@/api/admin';
 import { BrandLogo } from '@/components/ui/BrandLogo';
 import { AuthLayout } from '@/components/layout/AuthLayout';
-import { TurnstileWidget } from '@/components/TurnstileWidget';
+import { TurnstileWidget } from '@/components/security/TurnstileWidget';
 import { turnstileEnabled } from '@/lib/turnstile';
-import { useTurnstileWaiter } from '@/lib/useTurnstileWaiter';
+import { useTurnstileWaiter } from '@/hooks/useTurnstileWaiter';
 import { getErrorMessage } from '@/lib/utils';
 
 export function ForgotPassword() {

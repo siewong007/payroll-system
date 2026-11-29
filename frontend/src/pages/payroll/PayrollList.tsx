@@ -12,7 +12,7 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { useConfirm } from '@/lib/confirm';
 import { useToast } from '@/lib/toast';
-import { usePermissions } from '@/lib/usePermissions';
+import { usePermissions } from '@/hooks/usePermissions';
 import type { PayrollRun } from '@/types';
 import { PAYROLL_STATUSES, PAYROLL_STATUS_STYLES, payrollStatusLabel } from './statusMeta';
 

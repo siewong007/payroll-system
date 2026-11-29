@@ -1,11 +1,39 @@
+use std::fmt::Write as _;
+
 use aes_gcm::aead::{Aead, Generate, Payload};
 use aes_gcm::{Aes256Gcm, KeyInit, Nonce};
+use aws_lc_rs::rand::{SecureRandom, SystemRandom};
 use base64::Engine;
-use base64::engine::general_purpose::STANDARD as BASE64;
+use base64::engine::general_purpose::{STANDARD as BASE64, URL_SAFE_NO_PAD};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use super::error::{AppError, AppResult};
+
+/// Lowercase hexadecimal encoding without intermediate string allocations.
+pub fn hex_encode(bytes: &[u8]) -> String {
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for b in bytes {
+        let _ = write!(&mut out, "{b:02x}");
+    }
+    out
+}
+
+/// Lowercase hex SHA-256 digest of `bytes`.
+pub fn sha256_hex(bytes: &[u8]) -> String {
+    let digest = Sha256::digest(bytes);
+    hex_encode(&digest)
+}
+
+/// Cryptographically random token of `num_bytes` OS CSPRNG bytes encoded as
+/// unpadded base64url (e.g. 32 bytes -> 43 chars for PKCE/OAuth state).
+pub fn random_token_b64url(num_bytes: usize) -> String {
+    let mut bytes = vec![0u8; num_bytes];
+    SystemRandom::new()
+        .fill(&mut bytes)
+        .expect("OS CSPRNG available");
+    URL_SAFE_NO_PAD.encode(&bytes)
+}
 
 const NONCE_LEN: usize = 12;
 const V3_PREFIX: &str = "v3:";
@@ -230,5 +258,26 @@ mod tests {
         // …and the current key cannot read it, which is why the migration pass
         // must run before live paths see the row.
         assert!(decrypt_secret(&legacy, "any-totp-key").is_err());
+    }
+
+    #[test]
+    fn hex_and_sha256_match_standard_vectors() {
+        assert_eq!(hex_encode(&[0x00, 0x0f, 0xa5, 0xff]), "000fa5ff");
+        assert_eq!(
+            sha256_hex(b"abc"),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+    }
+
+    #[test]
+    fn random_token_b64url_uses_csprng_and_unpadded_alphabet() {
+        let a = random_token_b64url(32);
+        let b = random_token_b64url(32);
+        assert_eq!(a.len(), 43);
+        assert!(
+            a.chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+        );
+        assert_ne!(a, b);
     }
 }

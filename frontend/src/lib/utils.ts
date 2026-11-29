@@ -1,21 +1,11 @@
 import { type ClassValue, clsx } from 'clsx';
 import i18n from '@/i18n';
 import { SERVER_ERROR_KEYS, SERVER_ERROR_PATTERNS } from '@/i18n/serverErrorMap';
-import { formatDate as formatDateLocalized, formatMYR as formatMYRLocalized, formatRelativeTime as formatRelativeTimeLocalized } from '@/lib/format';
+export { formatDate, formatMYR, formatRelativeTime } from '@/lib/format';
 
 // Simple cn utility without tailwind-merge for now
 export function cn(...inputs: ClassValue[]) {
   return clsx(inputs);
-}
-
-/** Format sen (cents) to MYR display: "RM 1,234.56" (locale-aware digits). */
-export function formatMYR(sen: number): string {
-  return formatMYRLocalized(sen);
-}
-
-/** Format date to the active locale's short form (en: DD/MM/YYYY). */
-export function formatDate(date: string | Date): string {
-  return formatDateLocalized(date);
 }
 /**
  * Format an instant for a `datetime-local` input, which expects local wall time.
@@ -130,9 +120,4 @@ export function getErrorMessage(err: unknown, fallback?: string): string {
   }
   if (err instanceof Error) return err.message;
   return resolvedFallback;
-}
-
-/** "just now" / localized relative time via Intl.RelativeTimeFormat. */
-export function formatRelativeTime(date: string | Date): string {
-  return formatRelativeTimeLocalized(date);
 }

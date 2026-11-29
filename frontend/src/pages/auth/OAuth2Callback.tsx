@@ -6,7 +6,7 @@ import { useAuth } from '@/context/AuthContext';
 import { createSingleReadUrlParams } from '@/lib/oauthParams';
 import { hasOnlyEmployeeRole } from '@/lib/roles';
 import { safeRedirectPath, translateServerMessage } from '@/lib/utils';
-import { TwoFactorPrompt } from '@/components/TwoFactorPrompt';
+import { TwoFactorPrompt } from '@/components/security/TwoFactorPrompt';
 import { BrandLogo } from '@/components/ui/BrandLogo';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { AuthLayout } from '@/components/layout/AuthLayout';

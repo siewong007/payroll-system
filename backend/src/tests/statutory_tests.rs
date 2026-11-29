@@ -24,7 +24,7 @@ fn test_pcb_rounding() {
 }
 
 // ---------------------------------------------------------------------------
-// EPF — values come from reference data in migrations/1001_data.sql.
+// EPF — values come from reference data in migrations/0002_seed.sql.
 // ---------------------------------------------------------------------------
 
 fn test_date() -> NaiveDate {
@@ -258,7 +258,7 @@ async fn an_explicit_epf_category_overrides_the_derivation() {
 }
 
 // ---------------------------------------------------------------------------
-// SOCSO — values from prototype reference data in `1001_data.sql`.
+// SOCSO — values from prototype reference data in `0002_seed.sql`.
 // ---------------------------------------------------------------------------
 
 #[tokio::test]
@@ -318,7 +318,7 @@ async fn socso_foreigner_fails_closed_without_eligibility_data() {
 }
 
 // ---------------------------------------------------------------------------
-// EIS — values from prototype reference data in `1001_data.sql`.
+// EIS — values from prototype reference data in `0002_seed.sql`.
 // ---------------------------------------------------------------------------
 
 #[tokio::test]
@@ -378,7 +378,7 @@ async fn eis_foreigner_exempt() {
 // PCB — golden-file tests.
 //
 // Values pin the CURRENT output of `calculate_pcb` against the seed data in
-// migrations/1001_data.sql. If you revise the reference data (e.g. update
+// migrations/0002_seed.sql. If you revise the reference data (e.g. update
 // the `cumulative_tax` column on `pcb_brackets` or bump any relief amount),
 // re-derive these expected values rather than editing them to match.
 // ---------------------------------------------------------------------------

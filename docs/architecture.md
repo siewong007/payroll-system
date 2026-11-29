@@ -18,7 +18,7 @@ flowchart LR
     Jobs["In-process scheduled loops & background_jobs"] --> Services
 ```
 
-The React single-page application calls one Axum API. During development Vite proxies `/api`; in production Cloudflare fronts the AIC VPS, where host Caddy serves the built static PWA from `/opt/payrollmy-site` (reference config in [deploy/payrollmy-site.Caddyfile.example](../deploy/payrollmy-site.Caddyfile.example)) and reverse-proxies `/api` to the API container on `127.0.0.1:8080`. All backend routes are declared in [backend/src/routes/mod.rs](../backend/src/routes/mod.rs).
+The React single-page application calls one Axum API. During development Vite proxies `/api`; in production Cloudflare fronts the AIC VPS, where host Caddy serves the built static PWA from `/opt/payrollmy-site` (reference config in [deploy/payrollmy-site.Caddyfile.example](../deploy/payrollmy-site.Caddyfile.example)) and reverse-proxies `/api` to the API container on `127.0.0.1:8080`. All backend routes are composed in [backend/src/routes/mod.rs](../backend/src/routes/mod.rs) from domain submodules under `backend/src/routes/`.
 
 ## Backend boundaries
 
@@ -53,7 +53,7 @@ Canonical roles (`core::permission::ALL_ROLES`, enforced by `users_roles_valid`)
 
 `super_admin`, `admin`, `manager`, `payroll_admin`, `hr_manager`, `finance`, `exec`, `employee`
 
-- **`manager`** (`1031_manager_role.sql`) holds all company-management capabilities except payroll capabilities (`is_payroll_capability`) and `import_employees` (it keeps `view_audit_log`, with payroll and `bank_*` audit keys redacted), excludes platform-only grants (`manage_users`, `manage_companies`, `manage_backups`, `manage_platform_settings`), and hides `admin`/`super_admin` accounts in user-directory and group-member views (`user_service::hides_privileged_users`).
+- **`manager`** (schema constraint `users_roles_valid`) holds all company-management capabilities except payroll capabilities (`is_payroll_capability`) and `import_employees` (it keeps `view_audit_log`, with payroll and `bank_*` audit keys redacted), excludes platform-only grants (`manage_users`, `manage_companies`, `manage_backups`, `manage_platform_settings`), and hides `admin`/`super_admin` accounts in user-directory and group-member views (`user_service::hides_privileged_users`).
 - **Additive `user_groups`** combine with role grants per request via `filter_group_permissions_for_roles`, which strips platform-only capabilities for all groups, strips payroll capabilities for `exec`/`employee`/`manager`, and keeps `exec`-only users strictly read-only.
 - **Multi-company context** is carried in the JWT `company_id` claim and switched via `PUT /api/auth/switch-company`. Every tenant-owned lookup requires company scope; composite `(parent_id, company_id)` foreign keys and immutable `company_id` triggers reinforce tenancy below the service layer.
 - **MFA & Bot/Rate Controls**: TOTP 2FA secrets are encrypted with a dedicated `TOTP_ENCRYPTION_KEY` (with step anti-replay and brute-force lockout), alongside backup recovery codes (`code_lookup_hash` O(1) index), WebAuthn passkeys, Google OAuth2 (with browser-bound state cookies), and Cloudflare Turnstile (`core::turnstile::verify`, fail-closed when `TURNSTILE_SECRET_KEY` is set). Rate limiting (`tower_governor` with periodic pruning) applies `ClientIpKeyExtractor` (gated by `TRUST_PROXY_HEADERS`) to unauthenticated endpoints and `SessionOrIpKeyExtractor` to expensive authenticated routes, paired with explicit `DefaultBodyLimit` bounds on `/uploads`, `/admin/backup/import`, `/employees/import/validate`, and `/calendar/import-ics-file`.
@@ -78,7 +78,7 @@ Public routes cover `/login`, `/oauth2/callback`, `/oauth2/link`, `/forgot-passw
 
 ## Data, deployment, and backups
 
-- **Database**: Consolidated `1000_schema.sql` + `1001_data.sql` baseline and immutable forward migrations `1002`–`1041` on **PostgreSQL 19 Beta 2** ([database.md](database.md)).
+- **Database**: Clean `0001_schema.sql` + `0002_seed.sql` baseline (forward migrations iterating from `0003_*.sql`) on **PostgreSQL 19 Beta 2** ([database.md](database.md)).
 - **Deployment**: GitHub Actions workflows (`ci.yml`, `deploy.yml`, `deploy-backend.yml`) trigger on `main` and `master`. Production builds the static SPA to `/opt/payrollmy-site` (host Caddy) and ships a checksummed `linux/amd64` Docker image (`infra/Dockerfile`) to the AIC VPS behind Cloudflare.
 - **Backups & Monitoring**: Since the 2026-09-25 AWS decommission, `deploy/payroll-backup.sh` creates nightly local `pg_dump --format=custom` backups verified via `pg_restore --list` (retaining 14 dumps in `/opt/payroll/backups`, with optional `age` encryption supported in `deploy/deploy.sh` pre-deploy dumps), and `deploy/payroll-watchdog.sh` monitors `/api/health/ready` and disk usage.
 - **Uploads**: Stored on the API container's local `uploads/` bind mount, tracked in `uploaded_files`, and served only after per-user reverse-reference authorization (`404` on denial).

@@ -13,12 +13,12 @@ import { passkeyDiscoverableBegin, passkeyDiscoverableComplete } from '@/api/pas
 import { codeLogin } from '@/api/totp';
 import { getPasskeyCredential, isWebAuthnSupported } from '@/lib/webauthn';
 import { BrandLogo } from '@/components/ui/BrandLogo';
-import { TwoFactorPrompt } from '@/components/TwoFactorPrompt';
+import { TwoFactorPrompt } from '@/components/security/TwoFactorPrompt';
 import { GoogleIcon } from '@/components/ui/GoogleIcon';
 import { getGoogleAuthorizeUrl, getOAuth2Providers } from '@/api/oauth2';
-import { TurnstileWidget } from '@/components/TurnstileWidget';
+import { TurnstileWidget } from '@/components/security/TurnstileWidget';
 import { turnstileEnabled } from '@/lib/turnstile';
-import { useTurnstileWaiter } from '@/lib/useTurnstileWaiter';
+import { useTurnstileWaiter } from '@/hooks/useTurnstileWaiter';
 
 export function Login() {
   const [email, setEmail] = useState('');

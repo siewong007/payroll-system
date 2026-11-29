@@ -6,10 +6,10 @@ import { resetPassword, validateResetToken } from '@/api/admin';
 import { BrandLogo } from '@/components/ui/BrandLogo';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { AuthLayout } from '@/components/layout/AuthLayout';
-import { TurnstileWidget } from '@/components/TurnstileWidget';
+import { TurnstileWidget } from '@/components/security/TurnstileWidget';
 import { PASSWORD_MAX_BYTES, PASSWORD_MIN_LENGTH, passwordPolicyHint, validatePassword } from '@/lib/password';
 import { turnstileEnabled } from '@/lib/turnstile';
-import { useTurnstileWaiter } from '@/lib/useTurnstileWaiter';
+import { useTurnstileWaiter } from '@/hooks/useTurnstileWaiter';
 import { getErrorMessage } from '@/lib/utils';
 
 export function ResetPassword() {
