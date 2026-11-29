@@ -59,17 +59,18 @@ Canonical roles (`core::permission::ALL_ROLES`, enforced by `users_roles_valid`)
 - **MFA & Bot/Rate Controls**: TOTP 2FA secrets are encrypted with a dedicated `TOTP_ENCRYPTION_KEY` (with step anti-replay and brute-force lockout), alongside backup recovery codes (`code_lookup_hash` O(1) index), WebAuthn passkeys, Google OAuth2 (with browser-bound state cookies), and Cloudflare Turnstile (`core::turnstile::verify`, fail-closed when `TURNSTILE_SECRET_KEY` is set). Rate limiting (`tower_governor` with periodic pruning) applies `ClientIpKeyExtractor` (gated by `TRUST_PROXY_HEADERS`) to unauthenticated endpoints and `SessionOrIpKeyExtractor` to expensive authenticated routes, paired with explicit `DefaultBodyLimit` bounds on `/uploads`, `/admin/backup/import`, `/employees/import/validate`, and `/calendar/import-ics-file`.
 - **Bootstrap**: Fresh databases contain no login credentials; the one-time `bootstrap_admin` CLI creates the first company and `super_admin` account.
 
-## Payroll, attendance, and operational workflows
+## Payroll, attendance, merit, and operational workflows
 
 - **Payroll**: See [payroll.md](payroll.md) for the complete calculation engine, `StatutoryTables` snapshot, `taxable_gross` / `calculation_snapshot`, run lifecycle (`processing` → `processed` → `pending_approval` → `approved` → `paid` / `cancelled`), four-eyes approval, and fail-closed statutory gates.
 - **Attendance**: Supports multi-use expiring QR tokens scoped per kiosk/admin surface (`used` = administratively revoked), server-verified WebAuthn ("Face ID") check-in, 24-hour overnight check-out (never blocked by geofence), `none`/`warn`/`enforce` geofencing, `none`/`learn`/`warn`/`enforce` office-network binding (`core::client_ip`, anchored proposals without exposing `employee_id → IP` mappings), self-healing per-timezone auto-absent catch-up, distinct-day summary read models, audited corrections, and CSV export.
-- **Employee & Approvals**: Core HR, salary history (`change_type`), TP3, async CSV/XLSX bulk import, portal leave/claim/overtime submissions, maker-checker approval workbenches, company default provisioning (`provision_company_defaults`), document management (`uploaded_files` + `core::upload_path` reverse-reference authorization), SSRF-hardened ICS calendar import (`core::http_client`), and company JSON backup/restore.
+- **Merit & demerit**: `services::merit_service` owns a company-scoped catalog (`merit_items`) and monthly marks (`merit_entries`). Items are `merit` (fixed +1…+50), `demerit` (fixed −1…−50), or `demerit` with `score_mode = per_minute` (−1…−60 per minute, the printed late-arrival row). Each entry snapshots `points_applied`, and month scores start at `100` with the bands `excellent ≥95`, `very_good ≥85`, `good ≥75`, `satisfactory ≥60`, and `needs_improvement` below `60`. `merit_catalog::HOTEL_SHEET` is the printed 71-row Housekeeping & Receptionist template; loading it upserts by `template_key`, so edited points return to the printed sheet on reload. Handlers require `Permission::ManageMerit` and every mutation is audit logged.
+- **Employee & Approvals**: Core HR, salary history (`change_type`), TP3, async CSV/XLSX bulk import, portal leave/claim/overtime submissions, maker-checker approval workbenches, company default provisioning (`provision_company_defaults`), document management (`uploaded_files` + `core::upload_path` reverse-reference authorization), SSRF-hardened ICS calendar import (`core::http_client`), company JSON backup/restore, and leaver archiving (`archived_at` on employees and users, `POST /api/employees/{id}/{archive,unarchive}`).
 
 ## Frontend structure, PWA, and i18n
 
 `frontend/src/App.tsx` centralizes routes in `lib/routes.ts` (`ROUTES`) across two lazy-loaded shells:
 
-- `AppLayout` for administration, HR, payroll, reports, attendance, and `/account` (`AccountSecurityPage`) / `/admin/platform` (`PlatformSettingsPage`);
+- `AppLayout` for administration, HR, payroll, reports, attendance, merit/demerit (`/merit`), and `/account` (`AccountSecurityPage`) / `/admin/platform` (`PlatformSettingsPage`);
 - `PortalLayout` for employee self-service (`/portal/profile`, `/portal/payslips`, `/portal/leave`, `/portal/claims`, `/portal/overtime`, `/portal/team-calendar`, `/portal/notifications`, `/portal/attendance`).
 
 Public routes cover `/login`, `/oauth2/callback`, `/oauth2/link`, `/forgot-password`, `/reset-password`, `/change-password`, `/attendance/scan` (auth-guarded check-in), `/kiosk#<secret>` (fragment-scrubbed kiosk display; legacy `/kiosk/:kioskKey`), `/terms`, `/privacy`, and `/compliance`.
@@ -78,7 +79,7 @@ Public routes cover `/login`, `/oauth2/callback`, `/oauth2/link`, `/forgot-passw
 
 ## Data, deployment, and backups
 
-- **Database**: Clean `0001_schema.sql` + `0002_seed.sql` baseline (forward migrations from `1043_*.sql`, above retired versions 3, 4, and 1000–1042) on **PostgreSQL 19 Beta 2** ([database.md](database.md)).
+- **Database**: Clean `0001_schema.sql` + `0002_seed.sql` baseline (forward migrations from `1043_*.sql`, above retired versions 3, 4, and 1000–1042; `1043` merit, `1044` archive, next `1045`) on **PostgreSQL 19 Beta 2** ([database.md](database.md)).
 - **Deployment**: GitHub Actions workflows (`ci.yml`, `deploy.yml`, `deploy-backend.yml`) trigger on `main` and `master`. Production builds the static SPA to `/opt/payrollmy-site` (host Caddy) and ships a checksummed `linux/amd64` Docker image (`infra/Dockerfile`) to the AIC VPS behind Cloudflare.
 - **Backups & Monitoring**: Since the 2026-09-25 AWS decommission, `deploy/payroll-backup.sh` creates nightly local `pg_dump --format=custom` backups verified via `pg_restore --list` (retaining 14 dumps in `/opt/payroll/backups`, with optional `age` encryption supported in `deploy/deploy.sh` pre-deploy dumps), and `deploy/payroll-watchdog.sh` monitors `/api/health/ready` and disk usage.
 - **Uploads**: Stored on the API container's local `uploads/` bind mount, tracked in `uploaded_files`, and served only after per-user reverse-reference authorization (`404` on denial).
@@ -91,4 +92,6 @@ Public routes cover `/login`, `/oauth2/callback`, `/oauth2/link`, `/forgot-passw
 - Use `rust_decimal::Decimal` and integer `sen` (`i64`) for money, never `f64`.
 - Interpret business dates and attendance schedules in the company's validated IANA timezone (`Asia/Kuala_Lumpur` default); store instants as UTC `timestamptz`.
 - Preserve payroll and attendance state-machine checks at both service and database boundaries.
+- Keep merit items and entries company-scoped; entries snapshot `points_applied` and the database trigger rejects cross-company or inactive items.
+- Treat `archived_at` as distinct from `deleted_at`: archiving keeps payroll history and revokes logins, while soft deletion removes the person from normal operation.
 - Extend `frontend/src/api/client.ts` rather than introducing a second HTTP client or parallel auth state.

@@ -18,7 +18,7 @@ PostgreSQL 19 Beta 2 is a pre-release build: upstream advises against unattended
 
 1. `0001_schema.sql` — canonical fresh schema baseline generated from PostgreSQL 19 Beta 2 (`uuidv7()`, `pg_trgm`, `btree_gist`, tenant composite FKs, immutable `company_id` triggers, statutory/payroll constraints, and opening-balance/anti-buddy-punching tables).
 2. `0002_seed.sql` — idempotent system/reference defaults (`platform_settings`) and explicitly unverified academic statutory fixtures (`legacy-prototype-*-2024`). Contains **no** demo company, personal data, known password, or privileged account.
-3. **Immutable forward migrations (`1043_*.sql` onward)** — versions 3, 4, and 1000–1042 belong to the retired chain, including any restored dump, so a new file must use a version above 1042. `0003_*.sql` would collide with retired version 3 and would not create its tables.
+3. **Immutable forward migrations (`1043_*.sql` onward)** — versions 3, 4, and 1000–1042 belong to the retired chain, including any restored dump, so a new file must use a version above 1044. `1043_merit_demerit.sql` adds merit scoring, `1044_archive_people.sql` adds `archived_at`, and the next file is `1045_*.sql`. `0003_*.sql` would collide with retired version 3 and would not create its tables.
 
 All migrations are embedded via `sqlx::migrate!("./migrations")` and recorded in `public._sqlx_migrations`. `core::db::run_migrations` rejects divergent mid-chain gaps while warning without aborting on strictly newer ahead-of-binary versions during rollback. Once deployed, every migration file is **strictly immutable** (enforced in CI by `backend-migrations`; returning to two files requires an explicit, tested rebaseline with `[migration-override]`).
 
@@ -40,6 +40,12 @@ For local development after a schema reset or clean rebuild, run `bun run db:res
 ### Statutory data safety gate
 
 `statutory_rule_sets` records a stable dataset key, domain, effective interval, status (`prototype` / `verified` / `retired`), source document metadata, SHA-256 digest, and verification timestamp, guarded by an exclusion constraint allowing at most one overlapping `verified` rule set per domain. Lookup queries join through `statutory_rule_sets` and fail closed in production if verified data is missing. Automatic PCB stays disabled (`platform_settings.pcb_calculator_status <> 'enabled'`) until the calculator passes LHDN computerised-MTD conformance. See [legal.md#part-iii-malaysian-statutory-compliance-guide-2026](legal.md#part-iii-malaysian-statutory-compliance-guide-2026) and [payroll.md](payroll.md).
+
+### Merit and people-archive tables
+
+- `merit_items` — company-scoped catalog rows with `department`, `polarity` (`merit` / `demerit`), `score_mode` (`fixed` / `per_minute`), `points`, optional `guidance`, and `template_key`. The `merit_items_points_check` constraint allows fixed merits `+1…+50`, fixed demerits `−1…−50`, and per-minute demerits `−1…−60`; `merit_items_company_template_key` keeps one row per template key and `enforce_immutable_company_id` locks tenancy.
+- `merit_entries` — per-employee marks with `occurred_on`, `quantity` (`1…1440`), an immutable `points_applied` snapshot, optional `note`, and `recorded_by`. `enforce_merit_entry_same_company` rejects an employee or item from another company and rejects inactive items; `(company_id, employee_id, occurred_on)` and `(company_id, occurred_on)` indexes support monthly scoring.
+- `employees.archived_at` / `users.archived_at` — leaver archive markers (`1044`). Unlike `deleted_at`, they preserve payroll, payslip, and statutory history. Archived users fail login lookups (`archived_at IS NULL`) until restored, and restoring an employee leaves both the employee and login inactive until a super admin reactivates them.
 
 ### Notifications, uploads, and tenancy
 
