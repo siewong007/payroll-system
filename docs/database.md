@@ -18,7 +18,7 @@ PostgreSQL 19 Beta 2 is a pre-release build: upstream advises against unattended
 
 1. `0001_schema.sql` — canonical fresh schema baseline generated from PostgreSQL 19 Beta 2 (`uuidv7()`, `pg_trgm`, `btree_gist`, tenant composite FKs, immutable `company_id` triggers, statutory/payroll constraints, and opening-balance/anti-buddy-punching tables).
 2. `0002_seed.sql` — idempotent system/reference defaults (`platform_settings`) and explicitly unverified academic statutory fixtures (`legacy-prototype-*-2024`). Contains **no** demo company, personal data, known password, or privileged account.
-3. **Immutable forward migrations (`0003_*.sql`, `0004_*.sql`, ...)** — future schema/data changes iterate sequentially from `0003`.
+3. **Immutable forward migrations (`1043_*.sql` onward)** — versions 3, 4, and 1000–1042 belong to the retired chain, including any restored dump, so a new file must use a version above 1042. `0003_*.sql` would collide with retired version 3 and would not create its tables.
 
 All migrations are embedded via `sqlx::migrate!("./migrations")` and recorded in `public._sqlx_migrations`. `core::db::run_migrations` rejects divergent mid-chain gaps while warning without aborting on strictly newer ahead-of-binary versions during rollback. Once deployed, every migration file is **strictly immutable** (enforced in CI by `backend-migrations`; returning to two files requires an explicit, tested rebaseline with `[migration-override]`).
 

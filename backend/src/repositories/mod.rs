@@ -39,6 +39,8 @@ pub mod leave_balances;
 pub mod leave_requests;
 pub mod leave_types;
 pub mod lindung_24h_rates;
+pub mod merit_entries;
+pub mod merit_items;
 pub mod mfa_challenges;
 pub mod notifications;
 pub mod oauth2_accounts;

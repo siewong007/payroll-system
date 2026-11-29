@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import {
+  Award,
   BarChart3,
   Bell,
   Building2,
@@ -198,6 +199,7 @@ export function CommandPalette({ defaultOpen = false }: { defaultOpen?: boolean 
       addRoute('employees', t('nav.employees'), '/employees', Users, { requires: 'view_employees', hideFor: ['super_admin'], requiresCompany: true });
       addRoute('payroll', t('nav.payroll'), '/payroll', Calculator, { requires: 'view_payroll', requiresCompany: true });
       addRoute('teams', t('nav.teams'), '/teams', Users2, { requiresAny: ['view_teams', 'manage_teams'], hideFor: ['super_admin'], requiresCompany: true });
+      addRoute('merit', t('nav.merit'), '/merit', Award, { requires: 'manage_merit', requiresCompany: true });
       addRoute('calendar', t('nav.calendar'), '/calendar', CalendarDays, { requires: 'view_calendar', hideFor: ['super_admin'], requiresCompany: true });
       addRoute('attendance', t('nav.attendance'), '/attendance', ScanLine, { requires: 'view_attendance', hideFor: ['super_admin'], requiresCompany: true });
       addRoute('approvals', t('nav.approvals'), '/approvals', ClipboardCheck, { requires: 'view_approvals', hideFor: ['super_admin'], requiresCompany: true });

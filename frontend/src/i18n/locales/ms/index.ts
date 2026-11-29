@@ -7,6 +7,7 @@ import { msAttendance } from './attendance';
 import { msPayroll } from './payroll';
 import { msApprovals } from './approvals';
 import { msAdmin } from './admin';
+import { msMerit } from './merit';
 import { msServerErrors } from './serverErrors';
 
 const ms: Messages = {
@@ -17,6 +18,7 @@ const ms: Messages = {
   ...msPayroll,
   ...msApprovals,
   ...msAdmin,
+  ...msMerit,
   ...msServerErrors,
 };
 

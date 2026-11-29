@@ -12,6 +12,7 @@ mod extractor_tests;
 mod holiday_expansion_tests;
 mod import_atomicity_tests;
 mod launch_readiness_tests;
+mod merit_tests;
 mod oauth2_state_binding_tests;
 mod payroll_lifecycle_tests;
 mod payroll_tests;

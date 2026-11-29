@@ -1,0 +1,209 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT me.id,\n                  me.company_id,\n                  me.employee_id,\n                  me.item_id,\n                  me.occurred_on,\n                  me.quantity,\n                  me.points_applied,\n                  me.note,\n                  me.recorded_by,\n                  me.created_at,\n                  i.name AS item_name,\n                  i.polarity,\n                  i.score_mode,\n                  i.department,\n                  e.full_name AS employee_name,\n                  e.employee_number\n           FROM merit_entries me\n           JOIN merit_items i ON i.id = me.item_id AND i.company_id = me.company_id\n           JOIN employees e ON e.id = me.employee_id AND e.company_id = me.company_id\n           WHERE me.id = $1 AND me.company_id = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "merit_entries",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "company_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "merit_entries",
+            "name": "company_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "employee_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "merit_entries",
+            "name": "employee_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "item_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "merit_entries",
+            "name": "item_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "occurred_on",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "merit_entries",
+            "name": "occurred_on"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "quantity",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "merit_entries",
+            "name": "quantity"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "points_applied",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "merit_entries",
+            "name": "points_applied"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "note",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "merit_entries",
+            "name": "note"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "recorded_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "merit_entries",
+            "name": "recorded_by"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "merit_entries",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "item_name",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "merit_items",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "polarity",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "merit_items",
+            "name": "polarity"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "score_mode",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "merit_items",
+            "name": "score_mode"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "department",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "merit_items",
+            "name": "department"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "employee_name",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "full_name"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "employee_number",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "employee_number"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "43dd93b46ce037e55278aabc6b57e042162e6e3d0eec4331a606ee231cf39f50"
+}

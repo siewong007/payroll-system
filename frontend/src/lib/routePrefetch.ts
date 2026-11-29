@@ -27,6 +27,7 @@ const ROUTE_LOADERS: ReadonlyArray<{ prefix: string; exact?: boolean; load: () =
   { prefix: '/payroll/', load: () => import('@/pages/payroll/PayrollDetail') },
   { prefix: '/payroll', exact: true, load: () => import('@/pages/payroll/PayrollOverview') },
   { prefix: '/teams', load: () => import('@/pages/teams/TeamsPage') },
+  { prefix: '/merit', load: () => import('@/pages/merit/MeritPage') },
   { prefix: '/calendar', load: () => import('@/pages/calendar/CalendarPage') },
   { prefix: '/attendance', load: () => import('@/pages/attendance/AttendancePage') },
   { prefix: '/approvals', load: () => import('@/pages/approvals/ApprovalsPage') },

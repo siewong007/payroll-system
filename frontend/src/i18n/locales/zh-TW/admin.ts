@@ -241,6 +241,7 @@ export const zhTWAdmin: typeof enAdmin = {
       manage_company_settings: '管理公司設定',
       manage_work_schedules: '管理班表',
       manage_geofence: '管理地理圍欄',
+      manage_merit: '管理獎懲分',
       view_user_directory: '檢視使用者目錄',
       manage_users: '管理使用者',
       manage_companies: '管理公司',

@@ -55,6 +55,7 @@ const ApprovalsPage = lazyNamed(() => import('@/pages/approvals/ApprovalsPage'),
 const ReportsPage = lazyNamed(() => import('@/pages/reports/ReportsPage'), 'ReportsPage');
 const CalendarPage = lazyNamed(() => import('@/pages/calendar/CalendarPage'), 'CalendarPage');
 const TeamsPage = lazyNamed(() => import('@/pages/teams/TeamsPage'), 'TeamsPage');
+const MeritPage = lazyNamed(() => import('@/pages/merit/MeritPage'), 'MeritPage');
 const CompanyManagement = lazyNamed(() => import('@/pages/admin/CompanyManagement'), 'CompanyManagement');
 const UserManagement = lazyNamed(() => import('@/pages/admin/UserManagement'), 'UserManagement');
 const RoleManagement = lazyNamed(() => import('@/pages/admin/RoleManagement'), 'RoleManagement');
@@ -333,6 +334,14 @@ export default function App() {
                     element={(
                       <PermissionGuard requires={['view_teams', 'manage_teams']} requiresCompany>
                         <TeamsPage />
+                      </PermissionGuard>
+                    )}
+                  />
+                  <Route
+                    path={ROUTES.MERIT}
+                    element={(
+                      <PermissionGuard requires="manage_merit" requiresCompany>
+                        <MeritPage />
                       </PermissionGuard>
                     )}
                   />

@@ -239,6 +239,7 @@ export const enAdmin = {
       manage_company_settings: 'Manage company settings',
       manage_work_schedules: 'Manage work schedules',
       manage_geofence: 'Manage geofencing',
+      manage_merit: 'Manage merit and demerit',
       view_user_directory: 'View user directory',
       manage_users: 'Manage users',
       manage_companies: 'Manage companies',

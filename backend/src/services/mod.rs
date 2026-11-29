@@ -21,6 +21,8 @@ pub mod job_health_service;
 pub mod job_service;
 pub mod leave_rules;
 pub mod lindung_24h_service;
+pub mod merit_catalog;
+pub mod merit_service;
 pub mod notification_service;
 pub mod oauth2_service;
 pub mod opening_balance_service;

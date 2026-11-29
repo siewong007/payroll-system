@@ -178,6 +178,7 @@ export const zhTWCommon: typeof enCommon = {
     employees: '員工',
     payroll: '薪資',
     teams: '團隊',
+    merit: '獎懲分',
     calendar: '行事曆',
     attendance: '出勤',
     approvals: '審核',

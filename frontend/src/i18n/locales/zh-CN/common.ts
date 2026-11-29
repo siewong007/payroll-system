@@ -178,6 +178,7 @@ export const zhCNCommon: typeof enCommon = {
     employees: '员工',
     payroll: '工资',
     teams: '团队',
+    merit: '奖惩分',
     calendar: '日历',
     attendance: '考勤',
     approvals: '审批',

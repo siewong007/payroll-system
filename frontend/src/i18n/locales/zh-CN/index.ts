@@ -7,6 +7,7 @@ import { zhCNAttendance } from './attendance';
 import { zhCNPayroll } from './payroll';
 import { zhCNApprovals } from './approvals';
 import { zhCNAdmin } from './admin';
+import { zhCNMerit } from './merit';
 import { zhCNServerErrors } from './serverErrors';
 
 const zhCN: Messages = {
@@ -17,6 +18,7 @@ const zhCN: Messages = {
   ...zhCNPayroll,
   ...zhCNApprovals,
   ...zhCNAdmin,
+  ...zhCNMerit,
   ...zhCNServerErrors,
 };
 

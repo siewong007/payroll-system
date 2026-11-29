@@ -241,6 +241,7 @@ export const msAdmin: typeof enAdmin = {
       manage_company_settings: 'Urus tetapan syarikat',
       manage_work_schedules: 'Urus jadual kerja',
       manage_geofence: 'Urus geofencing',
+      manage_merit: 'Urus merit dan demerit',
       view_user_directory: 'Lihat direktori pengguna',
       manage_users: 'Urus pengguna',
       manage_companies: 'Urus syarikat',

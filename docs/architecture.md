@@ -78,7 +78,7 @@ Public routes cover `/login`, `/oauth2/callback`, `/oauth2/link`, `/forgot-passw
 
 ## Data, deployment, and backups
 
-- **Database**: Clean `0001_schema.sql` + `0002_seed.sql` baseline (forward migrations iterating from `0003_*.sql`) on **PostgreSQL 19 Beta 2** ([database.md](database.md)).
+- **Database**: Clean `0001_schema.sql` + `0002_seed.sql` baseline (forward migrations from `1043_*.sql`, above retired versions 3, 4, and 1000–1042) on **PostgreSQL 19 Beta 2** ([database.md](database.md)).
 - **Deployment**: GitHub Actions workflows (`ci.yml`, `deploy.yml`, `deploy-backend.yml`) trigger on `main` and `master`. Production builds the static SPA to `/opt/payrollmy-site` (host Caddy) and ships a checksummed `linux/amd64` Docker image (`infra/Dockerfile`) to the AIC VPS behind Cloudflare.
 - **Backups & Monitoring**: Since the 2026-09-25 AWS decommission, `deploy/payroll-backup.sh` creates nightly local `pg_dump --format=custom` backups verified via `pg_restore --list` (retaining 14 dumps in `/opt/payroll/backups`, with optional `age` encryption supported in `deploy/deploy.sh` pre-deploy dumps), and `deploy/payroll-watchdog.sh` monitors `/api/health/ready` and disk usage.
 - **Uploads**: Stored on the API container's local `uploads/` bind mount, tracked in `uploaded_files`, and served only after per-user reverse-reference authorization (`404` on denial).

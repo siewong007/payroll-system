@@ -73,6 +73,7 @@ pub enum Permission {
     ManageCompanySettings,
     ManageWorkSchedules,
     ManageGeofence,
+    ManageMerit,
 
     // ─── Platform administration ───
     ViewUserDirectory,
@@ -118,6 +119,7 @@ impl Permission {
         Permission::ManageCompanySettings,
         Permission::ManageWorkSchedules,
         Permission::ManageGeofence,
+        Permission::ManageMerit,
         Permission::ViewUserDirectory,
         Permission::ManageUsers,
         Permission::ManageCompanies,
@@ -161,6 +163,7 @@ impl Permission {
             Permission::ManageCompanySettings => "manage_company_settings",
             Permission::ManageWorkSchedules => "manage_work_schedules",
             Permission::ManageGeofence => "manage_geofence",
+            Permission::ManageMerit => "manage_merit",
             Permission::ViewUserDirectory => "view_user_directory",
             Permission::ManageUsers => "manage_users",
             Permission::ManageCompanies => "manage_companies",
@@ -205,6 +208,7 @@ impl Permission {
             Permission::ManageCompanySettings => "Manage company settings",
             Permission::ManageWorkSchedules => "Manage work schedules",
             Permission::ManageGeofence => "Manage geofencing",
+            Permission::ManageMerit => "Manage merit and demerit",
             Permission::ViewUserDirectory => "View user directory",
             Permission::ManageUsers => "Manage users",
             Permission::ManageCompanies => "Manage companies",
@@ -242,7 +246,8 @@ impl Permission {
             | Permission::SendLetters => "Email & letters",
             Permission::ManageCompanySettings
             | Permission::ManageWorkSchedules
-            | Permission::ManageGeofence => "Company configuration",
+            | Permission::ManageGeofence
+            | Permission::ManageMerit => "Company configuration",
             Permission::ViewUserDirectory
             | Permission::ManageUsers
             | Permission::ManageCompanies
@@ -366,6 +371,7 @@ const ADMIN: &[Permission] = &[
     P::ManageCompanySettings,
     P::ManageWorkSchedules,
     P::ManageGeofence,
+    P::ManageMerit,
     P::ViewUserDirectory,
     P::ViewAuditLog,
 ];
@@ -403,6 +409,7 @@ const MANAGER: &[Permission] = &[
     P::ManageCompanySettings,
     P::ManageWorkSchedules,
     P::ManageGeofence,
+    P::ManageMerit,
     P::ViewUserDirectory,
     P::ViewAuditLog,
 ];
@@ -719,5 +726,21 @@ mod tests {
             !roles_grant(&roles, P::ManageUsers),
             "neither role grants user management"
         );
+    }
+
+    #[test]
+    fn merit_is_limited_to_manager_admin_and_super_admin() {
+        assert!(role_permissions("super_admin").contains(&P::ManageMerit));
+        assert!(role_permissions("admin").contains(&P::ManageMerit));
+        assert!(role_permissions("manager").contains(&P::ManageMerit));
+        for role in ["payroll_admin", "hr_manager", "finance", "exec", "employee"] {
+            assert!(
+                !role_permissions(role).contains(&P::ManageMerit),
+                "{role} must not manage merit"
+            );
+        }
+        assert!(!P::ManageMerit.is_payroll_capability());
+        assert!(!P::ManageMerit.is_platform_only());
+        assert!(P::ManageMerit.is_write_capability());
     }
 }

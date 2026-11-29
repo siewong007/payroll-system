@@ -15,6 +15,7 @@ pub mod ea_form;
 pub mod email;
 pub mod employee;
 pub mod employee_import;
+pub mod merit;
 pub mod notification;
 pub mod oauth2;
 pub mod opening_balance;

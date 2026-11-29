@@ -176,6 +176,7 @@ export const enCommon = {
     employees: 'Employees',
     payroll: 'Payroll',
     teams: 'Teams',
+    merit: 'Mata Merit',
     calendar: 'Calendar',
     attendance: 'Attendance',
     approvals: 'Approvals',

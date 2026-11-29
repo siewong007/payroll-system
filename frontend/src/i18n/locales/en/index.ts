@@ -16,6 +16,7 @@ import { enAttendance } from './attendance';
 import { enPayroll } from './payroll';
 import { enApprovals } from './approvals';
 import { enAdmin } from './admin';
+import { enMerit } from './merit';
 import { enServerErrors } from './serverErrors';
 
 const en = {
@@ -26,6 +27,7 @@ const en = {
   ...enPayroll,
   ...enApprovals,
   ...enAdmin,
+  ...enMerit,
   ...enServerErrors,
 };
 

@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO merit_items\n            (company_id, department, polarity, name, score_mode, points, guidance, template_key, sort_order)\n           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)\n           ON CONFLICT (company_id, template_key) WHERE template_key IS NOT NULL\n           DO UPDATE SET\n               department = EXCLUDED.department,\n               polarity = EXCLUDED.polarity,\n               name = EXCLUDED.name,\n               score_mode = EXCLUDED.score_mode,\n               points = EXCLUDED.points,\n               guidance = EXCLUDED.guidance,\n               sort_order = EXCLUDED.sort_order,\n               is_active = TRUE,\n               updated_at = NOW()",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Varchar",
+        "Varchar",
+        "Varchar",
+        "Varchar",
+        "Int4",
+        "Varchar",
+        "Varchar",
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c6ab21f9fc68be2c151126e98536680a0e1ef6b5786f5823568fd3fc8da45163"
+}

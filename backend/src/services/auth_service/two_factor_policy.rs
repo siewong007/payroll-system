@@ -46,6 +46,7 @@ pub(crate) const TWO_FACTOR_REQUIRED_GROUP_PERMS: &[&str] = &[
     "set_company_attendance_method",
     "manage_work_schedules",
     "manage_geofence",
+    "manage_merit",
     "view_user_directory",
     "view_audit_log",
 ];

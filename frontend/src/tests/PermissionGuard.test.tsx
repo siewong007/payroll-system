@@ -168,6 +168,12 @@ describe('PermissionGuard route matrix', () => {
       denies: ['employee'],
     },
     {
+      route: '/merit',
+      requires: 'manage_merit',
+      admits: ['super_admin', 'admin', 'manager'],
+      denies: ['payroll_admin', 'hr_manager', 'finance', 'exec', 'employee'],
+    },
+    {
       route: '/teams',
       requires: 'view_teams',
       admits: ['super_admin', 'admin', 'payroll_admin', 'hr_manager', 'exec'],

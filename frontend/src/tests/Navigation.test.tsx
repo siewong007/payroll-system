@@ -93,7 +93,7 @@ describe('Sidebar role-based navigation', () => {
     expect(links).toEqual(
       expect.arrayContaining(['Companies', 'Users', 'Roles', 'Attendance Settings', 'Platform Settings', 'Backup']),
     );
-    for (const companyScoped of ['Payroll', 'Reports', 'User Groups', 'Audit Trail']) {
+    for (const companyScoped of ['Payroll', 'Reports', 'User Groups', 'Audit Trail', 'Mata Merit']) {
       expect(links).not.toContain(companyScoped);
     }
   });
@@ -110,6 +110,21 @@ describe('Sidebar role-based navigation', () => {
       authMocks.useAuth.mockReturnValue({ user: asUser([role]), logout: vi.fn() });
       const { unmount } = renderWithProviders(<Sidebar />);
       expect(navLinks()).not.toContain('Payroll');
+      unmount();
+    }
+  });
+
+  it('shows Mata Merit only to manager, admin, and super admin', () => {
+    for (const role of ['admin', 'manager', 'super_admin'] as AppRole[]) {
+      authMocks.useAuth.mockReturnValue({ user: asUser([role]), logout: vi.fn() });
+      const { unmount } = renderWithProviders(<Sidebar />);
+      expect(navLinks()).toContain('Mata Merit');
+      unmount();
+    }
+    for (const role of ['hr_manager', 'payroll_admin', 'finance', 'exec', 'employee'] as AppRole[]) {
+      authMocks.useAuth.mockReturnValue({ user: asUser([role]), logout: vi.fn() });
+      const { unmount } = renderWithProviders(<Sidebar />);
+      expect(navLinks()).not.toContain('Mata Merit');
       unmount();
     }
   });

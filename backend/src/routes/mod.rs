@@ -19,6 +19,7 @@ mod approvals;
 mod attendance;
 mod auth;
 mod employees;
+mod merit;
 mod payroll;
 mod portal;
 
@@ -312,6 +313,7 @@ pub fn create_router(state: AppState) -> Router {
         .merge(auth_unthrottled)
         .merge(admin::routes())
         .merge(employees::routes())
+        .merge(merit::routes())
         .merge(payroll::routes())
         .merge(portal::routes())
         .merge(approvals::routes())

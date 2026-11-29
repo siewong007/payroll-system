@@ -178,6 +178,7 @@ export const msCommon: typeof enCommon = {
     employees: 'Pekerja',
     payroll: 'Gaji',
     teams: 'Pasukan',
+    merit: 'Mata Merit',
     calendar: 'Kalendar',
     attendance: 'Kehadiran',
     approvals: 'Kelulusan',

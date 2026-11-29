@@ -47,9 +47,9 @@ pub async fn create_pool(database_url: &str) -> PgPool {
 
 pub async fn run_migrations(pool: &PgPool) {
     // The canonical PostgreSQL 19 baseline is 0001_schema.sql and 0002_seed.sql.
-    // Production still stores the retired chain at versions 3, 4, and 1000–1042,
-    // so the next forward migration is 1043 — never 0003, which would collide
-    // with that retired version 3 row.
+    // Versions 3, 4, and 1000–1042 are the retired chain. The live table may
+    // only contain versions 1 and 2, but a restored dump still has those rows,
+    // so the next forward migration is 1043 — never 0003.
     let mut migrator = sqlx::migrate!("./migrations");
     reject_unknown_migration_history(pool, &migrator).await;
     adopt_squashed_baseline_checksums(pool, &migrator).await;

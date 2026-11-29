@@ -241,6 +241,7 @@ export const zhCNAdmin: typeof enAdmin = {
       manage_company_settings: '管理公司设置',
       manage_work_schedules: '管理工作时间表',
       manage_geofence: '管理地理围栏',
+      manage_merit: '管理奖惩分',
       view_user_directory: '查看用户目录',
       manage_users: '管理用户',
       manage_companies: '管理公司',

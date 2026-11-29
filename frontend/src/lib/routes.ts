@@ -26,6 +26,7 @@ export const ROUTES = {
   DOCUMENTS: '/documents',
   CALENDAR: '/calendar',
   TEAMS: '/teams',
+  MERIT: '/merit',
   APPROVALS: '/approvals',
   REPORTS: '/reports',
   LETTERS: '/letters',
