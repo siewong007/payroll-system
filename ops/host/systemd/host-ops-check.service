@@ -1,0 +1,13 @@
+[Unit]
+Description=Host guardrails: inodes, container restarts, Docker reclaimable space (host-ops)
+Documentation=https://github.com/siewong007/payroll-system/tree/master/ops/host
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/opt/host-ops/bin/host-check.sh
+ExecStopPost=-/opt/host-ops/bin/job-result.sh %n
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=10min

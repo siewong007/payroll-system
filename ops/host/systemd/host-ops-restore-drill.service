@@ -1,0 +1,13 @@
+[Unit]
+Description=Monthly backup restore drill (host-ops)
+Documentation=https://github.com/siewong007/payroll-system/tree/master/ops/host
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/opt/host-ops/bin/restore-drill.sh
+ExecStopPost=-/opt/host-ops/bin/job-result.sh %n
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=2h

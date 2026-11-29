@@ -1,0 +1,187 @@
+name: Host ops (vps-av1w)
+
+# Installs ops/host (monitoring, heartbeats, mail alerts, nightly grace-ride
+# backup, off-host backup, restore drill, fail2ban, unattended-upgrades,
+# optional Origin CA certs and Grafana Alloy) on the shared AIC VPS through the
+# same pinned-SSH path the app deploys use. Every feature that needs an outside
+# account stays off until its GitHub secret exists - see ops/host/README.md.
+#
+# Secrets live in the GitHub environment "production" (same place as
+# VPS_SSH_PRIVATE_KEY). This repository is PUBLIC: the install step prints only
+# on/off states, and the detailed report goes to the alert email.
+
+on:
+  pull_request:
+    paths:
+      - 'ops/host/**'
+      - '.github/workflows/host-ops.yml'
+  push:
+    branches: [master]
+    paths:
+      - 'ops/host/**'
+      - '.github/workflows/host-ops.yml'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'install = (re)apply ops/host and secrets; report = read-only status'
+        type: choice
+        options: [report, install]
+        default: report
+      run_drill:
+        description: 'Start the restore drill now (install mode only; result is mailed)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+env:
+  VPS_HOST: 162.19.81.122
+  VPS_PORT: '20049'
+  VPS_USER: root
+  VPS_HOST_KEY: '[162.19.81.122]:20049 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIxenH95jfg3hxfkumJpZJyV7phwCNDrXrAL0wUXnta9'
+
+jobs:
+  validate:
+    name: Validate ops/host
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Syntax and shellcheck
+        shell: bash
+        run: |
+          set -euo pipefail
+          for f in ops/host/install.sh ops/host/bin/*.sh ops/host/tests/*.sh; do bash -n "$f"; done
+          shellcheck -x -S warning ops/host/install.sh ops/host/bin/*.sh ops/host/tests/*.sh
+      - name: Unit tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          for t in ops/host/tests/test-*.sh; do bash "$t"; done
+      - name: Timer schedules parse
+        shell: bash
+        run: |
+          set -euo pipefail
+          for t in ops/host/systemd/*.timer; do
+            cal=$(sed -n 's/^OnCalendar=//p' "$t")
+            systemd-analyze calendar "$cal" >/dev/null
+            echo "ok $(basename "$t"): $cal"
+          done
+
+  deploy:
+    name: Apply to vps-av1w
+    needs: validate
+    if: >-
+      github.ref == 'refs/heads/master' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: production
+    concurrency:
+      group: vps-av1w-host-ops
+      cancel-in-progress: false
+    env:
+      MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.mode || 'install' }}
+      RUN_DRILL_NOW: ${{ github.event_name == 'workflow_dispatch' && inputs.run_drill && 'true' || 'false' }}
+      SSH_DISABLE_PASSWORD: ${{ vars.SSH_DISABLE_PASSWORD || 'false' }}
+      RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build bundle (secrets as 0600 files, never echoed)
+        shell: bash
+        env:
+          S_ALERT_EMAIL: ${{ secrets.ALERT_EMAIL }}
+          S_HC_PING_KEY: ${{ secrets.HC_PING_KEY }}
+          S_OFFSITE_RCLONE_CONF: ${{ secrets.OFFSITE_RCLONE_CONF }}
+          S_OFFSITE_CRYPT_PASSWORD: ${{ secrets.OFFSITE_CRYPT_PASSWORD }}
+          S_GC_PROM_URL: ${{ secrets.GC_PROM_URL }}
+          S_GC_PROM_USER: ${{ secrets.GC_PROM_USER }}
+          S_GC_LOKI_URL: ${{ secrets.GC_LOKI_URL }}
+          S_GC_LOKI_USER: ${{ secrets.GC_LOKI_USER }}
+          S_GC_API_TOKEN: ${{ secrets.GC_API_TOKEN }}
+          S_CF_ORIGIN_PAYROLL_PEM: ${{ secrets.CF_ORIGIN_PAYROLL_PEM }}
+          S_CF_ORIGIN_SALIMINN_PEM: ${{ secrets.CF_ORIGIN_SALIMINN_PEM }}
+          S_CF_ORIGIN_EKOWAY_PEM: ${{ secrets.CF_ORIGIN_EKOWAY_PEM }}
+        run: |
+          set -euo pipefail
+          umask 077
+          b="$RUNNER_TEMP/host-ops"
+          mkdir -p "$b/secrets"
+          cp -r ops/host/install.sh ops/host/bin ops/host/systemd ops/host/conf "$b/"
+          set=()
+          for name in ALERT_EMAIL HC_PING_KEY OFFSITE_RCLONE_CONF OFFSITE_CRYPT_PASSWORD \
+                      GC_PROM_URL GC_PROM_USER GC_LOKI_URL GC_LOKI_USER GC_API_TOKEN \
+                      CF_ORIGIN_PAYROLL_PEM CF_ORIGIN_SALIMINN_PEM CF_ORIGIN_EKOWAY_PEM; do
+            var="S_$name"
+            if [[ -n "${!var:-}" ]]; then
+              printf '%s\n' "${!var}" > "$b/secrets/$name"
+              set+=("$name")
+            fi
+          done
+          echo "Secrets present: ${set[*]:-none}"
+          tar -C "$RUNNER_TEMP" -czf "$RUNNER_TEMP/host-ops.tgz" host-ops
+          rm -rf "$b"
+
+      - name: Configure pinned SSH access
+        shell: bash
+        env:
+          VPS_SSH_PRIVATE_KEY: ${{ secrets.VPS_SSH_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          test -n "$VPS_SSH_PRIVATE_KEY"
+          install -m 0600 /dev/null "$RUNNER_TEMP/vps-key"
+          printf '%s\n' "$VPS_SSH_PRIVATE_KEY" > "$RUNNER_TEMP/vps-key"
+          install -m 0600 /dev/null "$RUNNER_TEMP/vps-known-hosts"
+          printf '%s\n' "$VPS_HOST_KEY" > "$RUNNER_TEMP/vps-known-hosts"
+          ssh-keygen -lf "$RUNNER_TEMP/vps-known-hosts" \
+            | grep -Fq 'SHA256:HV6OszvuYmwmWRLEY7z7jm8GojWZJppJlDBHIhJVUxw'
+
+      - name: Upload and apply
+        shell: bash
+        run: |
+          set -euo pipefail
+          ssh_opts=(-i "$RUNNER_TEMP/vps-key" -o BatchMode=yes -o ConnectTimeout=15 -o IdentitiesOnly=yes
+                    -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$RUNNER_TEMP/vps-known-hosts")
+          remote="/opt/host-ops/.incoming/$RUN_ID"
+          ssh "${ssh_opts[@]}" -p "$VPS_PORT" "$VPS_USER@$VPS_HOST" \
+            "install -d -m 0700 /opt/host-ops /opt/host-ops/.incoming && rm -rf '$remote' && install -d -m 0700 '$remote'"
+          scp "${ssh_opts[@]}" -P "$VPS_PORT" "$RUNNER_TEMP/host-ops.tgz" "$VPS_USER@$VPS_HOST:$remote/host-ops.tgz"
+          ssh "${ssh_opts[@]}" -o ServerAliveInterval=15 -o ServerAliveCountMax=8 -p "$VPS_PORT" "$VPS_USER@$VPS_HOST" \
+            "set -euo pipefail
+             trap 'rm -rf -- \"$remote\"' EXIT
+             umask 077
+             tar --no-same-owner -xzf '$remote/host-ops.tgz' -C '$remote'
+             SSH_DISABLE_PASSWORD='$SSH_DISABLE_PASSWORD' RUN_DRILL_NOW='$RUN_DRILL_NOW' \
+               bash '$remote/host-ops/install.sh' '$remote/host-ops' '$MODE'"
+
+      - name: Verify public health endpoints
+        shell: bash
+        run: |
+          set -euo pipefail
+          fail=0
+          check() {
+            local url=$1 want=$2 body
+            if body=$(curl -fsS --retry 6 --retry-delay 5 --retry-all-errors --max-time 20 "$url") \
+               && grep -Eq "$want" <<<"$body"; then
+              echo "ok   $url"
+            else
+              echo "FAIL $url"; fail=1
+            fi
+          }
+          check https://api.payrollmy.com/api/health/ready '"status" *: *"(ready|degraded)"'
+          check https://payrollmy.com/ '<html|<!doctype'
+          check https://saliminn.my/health 'ok'
+          check https://ekowayhardware.com/health 'healthy'
+          check https://graceride.saliminn.my/api/health '.'
+          exit $fail
+
+      - name: Remove ephemeral SSH key and bundle
+        if: always()
+        shell: bash
+        run: rm -f "$RUNNER_TEMP/vps-key" "$RUNNER_TEMP/vps-known-hosts" "$RUNNER_TEMP/host-ops.tgz"

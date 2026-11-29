@@ -1,0 +1,23 @@
+// Managed by payroll-system ops/host/install.sh - edits are overwritten.
+// Security updates only, never an automatic reboot, and never the packages
+// whose restart would take every site down (Docker, containerd, Caddy).
+Unattended-Upgrade::Allowed-Origins {
+        "${distro_id}:${distro_codename}-security";
+        "${distro_id}ESMApps:${distro_codename}-apps-security";
+        "${distro_id}ESM:${distro_codename}-infra-security";
+};
+Unattended-Upgrade::Package-Blacklist {
+        "docker-ce";
+        "docker-ce-cli";
+        "docker-ce-rootless-extras";
+        "docker-buildx-plugin";
+        "docker-compose-plugin";
+        "docker.io";
+        "containerd";
+        "containerd.io";
+        "runc";
+        "caddy";
+};
+Unattended-Upgrade::Automatic-Reboot "false";
+Unattended-Upgrade::Remove-Unused-Dependencies "false";
+Unattended-Upgrade::MinimalSteps "true";

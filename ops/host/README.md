@@ -1,0 +1,67 @@
+# Host ops for vps-av1w (AIC VPS)
+
+Monitoring, alerting, backup and hardening for the shared AIC VPS that runs
+PayrollMY, Salim Inn (+ staging), Ekoway (+ HitPay sandbox) and Grace Ride.
+Everything here is **free**: no service in this folder needs a card or can
+bill. Installed by [`.github/workflows/host-ops.yml`](../../.github/workflows/host-ops.yml)
+over the same pinned SSH path as the app deploys; there is no interactive step.
+
+## What it installs
+
+| Piece | Schedule (MYT) | Needs an account? |
+|---|---|---|
+| Mail alert + recovery mail on every monitored job (6 h reminder while failing) | on each run | No - uses the host's existing postfix/Gmail relay and `ALERT_EMAIL` |
+| Heartbeats to healthchecks.io for every job (catches jobs that stop running) | on each run | healthchecks.io free (`HC_PING_KEY`) |
+| `host-ops-check`: inode use, container restarts / OOM kills, Docker reclaimable space | hourly | No |
+| `host-ops-graceride-backup`: nightly verified `pg_dump` of grace-ride-db, 14 kept | 01:50 | No |
+| `host-ops-offsite`: encrypted (rclone crypt) copy of all four stacks' backups, 14 days kept | 03:15 | Free Google Drive account (`OFFSITE_*`) |
+| `host-ops-restore-drill`: restore newest dumps into a throwaway, network-less container | 1st of month 04:00 | No |
+| `host-ops-prune`: `docker image prune` (dangling only) + build cache older than 7 days | Sun 04:30 | No |
+| `host-ops-security`: Lynis report, fail2ban counts, pending updates, SSH settings | 2nd of month 05:00 | No |
+| fail2ban sshd jail (6 failures / 10 min -> 1 h ban, escalating; private ranges ignored) | always | No |
+| unattended-upgrades: security only, no auto-reboot, Docker/containerd/Caddy excluded | daily | No |
+| Cloudflare Origin CA certs into Caddy (validated, reverted on any failure) | on install | Cloudflare dashboard (`CF_ORIGIN_*_PEM`) |
+| Grafana Alloy -> Grafana Cloud free: host + container metrics, journal + container logs | always | Grafana Cloud free (`GC_*`) |
+| SSH keys-only (password login off) | on install | Opt-in variable `SSH_DISABLE_PASSWORD=true` |
+
+`.github/workflows/uptime.yml` probes all public endpoints, the SSH port and
+edge-certificate expiry every 10 minutes from GitHub's runners; a failed run
+emails the repository owner.
+
+## Secrets (GitHub -> Settings -> Environments -> production)
+
+Each feature stays off until its secret exists. Deleting a secret turns the
+feature off on the next run.
+
+| Secret | Value |
+|---|---|
+| `ALERT_EMAIL` | Address that receives alerts |
+| `HC_PING_KEY` | healthchecks.io -> Project -> Settings -> "Ping key" |
+| `OFFSITE_RCLONE_CONF` | The `[offsite]` section printed by `rclone config` (Google Drive, scope `drive.file`) |
+| `OFFSITE_CRYPT_PASSWORD` | A long random passphrase. **Store a copy outside this server**, or the off-host copies cannot be decrypted |
+| `GC_PROM_URL`, `GC_PROM_USER` | Grafana Cloud -> Prometheus -> "Remote write endpoint" URL and username (numeric) |
+| `GC_LOKI_URL`, `GC_LOKI_USER` | Grafana Cloud -> Loki -> push URL (`.../loki/api/v1/push`) and username |
+| `GC_API_TOKEN` | Grafana Cloud access policy token with `metrics:write` and `logs:write` |
+| `CF_ORIGIN_PAYROLL_PEM`, `CF_ORIGIN_SALIMINN_PEM`, `CF_ORIGIN_EKOWAY_PEM` | Cloudflare Origin CA certificate **and** private key pasted together (PEM), hostnames `zone` + `*.zone` |
+
+Variable (not secret): `SSH_DISABLE_PASSWORD` = `true` once you have confirmed
+you can log in with your own SSH key.
+
+After adding secrets: Actions -> "Host ops (vps-av1w)" -> Run workflow ->
+mode `install`. Mode `report` prints a read-only status.
+
+## Recovering off-host backups
+
+```bash
+# On any machine with rclone and the same [offsite] remote configured:
+export RCLONE_CONFIG_OFFSITECRYPT_TYPE=crypt
+export RCLONE_CONFIG_OFFSITECRYPT_REMOTE=offsite:vps-av1w-backups
+export RCLONE_CONFIG_OFFSITECRYPT_FILENAME_ENCRYPTION=standard
+export RCLONE_CONFIG_OFFSITECRYPT_DIRECTORY_NAME_ENCRYPTION=true
+export RCLONE_CONFIG_OFFSITECRYPT_PASSWORD=$(rclone obscure 'the OFFSITE_CRYPT_PASSWORD value')
+rclone ls offsitecrypt:
+rclone copy offsitecrypt:payroll ./restore/payroll
+```
+
+Online-shopping archives are additionally `age`-encrypted by their own backup
+job; decrypt them with that stack's offline key.
