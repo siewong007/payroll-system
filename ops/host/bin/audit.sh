@@ -83,6 +83,9 @@ TO=90 run 'du -sh /var/lib/docker/containers/*/*-json.log 2>/dev/null | sort -rh
 sec "Firewall and ports"
 run 'ufw status verbose 2>/dev/null || echo "ufw not present"'
 run 'nft list ruleset 2>/dev/null | grep -cE "^\s+(chain|.*(accept|drop|reject))"'
+run 'nft list tables 2>/dev/null; nft list ruleset 2>/dev/null | grep -E "hook (input|prerouting|forward)" | sed "s/^\s*//" | sort | uniq -c'
+MAXL=40 run 'nft list ruleset 2>/dev/null | grep -nE "dport.*(80|443)|tcp dport \{|set .*(cf|cloudflare)|elements" | cut -c1-160'
+run 'ip -br addr 2>/dev/null | awk "{print \$1, \$2, NF-2 \" addr\"}"; ip -6 route show default 2>/dev/null | wc -l'
 run 'iptables -S INPUT 2>/dev/null | head -n 30; iptables -S DOCKER-USER 2>/dev/null'
 run 'ss -H -tulpn | awk "{print \$1, \$5, \$7}" | sed -E "s/,fd=[0-9]+//g; s/pid=[0-9]+,//g" | sort -u'
 run 'systemctl is-active fail2ban; fail2ban-client status 2>/dev/null; fail2ban-client status sshd 2>/dev/null | grep -E "Currently|Total"'
