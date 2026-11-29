@@ -182,7 +182,6 @@ install_release_files() {
     useradd --system --no-create-home --shell /usr/sbin/nologin payroll-watchdog
   fi
   install -d -m 0750 -o root -g root "$APP_DIR/logs"
-  install -d -m 0750 -o payroll-watchdog -g payroll-watchdog "$APP_DIR/logs/watchdog"
   install -d -m 0700 -o root -g root "$BACKUP_DIR"
 
   # Sync ALERT_WEBHOOK_URL (only) from secrets.env into a watchdog-readable env file
@@ -190,7 +189,8 @@ install_release_files() {
   local webhook_line
   webhook_line=$(grep -m1 -E '^[[:space:]]*ALERT_WEBHOOK_URL=' "$SECRETS_FILE" 2>/dev/null || true)
   local watchdog_tmp
-  watchdog_tmp=$(mktemp "$APP_DIR/.watchdog.env.XXXXXX")
+  # Outside /opt/payroll (0700 root) so the unprivileged watchdog can read it.
+  watchdog_tmp=$(mktemp /etc/.payroll-watchdog.env.XXXXXX)
   if [[ -n "$webhook_line" ]]; then
     printf '%s\n' "$webhook_line" > "$watchdog_tmp"
   else
@@ -198,7 +198,8 @@ install_release_files() {
   fi
   chown root:payroll-watchdog "$watchdog_tmp"
   chmod 0640 "$watchdog_tmp"
-  mv -f "$watchdog_tmp" "$APP_DIR/watchdog.env"
+  mv -f "$watchdog_tmp" /etc/payroll-watchdog.env
+  rm -f "$APP_DIR/watchdog.env"
 
   # Nightly local backup: the script runs from APP_DIR (the release directory
   # is wiped by cleanup_old_releases), and the timer is enabled idempotently on
@@ -207,7 +208,10 @@ install_release_files() {
   install -m 0750 "$RELEASE_DIR/payroll-backup.sh" "$APP_DIR/payroll-backup.sh"
   install -m 0644 "$RELEASE_DIR/payroll-backup.service" /etc/systemd/system/payroll-backup.service
   install -m 0644 "$RELEASE_DIR/payroll-backup.timer" /etc/systemd/system/payroll-backup.timer
-  install -m 0750 "$RELEASE_DIR/payroll-watchdog.sh" "$APP_DIR/payroll-watchdog.sh"
+  # The watchdog runs as payroll-watchdog, which cannot traverse /opt/payroll.
+  install -d -m 0755 /usr/local/libexec
+  install -m 0755 -o root -g root "$RELEASE_DIR/payroll-watchdog.sh" /usr/local/libexec/payroll-watchdog.sh
+  rm -f "$APP_DIR/payroll-watchdog.sh"
   install -m 0644 "$RELEASE_DIR/payroll-watchdog.service" /etc/systemd/system/payroll-watchdog.service
   install -m 0644 "$RELEASE_DIR/payroll-watchdog.timer" /etc/systemd/system/payroll-watchdog.timer
   systemctl daemon-reload
@@ -221,7 +225,7 @@ install_release_files() {
     "$APP_DIR/data/uploads"
 
   cat > /etc/logrotate.d/payroll <<'LOGROTATE'
-/opt/payroll/logs/*.log /opt/payroll/logs/watchdog/*.log {
+/opt/payroll/logs/*.log /var/log/payroll-watchdog/*.log {
     daily
     maxsize 10M
     rotate 7

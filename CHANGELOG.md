@@ -78,6 +78,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `manager` role (a brief removal was reverted); payroll and `bank_*` keys in
   audit diffs remain redacted for callers without `view_payroll`.
 
+### Fixed
+
+- **payroll-watchdog never ran** — the unit runs as `payroll-watchdog`, which cannot traverse `/opt/payroll` (0700 root), so every 5-minute run failed before its first check. The script now installs to `/usr/local/libexec`, its webhook env to `/etc/payroll-watchdog.env`, and its log to `/var/log/payroll-watchdog` (systemd `LogsDirectory=`).
+
 ## [0.2.0] - 2026-09-20
 
 ### Added
