@@ -114,7 +114,7 @@ This catalogue distinguishes capabilities usable end to end from those gated by 
 | Audit trail & automated daily PDPA retention purges             | End to end  | 7-year (`2,555`-day) audit retention alongside daily operational & photo/device purges                                 |
 | Company JSON backup/export and restore/import                   | End to end  | `REPEATABLE READ READ ONLY` snapshot export; filename-contained & magic-byte validated restore                         |
 | Readiness & health telemetry (`/api/health/ready`)              | End to end  | Reports DB, build `revision`, and background-worker heartbeats (`workers.rs`); `deploy/payroll-watchdog.sh` monitoring |
-| PostgreSQL 19 Beta 2 migrations & CI gates                      | End to end  | Clean baseline `0001`–`0002` + forward `0003`+; CI tests migrations, SQLx cache, clippy, Vitest, Docker, and audits    |
+| PostgreSQL 19 Beta 2 migrations & CI gates                      | End to end  | Clean baseline `0001`–`0002` + forward `1043`+; CI tests migrations, SQLx cache, clippy, Vitest, Docker, and audits    |
 
 ## Explicit non-features and roadmap boundaries
 
