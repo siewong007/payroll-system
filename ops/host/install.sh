@@ -73,7 +73,15 @@ report_units() {
   done
   echo "fail2ban: $(systemctl is-active fail2ban 2>/dev/null || true)"
   echo "unattended-upgrades: $(systemctl is-enabled unattended-upgrades 2>/dev/null || true)"
-  echo "alloy: $(systemctl is-active alloy 2>/dev/null || echo not-installed)"
+  if unit_exists alloy.service; then echo "alloy: $(systemctl is-active alloy 2>/dev/null || true)"; else echo "alloy: not installed"; fi
+  if command -v fail2ban-client >/dev/null 2>&1 && fail2ban-client ping >/dev/null 2>&1; then
+    echo "fail2ban sshd: $(fail2ban-client status sshd 2>/dev/null | sed -n 's/.*Total banned:[[:space:]]*/total banned /p')"
+  fi
+  # payroll-watchdog's own messages are written to be secret-free (see
+  # deploy/payroll-watchdog.sh), so its latest one is safe for a public log.
+  if [[ "$(systemctl show payroll-watchdog.service -p Result --value 2>/dev/null)" != "success" ]]; then
+    echo "payroll-watchdog last message: $(journalctl -t payroll-watchdog -n 1 -o cat --no-pager 2>/dev/null | cut -c1-300)"
+  fi
   echo "disk /: $(df --output=pcent / | tail -n 1 | tr -d ' ') used, inodes $(df --output=ipcent / | tail -n 1 | tr -d ' ')"
   echo "memory available: $(awk '/MemAvailable/ {printf "%d MB", $2/1024}' /proc/meminfo)"
   echo "containers running: $(docker ps -q 2>/dev/null | wc -l), unhealthy: $(docker ps -q --filter health=unhealthy 2>/dev/null | wc -l)"
