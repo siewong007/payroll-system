@@ -1,8 +1,10 @@
 //! The printed "Mata Merit & Demerit" sheet.
 //!
-//! Item wording is the sheet text, including its printed spellings. The late
-//! row is marked "-" with no rate, so the loaded default is one point per
-//! minute. A company can change that rate on the item afterwards.
+//! The name stored on each row is the printed Malay wording, including its
+//! printed spellings. The SPA shows that line from `merit.sheet.<template key>`
+//! in the active language. The late row is marked "-" with no rate, so the
+//! loaded default is one point per minute. A company can change that rate on
+//! the item afterwards.
 
 pub const LATE_GUIDANCE: &str = "Potongan markah dikira mengikut jumlah minit kelewatan";
 pub const PER_MINUTE_DEFAULT: i32 = -1;

@@ -28,6 +28,7 @@ import {
   monthDateRange,
   quantityLimit,
 } from './meritForm';
+import { sheetItemGuidance, sheetItemName } from './sheetCopy';
 
 const VISIBLE_ITEMS = 6;
 
@@ -193,14 +194,25 @@ export function MeritPage() {
       ? t('merit.quantityInvalid', { max: quantityLimit(selectedItem.score_mode) })
       : '';
 
+  const itemLabel = (item: MeritItem) => sheetItemName(t, item.template_key, item.name);
   const matches = useMemo(() => {
     const needle = query.trim().toLowerCase();
     return activeItems
       .filter((item) => !sheet || item.department === sheet)
       .filter((item) => !polarity || item.polarity === polarity)
-      .filter((item) => !needle || item.name.toLowerCase().includes(needle))
-      .sort((a, b) => a.sort_order - b.sort_order || a.name.localeCompare(b.name));
-  }, [activeItems, sheet, polarity, query]);
+      .filter((item) => {
+        if (!needle) return true;
+        const label = sheetItemName(t, item.template_key, item.name).toLowerCase();
+        return label.includes(needle) || item.name.toLowerCase().includes(needle);
+      })
+      .sort(
+        (a, b) =>
+          a.sort_order - b.sort_order ||
+          sheetItemName(t, a.template_key, a.name).localeCompare(
+            sheetItemName(t, b.template_key, b.name),
+          ),
+      );
+  }, [activeItems, sheet, polarity, query, t]);
 
   useEffect(() => {
     if (!selectedId || !summaryQuery.isSuccess) return;
@@ -369,10 +381,10 @@ export function MeritPage() {
                   <div className="space-y-3">
                     <div className="flex items-start justify-between gap-3">
                       <div>
-                        <p className="text-sm">{selectedItem.name}</p>
-                        {selectedItem.guidance && (
+                        <p className="text-sm">{itemLabel(selectedItem)}</p>
+                        {sheetItemGuidance(t, selectedItem.guidance) && (
                           <p className="mt-1 text-xs text-[var(--muted-foreground)]">
-                            {selectedItem.guidance}
+                            {sheetItemGuidance(t, selectedItem.guidance)}
                           </p>
                         )}
                       </div>
@@ -499,7 +511,7 @@ export function MeritPage() {
                               className="flex min-h-11 w-full items-center justify-between gap-3 py-2 text-left text-sm"
                               onClick={() => setItemId(item.id)}
                             >
-                              <span>{item.name}</span>
+                              <span>{itemLabel(item)}</span>
                               <span className="shrink-0 tabular-nums text-[var(--muted-foreground)]">
                                 {formatSigned(item.points)}
                                 {item.score_mode === 'per_minute' ? '/min' : ''}
@@ -519,6 +531,13 @@ export function MeritPage() {
                 <EntryList
                   loading={entriesQuery.isLoading}
                   entries={entriesQuery.data ?? []}
+                  itemLabel={(entry) =>
+                    sheetItemName(
+                      t,
+                      items.find((item) => item.id === entry.item_id)?.template_key,
+                      entry.item_name,
+                    )
+                  }
                   onRemove={async (id) => {
                     const ok = await confirmDialog({
                       description: t('merit.removeEntry'),
@@ -772,16 +791,19 @@ function ScoresView({
 function EntryList({
   loading,
   entries,
+  itemLabel,
   onRemove,
 }: {
   loading: boolean;
   entries: {
     id: string;
+    item_id: string;
     item_name: string;
     occurred_on: string;
     points_applied: number;
     note: string | null;
   }[];
+  itemLabel: (entry: { item_id: string; item_name: string }) => string;
   onRemove: (id: string) => void;
 }) {
   const { t } = useTranslation();
@@ -797,7 +819,7 @@ function EntryList({
           {entries.map((entry) => (
             <li key={entry.id} className="flex items-baseline justify-between gap-3 py-2 text-sm">
               <span>
-                <span className="block">{entry.item_name}</span>
+                <span className="block">{itemLabel(entry)}</span>
                 <span className="block text-xs text-[var(--muted-foreground)]">
                   {entry.occurred_on}
                   {entry.note ? ` · ${entry.note}` : ''}
@@ -830,8 +852,9 @@ function CatalogList({
   const [rates, setRates] = useState<Record<string, string>>({});
   const [rateErrorId, setRateErrorId] = useState<string | null>(null);
   const groups = new Map<string, MeritItem[]>();
+  const labelOf = (item: MeritItem) => sheetItemName(t, item.template_key, item.name);
   for (const item of [...items].sort(
-    (a, b) => a.sort_order - b.sort_order || a.name.localeCompare(b.name),
+    (a, b) => a.sort_order - b.sort_order || labelOf(a).localeCompare(labelOf(b)),
   )) {
     const list = groups.get(item.department) ?? [];
     list.push(item);
@@ -852,13 +875,15 @@ function CatalogList({
               >
                 <div className="min-w-0">
                   <p className={item.is_active ? '' : 'text-[var(--muted-foreground)]'}>
-                    {item.name}
+                    {labelOf(item)}
                   </p>
                   <p className="text-xs text-[var(--muted-foreground)]">
                     {item.polarity === 'merit'
                       ? t('merit.polarityMerit')
                       : t('merit.polarityDemerit')}
-                    {item.guidance ? ` · ${item.guidance}` : ''}
+                    {sheetItemGuidance(t, item.guidance)
+                      ? ` · ${sheetItemGuidance(t, item.guidance)}`
+                      : ''}
                     {!item.is_active ? ` · ${t('merit.inactive')}` : ''}
                   </p>
                 </div>
@@ -885,7 +910,7 @@ function CatalogList({
                       <button
                         type="button"
                         className="btn-ghost"
-                        aria-label={t('merit.saveRate', { name: item.name })}
+                        aria-label={t('merit.saveRate', { name: labelOf(item) })}
                         onClick={() => {
                           const raw = Number(rates[item.id] ?? Math.abs(item.points));
                           if (!Number.isInteger(raw) || raw < 1 || raw > 60) {

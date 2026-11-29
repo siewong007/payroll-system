@@ -37,6 +37,7 @@ This catalogue distinguishes capabilities usable end to end from those gated by 
 | -------------------------------------------------------------------------- | ---------- | ------------------------------------------------------------------------------------------------------ |
 | Company profile, payroll defaults, attendance settings, summary statistics | End to end | Company-scoped                                                                                         |
 | Employee list/search/filter, create, edit, soft delete                     | End to end | Trigram-indexed search, `date_resigned` editing, non-negative/chronological DB checks                  |
+| Archive and restore leavers                                               | End to end | Admin/`super_admin` only; `archived_at` hides the person from `manager` and below, keeps payroll history, and revokes linked sessions and logins |
 | Employment, bank, statutory, compensation, and contact fields              | End to end | Payroll fields gated behind payroll permissions                                                        |
 | Salary history with change classification                                  | End to end | `change_type` vocabulary + notes, round-trips through backup/restore                                   |
 | TP3 records                                                                | End to end | Backend, employee detail flow, and non-negative/year checks                                            |

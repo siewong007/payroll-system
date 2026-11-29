@@ -45,7 +45,6 @@ const SAME_AS_EN = new Set([
   'reports.cols.socso', 'reports.cols.eis', 'reports.cols.pcb', 'reports.cols.zakat',
   'reports.statutoryFiles.socso', 'reports.statutoryFiles.eis', 'reports.statutoryFiles.pcb',
   'teams.tag', 'settings.units.min',
-  'nav.merit', 'merit.title',
 ]);
 
 // language.* autonyms intentionally carry each locale's own script

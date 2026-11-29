@@ -1,4 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import i18n from '@/i18n';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -39,12 +40,14 @@ function item(partial: Partial<MeritItem> & Pick<MeritItem, 'id' | 'name' | 'poi
 const praise = item({
   id: 'i1',
   name: 'Menerima pujian daripada pelanggan',
+  template_key: 'hk.m.11',
   points: 3,
   sort_order: 1,
 });
 const late = item({
   id: 'i2',
   name: 'Datang lewat bekerja',
+  template_key: 'hk.d.late',
   points: -1,
   score_mode: 'per_minute',
   polarity: 'demerit',
@@ -54,6 +57,7 @@ const late = item({
 const desk = item({
   id: 'i3',
   name: 'Menyambut pelanggan dengan senyuman dan mesra',
+  template_key: 'rc.m.03',
   points: 2,
   department: 'Receptionist',
   sort_order: 1,
@@ -109,7 +113,7 @@ describe('MeritPage', () => {
     await openAina();
 
     await user.type(screen.getByLabelText('Search items'), 'pujian');
-    await user.click(screen.getByRole('button', { name: /Menerima pujian/ }));
+    await user.click(screen.getByRole('button', { name: /Receives praise from a guest/ }));
 
     const month = (screen.getByLabelText('Month') as HTMLInputElement).value;
     const range = monthDateRange(month)!;
@@ -136,7 +140,7 @@ describe('MeritPage', () => {
     renderPage();
     await openAina();
     await user.click(screen.getByRole('button', { name: 'Demerit' }));
-    await user.click(screen.getByRole('button', { name: /Datang lewat/ }));
+    await user.click(screen.getByRole('button', { name: /Arrives late for work/ }));
 
     const minutes = screen.getByRole('textbox', { name: /Minutes late/ });
     await user.clear(minutes);
@@ -165,7 +169,7 @@ describe('MeritPage', () => {
     const user = userEvent.setup();
     renderPage();
     await openAina();
-    await user.click(screen.getByRole('button', { name: /Menerima pujian/ }));
+    await user.click(screen.getByRole('button', { name: /Receives praise from a guest/ }));
     const date = screen.getByLabelText(/Date/);
     fireEvent.change(date, { target: { value: '2020-01-15' } });
     await user.click(screen.getByRole('button', { name: /Record a mark/ }));
@@ -257,6 +261,18 @@ describe('MeritPage', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(meritMocks.deleteMeritEntry).toHaveBeenCalled());
     expect(meritMocks.deleteMeritEntry.mock.calls[0][0]).toBe('entry-9');
+    expect(screen.getAllByText('Receives praise from a guest').length).toBeGreaterThan(0);
+  });
+
+  it('shows the Malay sheet line when the language is Malay', async () => {
+    await i18n.changeLanguage('ms');
+    const view = renderPage();
+    await openAina();
+    expect(
+      await screen.findByRole('button', { name: /Menerima pujian daripada pelanggan/ }),
+    ).toBeInTheDocument();
+    view.unmount();
+    await i18n.changeLanguage('en');
   });
 
   it('rejects a per-minute rate outside 1 to 60', async () => {
@@ -267,13 +283,13 @@ describe('MeritPage', () => {
     const rate = screen.getByLabelText('Points per minute');
     await user.clear(rate);
     await user.type(rate, '0');
-    await user.click(screen.getByRole('button', { name: 'Save rate for Datang lewat bekerja' }));
+    await user.click(screen.getByRole('button', { name: 'Save rate for Arrives late for work' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('1 to 60');
     expect(meritMocks.updateMeritItem).not.toHaveBeenCalled();
 
     await user.clear(rate);
     await user.type(rate, '2');
-    await user.click(screen.getByRole('button', { name: 'Save rate for Datang lewat bekerja' }));
+    await user.click(screen.getByRole('button', { name: 'Save rate for Arrives late for work' }));
     await waitFor(() =>
       expect(meritMocks.updateMeritItem).toHaveBeenCalledWith(
         'i2',
