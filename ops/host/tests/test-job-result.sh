@@ -41,6 +41,11 @@ grep -q 'RECOVERED: demo-backup.service' "$MAILBOX" || fail "recovery subject"
 run success;          [[ $(mails) == 3 ]] || fail "second success must not mail"
 grep -q 'https://hc-ping.com/pingkey123/demo-backup/fail?create=1' "$PINGS" || fail "fail ping"
 grep -q 'https://hc-ping.com/pingkey123/demo-backup?create=1' "$PINGS" || fail "success ping"
+: > "$PINGS"; touch "$tmp/PAUSED"
+HOST_OPS_STAGING_MARKER="$tmp/PAUSED" SERVICE_RESULT=success "$here/bin/job-result.sh" saliminn-staging-backup.service
+[[ ! -s "$PINGS" ]] || fail "paused staging job must not ping"
+HOST_OPS_STAGING_MARKER="$tmp/PAUSED" SERVICE_RESULT=success "$here/bin/job-result.sh" saliminn-backup.service
+grep -q '/saliminn-backup?create=1' "$PINGS" || fail "production job must still ping while staging is paused"
 rm "$tmp/secrets/HC_PING_KEY"; : > "$PINGS"
 run success; [[ ! -s "$PINGS" ]] || fail "no ping without key"
 grep -q 'pingkey123' "$MAILBOX" && fail "ping key leaked into mail"

@@ -22,6 +22,10 @@ slug=${unit%.service}
 slug=${slug//[^a-zA-Z0-9-]/-}
 slug=${slug,,}
 remind=${HOST_OPS_REMIND_SECONDS:-21600}
+# While Salim Inn staging is paused (Host ops mode=staging-stop) its jobs must
+# not create or feed healthchecks.io checks. Failure mails still go out.
+hc=true
+if [[ "$slug" == saliminn-staging-* && -e "${HOST_OPS_STAGING_MARKER:-/opt/saliminn-staging/PAUSED}" ]]; then hc=false; fi
 
 result=${SERVICE_RESULT:-unknown}
 code=${EXIT_CODE:-}
@@ -42,7 +46,7 @@ tmpd=$(mktemp -d)
 trap 'rm -rf -- "$tmpd"' EXIT
 
 if $ok; then
-  ho_ping "$slug"
+  if $hc; then ho_ping "$slug"; fi
   ho_mark_success "$slug"
   if [[ -f "$state" ]]; then
     since=$(sed -n 's/^since=//p' "$state")
@@ -55,7 +59,7 @@ if $ok; then
   exit 0
 fi
 
-ho_ping "$slug" fail
+if $hc; then ho_ping "$slug" fail; fi
 since=$now
 last_mail=0
 if [[ -f "$state" ]]; then
