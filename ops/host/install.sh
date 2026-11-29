@@ -59,7 +59,6 @@ alloy_report() {
   sum() { awk -v n="$1" '$1 ~ "^"n"({|$)" {s += $NF} END {printf "%.0f", s}' <<<"$m"; }
   echo "alloy memory: $(systemctl show alloy -p MemoryCurrent --value | awk '{printf "%d MB", $1/1048576}')"
   echo "alloy metrics: samples sent $(sum prometheus_remote_storage_samples_total), failed $(sum prometheus_remote_storage_samples_failed_total), retried $(sum prometheus_remote_storage_samples_retried_total), dropped $(sum prometheus_remote_storage_samples_dropped_total)"
-  echo "alloy metrics: last successful send $(awk '$1 ~ /^prometheus_remote_storage_queue_highest_sent_timestamp_seconds/ {print $NF}' <<<"$m" | sort -n | tail -n 1 | xargs -r -I{} date -u -d @{} '+%H:%M:%S UTC' 2>/dev/null || echo never)"
   echo "alloy logs: entries sent $(sum loki_write_sent_entries_total), dropped $(sum loki_write_dropped_entries_total), journal read $(sum loki_source_journal_target_lines_total)"
   echo "alloy logs: push responses $(awk '$1 ~ /^loki_write_request_duration_seconds_count/ {match($1, /status_code="[0-9]+"/); c = substr($1, RSTART + 13, 3); n[c] += $NF} END {for (k in n) printf "%s=%d ", k, n[k]}' <<<"$m")"
   local comps
@@ -230,6 +229,8 @@ if [[ "$MODE" == "mail-test" ]]; then
 fi
 
 if [[ "$MODE" == "report" ]]; then
+  # shellcheck source=bin/lib.sh
+  source "$HOST_OPS_DIR/bin/lib.sh"
   report_units
   exit 0
 fi
