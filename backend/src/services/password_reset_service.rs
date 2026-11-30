@@ -33,11 +33,7 @@ pub async fn request_reset(
     // Expire any existing pending/approved requests for this user atomically.
     password_reset_requests::expire_pending_for_user(&mut *tx, contact.id).await?;
 
-    // Generate reset token
-    let raw_token = format!("rst_{}_{}", Uuid::new_v4(), Uuid::new_v4());
-    let token_hash = sha256_hex(raw_token.as_bytes());
-    let expires_at = Utc::now() + Duration::hours(RESET_TOKEN_HOURS);
-
+    let (raw_token, token_hash, expires_at) = mint_reset_token();
     password_reset_requests::insert_approved(&mut *tx, contact.id, &token_hash, expires_at).await?;
     tx.commit().await?;
 
@@ -128,4 +124,91 @@ pub async fn reset_password(
     tx.commit().await?;
 
     Ok(())
+}
+
+fn mint_reset_token() -> (String, String, chrono::DateTime<Utc>) {
+    let raw_token = format!("rst_{}_{}", Uuid::new_v4(), Uuid::new_v4());
+    let token_hash = sha256_hex(raw_token.as_bytes());
+    let expires_at = Utc::now() + Duration::hours(RESET_TOKEN_HOURS);
+    (raw_token, token_hash, expires_at)
+}
+
+/// Frontend URL used in forgot-password emails and the admin-generated link.
+/// The token lives in the URL hash so it is not sent to the API as a query
+/// string (and is therefore less likely to land in access logs).
+pub fn reset_link_url(frontend_url: &str, raw_token: &str) -> String {
+    format!(
+        "{}/reset-password#token={}",
+        frontend_url.trim().trim_end_matches('/'),
+        raw_token
+    )
+}
+
+/// A one-hour reset link minted by a super_admin for a specific active user.
+/// The raw token is returned once to the caller so they can deliver it out of
+/// band; it is never written to the audit log or to application logs.
+pub struct AdminResetLink {
+    pub reset_url: String,
+    pub expires_at: chrono::DateTime<Utc>,
+}
+
+impl std::fmt::Debug for AdminResetLink {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AdminResetLink")
+            .field("reset_url", &"[redacted]")
+            .field("expires_at", &self.expires_at)
+            .finish()
+    }
+}
+
+pub async fn generate_admin_reset_link(
+    pool: &PgPool,
+    target_user_id: Uuid,
+    actor_id: Uuid,
+    frontend_url: &str,
+    audit_meta: Option<&AuditRequestMeta>,
+) -> AppResult<AdminResetLink> {
+    let Some(user) = users::get_active_by_id(pool, target_user_id).await? else {
+        return Err(AppError::NotFound("User not found".into()));
+    };
+
+    let mut tx = pool.begin().await?;
+    let locked = users::lock_for_update(&mut *tx, &[user.id]).await?;
+    let Some(locked_user) = locked.into_iter().next() else {
+        return Err(AppError::NotFound("User not found".into()));
+    };
+    if locked_user.is_active != Some(true) {
+        return Err(AppError::NotFound("User not found".into()));
+    }
+
+    password_reset_requests::expire_pending_for_user(&mut *tx, locked_user.id).await?;
+    let (raw_token, token_hash, expires_at) = mint_reset_token();
+    password_reset_requests::insert_approved(&mut *tx, locked_user.id, &token_hash, expires_at)
+        .await?;
+
+    // Actor is the administrator; entity is the target account. The redacted
+    // email and expiry are enough for an incident review — never the token.
+    audit_service::log_action_with_metadata(
+        &mut *tx,
+        locked_user.company_id,
+        Some(actor_id),
+        "password_reset_link_generated",
+        "auth",
+        Some(locked_user.id),
+        None::<serde_json::Value>,
+        Some(serde_json::json!({
+            "email": crate::core::redact::email(&locked_user.email),
+            "expires_at": expires_at,
+        })),
+        Some("Administrator generated a password reset link"),
+        audit_meta,
+    )
+    .await?;
+
+    tx.commit().await?;
+
+    Ok(AdminResetLink {
+        reset_url: reset_link_url(frontend_url, &raw_token),
+        expires_at,
+    })
 }

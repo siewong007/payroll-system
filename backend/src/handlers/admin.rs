@@ -18,7 +18,8 @@ use crate::models::user_company::{
 };
 use crate::repositories::reads::system as system_reads;
 use crate::services::{
-    auth_service, company_service, job_health_service, totp_service, user_service,
+    auth_service, company_service, job_health_service, password_reset_service, totp_service,
+    user_service,
 };
 
 #[derive(Debug, serde::Deserialize)]
@@ -317,6 +318,66 @@ pub async fn reset_user_2fa(
     .await?;
     totp_service::admin_reset_verified(&state.pool, user_id, auth.0.sub, Some(&meta)).await?;
     Ok(Json(serde_json::json!({ "ok": true })))
+}
+
+// ─── Admin-generated password reset link ───
+
+/// Returned once to the calling super_admin. `Debug` redacts the URL so a
+/// logged response cannot leak the raw token.
+#[derive(serde::Serialize)]
+pub struct AdminPasswordResetLinkResponse {
+    pub reset_url: String,
+    pub expires_at: chrono::DateTime<chrono::Utc>,
+}
+
+impl std::fmt::Debug for AdminPasswordResetLinkResponse {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AdminPasswordResetLinkResponse")
+            .field("reset_url", &"[redacted]")
+            .field("expires_at", &self.expires_at)
+            .finish()
+    }
+}
+
+/// Super_admin-only: mint a one-hour password reset link for an active user
+/// and return the full frontend URL once. Reuses the same token hashing and
+/// expiry as self-service forgot-password, and invalidates unused tokens
+/// first. The caller re-presents their own password (and TOTP if enrolled).
+pub async fn generate_password_reset_link(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(user_id): Path<Uuid>,
+    meta: AuditRequestMeta,
+    ValidatedJson(req): ValidatedJson<AdminTotpResetRequest>,
+) -> AppResult<Json<AdminPasswordResetLinkResponse>> {
+    // Same gate as break-glass 2FA reset: platform super_admin only. A company
+    // admin must not be able to mint a login-replacing credential for peers.
+    if !auth.has_any_role(&["super_admin"]) {
+        return Err(AppError::Forbidden("super_admin only".into()));
+    }
+
+    crate::handlers::auth::require_step_up(
+        &state,
+        &auth,
+        Some(&req.password),
+        req.totp_code.as_deref(),
+        Some(&meta),
+    )
+    .await?;
+
+    let issued = password_reset_service::generate_admin_reset_link(
+        &state.pool,
+        user_id,
+        auth.0.sub,
+        &state.config.frontend_url,
+        Some(&meta),
+    )
+    .await?;
+
+    Ok(Json(AdminPasswordResetLinkResponse {
+        reset_url: issued.reset_url,
+        expires_at: issued.expires_at,
+    }))
 }
 
 // ─── Platform 2FA enforcement policy (plan item 36) ───

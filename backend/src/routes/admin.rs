@@ -8,7 +8,12 @@ use crate::core::app_state::AppState;
 use crate::handlers::{admin, audit, backup, company, email, settings, user_group};
 
 pub(super) fn session_ops_routes() -> Router<AppState> {
-    Router::new().route("/admin/users/{id}/2fa/reset", post(admin::reset_user_2fa))
+    Router::new()
+        .route("/admin/users/{id}/2fa/reset", post(admin::reset_user_2fa))
+        .route(
+            "/admin/users/{id}/password-reset-link",
+            post(admin::generate_password_reset_link),
+        )
 }
 
 pub(super) fn step_up_routes() -> Router<AppState> {

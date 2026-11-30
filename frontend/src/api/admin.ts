@@ -56,6 +56,23 @@ export const resetUser2fa = (userId: string, password: string, totpCode?: string
     })
     .then((r) => r.data);
 
+export type PasswordResetLinkResponse = {
+  reset_url: string;
+  expires_at: string;
+};
+
+export const generateUserPasswordResetLink = (
+  userId: string,
+  password: string,
+  totpCode?: string,
+) =>
+  api
+    .post<PasswordResetLinkResponse>(`/admin/users/${userId}/password-reset-link`, {
+      password,
+      ...(totpCode ? { totp_code: totpCode } : {}),
+    })
+    .then((r) => r.data);
+
 // Company switching
 export const getMyCompanies = () =>
   api.get<CompanySummary[]>('/auth/my-companies').then((r) => r.data);

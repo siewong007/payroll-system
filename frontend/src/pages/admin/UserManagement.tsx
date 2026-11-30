@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, KeyRound, Loader2, Users, Search, Plus, Pencil, Trash2 } from 'lucide-react';
-import { listUsers, listCompanies, deleteUser, resetUser2fa } from '@/api/admin';
+import { AlertTriangle, Check, Copy, KeyRound, Link2, Loader2, Users, Search, Plus, Pencil, Trash2 } from 'lucide-react';
+import { listUsers, listCompanies, deleteUser, resetUser2fa, generateUserPasswordResetLink, type PasswordResetLinkResponse } from '@/api/admin';
 import { useAuth } from '@/context/AuthContext';
 import { DataTable, type Column } from '@/components/ui/DataTable';
 import { EmptyState } from '@/components/ui/EmptyState';
@@ -20,6 +20,7 @@ import {
   roleLabel,
 } from '@/lib/roles';
 import { useToast } from '@/lib/toast';
+import { formatDateTime } from '@/lib/format';
 import { getErrorMessage } from '@/lib/utils';
 import type { StepUpCredentials, UserWithCompanies } from '@/types';
 
@@ -54,6 +55,12 @@ export function UserManagement() {
   const [reset2faPassword, setReset2faPassword] = useState('');
   const [reset2faTotpCode, setReset2faTotpCode] = useState('');
   const [reset2faError, setReset2faError] = useState('');
+  const [resetLinkTarget, setResetLinkTarget] = useState<UserWithCompanies | null>(null);
+  const [resetLinkPassword, setResetLinkPassword] = useState('');
+  const [resetLinkTotpCode, setResetLinkTotpCode] = useState('');
+  const [resetLinkError, setResetLinkError] = useState('');
+  const [resetLinkResult, setResetLinkResult] = useState<PasswordResetLinkResponse | null>(null);
+  const [resetLinkCopied, setResetLinkCopied] = useState(false);
 
   const {
     data: usersPage,
@@ -97,6 +104,15 @@ export function UserManagement() {
     setReset2faError('');
   };
 
+  const closeResetLink = () => {
+    setResetLinkTarget(null);
+    setResetLinkPassword('');
+    setResetLinkTotpCode('');
+    setResetLinkError('');
+    setResetLinkResult(null);
+    setResetLinkCopied(false);
+  };
+
   const deleteMutation = useMutation({
     mutationFn: ({ userId, stepUp }: { userId: string; stepUp: StepUpCredentials }) =>
       deleteUser(userId, stepUp),
@@ -117,6 +133,29 @@ export function UserManagement() {
     },
     onError: (err: unknown) => setReset2faError(getErrorMessage(err, t('users.reset2faFailed'))),
   });
+
+  const resetLinkMutation = useMutation({
+    mutationFn: ({ userId, password, totpCode }: { userId: string; password: string; totpCode?: string }) =>
+      generateUserPasswordResetLink(userId, password, ...(totpCode ? [totpCode] : [])),
+    onSuccess: (data) => {
+      setResetLinkResult(data);
+      setResetLinkPassword('');
+      setResetLinkTotpCode('');
+      setResetLinkError('');
+      setResetLinkCopied(false);
+    },
+    onError: (err: unknown) => setResetLinkError(getErrorMessage(err, t('users.generateResetLinkFailed'))),
+  });
+
+  const copyResetLink = async () => {
+    if (!resetLinkResult?.reset_url) return;
+    try {
+      await navigator.clipboard.writeText(resetLinkResult.reset_url);
+      setResetLinkCopied(true);
+    } catch {
+      setResetLinkError(t('users.generateResetLinkFailed'));
+    }
+  };
 
   const rows = usersPage?.data ?? [];
 
@@ -275,6 +314,23 @@ export function UserManagement() {
                   <KeyRound className="w-3.5 h-3.5" aria-hidden="true" /> {t('users.reset2fa')}
                 </button>
               )}
+              {isSuperAdmin && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setResetLinkTarget(u);
+                    setResetLinkPassword('');
+                    setResetLinkTotpCode('');
+                    setResetLinkError('');
+                    setResetLinkResult(null);
+                    setResetLinkCopied(false);
+                  }}
+                  aria-label={t('users.generateResetLinkFor', { name: u.full_name })}
+                  className="text-sm text-blue-700 dark:text-blue-400 hover:text-blue-800 dark:hover:text-blue-300 min-h-11 sm:min-h-8 px-2.5 py-1 rounded-lg hover:bg-blue-50 dark:hover:bg-blue-500/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] transition-colors inline-flex items-center gap-1"
+                >
+                  <Link2 className="w-3.5 h-3.5" aria-hidden="true" /> {t('users.generateResetLink')}
+                </button>
+              )}
               {/* The backend refuses self-deletion; hiding it keeps that 400 unreachable. */}
               {u.id !== currentUser?.id && (
                 <button
@@ -413,6 +469,143 @@ export function UserManagement() {
                     autoComplete="one-time-code"
                     value={reset2faTotpCode}
                     onChange={(e) => setReset2faTotpCode(e.target.value)}
+                    placeholder="123456"
+                    className="form-input text-center tracking-widest"
+                  />
+                )}
+              </FormField>
+            )}
+          </form>
+        )}
+      </Modal>
+
+      <Modal
+        open={resetLinkTarget !== null}
+        onClose={() => { if (!resetLinkMutation.isPending) closeResetLink(); }}
+        title={resetLinkResult ? t('users.resetLinkReadyTitle') : t('users.generateResetLinkTitle')}
+        maxWidth="max-w-md"
+        footer={
+          resetLinkResult ? (
+            <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+              <button type="button" onClick={closeResetLink} className="btn-secondary">
+                {t('common.done')}
+              </button>
+            </div>
+          ) : (
+            <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+              <button type="button" disabled={resetLinkMutation.isPending} onClick={closeResetLink} className="btn-secondary">
+                {t('common.cancel')}
+              </button>
+              <button
+                type="submit"
+                form="generate-reset-link-form"
+                disabled={
+                  !resetLinkPassword ||
+                  (actorTwoFactorEnabled && !resetLinkTotpCode.trim()) ||
+                  resetLinkMutation.isPending
+                }
+                className="inline-flex items-center justify-center gap-2 px-4 py-2 min-h-[44px] text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition-colors disabled:opacity-50"
+              >
+                {resetLinkMutation.isPending ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                    {t('common.saving')}
+                  </>
+                ) : (
+                  t('users.generateResetLink')
+                )}
+              </button>
+            </div>
+          )
+        }
+      >
+        {resetLinkTarget && resetLinkResult && (
+          <div className="space-y-4">
+            <p className="text-sm text-gray-600 dark:text-slate-300">
+              {t('users.resetLinkHint')}
+            </p>
+            <p className="text-sm font-medium text-gray-900 dark:text-slate-100">
+              {t('users.resetLinkExpires', { time: formatDateTime(resetLinkResult.expires_at) })}
+            </p>
+            <div className="flex gap-2">
+              <input
+                type="text"
+                readOnly
+                value={resetLinkResult.reset_url}
+                aria-label={t('users.resetLinkReadyTitle')}
+                className="form-input font-mono text-xs"
+                onFocus={(e) => e.currentTarget.select()}
+              />
+              <button
+                type="button"
+                onClick={() => void copyResetLink()}
+                className="inline-flex items-center justify-center gap-1.5 shrink-0 px-3 min-h-[44px] text-sm font-medium rounded-xl border border-gray-200 dark:border-slate-600 hover:bg-gray-50 dark:hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+                aria-label={resetLinkCopied ? t('common.copied') : t('common.copy')}
+              >
+                {resetLinkCopied ? (
+                  <Check className="w-4 h-4" aria-hidden="true" />
+                ) : (
+                  <Copy className="w-4 h-4" aria-hidden="true" />
+                )}
+                {resetLinkCopied ? t('common.copied') : t('common.copy')}
+              </button>
+            </div>
+          </div>
+        )}
+        {resetLinkTarget && !resetLinkResult && (
+          <form
+            id="generate-reset-link-form"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!resetLinkPassword || (actorTwoFactorEnabled && !resetLinkTotpCode.trim())) return;
+              setResetLinkError('');
+              resetLinkMutation.mutate({
+                userId: resetLinkTarget.id,
+                password: resetLinkPassword,
+                ...(actorTwoFactorEnabled && resetLinkTotpCode.trim()
+                  ? { totpCode: resetLinkTotpCode.trim() }
+                  : {}),
+              });
+            }}
+            className="space-y-4"
+          >
+            {resetLinkError && (
+              <div
+                role="alert"
+                className="p-3 bg-red-50 dark:bg-red-500/10 text-red-700 dark:text-red-300 text-sm rounded-lg border border-red-100 dark:border-red-500/25"
+              >
+                {resetLinkError}
+              </div>
+            )}
+            <p className="text-sm text-gray-600 dark:text-slate-300">
+              <Trans
+                i18nKey="users.generateResetLinkDescription"
+                values={{ name: resetLinkTarget.full_name }}
+                components={{ b: <span className="font-medium text-gray-900 dark:text-slate-100" /> }}
+              />
+            </p>
+            <FormField label={t('users.confirmWithYourPassword')} required>
+              {(aria) => (
+                <input
+                  {...aria}
+                  type="password"
+                  value={resetLinkPassword}
+                  onChange={(e) => setResetLinkPassword(e.target.value)}
+                  className="form-input"
+                  autoComplete="current-password"
+                />
+              )}
+            </FormField>
+            {actorTwoFactorEnabled && (
+              <FormField label={t('auth.twoFactor.title')} required>
+                {(aria) => (
+                  <input
+                    {...aria}
+                    type="text"
+                    inputMode="text"
+                    autoComplete="one-time-code"
+                    value={resetLinkTotpCode}
+                    onChange={(e) => setResetLinkTotpCode(e.target.value)}
                     placeholder="123456"
                     className="form-input text-center tracking-widest"
                   />

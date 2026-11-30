@@ -377,9 +377,9 @@ pub async fn forgot_password(
     // Send reset email asynchronously if user exists — never block the HTTP
     // response on SMTP or expose account existence through response timing.
     if let Some((user_email, user_name, raw_token)) = result {
-        let reset_url = format!(
-            "{}/reset-password#token={}",
-            state.config.frontend_url, raw_token
+        let reset_url = crate::services::password_reset_service::reset_link_url(
+            &state.config.frontend_url,
+            &raw_token,
         );
         let body_html = email_service::password_reset_html(&user_name, &reset_url);
         let mailer = state.mailer.clone();

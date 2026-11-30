@@ -13,6 +13,7 @@ const adminMocks = vi.hoisted(() => ({
   updateUser: vi.fn(),
   deleteUser: vi.fn(),
   resetUser2fa: vi.fn(),
+  generateUserPasswordResetLink: vi.fn(),
 }));
 
 vi.mock('@/context/AuthContext', () => ({ useAuth: authMocks.useAuth }));
@@ -407,6 +408,57 @@ describe('UserManagement — reset 2FA', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Reset 2FA' }));
 
     await waitFor(() => expect(adminMocks.resetUser2fa).toHaveBeenCalledWith('user-1', 'SuperSecret123!'));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+});
+
+describe('UserManagement — generate reset link', () => {
+  const issued = {
+    reset_url: 'https://payrollmy.com/reset-password#token=rst_test_token',
+    expires_at: '2026-11-30T16:00:00.000Z',
+  };
+
+  it('hides the action when the signed-in user is not a super_admin', async () => {
+    authMocks.useAuth.mockReturnValue({
+      user: { ...currentUser, roles: ['admin'] },
+    });
+    renderPage([target]);
+    await findRow('Ahmad Target');
+    expect(
+      within(table()).queryByRole('button', { name: 'Generate reset link for Ahmad Target' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('lets a super_admin confirm, then shows the link once with copy and expiry', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.assign(navigator, { clipboard: { writeText } });
+
+    renderPage([target, self]);
+    await findRow('Ahmad Target');
+    adminMocks.generateUserPasswordResetLink.mockResolvedValue(issued);
+
+    await userEvent.click(
+      within(table()).getByRole('button', { name: 'Generate reset link for Ahmad Target' }),
+    );
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent(/one-hour password reset link/i);
+    await userEvent.type(within(dialog).getByLabelText(/confirm with your password/i), 'SuperSecret123!');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Generate reset link' }));
+
+    await waitFor(() =>
+      expect(adminMocks.generateUserPasswordResetLink).toHaveBeenCalledWith('user-1', 'SuperSecret123!'),
+    );
+
+    const resultDialog = await screen.findByRole('dialog');
+    expect(within(resultDialog).getByLabelText('Password reset link')).toHaveValue(issued.reset_url);
+    expect(within(resultDialog).getByText(/expires/i)).toBeInTheDocument();
+    expect(within(resultDialog).queryByLabelText(/confirm with your password/i)).not.toBeInTheDocument();
+
+    await userEvent.click(within(resultDialog).getByRole('button', { name: 'Copy' }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(issued.reset_url));
+    expect(within(resultDialog).getByRole('button', { name: 'Copied' })).toBeInTheDocument();
+
+    await userEvent.click(within(resultDialog).getByRole('button', { name: 'Done' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 });
