@@ -67,6 +67,27 @@ fn assert_reset_url_shape(url: &str, frontend: &str) {
     }
 }
 
+#[derive(sqlx::FromRow)]
+struct LinkAuditRow {
+    user_id: Option<Uuid>,
+    entity_id: Option<Uuid>,
+    description: Option<String>,
+    new_values: Option<serde_json::Value>,
+}
+
+async fn latest_link_audit(pool: &sqlx::PgPool, target_id: Uuid) -> LinkAuditRow {
+    sqlx::query_as(
+        "SELECT user_id, entity_id, description, new_values FROM audit_logs
+         WHERE action = 'password_reset_link_generated' AND entity_id = $1
+         ORDER BY created_at DESC LIMIT 1",
+    )
+    .bind(target_id)
+    .fetch_optional(pool)
+    .await
+    .expect("query audit row")
+    .expect("audit row")
+}
+
 async fn super_admin_with_password(
     pool: &sqlx::PgPool,
     company_id: Uuid,
@@ -166,34 +187,20 @@ async fn generate_admin_reset_link_reuses_token_rules_and_audits_without_the_tok
         .expect("latest token remains valid");
     assert_eq!(second_user, target_id);
 
-    let row: Option<(
-        Option<Uuid>,
-        Option<Uuid>,
-        Option<String>,
-        Option<serde_json::Value>,
-    )> = sqlx::query_as(
-        "SELECT user_id, entity_id, description, new_values FROM audit_logs
-             WHERE action = 'password_reset_link_generated' AND entity_id = $1
-             ORDER BY created_at DESC LIMIT 1",
-    )
-    .bind(target_id)
-    .fetch_optional(&pool)
-    .await
-    .expect("query audit row");
-    let (user_id, entity_id, description, values) = row.expect("audit row");
-    assert_eq!(user_id, Some(actor_id), "audit actor must be the admin");
+    let row = latest_link_audit(&pool, target_id).await;
+    assert_eq!(row.user_id, Some(actor_id), "audit actor must be the admin");
     assert_eq!(
-        entity_id,
+        row.entity_id,
         Some(target_id),
         "audit entity must be the target"
     );
     assert!(
-        description.as_deref().is_some_and(|d| d
+        row.description.as_deref().is_some_and(|d| d
             .contains("Administrator generated a password reset link")
             && !d.contains("rst_")),
         "description must name the action and must not contain a token"
     );
-    let values = values.expect("new_values");
+    let values = row.new_values.expect("new_values");
     assert!(values.get("expires_at").is_some());
     assert!(values.get("email").is_some());
     assert_no_token_material(&values, "audit new_values");
@@ -289,16 +296,10 @@ async fn endpoint_returns_the_link_to_a_stepped_up_super_admin_only() {
     assert_eq!(missing.status(), StatusCode::NOT_FOUND);
 
     // Confirm the HTTP path wrote the audit row against the caller, not a token.
-    let row: Option<(Option<Uuid>, Option<serde_json::Value>)> = sqlx::query_as(
-        "SELECT user_id, new_values FROM audit_logs
-         WHERE action = 'password_reset_link_generated' AND entity_id = $1
-         ORDER BY created_at DESC LIMIT 1",
-    )
-    .bind(target_id)
-    .fetch_optional(&pool)
-    .await
-    .expect("query audit row");
-    let (user_id, values) = row.expect("audit row from HTTP generate");
-    assert_eq!(user_id, Some(caller_id));
-    assert_no_token_material(&values.expect("new_values"), "HTTP audit new_values");
+    let row = latest_link_audit(&pool, target_id).await;
+    assert_eq!(row.user_id, Some(caller_id));
+    assert_no_token_material(
+        &row.new_values.expect("new_values"),
+        "HTTP audit new_values",
+    );
 }
