@@ -1,3 +1,4 @@
+mod admin_password_reset_link_tests;
 mod approval_flow_tests;
 mod archive_tests;
 mod attendance_tests;
