@@ -630,6 +630,7 @@ export const SERVER_ERROR_PATTERNS: ServerErrorPattern[] = [
   { re: /^You cannot approve a (.+) you created or edited\. Ask another approver to review it\.$/, key: 'serverErrors.youCannotApproveAXYouCreatedOr', args: ["what"] },
   { re: /^You cannot approve your own (.+)\. Ask another approver, or a super admin, to review it\.$/, key: 'serverErrors.youCannotApproveYourOwnXAskAnother', args: ["what"] },
   { re: /^You have a check-in from (.+) that was never checked out\. Check out from that session, or ask an administrator to correct it, before checking in today\.$/, key: 'serverErrors.youHaveACheckInFromXThat', args: ["local_date"] },
+  { re: /^You're signed in to (.+)\. This code is for a different workplace, so scan your own workplace's kiosk\.$/, key: 'serverErrors.youreSignedInToXThisCodeIs', args: ["company_name"] },
   { re: /^Your session from (.+) is more than 24 hours old and can no longer be closed here\. Ask an administrator to correct it\.$/, key: 'serverErrors.yourSessionFromXIsMoreThan24', args: ["local_date"] },
   { re: /^(.+) is not a valid email address$/, key: 'serverErrors.xIsNotAValidEmailAddress', args: ["login_email"] },
   { re: /^(.+) is already on the approved list\.$/, key: 'serverErrors.xIsAlreadyOnTheApprovedList', args: ["prefix"] },

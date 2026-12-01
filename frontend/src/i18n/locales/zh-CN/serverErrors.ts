@@ -535,6 +535,7 @@ export const zhCNServerErrors: typeof enServerErrors = {
     "youHaveAlreadyCheckedInTodayPleaseCheck": '您今天已打卡。请先签退。',
     "yourSessionFromXIsMoreThan24": '您来自 {{local_date}} 的会话已超过 24 小时，无法在此关闭。请让管理员更正。',
     "youreNotOnAnApprovedOfficeNetworkConnect": '您不在已批准的办公网络上。请连接办公 Wi-Fi 后重试 — 如果您已在办公网络上，请让管理员检查已批准的网络。',
+    "youreSignedInToXThisCodeIs": '您当前登录的是{{company_name}}。此二维码属于其他工作场所，请扫描您自己工作场所的 kiosk。',
     "twoFaSetupStateChangedWhileConfirming": '确认期间 2FA 设置状态已更改。请重新开始 2FA 设置并重试。',
     "amountMustBeGreaterThanZeroWithinLimits": '金额必须大于零且在支持范围内',
     "approvedLeaveCannotBeCancelledOnceStarted": '已批准的请假开始后不可取消，请联系人力资源',

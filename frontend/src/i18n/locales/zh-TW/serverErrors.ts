@@ -535,6 +535,7 @@ export const zhTWServerErrors: typeof enServerErrors = {
     "youHaveAlreadyCheckedInTodayPleaseCheck": '您今天已打卡。請先簽退。',
     "yourSessionFromXIsMoreThan24": '您來自 {{local_date}} 的工作階段已超過 24 小時，無法在此關閉。請讓管理員更正。',
     "youreNotOnAnApprovedOfficeNetworkConnect": '您不在已核准的辦公網路上。請連接辦公 Wi-Fi 後重試 — 如果您已在辦公網路上，請讓管理員檢查已核准的網路。',
+    "youreSignedInToXThisCodeIs": '您目前登入的是{{company_name}}。此 QR 碼屬於其他工作場所，請掃描您自己工作場所的 kiosk。',
     "twoFaSetupStateChangedWhileConfirming": '確認期間 2FA 設定狀態已變更。請重新開始 2FA 設定並重試。',
     "amountMustBeGreaterThanZeroWithinLimits": '金額必須大於零且在支援範圍內',
     "approvedLeaveCannotBeCancelledOnceStarted": '已核准的請假開始後不可取消，請聯繫人力資源',

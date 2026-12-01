@@ -98,8 +98,116 @@ pub async fn generate_qr_token(
 }
 
 pub const QR_EXPIRED_MSG: &str = "Code expired, scan the new code on the kiosk";
-pub const QR_WRONG_COMPANY_MSG: &str = "This code is not valid for your workplace";
 pub const QR_INVALID_OR_USED_MSG: &str = "This code is invalid or has already been used";
+pub const QR_REASON_WRONG_COMPANY: &str = "qr_wrong_company";
+pub const QR_REASON_EXPIRED: &str = "qr_expired";
+pub const QR_REASON_INVALID_OR_USED: &str = "qr_invalid_or_used";
+pub const QR_REASON_NOT_ENABLED: &str = "qr_not_enabled";
+pub const QR_REASON_GEOFENCE: &str = "qr_geofence";
+pub const QR_REASON_NETWORK: &str = "qr_network";
+pub const QR_REASON_ALREADY_CHECKED_IN: &str = "qr_already_checked_in";
+pub const QR_REASON_DEVICE: &str = "qr_device";
+pub const QR_REASON_PHOTO: &str = "qr_photo";
+pub const QR_REASON_STALE_SESSION: &str = "qr_stale_session";
+const QR_TOKEN_PREFIX_LEN: usize = 8;
+
+/// Client-facing copy when the scanned code belongs to a different company.
+pub fn qr_wrong_company_msg(company_name: &str) -> String {
+    format!(
+        "You're signed in to {company_name}. This code is for a different workplace, so scan your own workplace's kiosk."
+    )
+}
+
+/// First 8 hex characters of the SHA-256 of the raw token. Never log the raw token.
+pub fn qr_token_prefix(raw_token: &str) -> String {
+    sha256_hex(raw_token.as_bytes())
+        .chars()
+        .take(QR_TOKEN_PREFIX_LEN)
+        .collect()
+}
+
+pub fn log_qr_rejection(
+    reason: &'static str,
+    user_id: Option<Uuid>,
+    company_id: Option<Uuid>,
+    kiosk_id: Option<Uuid>,
+    token_prefix: Option<&str>,
+) {
+    tracing::warn!(
+        reason,
+        user_id = ?user_id,
+        company_id = ?company_id,
+        kiosk_id = ?kiosk_id,
+        token_prefix,
+        "QR request rejected"
+    );
+}
+
+fn qr_reject(
+    reason: &'static str,
+    user_id: Option<Uuid>,
+    company_id: Option<Uuid>,
+    kiosk_id: Option<Uuid>,
+    token_prefix: Option<&str>,
+    msg: impl Into<String>,
+) -> AppError {
+    log_qr_rejection(reason, user_id, company_id, kiosk_id, token_prefix);
+    AppError::BadRequest(msg.into())
+}
+
+async fn signed_in_company_name(pool: &PgPool, company_id: Uuid) -> String {
+    match companies::get(pool, company_id).await {
+        Ok(Some(company)) if !company.name.trim().is_empty() => company.name,
+        _ => "your company".to_string(),
+    }
+}
+
+/// Map a post-token QR check-in failure (geofence, device, etc.) to a reason
+/// code. Token failures already log inside the validators and return `None`
+/// here so they are not logged twice.
+pub fn classify_qr_checkin_reject_reason(err: &AppError) -> Option<&'static str> {
+    let msg = match err {
+        AppError::BadRequest(m) | AppError::Conflict(m) | AppError::Forbidden(m) => m.as_str(),
+        _ => return None,
+    };
+    let m = msg.to_ascii_lowercase();
+    if m.contains("already checked in") {
+        return Some(QR_REASON_ALREADY_CHECKED_IN);
+    }
+    if m.contains("never checked out") || m.contains("more than 24 hours") {
+        return Some(QR_REASON_STALE_SESSION);
+    }
+    if m.contains("approved office location")
+        || m.contains("geofence")
+        || m.contains("location is required")
+    {
+        return Some(QR_REASON_GEOFENCE);
+    }
+    if m.contains("approved office network") {
+        return Some(QR_REASON_NETWORK);
+    }
+    if m.contains("attendance device")
+        || m.contains("device has been revoked")
+        || m.contains("pending hr approval")
+        || m.contains("device ownership")
+    {
+        return Some(QR_REASON_DEVICE);
+    }
+    if m.contains("photo is required") {
+        return Some(QR_REASON_PHOTO);
+    }
+    if m.contains("not enabled for this company") {
+        return Some(QR_REASON_NOT_ENABLED);
+    }
+    if m.contains("scan the new code")
+        || m.contains("different workplace")
+        || m.contains("not valid for your workplace")
+        || m.contains("invalid or has already been used")
+    {
+        return None;
+    }
+    Some("qr_rejected")
+}
 
 /// Validate a QR token without consuming it — multiple employees may check in with the
 /// same active token during its TTL window. The `used` flag means admin-revoked (a new
@@ -109,8 +217,10 @@ pub async fn validate_qr_token_for_employee(
     token: &str,
     company_id: Uuid,
     employee_id: Uuid,
+    user_id: Option<Uuid>,
 ) -> AppResult<Uuid> {
-    let (token_id, _) = validate_qr_token_details(pool, token, company_id, employee_id).await?;
+    let (token_id, _) =
+        validate_qr_token_details(pool, token, company_id, employee_id, user_id).await?;
     Ok(token_id)
 }
 
@@ -126,7 +236,7 @@ pub async fn validate_qr_token_at(
     company_id: Uuid,
     at: DateTime<Utc>,
 ) -> AppResult<Uuid> {
-    let (token_id, _) = validate_live_qr_token(pool, token, company_id, at).await?;
+    let (token_id, _) = validate_live_qr_token(pool, token, company_id, None, at).await?;
     Ok(token_id)
 }
 
@@ -135,8 +245,9 @@ pub(super) async fn validate_qr_token_details(
     token: &str,
     company_id: Uuid,
     employee_id: Uuid,
-) -> AppResult<(Uuid, bool)> {
-    validate_qr_token_details_at(pool, token, company_id, employee_id, Utc::now()).await
+    user_id: Option<Uuid>,
+) -> AppResult<(Uuid, Option<Uuid>)> {
+    validate_qr_token_details_at(pool, token, company_id, employee_id, user_id, Utc::now()).await
 }
 
 pub(super) async fn validate_qr_token_details_at(
@@ -144,48 +255,109 @@ pub(super) async fn validate_qr_token_details_at(
     token: &str,
     company_id: Uuid,
     employee_id: Uuid,
+    user_id: Option<Uuid>,
     at: DateTime<Utc>,
-) -> AppResult<(Uuid, bool)> {
+) -> AppResult<(Uuid, Option<Uuid>)> {
+    let prefix = qr_token_prefix(token);
     let row = load_qr_token(pool, token).await?;
     let Some(t) = row else {
-        return Err(AppError::BadRequest(QR_INVALID_OR_USED_MSG.into()));
+        return Err(qr_reject(
+            QR_REASON_INVALID_OR_USED,
+            user_id,
+            Some(company_id),
+            None,
+            Some(&prefix),
+            QR_INVALID_OR_USED_MSG,
+        ));
     };
     if t.company_id != company_id {
-        return Err(AppError::BadRequest(QR_WRONG_COMPANY_MSG.into()));
+        let name = signed_in_company_name(pool, company_id).await;
+        log_qr_rejection(
+            QR_REASON_WRONG_COMPANY,
+            user_id,
+            Some(company_id),
+            t.kiosk_credential_id,
+            Some(&prefix),
+        );
+        return Err(AppError::BadRequest(format!(
+            "You're signed in to {company_name}. This code is for a different workplace, so scan your own workplace's kiosk.",
+            company_name = name
+        )));
     }
     if attendance_qr_token_claims::employee_already_used_token(pool, t.id, employee_id).await? {
-        return Err(AppError::BadRequest(QR_INVALID_OR_USED_MSG.into()));
+        return Err(qr_reject(
+            QR_REASON_INVALID_OR_USED,
+            user_id,
+            Some(company_id),
+            t.kiosk_credential_id,
+            Some(&prefix),
+            QR_INVALID_OR_USED_MSG,
+        ));
     }
     if let Some(claim) =
         attendance_qr_token_claims::find_for_employee(pool, t.id, employee_id).await?
         && claim.consumed_at.is_none()
         && claim.expires_at >= at
     {
-        return Ok((t.id, t.kiosk_credential_id.is_some()));
+        return Ok((t.id, t.kiosk_credential_id));
     }
     if !t.used && t.expires_at >= at {
-        return Ok((t.id, t.kiosk_credential_id.is_some()));
+        return Ok((t.id, t.kiosk_credential_id));
     }
-    Err(AppError::BadRequest(QR_EXPIRED_MSG.into()))
+    Err(qr_reject(
+        QR_REASON_EXPIRED,
+        user_id,
+        Some(company_id),
+        t.kiosk_credential_id,
+        Some(&prefix),
+        QR_EXPIRED_MSG,
+    ))
 }
 
 async fn validate_live_qr_token(
     pool: &PgPool,
     token: &str,
     company_id: Uuid,
+    user_id: Option<Uuid>,
     at: DateTime<Utc>,
-) -> AppResult<(Uuid, bool)> {
+) -> AppResult<(Uuid, Option<Uuid>)> {
+    let prefix = qr_token_prefix(token);
     let row = load_qr_token(pool, token).await?;
     let Some(t) = row else {
-        return Err(AppError::BadRequest(QR_INVALID_OR_USED_MSG.into()));
+        return Err(qr_reject(
+            QR_REASON_INVALID_OR_USED,
+            user_id,
+            Some(company_id),
+            None,
+            Some(&prefix),
+            QR_INVALID_OR_USED_MSG,
+        ));
     };
     if t.company_id != company_id {
-        return Err(AppError::BadRequest(QR_WRONG_COMPANY_MSG.into()));
+        let name = signed_in_company_name(pool, company_id).await;
+        log_qr_rejection(
+            QR_REASON_WRONG_COMPANY,
+            user_id,
+            Some(company_id),
+            t.kiosk_credential_id,
+            Some(&prefix),
+        );
+        return Err(AppError::BadRequest(format!(
+            "You're signed in to {company_name}. This code is for a different workplace, so scan your own workplace's kiosk.",
+            company_name = name
+        )));
     }
     if !t.used && t.expires_at >= at {
-        return Ok((t.id, t.kiosk_credential_id.is_some()));
+        return Ok((t.id, t.kiosk_credential_id));
     }
-    Err(AppError::BadRequest(QR_EXPIRED_MSG.into()))
+    Err(qr_reject(
+        QR_REASON_EXPIRED,
+        user_id,
+        Some(company_id),
+        t.kiosk_credential_id,
+        Some(&prefix),
+        QR_EXPIRED_MSG,
+    ))
 }
 
 async fn load_qr_token(
@@ -205,8 +377,9 @@ pub async fn claim_qr_token(
     token: &str,
     company_id: Uuid,
     employee_id: Uuid,
+    user_id: Option<Uuid>,
 ) -> AppResult<ClaimQrResponse> {
-    claim_qr_token_at(pool, token, company_id, employee_id, Utc::now()).await
+    claim_qr_token_at(pool, token, company_id, employee_id, user_id, Utc::now()).await
 }
 
 pub async fn claim_qr_token_at(
@@ -214,13 +387,21 @@ pub async fn claim_qr_token_at(
     token: &str,
     company_id: Uuid,
     employee_id: Uuid,
+    user_id: Option<Uuid>,
     at: DateTime<Utc>,
 ) -> AppResult<ClaimQrResponse> {
     // A claim is only accepted while the displayed token is still live.
     // Completing check-in later is allowed via the claim window.
-    let (token_id, _) = validate_live_qr_token(pool, token, company_id, at).await?;
+    let (token_id, kiosk_id) = validate_live_qr_token(pool, token, company_id, user_id, at).await?;
     if attendance_qr_token_claims::employee_already_used_token(pool, token_id, employee_id).await? {
-        return Err(AppError::BadRequest(QR_INVALID_OR_USED_MSG.into()));
+        return Err(qr_reject(
+            QR_REASON_INVALID_OR_USED,
+            user_id,
+            Some(company_id),
+            kiosk_id,
+            Some(&qr_token_prefix(token)),
+            QR_INVALID_OR_USED_MSG,
+        ));
     }
     let expires_at = at + chrono::Duration::seconds(QR_TOKEN_CLAIM_TTL_SECONDS);
     let claim = attendance_qr_token_claims::upsert_claim(
@@ -233,7 +414,14 @@ pub async fn claim_qr_token_at(
     )
     .await?;
     if claim.consumed_at.is_some() {
-        return Err(AppError::BadRequest(QR_INVALID_OR_USED_MSG.into()));
+        return Err(qr_reject(
+            QR_REASON_INVALID_OR_USED,
+            user_id,
+            Some(company_id),
+            kiosk_id,
+            Some(&qr_token_prefix(token)),
+            QR_INVALID_OR_USED_MSG,
+        ));
     }
     let ttl_seconds = (claim.expires_at - at).num_seconds().max(0);
     Ok(ClaimQrResponse {
@@ -830,4 +1018,58 @@ pub async fn kiosk_camera_check_in(
         status,
         photo_captured,
     })
+}
+
+#[cfg(test)]
+mod qr_reject_unit_tests {
+    use super::{QR_TOKEN_PREFIX_LEN, qr_token_prefix, qr_wrong_company_msg};
+    use crate::core::crypto::sha256_hex;
+    use crate::core::error::AppError;
+
+    #[test]
+    fn wrong_company_message_names_the_signed_in_company() {
+        let msg = qr_wrong_company_msg("Salim Inn");
+        assert_eq!(
+            msg,
+            "You're signed in to Salim Inn. This code is for a different workplace, so scan your own workplace's kiosk."
+        );
+    }
+
+    #[test]
+    fn token_prefix_is_hash_prefix_and_never_the_raw_token() {
+        let raw = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        let prefix = qr_token_prefix(raw);
+        assert_eq!(prefix.len(), QR_TOKEN_PREFIX_LEN);
+        assert_eq!(prefix, &sha256_hex(raw.as_bytes())[..QR_TOKEN_PREFIX_LEN]);
+        assert_ne!(prefix, &raw[..QR_TOKEN_PREFIX_LEN]);
+    }
+
+    #[test]
+    fn classify_skips_token_errors_already_logged_and_flags_geofence() {
+        use super::classify_qr_checkin_reject_reason;
+        assert_eq!(
+            classify_qr_checkin_reject_reason(&AppError::BadRequest(
+                "Code expired, scan the new code on the kiosk".into()
+            )),
+            None
+        );
+        assert_eq!(
+            classify_qr_checkin_reject_reason(&AppError::BadRequest(qr_wrong_company_msg(
+                "Salim Inn"
+            ))),
+            None
+        );
+        assert_eq!(
+            classify_qr_checkin_reject_reason(&AppError::BadRequest(String::from(
+                "You are outside all approved office locations."
+            ))),
+            Some(super::QR_REASON_GEOFENCE)
+        );
+        assert_eq!(
+            classify_qr_checkin_reject_reason(&AppError::BadRequest(
+                "Location is required for check-in. Please enable location services.".into()
+            )),
+            Some(super::QR_REASON_GEOFENCE)
+        );
+    }
 }
