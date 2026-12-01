@@ -129,6 +129,10 @@ fn known_constraint(constraint: &str) -> Option<(StatusCode, &'static str)> {
             StatusCode::CONFLICT,
             "A document category with that name already exists.",
         ),
+        "shift_templates_company_name_key" => (
+            StatusCode::CONFLICT,
+            "A shift template with that name already exists.",
+        ),
         "company_settings_company_id_category_key_key" => {
             (StatusCode::CONFLICT, "That setting already exists.")
         }

@@ -124,6 +124,7 @@ export function WorkScheduleCard() {
         <p className="text-sm text-gray-500 dark:text-slate-400">
           <Trans i18nKey="attendance.schedule.body" components={{ strong: <strong /> }} />
         </p>
+        <p className="mt-1 text-xs text-gray-500 dark:text-slate-400">{t('attendance.schedule.perStaffHint')}</p>
       </div>
 
       <div className="p-5 sm:p-6 space-y-5">

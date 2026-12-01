@@ -63,6 +63,7 @@ pub mod push_outbox;
 pub mod push_subscriptions;
 pub mod refresh_tokens;
 pub mod salary_history;
+pub mod shift_templates;
 pub mod socso_rates;
 pub mod statutory_rule_sets;
 pub mod team_members;

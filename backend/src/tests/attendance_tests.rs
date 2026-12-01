@@ -2980,3 +2980,306 @@ async fn personal_qr_check_in_blocked_under_biometric_mode_when_photo_mode_none(
     .expect("personal QR check-out remains permitted");
     assert_eq!(pass_out.action, "check_out");
 }
+
+// ─── Per-employee shifts (migration 1046) ───
+
+#[allow(clippy::too_many_arguments)]
+async fn insert_shift_row(
+    pool: &sqlx::PgPool,
+    company_id: uuid::Uuid,
+    employee_id: uuid::Uuid,
+    dow: i16,
+    effective_from: NaiveDate,
+    is_active: bool,
+    is_day_off: bool,
+    start: &str,
+    end: &str,
+) {
+    sqlx::query(
+        r#"INSERT INTO employee_work_schedules
+           (employee_id, company_id, day_of_week, effective_from, is_active, is_day_off,
+            start_time, end_time, grace_minutes)
+           VALUES ($1, $2, $3, $4, $5, $6, $7::time, $8::time, 15)"#,
+    )
+    .bind(employee_id)
+    .bind(company_id)
+    .bind(dow)
+    .bind(effective_from)
+    .bind(is_active)
+    .bind(is_day_off)
+    .bind(start)
+    .bind(end)
+    .execute(pool)
+    .await
+    .expect("insert employee shift row");
+}
+
+fn d(y: i32, m: u32, day: u32) -> NaiveDate {
+    NaiveDate::from_ymd_opt(y, m, day).unwrap()
+}
+
+#[tokio::test]
+async fn shift_resolution_follows_effective_dates_day_offs_and_the_default() {
+    use crate::services::shift_rules::{DayPlan, ShiftTiming};
+    use crate::services::shift_schedule_service;
+    let Some(pool) = skip_if_no_db().await else {
+        return;
+    };
+    let (company_id, emp) = seed_company_and_employee(&pool).await;
+    seed_default_schedule(&pool, company_id, KL).await;
+    let epoch = d(1970, 1, 1);
+    let change = d(2026, 12, 14); // a Monday
+    for dow in 0..7 {
+        insert_shift_row(
+            &pool, company_id, emp, dow, epoch, true, false, "22:00", "07:00",
+        )
+        .await;
+        // From the change: Monday off, every other day back on the company default.
+        insert_shift_row(
+            &pool,
+            company_id,
+            emp,
+            dow,
+            change,
+            dow == 1,
+            dow == 1,
+            "00:00",
+            "00:00",
+        )
+        .await;
+    }
+
+    let plans = shift_schedule_service::resolve_day_plans(
+        &pool,
+        emp,
+        company_id,
+        &[d(2026, 12, 7), change, d(2026, 12, 15)],
+    )
+    .await
+    .expect("resolve plans");
+    let t = |h| NaiveTime::from_hms_opt(h, 0, 0).unwrap();
+    assert_eq!(plans[0], DayPlan::Work(ShiftTiming::new(t(22), t(7), 15)));
+    assert_eq!(plans[1], DayPlan::Off);
+    assert_eq!(plans[2], DayPlan::Work(ShiftTiming::new(t(9), t(18), 15)));
+
+    // Someone with no rows at all keeps the company default every day.
+    let other = seed_employee(&pool, company_id, None, 300_000).await;
+    let plans = shift_schedule_service::resolve_day_plans(&pool, other, company_id, &[change])
+        .await
+        .expect("resolve plans");
+    assert_eq!(plans[0], DayPlan::Work(ShiftTiming::new(t(9), t(18), 15)));
+}
+
+#[tokio::test]
+async fn auto_absent_respects_day_offs_weekend_shifts_and_defers_night_shifts() {
+    let _absent_guard = GLOBAL_ABSENT_TEST_LOCK.lock().await;
+    let Some(pool) = skip_if_no_db().await else {
+        return;
+    };
+    // No working_day_config: the company works Monday–Friday.
+    let (company_id, emp_default) = seed_company_and_employee(&pool).await;
+    let emp_off = seed_employee(&pool, company_id, None, 300_000).await;
+    let emp_night = seed_employee(&pool, company_id, None, 300_000).await;
+    let emp_night_came = seed_employee(&pool, company_id, None, 300_000).await;
+    let emp_weekend = seed_employee(&pool, company_id, None, 300_000).await;
+    let epoch = d(1970, 1, 1);
+    let wed = d(2026, 6, 3);
+    let sat = d(2026, 6, 6);
+
+    insert_shift_row(
+        &pool, company_id, emp_off, 3, epoch, true, true, "00:00", "00:00",
+    )
+    .await;
+    for emp in [emp_night, emp_night_came] {
+        insert_shift_row(
+            &pool, company_id, emp, 3, epoch, true, false, "22:00", "07:00",
+        )
+        .await;
+    }
+    insert_shift_row(
+        &pool,
+        company_id,
+        emp_weekend,
+        6,
+        epoch,
+        true,
+        false,
+        "09:00",
+        "18:00",
+    )
+    .await;
+
+    // emp_night_came arrives late, after midnight, for Wednesday's night shift.
+    sqlx::query(
+        r#"INSERT INTO attendance_records
+           (company_id, employee_id, check_in_at, check_out_at, method, status)
+           VALUES ($1, $2, ($3::date + TIME '00:30')::timestamp AT TIME ZONE 'Asia/Kuala_Lumpur',
+                   ($3::date + TIME '07:00')::timestamp AT TIME ZONE 'Asia/Kuala_Lumpur',
+                   'manual', 'late')"#,
+    )
+    .bind(company_id)
+    .bind(emp_night_came)
+    .bind(wed + Duration::days(1))
+    .execute(&pool)
+    .await
+    .expect("insert after-midnight check-in");
+
+    let absent_on = |date: NaiveDate| {
+        let pool = pool.clone();
+        async move {
+            let mut ids: Vec<uuid::Uuid> = sqlx::query_scalar(
+                "SELECT employee_id FROM attendance_records
+                 WHERE company_id = $1 AND status = 'absent' AND created_by IS NULL
+                   AND (check_in_at AT TIME ZONE 'Asia/Kuala_Lumpur')::date = $2",
+            )
+            .bind(company_id)
+            .bind(date)
+            .fetch_all(&pool)
+            .await
+            .expect("query absent rows");
+            ids.sort();
+            ids
+        }
+    };
+
+    // Regular pass, Wednesday: the two on the company default that day. The
+    // rest day is skipped and the night shifts have not happened yet.
+    attendance_service::mark_absent_for_date(&pool, KL, wed, Some(company_id))
+        .await
+        .expect("regular pass");
+    let mut expected = vec![emp_default, emp_weekend];
+    expected.sort();
+    assert_eq!(absent_on(wed).await, expected);
+
+    // Late-shift pass for Wednesday (run the next day): the no-show night
+    // worker is absent; the one who checked in at 00:30 Thursday is not.
+    let late =
+        attendance_records::mark_absent_late_shift_returning(&pool, KL, wed, Some(company_id))
+            .await
+            .expect("late-shift pass");
+    assert_eq!(late.len(), 1);
+    let mut expected = vec![emp_default, emp_weekend, emp_night];
+    expected.sort();
+    assert_eq!(absent_on(wed).await, expected);
+    // Idempotent.
+    let again =
+        attendance_records::mark_absent_late_shift_returning(&pool, KL, wed, Some(company_id))
+            .await
+            .expect("late-shift pass again");
+    assert!(again.is_empty());
+
+    // Saturday is not a company working day, but emp_weekend has their own
+    // Saturday shift and is owed.
+    attendance_service::mark_absent_for_date(&pool, KL, sat, Some(company_id))
+        .await
+        .expect("saturday pass");
+    assert_eq!(absent_on(sat).await, vec![emp_weekend]);
+}
+
+#[tokio::test]
+async fn shift_versions_cannot_be_backdated_and_only_upcoming_ones_can_be_removed() {
+    use crate::models::shift::{SaveEmployeeShiftsRequest, ShiftDayInput, ShiftDayMode};
+    use crate::services::shift_schedule_service;
+    let Some(pool) = skip_if_no_db().await else {
+        return;
+    };
+    let (company_id, emp) = seed_company_and_employee(&pool).await;
+    let actor = seed_user(&pool, company_id, "admin").await;
+    let (today, _) = local_now(&pool, KL).await;
+    let week = |from: NaiveDate| SaveEmployeeShiftsRequest {
+        effective_from: from,
+        days: (0..7)
+            .map(|dow| ShiftDayInput {
+                day_of_week: dow,
+                mode: if dow == 0 {
+                    ShiftDayMode::Off
+                } else {
+                    ShiftDayMode::Work
+                },
+                start_time: Some("22:00".into()),
+                end_time: Some("07:00".into()),
+                grace_minutes: Some(10),
+                shift_template_id: None,
+            })
+            .collect(),
+    };
+
+    let err = shift_schedule_service::save_employee_shifts(
+        &pool,
+        company_id,
+        emp,
+        &week(today - Duration::days(1)),
+        actor,
+        None,
+    )
+    .await
+    .expect_err("backdated change must be rejected");
+    assert!(matches!(err, AppError::BadRequest(_)));
+
+    let detail = shift_schedule_service::save_employee_shifts(
+        &pool,
+        company_id,
+        emp,
+        &week(today),
+        actor,
+        None,
+    )
+    .await
+    .expect("save from today");
+    assert_eq!(detail.current_effective_from, Some(today));
+    assert_eq!(detail.versions[0].days.len(), 7);
+
+    let upcoming = today + Duration::days(7);
+    let detail = shift_schedule_service::save_employee_shifts(
+        &pool,
+        company_id,
+        emp,
+        &week(upcoming),
+        actor,
+        None,
+    )
+    .await
+    .expect("save upcoming change");
+    assert_eq!(detail.versions.len(), 2);
+    assert_eq!(detail.current_effective_from, Some(today));
+
+    // Re-saving the same date replaces that version instead of duplicating it.
+    shift_schedule_service::save_employee_shifts(
+        &pool,
+        company_id,
+        emp,
+        &week(upcoming),
+        actor,
+        None,
+    )
+    .await
+    .expect("re-save upcoming change");
+
+    let err = shift_schedule_service::delete_employee_shift_version(
+        &pool, company_id, emp, today, actor, None,
+    )
+    .await
+    .expect_err("a version already in force stays");
+    assert!(matches!(err, AppError::BadRequest(_)));
+
+    let detail = shift_schedule_service::delete_employee_shift_version(
+        &pool, company_id, emp, upcoming, actor, None,
+    )
+    .await
+    .expect("remove upcoming change");
+    assert_eq!(detail.versions.len(), 1);
+
+    // Another company's employee is invisible.
+    let (other_company, _) = seed_company_and_employee(&pool).await;
+    let err = shift_schedule_service::save_employee_shifts(
+        &pool,
+        other_company,
+        emp,
+        &week(today),
+        actor,
+        None,
+    )
+    .await
+    .expect_err("cross-company save must fail");
+    assert!(matches!(err, AppError::NotFound(_)));
+}

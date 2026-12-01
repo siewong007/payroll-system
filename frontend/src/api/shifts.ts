@@ -1,0 +1,133 @@
+import api from './client';
+
+/** `default` = company default schedule, `work` = own shift, `off` = rest day. */
+export type ShiftDayMode = 'default' | 'work' | 'off';
+
+export interface ShiftTemplate {
+  id: string;
+  company_id: string;
+  name: string;
+  start_time: string; // "HH:MM:SS"
+  end_time: string;
+  grace_minutes: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ShiftTemplateInput {
+  name: string;
+  start_time: string; // "HH:MM"
+  end_time: string;
+  grace_minutes?: number;
+}
+
+export interface ShiftDay {
+  day_of_week: number; // 0 = Sunday
+  mode: ShiftDayMode;
+  start_time: string | null;
+  end_time: string | null;
+  grace_minutes: number | null;
+  shift_template_id: string | null;
+  template_name: string | null;
+}
+
+export interface ScheduleVersion {
+  effective_from: string; // YYYY-MM-DD
+  days: ShiftDay[];
+  saved_at: string;
+}
+
+export interface CompanyDefaultTiming {
+  start_time: string;
+  end_time: string;
+  grace_minutes: number;
+}
+
+export interface EmployeeShiftDetail {
+  employee_id: string;
+  full_name: string;
+  employee_number: string;
+  today: string;
+  company_default: CompanyDefaultTiming | null;
+  current_effective_from: string | null;
+  versions: ScheduleVersion[];
+}
+
+export interface ShiftDayInput {
+  day_of_week: number;
+  mode: ShiftDayMode;
+  start_time?: string;
+  end_time?: string;
+  grace_minutes?: number;
+  shift_template_id?: string | null;
+}
+
+export interface EmployeeShiftOverview {
+  employee_id: string;
+  full_name: string;
+  employee_number: string;
+  department: string | null;
+  mode: ShiftDayMode;
+  start_time: string | null;
+  end_time: string | null;
+  grace_minutes: number | null;
+  template_name: string | null;
+  has_own_schedule: boolean;
+  current_effective_from: string | null;
+  next_effective_from: string | null;
+}
+
+export interface ShiftOverviewResponse {
+  date: string;
+  company_default: CompanyDefaultTiming | null;
+  employees: EmployeeShiftOverview[];
+}
+
+export function listShiftTemplates(): Promise<ShiftTemplate[]> {
+  return api.get('/shift-templates').then((r) => r.data);
+}
+
+export function createShiftTemplate(data: ShiftTemplateInput): Promise<ShiftTemplate> {
+  return api.post('/shift-templates', data).then((r) => r.data);
+}
+
+export function updateShiftTemplate(id: string, data: ShiftTemplateInput): Promise<ShiftTemplate> {
+  return api.put(`/shift-templates/${id}`, data).then((r) => r.data);
+}
+
+export function deleteShiftTemplate(id: string): Promise<{ deleted: boolean }> {
+  return api.delete(`/shift-templates/${id}`).then((r) => r.data);
+}
+
+export function getShiftOverview(date?: string): Promise<ShiftOverviewResponse> {
+  return api.get('/employee-shifts', { params: date ? { date } : undefined }).then((r) => r.data);
+}
+
+export function getEmployeeShifts(employeeId: string): Promise<EmployeeShiftDetail> {
+  return api.get(`/employee-shifts/${employeeId}`).then((r) => r.data);
+}
+
+export function saveEmployeeShifts(
+  employeeId: string,
+  data: { effective_from: string; days: ShiftDayInput[] },
+): Promise<EmployeeShiftDetail> {
+  return api.put(`/employee-shifts/${employeeId}`, data).then((r) => r.data);
+}
+
+export function deleteEmployeeShiftVersion(
+  employeeId: string,
+  effectiveFrom: string,
+): Promise<EmployeeShiftDetail> {
+  return api.delete(`/employee-shifts/${employeeId}/versions/${effectiveFrom}`).then((r) => r.data);
+}
+
+/** "HH:MM:SS" → "HH:MM". */
+export function hhmm(t: string | null | undefined): string {
+  return t ? t.slice(0, 5) : '';
+}
+
+/** A shift whose end is not after its start finishes the next day. */
+export function isOvernight(start: string | null | undefined, end: string | null | undefined): boolean {
+  if (!start || !end) return false;
+  return hhmm(end) <= hhmm(start);
+}

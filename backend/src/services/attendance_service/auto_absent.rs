@@ -14,10 +14,6 @@ use crate::repositories::{attendance_records, clock, companies};
 /// current day is considered. Per company, so one wedged tenant can no longer
 /// burn the window for everybody else.
 pub(super) const AUTO_ABSENT_MAX_BACKFILL_DAYS: i64 = 14;
-/// Daily cutoff, in each company's *own* local time. The catch-up only treats
-/// *today* as due after this — marking absences at 09:00 would flag everyone
-/// who simply hasn't arrived yet.
-const AUTO_ABSENT_CUTOFF: (u32, u32) = (12, 30);
 
 /// How far back an admin may run the absence backfill. Bounds an accidental
 /// (or hostile) request for an arbitrary historical date.
@@ -57,7 +53,15 @@ pub async fn mark_absent_for_company_date(
             "Absences can only be backfilled up to {MAX_ABSENT_BACKFILL_DAYS} days in the past"
         )));
     }
-    mark_absent_for_date(pool, &tz, date, Some(company_id)).await
+    let mut marked = mark_absent_for_date(pool, &tz, date, Some(company_id)).await?;
+    // Evening / overnight shifts on a past date have ended; judge them too.
+    if date < today {
+        marked +=
+            attendance_records::mark_absent_late_shift_returning(pool, &tz, date, Some(company_id))
+                .await?
+                .len() as i64;
+    }
+    Ok(marked)
 }
 
 /// The inclusive range of local dates the auto-absent job still owes, given
@@ -72,8 +76,10 @@ pub(super) fn auto_absent_due_range(
     now_local: chrono::NaiveTime,
     last_run: Option<chrono::NaiveDate>,
 ) -> Option<(chrono::NaiveDate, chrono::NaiveDate)> {
-    let cutoff = chrono::NaiveTime::from_hms_opt(AUTO_ABSENT_CUTOFF.0, AUTO_ABSENT_CUTOFF.1, 0)
-        .expect("valid cutoff time");
+    // Daily cutoff, in each company's *own* local time. Today is only due
+    // after it — marking absences at 09:00 would flag everyone who simply
+    // hasn't arrived yet.
+    let cutoff = attendance_records::auto_absent_cutoff();
     // Today only becomes due once the daily cutoff has passed — marking at
     // 09:00 would flag everyone who simply has not arrived yet.
     let last_due = if now_local >= cutoff {
@@ -148,6 +154,48 @@ pub async fn run_auto_absent_catchup_with_health(pool: &PgPool) -> AppResult<(i6
 
         let mut date = start;
         while date <= last_due {
+            // Evening / overnight shifts that started the day before have now
+            // ended (see `mark_absent_late_shift_returning`). Idempotent, so
+            // re-running a date after a failure is harmless.
+            let late_date = date - chrono::Duration::days(1);
+            match attendance_records::mark_absent_late_shift_returning(
+                pool,
+                tz.name(),
+                late_date,
+                Some(target.company_id),
+            )
+            .await
+            {
+                Ok(rows) if !rows.is_empty() => {
+                    let emp_ids: Vec<Uuid> = rows.into_iter().map(|(_, emp_id)| emp_id).collect();
+                    total += emp_ids.len() as i64;
+                    let _ = crate::services::notification_service::notify_auto_absent(
+                        pool,
+                        target.company_id,
+                        &emp_ids,
+                        late_date,
+                    )
+                    .await;
+                    tracing::info!(
+                        company_id = %target.company_id,
+                        date = %late_date,
+                        marked = emp_ids.len(),
+                        "auto-absent: marked late-shift absentees"
+                    );
+                }
+                Ok(_) => {}
+                Err(e) => {
+                    tracing::error!(
+                        company_id = %target.company_id,
+                        date = %late_date,
+                        error = %e,
+                        "auto-absent: late-shift run failed; bookmark not advanced"
+                    );
+                    failures += 1;
+                    break;
+                }
+            }
+
             // Pass the canonical zone name, not the raw column value.
             let outcome = attendance_records::mark_absent_returning(
                 pool,

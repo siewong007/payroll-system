@@ -1,10 +1,10 @@
-import { type KeyboardEvent, lazy, Suspense, useId, useMemo, useRef, useState } from 'react';
+import { type KeyboardEvent, lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { useToast } from '@/lib/toast';
 import { useConfirm } from '@/lib/confirm';
 import { useQuery, useMutation, useQueryClient, keepPreviousData } from '@tanstack/react-query';
-import { Clock, Filter, Loader2, Plus, AlertCircle, Download, ListChecks, Settings, Link2, ShieldAlert } from 'lucide-react';
+import { CalendarClock, Clock, Filter, Loader2, Plus, AlertCircle, Download, ListChecks, Settings, Link2, ShieldAlert } from 'lucide-react';
 import { getAttendanceMethod, getAttendanceRecords, downloadAttendanceCsv, runAbsentMarking, setCompanyAttendanceMethod, type AttendanceRecordWithEmployee } from '@/api/attendance';
 import { usePermissions } from '@/hooks/usePermissions';
 import { getErrorMessage } from '@/lib/utils';
@@ -16,6 +16,9 @@ import { AttendanceRecordsSection } from './AttendanceRecordsSection';
 
 const WorkScheduleCard = lazy(() =>
   import('@/components/attendance/WorkScheduleCard').then((m) => ({ default: m.WorkScheduleCard }))
+);
+const ShiftsTab = lazy(() =>
+  import('@/components/attendance/ShiftsTab').then((m) => ({ default: m.ShiftsTab }))
 );
 const GeofenceCard = lazy(() =>
   import('@/components/attendance/GeofenceCard').then((m) => ({ default: m.GeofenceCard }))
@@ -39,6 +42,8 @@ const QrPanel = lazy(() => import('./QrPanel').then((m) => ({ default: m.QrPanel
 
 /** Empty filter set. Named so "clear" and the triage shortcuts can't drift from
  *  the initial state as filters are added. */
+
+type AttendanceTab = 'records' | 'summary' | 'anomalies' | 'shifts' | 'settings';
 
 const NO_FILTERS = {
   date_from: '', date_to: '', status: '', method: '', employee_id: '',
@@ -69,16 +74,18 @@ export function AttendancePage() {
   const canManageNetworks = can('manage_attendance_networks');
   const canConfigure = canManageSchedule || canManageGeofence || canManageNetworks || canEdit;
 
-  const initialTab: 'records' | 'summary' | 'anomalies' | 'settings' =
+  const initialTab: AttendanceTab =
     urlTab === 'settings' && canConfigure
       ? 'settings'
+      : urlTab === 'shifts' && canManageSchedule
+        ? 'shifts'
       : urlTab === 'anomalies' && canView
         ? 'anomalies'
         : urlTab === 'summary'
           ? 'summary'
           : 'records';
 
-  const [tab, setTab] = useState<'records' | 'summary' | 'anomalies' | 'settings'>(initialTab);
+  const [tab, setTab] = useState<AttendanceTab>(initialTab);
   const [filterOverrides, setFilterOverrides] = useState<typeof NO_FILTERS | null>(null);
   const [page, setPage] = useState(1);
   const tabsIdPrefix = useId();
@@ -215,6 +222,9 @@ export function AttendancePage() {
           { key: 'anomalies' as const, label: t('attendance.page.tabs.anomalies'), icon: ShieldAlert },
         ]
       : [{ key: 'records' as const, label: t('attendance.page.tabs.records'), icon: Clock }]),
+    ...(canManageSchedule
+      ? [{ key: 'shifts' as const, label: t('attendance.page.tabs.shifts'), icon: CalendarClock }]
+      : []),
     ...(canConfigure
       ? [{ key: 'settings' as const, label: t('attendance.page.tabs.settings'), icon: Settings }]
       : []),
@@ -242,6 +252,12 @@ export function AttendancePage() {
     setTab(target.key);
     tabRefs.current[targetIndex]?.focus();
   };
+
+  // On a phone the tab strip scrolls sideways; keep the open tab in view.
+  const activeTabIndex = tabItems.findIndex((item) => item.key === tab);
+  useEffect(() => {
+    tabRefs.current[activeTabIndex]?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  }, [activeTabIndex]);
 
   const activeTabId = `${tabsIdPrefix}-tab-${tab}`;
   const activePanelId = `${tabsIdPrefix}-panel-${tab}`;
@@ -387,7 +403,11 @@ export function AttendancePage() {
       </div>
 
       <div id={activePanelId} role="tabpanel" aria-labelledby={activeTabId}>
-      {tab === 'settings' && canConfigure ? (
+      {tab === 'shifts' && canManageSchedule ? (
+        <Suspense fallback={null}>
+          <ShiftsTab />
+        </Suspense>
+      ) : tab === 'settings' && canConfigure ? (
         <Suspense fallback={null}>
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             {canManageSchedule && <WorkScheduleCard />}

@@ -499,6 +499,15 @@ export const SERVER_ERROR_KEYS: Record<string, string> = {
   'tax_year and contribution_year must be between 2000 and 2200': 'serverErrors.taxYearAndContributionYearMustBeBetween',
   'tax_year must be between 2000 and 2200': 'serverErrors.taxYearMustBeBetween2000And2200',
   'to_year must be exactly from_year + 1 (within 2000..=2100)': 'serverErrors.toYearMustBeExactlyFromYear1',
+  'A shift change can be scheduled at most one year ahead': 'serverErrors.aShiftChangeCanBeScheduledAtMost',
+  'A shift change can start today or later, not in the past': 'serverErrors.aShiftChangeCanStartTodayOrLater',
+  'A shift schedule must list all seven days of the week': 'serverErrors.aShiftScheduleMustListAllSevenDays',
+  'Each day of the week (0–6) must appear exactly once': 'serverErrors.eachDayOfTheWeek06Must',
+  'Each working day needs a start and end time': 'serverErrors.eachWorkingDayNeedsAStartAndEnd',
+  'Only a shift change that has not started yet can be removed': 'serverErrors.onlyAShiftChangeThatHasNotStarted',
+  'Shift name must be 1–60 characters': 'serverErrors.shiftNameMustBe160Characters',
+  'Shift schedule not found': 'serverErrors.shiftScheduleNotFound',
+  'Shift template not found': 'serverErrors.shiftTemplateNotFound',
 };
 
 export const SERVER_ERROR_PATTERNS: ServerErrorPattern[] = [

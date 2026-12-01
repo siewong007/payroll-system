@@ -25,6 +25,7 @@ pub mod permission;
 pub mod portal;
 pub mod report;
 pub mod settings;
+pub mod shift;
 pub mod team;
 pub mod totp;
 pub mod user_group;

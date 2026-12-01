@@ -41,6 +41,8 @@ pub mod push_service;
 pub mod report_service;
 pub mod session_service;
 pub mod settings_service;
+pub mod shift_rules;
+pub mod shift_schedule_service;
 pub mod socso_service;
 pub mod statutory_export_service;
 pub mod statutory_rules;
