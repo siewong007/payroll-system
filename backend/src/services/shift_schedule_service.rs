@@ -1,0 +1,683 @@
+//! Per-employee shift schedules and shift templates.
+//!
+//! A schedule is saved as a whole week with an `effective_from` date. Saving a
+//! new week never edits an older one, so dates before the change keep the
+//! shift they were judged against. Only versions starting today or later can
+//! be written or removed.
+
+use std::collections::BTreeMap;
+
+use chrono::{NaiveDate, NaiveTime};
+use sqlx::PgPool;
+use uuid::Uuid;
+
+use crate::core::error::{AppError, AppResult};
+use crate::models::shift::{
+    CompanyDefaultTiming, EmployeeScheduleRow, EmployeeShiftDetail, EmployeeShiftOverview,
+    SaveEmployeeShiftsRequest, ScheduleVersion, ShiftDay, ShiftDayMode, ShiftOverviewResponse,
+    ShiftTemplate, ShiftTemplateRequest,
+};
+use crate::repositories::employee_work_schedules::{self, NewScheduleRow};
+use crate::repositories::reads::shifts as shift_reads;
+use crate::repositories::{clock, company_work_schedules, employees, shift_templates};
+use crate::services::attendance_service::get_company_timezone;
+use crate::services::audit_service::{self, AuditRequestMeta};
+use crate::services::shift_rules::{DayPlan, ShiftTiming};
+
+/// How far ahead a shift change may be scheduled.
+const MAX_FUTURE_DAYS: i64 = 366;
+
+fn parse_time(s: &str) -> AppResult<NaiveTime> {
+    NaiveTime::parse_from_str(s.trim(), "%H:%M")
+        .or_else(|_| NaiveTime::parse_from_str(s.trim(), "%H:%M:%S"))
+        .map_err(|_| AppError::BadRequest(format!("Invalid time format '{}'. Use HH:MM", s)))
+}
+
+fn validate_timing(start: NaiveTime, end: NaiveTime, grace: i32) -> AppResult<()> {
+    if start == end {
+        return Err(AppError::BadRequest(
+            "Start time and end time cannot be the same".into(),
+        ));
+    }
+    if !(0..=120).contains(&grace) {
+        return Err(AppError::BadRequest(
+            "Grace minutes must be between 0 and 120".into(),
+        ));
+    }
+    Ok(())
+}
+
+// ─── Resolution (used by check-in) ───
+
+/// The plan in force for each of `dates`: the employee's own weekday row when
+/// one is in force, otherwise the company default schedule (which applies to
+/// every day, as before per-employee shifts existed).
+pub async fn resolve_day_plans(
+    pool: &PgPool,
+    employee_id: Uuid,
+    company_id: Uuid,
+    dates: &[NaiveDate],
+) -> AppResult<Vec<DayPlan>> {
+    let rows = employee_work_schedules::find_effective_for_dates(pool, employee_id, dates).await?;
+    let needs_default = dates
+        .iter()
+        .any(|d| !rows.iter().any(|r| r.date == *d && r.is_active));
+    let default_plan = if needs_default {
+        match company_work_schedules::find_default_timing(pool, company_id).await? {
+            Some((start, end, grace)) => DayPlan::Work(ShiftTiming::new(start, end, grace)),
+            None => DayPlan::Unscheduled,
+        }
+    } else {
+        DayPlan::Unscheduled
+    };
+    Ok(dates
+        .iter()
+        .map(|d| match rows.iter().find(|r| r.date == *d) {
+            Some(r) if r.is_active && r.is_day_off => DayPlan::Off,
+            Some(r) if r.is_active => {
+                DayPlan::Work(ShiftTiming::new(r.start_time, r.end_time, r.grace_minutes))
+            }
+            _ => default_plan,
+        })
+        .collect())
+}
+
+async fn company_today(pool: &PgPool, company_id: Uuid) -> AppResult<NaiveDate> {
+    let tz = get_company_timezone(pool, company_id).await;
+    let (today, _) = clock::date_and_time_in_tz(pool, &tz).await?;
+    Ok(today)
+}
+
+async fn company_default(
+    pool: &PgPool,
+    company_id: Uuid,
+) -> AppResult<Option<CompanyDefaultTiming>> {
+    Ok(
+        company_work_schedules::find_default_timing(pool, company_id)
+            .await?
+            .map(
+                |(start_time, end_time, grace_minutes)| CompanyDefaultTiming {
+                    start_time,
+                    end_time,
+                    grace_minutes,
+                },
+            ),
+    )
+}
+
+// ─── Templates ───
+
+pub async fn list_templates(pool: &PgPool, company_id: Uuid) -> AppResult<Vec<ShiftTemplate>> {
+    shift_templates::list(pool, company_id).await
+}
+
+fn validate_template(req: &ShiftTemplateRequest) -> AppResult<(String, NaiveTime, NaiveTime, i32)> {
+    let name = req.name.trim();
+    if name.is_empty() || name.chars().count() > 60 {
+        return Err(AppError::BadRequest(
+            "Shift name must be 1–60 characters".into(),
+        ));
+    }
+    let start = parse_time(&req.start_time)?;
+    let end = parse_time(&req.end_time)?;
+    let grace = req.grace_minutes.unwrap_or(15);
+    validate_timing(start, end, grace)?;
+    Ok((name.to_string(), start, end, grace))
+}
+
+pub async fn create_template(
+    pool: &PgPool,
+    company_id: Uuid,
+    req: &ShiftTemplateRequest,
+    actor_id: Uuid,
+    audit_meta: Option<&AuditRequestMeta>,
+) -> AppResult<ShiftTemplate> {
+    let (name, start, end, grace) = validate_template(req)?;
+    let template = shift_templates::insert(pool, company_id, &name, start, end, grace).await?;
+    let _ = audit_service::log_action_with_metadata(
+        pool,
+        Some(company_id),
+        Some(actor_id),
+        "create",
+        "shift_template",
+        Some(template.id),
+        None,
+        serde_json::to_value(&template).ok(),
+        Some("Shift template created"),
+        audit_meta,
+    )
+    .await;
+    Ok(template)
+}
+
+pub async fn update_template(
+    pool: &PgPool,
+    company_id: Uuid,
+    template_id: Uuid,
+    req: &ShiftTemplateRequest,
+    actor_id: Uuid,
+    audit_meta: Option<&AuditRequestMeta>,
+) -> AppResult<ShiftTemplate> {
+    let existing = shift_templates::get(pool, company_id, template_id)
+        .await?
+        .ok_or_else(|| AppError::NotFound("Shift template not found".into()))?;
+    let (name, start, end, grace) = validate_template(req)?;
+    let template = shift_templates::update(pool, company_id, template_id, &name, start, end, grace)
+        .await?
+        .ok_or_else(|| AppError::NotFound("Shift template not found".into()))?;
+    let _ = audit_service::log_action_with_metadata(
+        pool,
+        Some(company_id),
+        Some(actor_id),
+        "update",
+        "shift_template",
+        Some(template.id),
+        serde_json::to_value(&existing).ok(),
+        serde_json::to_value(&template).ok(),
+        Some("Shift template updated (staff schedules keep the times they were saved with)"),
+        audit_meta,
+    )
+    .await;
+    Ok(template)
+}
+
+pub async fn delete_template(
+    pool: &PgPool,
+    company_id: Uuid,
+    template_id: Uuid,
+    actor_id: Uuid,
+    audit_meta: Option<&AuditRequestMeta>,
+) -> AppResult<()> {
+    let existing = shift_templates::get(pool, company_id, template_id)
+        .await?
+        .ok_or_else(|| AppError::NotFound("Shift template not found".into()))?;
+    shift_templates::delete(pool, company_id, template_id).await?;
+    let _ = audit_service::log_action_with_metadata(
+        pool,
+        Some(company_id),
+        Some(actor_id),
+        "delete",
+        "shift_template",
+        Some(template_id),
+        serde_json::to_value(&existing).ok(),
+        None,
+        Some("Shift template deleted (staff schedules keep their times)"),
+        audit_meta,
+    )
+    .await;
+    Ok(())
+}
+
+// ─── Employee schedules ───
+
+fn row_to_day(r: &EmployeeScheduleRow) -> ShiftDay {
+    let mode = if !r.is_active {
+        ShiftDayMode::Default
+    } else if r.is_day_off {
+        ShiftDayMode::Off
+    } else {
+        ShiftDayMode::Work
+    };
+    let work = mode == ShiftDayMode::Work;
+    ShiftDay {
+        day_of_week: r.day_of_week,
+        mode,
+        start_time: work.then_some(r.start_time),
+        end_time: work.then_some(r.end_time),
+        grace_minutes: work.then_some(r.grace_minutes),
+        shift_template_id: if work { r.shift_template_id } else { None },
+        template_name: if work { r.template_name.clone() } else { None },
+    }
+}
+
+/// Group stored rows into week versions (newest first). A weekday missing
+/// from a version (only possible for rows written before versioning) is shown
+/// as the company default.
+pub(crate) fn group_versions(rows: &[EmployeeScheduleRow]) -> Vec<ScheduleVersion> {
+    let mut by_date: BTreeMap<NaiveDate, Vec<&EmployeeScheduleRow>> = BTreeMap::new();
+    for r in rows {
+        by_date.entry(r.effective_from).or_default().push(r);
+    }
+    by_date
+        .into_iter()
+        .rev()
+        .map(|(effective_from, rows)| {
+            let saved_at = rows.iter().map(|r| r.created_at).max().unwrap_or_default();
+            let days = (0..7i16)
+                .map(|dow| match rows.iter().find(|r| r.day_of_week == dow) {
+                    Some(r) => row_to_day(r),
+                    None => ShiftDay {
+                        day_of_week: dow,
+                        mode: ShiftDayMode::Default,
+                        start_time: None,
+                        end_time: None,
+                        grace_minutes: None,
+                        shift_template_id: None,
+                        template_name: None,
+                    },
+                })
+                .collect();
+            ScheduleVersion {
+                effective_from,
+                days,
+                saved_at,
+            }
+        })
+        .collect()
+}
+
+pub async fn get_employee_shifts(
+    pool: &PgPool,
+    company_id: Uuid,
+    employee_id: Uuid,
+) -> AppResult<EmployeeShiftDetail> {
+    let (full_name, employee_number) = employees::name_and_number(pool, employee_id, company_id)
+        .await?
+        .ok_or_else(|| AppError::NotFound("Employee not found".into()))?;
+    let today = company_today(pool, company_id).await?;
+    let rows = employee_work_schedules::list_for_employee(pool, company_id, employee_id).await?;
+    let versions = group_versions(&rows);
+    let current_effective_from = versions
+        .iter()
+        .map(|v| v.effective_from)
+        .find(|d| *d <= today);
+    Ok(EmployeeShiftDetail {
+        employee_id,
+        full_name,
+        employee_number,
+        today,
+        company_default: company_default(pool, company_id).await?,
+        current_effective_from,
+        versions,
+    })
+}
+
+/// Validate a submitted week into the seven rows to store.
+pub(crate) fn build_week_rows(
+    req: &SaveEmployeeShiftsRequest,
+    templates: &[ShiftTemplate],
+) -> AppResult<Vec<NewScheduleRow>> {
+    if req.days.len() != 7 {
+        return Err(AppError::BadRequest(
+            "A shift schedule must list all seven days of the week".into(),
+        ));
+    }
+    let mut seen = [false; 7];
+    let mut out = Vec::with_capacity(7);
+    for d in &req.days {
+        if !(0..=6).contains(&d.day_of_week) || seen[d.day_of_week as usize] {
+            return Err(AppError::BadRequest(
+                "Each day of the week (0–6) must appear exactly once".into(),
+            ));
+        }
+        seen[d.day_of_week as usize] = true;
+        let placeholder = NaiveTime::from_hms_opt(0, 0, 0).expect("midnight");
+        let row = match d.mode {
+            ShiftDayMode::Default => NewScheduleRow {
+                day_of_week: d.day_of_week,
+                is_active: false,
+                is_day_off: false,
+                start_time: placeholder,
+                end_time: placeholder,
+                grace_minutes: 0,
+                shift_template_id: None,
+            },
+            ShiftDayMode::Off => NewScheduleRow {
+                day_of_week: d.day_of_week,
+                is_active: true,
+                is_day_off: true,
+                start_time: placeholder,
+                end_time: placeholder,
+                grace_minutes: 0,
+                shift_template_id: None,
+            },
+            ShiftDayMode::Work => {
+                let template = match d.shift_template_id {
+                    Some(id) => {
+                        Some(templates.iter().find(|t| t.id == id).ok_or_else(|| {
+                            AppError::BadRequest("Shift template not found".into())
+                        })?)
+                    }
+                    None => None,
+                };
+                let start = match (&d.start_time, template) {
+                    (Some(s), _) => parse_time(s)?,
+                    (None, Some(t)) => t.start_time,
+                    (None, None) => {
+                        return Err(AppError::BadRequest(
+                            "Each working day needs a start and end time".into(),
+                        ));
+                    }
+                };
+                let end = match (&d.end_time, template) {
+                    (Some(s), _) => parse_time(s)?,
+                    (None, Some(t)) => t.end_time,
+                    (None, None) => {
+                        return Err(AppError::BadRequest(
+                            "Each working day needs a start and end time".into(),
+                        ));
+                    }
+                };
+                let grace = d
+                    .grace_minutes
+                    .or(template.map(|t| t.grace_minutes))
+                    .unwrap_or(15);
+                validate_timing(start, end, grace)?;
+                NewScheduleRow {
+                    day_of_week: d.day_of_week,
+                    is_active: true,
+                    is_day_off: false,
+                    start_time: start,
+                    end_time: end,
+                    grace_minutes: grace,
+                    shift_template_id: template.map(|t| t.id),
+                }
+            }
+        };
+        out.push(row);
+    }
+    out.sort_by_key(|r| r.day_of_week);
+    Ok(out)
+}
+
+pub async fn save_employee_shifts(
+    pool: &PgPool,
+    company_id: Uuid,
+    employee_id: Uuid,
+    req: &SaveEmployeeShiftsRequest,
+    actor_id: Uuid,
+    audit_meta: Option<&AuditRequestMeta>,
+) -> AppResult<EmployeeShiftDetail> {
+    if !employees::exists_in_company(pool, employee_id, company_id).await? {
+        return Err(AppError::NotFound("Employee not found".into()));
+    }
+    let today = company_today(pool, company_id).await?;
+    if req.effective_from < today {
+        return Err(AppError::BadRequest(
+            "A shift change can start today or later, not in the past".into(),
+        ));
+    }
+    if (req.effective_from - today).num_days() > MAX_FUTURE_DAYS {
+        return Err(AppError::BadRequest(
+            "A shift change can be scheduled at most one year ahead".into(),
+        ));
+    }
+    let templates = shift_templates::list(pool, company_id).await?;
+    let rows = build_week_rows(req, &templates)?;
+
+    let before = employee_work_schedules::list_for_employee(pool, company_id, employee_id).await?;
+    let replaced: Vec<ScheduleVersion> = group_versions(&before)
+        .into_iter()
+        .filter(|v| v.effective_from == req.effective_from)
+        .collect();
+
+    let mut tx = pool.begin().await?;
+    employees::lock_for_update(&mut *tx, employee_id, company_id).await?;
+    employee_work_schedules::delete_version(&mut *tx, company_id, employee_id, req.effective_from)
+        .await?;
+    for row in &rows {
+        employee_work_schedules::insert_row(
+            &mut *tx,
+            company_id,
+            employee_id,
+            req.effective_from,
+            Some(actor_id),
+            row,
+        )
+        .await?;
+    }
+    tx.commit().await?;
+
+    let detail = get_employee_shifts(pool, company_id, employee_id).await?;
+    let saved = detail
+        .versions
+        .iter()
+        .find(|v| v.effective_from == req.effective_from);
+    let _ = audit_service::log_action_with_metadata(
+        pool,
+        Some(company_id),
+        Some(actor_id),
+        if replaced.is_empty() {
+            "create"
+        } else {
+            "update"
+        },
+        "employee_shift_schedule",
+        Some(employee_id),
+        replaced.first().and_then(|v| serde_json::to_value(v).ok()),
+        saved.and_then(|v| serde_json::to_value(v).ok()),
+        Some(&format!(
+            "Shift schedule saved, effective from {}",
+            req.effective_from
+        )),
+        audit_meta,
+    )
+    .await;
+    Ok(detail)
+}
+
+/// Remove a version that has not started yet. Versions already in force are
+/// history and stay; replace them by saving a new version from today.
+pub async fn delete_employee_shift_version(
+    pool: &PgPool,
+    company_id: Uuid,
+    employee_id: Uuid,
+    effective_from: NaiveDate,
+    actor_id: Uuid,
+    audit_meta: Option<&AuditRequestMeta>,
+) -> AppResult<EmployeeShiftDetail> {
+    if !employees::exists_in_company(pool, employee_id, company_id).await? {
+        return Err(AppError::NotFound("Employee not found".into()));
+    }
+    let today = company_today(pool, company_id).await?;
+    if effective_from <= today {
+        return Err(AppError::BadRequest(
+            "Only a shift change that has not started yet can be removed".into(),
+        ));
+    }
+    let deleted =
+        employee_work_schedules::delete_version(pool, company_id, employee_id, effective_from)
+            .await?;
+    if deleted == 0 {
+        return Err(AppError::NotFound("Shift schedule not found".into()));
+    }
+    let _ = audit_service::log_action_with_metadata(
+        pool,
+        Some(company_id),
+        Some(actor_id),
+        "delete",
+        "employee_shift_schedule",
+        Some(employee_id),
+        None,
+        None,
+        Some(&format!(
+            "Upcoming shift schedule from {effective_from} removed"
+        )),
+        audit_meta,
+    )
+    .await;
+    get_employee_shifts(pool, company_id, employee_id).await
+}
+
+pub async fn overview(
+    pool: &PgPool,
+    company_id: Uuid,
+    date: Option<NaiveDate>,
+) -> AppResult<ShiftOverviewResponse> {
+    let date = match date {
+        Some(d) => d,
+        None => company_today(pool, company_id).await?,
+    };
+    let default = company_default(pool, company_id).await?;
+    let rows = shift_reads::overview_for_date(pool, company_id, date).await?;
+    let employees = rows
+        .into_iter()
+        .map(|r| {
+            let own = r.row_is_active == Some(true);
+            let (mode, start, end, grace, template) = if own && r.row_is_day_off == Some(true) {
+                (ShiftDayMode::Off, None, None, None, None)
+            } else if own {
+                (
+                    ShiftDayMode::Work,
+                    r.row_start_time,
+                    r.row_end_time,
+                    r.row_grace_minutes,
+                    r.row_template_name,
+                )
+            } else {
+                (
+                    ShiftDayMode::Default,
+                    default.as_ref().map(|d| d.start_time),
+                    default.as_ref().map(|d| d.end_time),
+                    default.as_ref().map(|d| d.grace_minutes),
+                    None,
+                )
+            };
+            EmployeeShiftOverview {
+                employee_id: r.employee_id,
+                full_name: r.full_name,
+                employee_number: r.employee_number,
+                department: r.department,
+                mode,
+                start_time: start,
+                end_time: end,
+                grace_minutes: grace,
+                template_name: template,
+                has_own_schedule: r.current_effective_from.is_some(),
+                current_effective_from: r.current_effective_from,
+                next_effective_from: r.next_effective_from,
+            }
+        })
+        .collect();
+    Ok(ShiftOverviewResponse {
+        date,
+        company_default: default,
+        employees,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::models::shift::ShiftDayInput;
+
+    fn day(dow: i16, mode: ShiftDayMode, s: Option<&str>, e: Option<&str>) -> ShiftDayInput {
+        ShiftDayInput {
+            day_of_week: dow,
+            mode,
+            start_time: s.map(str::to_string),
+            end_time: e.map(str::to_string),
+            grace_minutes: None,
+            shift_template_id: None,
+        }
+    }
+
+    fn req(days: Vec<ShiftDayInput>) -> SaveEmployeeShiftsRequest {
+        SaveEmployeeShiftsRequest {
+            effective_from: NaiveDate::from_ymd_opt(2026, 12, 7).unwrap(),
+            days,
+        }
+    }
+
+    fn night_week() -> Vec<ShiftDayInput> {
+        (0..7)
+            .map(|d| {
+                if d == 0 {
+                    day(d, ShiftDayMode::Off, None, None)
+                } else {
+                    day(d, ShiftDayMode::Work, Some("22:00"), Some("07:00"))
+                }
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_full_week_with_an_overnight_shift_is_accepted() {
+        let rows = build_week_rows(&req(night_week()), &[]).unwrap();
+        assert_eq!(rows.len(), 7);
+        assert!(rows[0].is_day_off && rows[0].is_active);
+        assert_eq!(
+            rows[1].start_time,
+            NaiveTime::from_hms_opt(22, 0, 0).unwrap()
+        );
+        assert_eq!(rows[1].end_time, NaiveTime::from_hms_opt(7, 0, 0).unwrap());
+        assert_eq!(rows[1].grace_minutes, 15);
+    }
+
+    #[test]
+    fn a_partial_or_duplicated_week_is_rejected() {
+        let mut short = night_week();
+        short.pop();
+        assert!(build_week_rows(&req(short), &[]).is_err());
+        let mut dup = night_week();
+        dup[6].day_of_week = 5;
+        assert!(build_week_rows(&req(dup), &[]).is_err());
+    }
+
+    #[test]
+    fn equal_start_and_end_or_missing_times_are_rejected() {
+        let mut same = night_week();
+        same[2] = day(2, ShiftDayMode::Work, Some("09:00"), Some("09:00"));
+        assert!(build_week_rows(&req(same), &[]).is_err());
+        let mut missing = night_week();
+        missing[3] = day(3, ShiftDayMode::Work, None, Some("18:00"));
+        assert!(build_week_rows(&req(missing), &[]).is_err());
+    }
+
+    #[test]
+    fn a_template_fills_times_and_unknown_templates_are_rejected() {
+        let tpl = ShiftTemplate {
+            id: Uuid::nil(),
+            company_id: Uuid::nil(),
+            name: "Night".into(),
+            start_time: NaiveTime::from_hms_opt(23, 0, 0).unwrap(),
+            end_time: NaiveTime::from_hms_opt(8, 0, 0).unwrap(),
+            grace_minutes: 5,
+            created_at: Default::default(),
+            updated_at: Default::default(),
+        };
+        let mut week = night_week();
+        week[4] = ShiftDayInput {
+            shift_template_id: Some(Uuid::nil()),
+            ..day(4, ShiftDayMode::Work, None, None)
+        };
+        let rows = build_week_rows(&req(week), std::slice::from_ref(&tpl)).unwrap();
+        assert_eq!(rows[4].start_time, tpl.start_time);
+        assert_eq!(rows[4].grace_minutes, 5);
+        assert_eq!(rows[4].shift_template_id, Some(Uuid::nil()));
+
+        let mut bad = night_week();
+        bad[4].shift_template_id = Some(Uuid::from_u128(7));
+        assert!(build_week_rows(&req(bad), &[tpl]).is_err());
+    }
+
+    #[test]
+    fn versions_group_newest_first_and_fill_missing_days_as_default() {
+        let mk = |dow: i16, from: (i32, u32, u32)| EmployeeScheduleRow {
+            day_of_week: dow,
+            effective_from: NaiveDate::from_ymd_opt(from.0, from.1, from.2).unwrap(),
+            is_active: true,
+            is_day_off: false,
+            start_time: NaiveTime::from_hms_opt(9, 0, 0).unwrap(),
+            end_time: NaiveTime::from_hms_opt(18, 0, 0).unwrap(),
+            grace_minutes: 15,
+            shift_template_id: None,
+            template_name: None,
+            created_at: Default::default(),
+        };
+        let rows = vec![
+            mk(1, (1970, 1, 1)),
+            mk(1, (2026, 12, 7)),
+            mk(2, (2026, 12, 7)),
+        ];
+        let v = group_versions(&rows);
+        assert_eq!(v.len(), 2);
+        assert_eq!(
+            v[0].effective_from,
+            NaiveDate::from_ymd_opt(2026, 12, 7).unwrap()
+        );
+        assert_eq!(v[1].days.len(), 7);
+        assert_eq!(v[1].days[0].mode, ShiftDayMode::Default);
+        assert_eq!(v[1].days[1].mode, ShiftDayMode::Work);
+    }
+}

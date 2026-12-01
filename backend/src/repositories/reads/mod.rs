@@ -17,6 +17,7 @@ pub mod payroll_overview;
 pub mod payslip;
 pub mod portal;
 pub mod reports;
+pub mod shifts;
 pub mod statutory;
 pub mod system;
 pub mod teams;

@@ -787,6 +787,18 @@ pub async fn update(
 /// `attendance_tests.rs`.
 pub const AUTO_ABSENT_NOTE: &str = "Auto-marked absent (no check-in recorded)";
 
+/// Daily auto-absent cutoff, in each company's own local time. It is also the
+/// line between "regular" and "late" shifts: an employee whose own shift for a
+/// day starts at or after it has not had a chance to arrive when that day is
+/// processed, so they are judged the next day, after the shift has ended
+/// ([`mark_absent_late_shift_returning`]).
+pub const AUTO_ABSENT_CUTOFF_HM: (u32, u32) = (12, 30);
+
+pub fn auto_absent_cutoff() -> chrono::NaiveTime {
+    chrono::NaiveTime::from_hms_opt(AUTO_ABSENT_CUTOFF_HM.0, AUTO_ABSENT_CUTOFF_HM.1, 0)
+        .expect("valid cutoff time")
+}
+
 /// Remove today's auto-absent placeholder so a real (late) check-in
 /// supersedes it. Matches only rows the cron itself wrote: system-created
 /// (`created_by IS NULL`), method 'manual', status 'absent', with the cron's
@@ -841,6 +853,7 @@ pub async fn mark_absent_returning(
     target_date: chrono::NaiveDate,
     company_id: Option<Uuid>,
 ) -> AppResult<Vec<(Uuid, Uuid)>> {
+    let late_shift_from = auto_absent_cutoff();
     match company_id {
         Some(cid) => {
             let rows = sqlx::query!(
@@ -858,12 +871,26 @@ pub async fn mark_absent_returning(
                    LEFT JOIN working_day_config wdc
                        ON wdc.company_id = e.company_id
                        AND wdc.day_of_week = EXTRACT(DOW FROM $2::date)::int
+                   LEFT JOIN LATERAL (
+                       SELECT s.is_active, s.is_day_off, s.start_time
+                       FROM employee_work_schedules s
+                       WHERE s.employee_id = e.id
+                         AND s.day_of_week = EXTRACT(DOW FROM $2::date)::int2
+                         AND s.effective_from <= $2::date
+                       ORDER BY s.effective_from DESC
+                       LIMIT 1
+                   ) ews ON TRUE
                    WHERE e.company_id = $3
                      AND e.is_active = TRUE
                      AND e.deleted_at IS NULL
                      AND e.date_joined <= $2::date
                      AND (e.date_resigned IS NULL OR e.date_resigned >= $2::date)
                      AND CASE
+                           -- Own shift in force: rest day never absent; a shift
+                           -- starting at/after the daily cutoff is judged by
+                           -- mark_absent_late_shift_returning once it has ended.
+                           WHEN ews.is_active IS TRUE
+                               THEN NOT ews.is_day_off AND ews.start_time < $5::time
                            WHEN EXISTS (
                                SELECT 1 FROM working_day_config w
                                WHERE w.company_id = e.company_id
@@ -915,6 +942,7 @@ pub async fn mark_absent_returning(
                 target_date,
                 cid,
                 AUTO_ABSENT_NOTE,
+                late_shift_from,
             )
             .fetch_all(executor)
             .await?;
@@ -940,11 +968,25 @@ pub async fn mark_absent_returning(
                    LEFT JOIN working_day_config wdc
                        ON wdc.company_id = e.company_id
                        AND wdc.day_of_week = EXTRACT(DOW FROM $2::date)::int
+                   LEFT JOIN LATERAL (
+                       SELECT s.is_active, s.is_day_off, s.start_time
+                       FROM employee_work_schedules s
+                       WHERE s.employee_id = e.id
+                         AND s.day_of_week = EXTRACT(DOW FROM $2::date)::int2
+                         AND s.effective_from <= $2::date
+                       ORDER BY s.effective_from DESC
+                       LIMIT 1
+                   ) ews ON TRUE
                    WHERE e.is_active = TRUE
                      AND e.deleted_at IS NULL
                      AND e.date_joined <= $2::date
                      AND (e.date_resigned IS NULL OR e.date_resigned >= $2::date)
                      AND CASE
+                           -- Own shift in force: rest day never absent; a shift
+                           -- starting at/after the daily cutoff is judged by
+                           -- mark_absent_late_shift_returning once it has ended.
+                           WHEN ews.is_active IS TRUE
+                               THEN NOT ews.is_day_off AND ews.start_time < $4::time
                            WHEN EXISTS (
                                SELECT 1 FROM working_day_config w
                                WHERE w.company_id = e.company_id
@@ -995,6 +1037,7 @@ pub async fn mark_absent_returning(
                 tz,
                 target_date,
                 AUTO_ABSENT_NOTE,
+                late_shift_from,
             )
             .fetch_all(executor)
             .await?;
@@ -1005,4 +1048,108 @@ pub async fn mark_absent_returning(
                 .collect())
         }
     }
+}
+
+/// Auto-absent for employees whose *own* shift on `target_date` starts at or
+/// after the daily cutoff (evening / overnight shifts), run once that shift is
+/// over — the daily job calls it for yesterday. A check-in any time from
+/// `target_date` 00:00 until the shift's end (which may be the next morning)
+/// counts as attendance for it. Same skips as [`mark_absent_returning`]
+/// (holidays, approved leave, employment window, existing rows) and the same
+/// idempotent `ON CONFLICT`.
+pub async fn mark_absent_late_shift_returning(
+    executor: impl Executor<'_, Database = Postgres>,
+    tz: &str,
+    target_date: chrono::NaiveDate,
+    company_id: Option<Uuid>,
+) -> AppResult<Vec<(Uuid, Uuid)>> {
+    let late_shift_from = auto_absent_cutoff();
+    let rows = sqlx::query!(
+        r#"INSERT INTO attendance_records
+           (company_id, employee_id, check_in_at, check_out_at, method, status, notes)
+           SELECT
+               e.company_id,
+               e.id,
+               ($2::date)::timestamp AT TIME ZONE $1,
+               ($2::date)::timestamp AT TIME ZONE $1,
+               'manual',
+               'absent',
+               $4::text
+           FROM employees e
+           CROSS JOIN LATERAL (
+               SELECT s.is_active, s.is_day_off, s.start_time, s.end_time
+               FROM employee_work_schedules s
+               WHERE s.employee_id = e.id
+                 AND s.day_of_week = EXTRACT(DOW FROM $2::date)::int2
+                 AND s.effective_from <= $2::date
+               ORDER BY s.effective_from DESC
+               LIMIT 1
+           ) ews
+           WHERE ($3::uuid IS NULL OR e.company_id = $3)
+             AND ews.is_active = TRUE
+             AND ews.is_day_off = FALSE
+             AND ews.start_time >= $5::time
+             AND e.is_active = TRUE
+             AND e.deleted_at IS NULL
+             AND e.date_joined <= $2::date
+             AND (e.date_resigned IS NULL OR e.date_resigned >= $2::date)
+             AND NOT EXISTS (
+                 SELECT 1 FROM holidays h
+                 WHERE h.company_id = e.company_id
+                   AND (
+                       h.date = $2::date
+                       OR (
+                           h.is_recurring
+                           AND h.date <= $2::date
+                           AND EXTRACT(MONTH FROM h.date)::int = EXTRACT(MONTH FROM $2::date)::int
+                           AND EXTRACT(DAY FROM h.date)::int = EXTRACT(DAY FROM $2::date)::int
+                       )
+                   )
+             )
+             AND NOT EXISTS (
+                 SELECT 1 FROM leave_requests lr
+                 WHERE lr.employee_id = e.id
+                   AND lr.status = 'approved'
+                   AND $2::date BETWEEN lr.start_date AND lr.end_date
+             )
+             AND NOT EXISTS (
+                 SELECT 1 FROM attendance_records open_ar
+                 WHERE open_ar.employee_id = e.id
+                   AND open_ar.check_out_at IS NULL
+                   AND open_ar.check_in_at > (($2::date)::timestamp AT TIME ZONE $1) - INTERVAL '24 hours'
+                   AND open_ar.check_in_at < ($2::date + 1)::timestamp AT TIME ZONE $1
+             )
+             AND NOT EXISTS (
+                 SELECT 1 FROM attendance_records ar
+                 WHERE ar.employee_id = e.id
+                   AND ar.check_in_at >= ($2::date)::timestamp AT TIME ZONE $1
+                   AND ar.check_in_at < (
+                       ($2::date + ews.start_time)
+                       + CASE WHEN ews.end_time > ews.start_time
+                              THEN ews.end_time - ews.start_time
+                              ELSE ews.end_time - ews.start_time + INTERVAL '1 day'
+                         END
+                   ) AT TIME ZONE $1
+             )
+           ORDER BY e.id
+           FOR UPDATE OF e
+           ON CONFLICT (employee_id, check_in_at)
+               WHERE created_by IS NULL
+                 AND status = 'absent'
+                 AND method = 'manual'
+                 AND notes = 'Auto-marked absent (no check-in recorded)'
+           DO NOTHING
+           RETURNING company_id, employee_id"#,
+        tz,
+        target_date,
+        company_id,
+        AUTO_ABSENT_NOTE,
+        late_shift_from,
+    )
+    .fetch_all(executor)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|row| (row.company_id, row.employee_id))
+        .collect())
 }

@@ -6,7 +6,7 @@ use axum::{
 
 use super::ATTENDANCE_PHOTO_REQUEST_MAX_BYTES;
 use crate::core::app_state::AppState;
-use crate::handlers::{attendance, attendance_network, geofence, work_schedule};
+use crate::handlers::{attendance, attendance_network, geofence, shift, work_schedule};
 
 pub(super) fn kiosk_routes() -> Router<AppState> {
     Router::new()
@@ -136,6 +136,24 @@ pub(super) fn routes() -> Router<AppState> {
             get(work_schedule::get_default_schedule).put(work_schedule::upsert_default_schedule),
         )
         .route("/work-schedules/{id}", put(work_schedule::update_schedule))
+        // Per-employee shifts & shift templates
+        .route(
+            "/shift-templates",
+            get(shift::list_templates).post(shift::create_template),
+        )
+        .route(
+            "/shift-templates/{id}",
+            put(shift::update_template).delete(shift::delete_template),
+        )
+        .route("/employee-shifts", get(shift::overview))
+        .route(
+            "/employee-shifts/{employee_id}",
+            get(shift::get_employee).put(shift::save_employee),
+        )
+        .route(
+            "/employee-shifts/{employee_id}/versions/{effective_from}",
+            delete(shift::delete_employee_version),
+        )
         // Geofencing
         .route(
             "/geofence/locations",

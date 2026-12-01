@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM employee_work_schedules\n         WHERE company_id = $1 AND employee_id = $2 AND effective_from = $3",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Date"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "42f949855b063f6df2dd73369cef9b8a03b92766fc93b5b5152b686c7af46e47"
+}

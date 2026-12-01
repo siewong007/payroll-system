@@ -27,6 +27,7 @@ pub mod portal;
 pub mod report;
 pub mod session;
 pub mod setting;
+pub mod shift;
 pub mod statutory;
 pub mod team;
 pub mod totp;

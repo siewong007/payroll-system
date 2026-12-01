@@ -1985,7 +1985,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         r#"
         INSERT INTO employee_work_schedules (id, employee_id, company_id, day_of_week, start_time, end_time, grace_minutes, is_active)
         VALUES ($1, $2, $3, 1, TIME '08:30:00', TIME '17:30:00', 10, TRUE)
-        ON CONFLICT (employee_id, day_of_week) DO NOTHING
+        ON CONFLICT (employee_id, day_of_week, effective_from) DO NOTHING
         "#,
     )
     .bind(det_id("ews:std-mon"))

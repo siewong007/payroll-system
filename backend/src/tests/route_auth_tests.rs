@@ -1082,6 +1082,8 @@ async fn geofence_and_work_schedule_reads_enforce_permissions_while_bootstrap_st
         "/api/geofence/mode",
         "/api/work-schedules",
         "/api/work-schedules/default",
+        "/api/shift-templates",
+        "/api/employee-shifts",
     ] {
         for (role, token) in [("employee", &emp_token), ("exec", &exec_token)] {
             let resp = app

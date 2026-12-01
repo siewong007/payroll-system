@@ -18,13 +18,12 @@ use crate::core::error::{AppError, AppResult};
 use crate::models::attendance::{AttendanceRecord, FaceIdBeginResponse};
 use crate::repositories::attendance_records::{CheckInInsertParams, CheckOutUpdateParams};
 use crate::repositories::{
-    attendance_records, clock, company_work_schedules, employee_work_schedules, employees,
-    passkey_challenges, user_sessions,
+    attendance_records, clock, employees, passkey_challenges, user_sessions,
 };
 use crate::services::attendance_device_service::DeviceVerificationOutcome;
 use crate::services::{
     attendance_device_service, attendance_network_service, geofence_service, passkey_service,
-    settings_service,
+    settings_service, shift_rules, shift_schedule_service,
 };
 
 // ─── Face-ID Check-in Ceremony ───
@@ -111,8 +110,13 @@ pub async fn face_id_verify(
 
 // ─── Auto Late Detection ───
 
-/// Determine attendance status based on the company's work schedule.
-/// Returns "present" or "late".
+/// Determine attendance status from the employee's shift (or the company
+/// default schedule). Returns "present" or "late".
+///
+/// Yesterday's and tomorrow's plans are resolved too, so an overnight shift
+/// (e.g. 22:00–07:00) judges a 00:10 arrival against the shift that started
+/// yesterday, and an early arrival before a shift starting just after
+/// midnight counts as on time. See `shift_rules::arrival_status`.
 ///
 /// Errors propagate: a transient DB failure used to silently degrade every
 /// lookup (wrong day-of-week, UTC wall clock, schedule treated as absent),
@@ -124,53 +128,18 @@ pub(crate) async fn determine_checkin_status(
     company_id: Uuid,
     tz: &str,
 ) -> AppResult<String> {
-    // Day of week (0=Sunday, 6=Saturday) and local time per the DB clock, in
-    // one round trip.
-    let (dow, now_local) = clock::dow_and_time_in_tz(pool, tz).await?;
-
-    // 1. Try employee-specific schedule, 2. fall back to company default.
-    let timing = match employee_work_schedules::find_timing_for_day(pool, employee_id, dow).await? {
-        Some(t) => Some(t),
-        None => company_work_schedules::find_default_timing(pool, company_id).await?,
-    };
-
-    let Some((start_time, end_time, grace_minutes)) = timing else {
-        // No schedule configured at all — nothing to be late against.
-        return Ok("present".to_string());
-    };
-
-    Ok(
-        if is_arrival_late(now_local, start_time, end_time, grace_minutes) {
-            "late".to_string()
-        } else {
-            "present".to_string()
-        },
-    )
-}
-
-pub(crate) fn is_arrival_late(
-    now_local: chrono::NaiveTime,
-    start_time: chrono::NaiveTime,
-    end_time: chrono::NaiveTime,
-    grace_minutes: i32,
-) -> bool {
-    use chrono::Timelike;
-    let start_mins = (start_time.hour() * 60 + start_time.minute()) as i64;
-    let end_mins = (end_time.hour() * 60 + end_time.minute()) as i64;
-    let now_mins = (now_local.hour() * 60 + now_local.minute()) as i64;
-    let shift_len = (end_mins - start_mins).rem_euclid(1440);
-    // Signed cyclic offset in [0, 1440) minutes after `start_time`.
-    // Arrivals outside the active shift window and up to 6 hours before shift start
-    // (delta >= 1080) are early ("present").
-    let delta = (now_mins - start_mins).rem_euclid(1440);
-    if delta > shift_len && delta >= 1080 {
-        return false;
-    }
-    if delta > grace_minutes as i64 {
-        return true;
-    }
-    // Same minute past `start_time + grace_minutes`: check seconds past the boundary.
-    delta == grace_minutes as i64 && now_local.second() > start_time.second()
+    // Local date and time per the DB clock, in one round trip.
+    let (today, now_local) = clock::date_and_time_in_tz(pool, tz).await?;
+    let dates = [
+        today - chrono::Duration::days(1),
+        today,
+        today + chrono::Duration::days(1),
+    ];
+    let plans =
+        shift_schedule_service::resolve_day_plans(pool, employee_id, company_id, &dates).await?;
+    let status =
+        shift_rules::arrival_status(today.and_time(now_local), plans[0], plans[1], plans[2]);
+    Ok(status.as_str().to_string())
 }
 
 // ─── Check In / Check Out ───
