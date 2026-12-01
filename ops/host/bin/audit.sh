@@ -8,15 +8,18 @@
 # permissions only, never values). The public Actions log gets section names
 # and line counts only.
 set -uo pipefail
+tmpd=$(mktemp -d) || exit 1
+trap 'rm -rf -- "$tmpd"' EXIT
+out="$tmpd/report"
+# The caller sends stdout/stderr to a public Actions log. Route probe and
+# mailer output to the private report by default; use fd 3 for a fixed summary.
+exec 3>&1
+exec >> "$out" 2>&1
 # shellcheck source=lib.sh
 source "$(dirname "$(readlink -f "$0")")/lib.sh"
 
-tmpd=$(mktemp -d)
-trap 'rm -rf -- "$tmpd"' EXIT
-out="$tmpd/report"
-: > "$out"
 T() { timeout "${TO:-30}" "$@"; }
-sec() { printf '\n===== %s =====\n' "$*" >> "$out"; echo "section: $*"; }
+sec() { printf '\n===== %s =====\n' "$*" >> "$out"; echo "section: $*" >&3; }
 run() { { printf -- '-- %s\n' "$*"; T bash -c "$*" 2>&1 | head -n "${MAXL:-80}"; } >> "$out"; }
 
 redact() {
@@ -671,22 +674,6 @@ for name in names:
         print(f"request_completed {method} {path} status={status} count={completed[item]}")
 LOGPY
 } >> "$out" 2>&1
-
-# Echo the redacted QR, workplace, and forensics sections to the Actions log (counts,
-# clocks, workplace names and coordinates, failure sizes and reasons only; no IPs, tokens, or addresses).
-if grep -q "===== Payroll attendance QR =====" "$out"; then
-  echo "----- Payroll attendance QR (stdout, redacted) -----"
-  sed -n '/===== Payroll attendance QR =====/,/===== Payroll workplaces =====/p' "$out" | redact | head -n 250
-fi
-if grep -q "===== Payroll workplaces =====" "$out"; then
-  echo "----- Payroll workplaces (stdout, redacted) -----"
-  sed -n '/===== Payroll workplaces =====/,/===== Payroll QR failure forensics =====/p' "$out" | redact | head -n 400
-fi
-if grep -q "===== Payroll QR failure forensics =====" "$out"; then
-  echo "----- Payroll QR failure forensics (stdout, redacted) -----"
-  sed -n '/===== Payroll QR failure forensics =====/,/===== Other =====/p' "$out" | redact | head -n 400
-fi
-
 # ---------------------------------------------------------------- misc
 sec "Other"
 run 'systemctl list-units --type=service --state=running --no-legend | awk "{print \$1}"'
@@ -699,5 +686,5 @@ run 'journalctl -p err -b --no-pager -o short-iso -n 25 2>/dev/null'
 lines=$(wc -l < "$out")
 redact < "$out" > "$tmpd/details"
 ho_mail_rich "Read-only enhancement audit" "info" "Read-only enhancement audit" "Read-only snapshot for the enhancement review. Nothing was changed." "" "" "$tmpd/details"
-echo "audit mailed to the alert address: ${lines} lines (nothing was changed)"
+echo "Audit finished: ${lines} lines in the private report; no report details printed." >&3
 exit 0
