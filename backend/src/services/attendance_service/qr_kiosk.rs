@@ -1060,9 +1060,9 @@ mod qr_reject_unit_tests {
             None
         );
         assert_eq!(
-            classify_qr_checkin_reject_reason(&AppError::BadRequest(
-                "You are outside all approved office locations.".into()
-            )),
+            classify_qr_checkin_reject_reason(&AppError::BadRequest(String::from(
+                "You are outside all approved office locations."
+            ))),
             Some(super::QR_REASON_GEOFENCE)
         );
         assert_eq!(
