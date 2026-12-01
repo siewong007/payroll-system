@@ -367,15 +367,324 @@ else
   echo "payroll-db container not running" >> "$out"
 fi
 
-# Echo the redacted QR and workplace sections to the Actions log (counts,
-# clocks, workplace names and coordinates only; no IPs, tokens, or addresses).
+# ---------------------------------------------------------------- QR failure forensics (read-only)
+sec "Payroll QR failure forensics"
+# Event-level status/size/method only. No IPs, tokens, Authorization, or cookies.
+# Response size fingerprints the JSON error body because session_ops replies
+# are Cache-Control: no-store and are not gzip-compressed.
+if docker ps --format "{{.Names}}" | grep -qx payroll-db; then
+  qpay() { T docker exec payroll-db sh -c 'psql -X -U "${POSTGRES_USER:-postgres}" -d "${POSTGRES_DB:-${POSTGRES_USER:-postgres}}" -AtF " | " -v ON_ERROR_STOP=1 -c "$0"' "$1" 2>&1; }
+  {
+    echo "-- kiosk tokens minted in 06:50-07:10 MYT by company/label"
+    qpay "select c.name as company, k.label, count(*) as minted from attendance_qr_tokens t join companies c on c.id = t.company_id left join attendance_kiosk_credentials k on k.id = t.kiosk_credential_id where t.created_at >= ((date_trunc('day', now() at time zone 'Asia/Kuala_Lumpur') + interval '6 hours 50 min') at time zone 'Asia/Kuala_Lumpur') and t.created_at < ((date_trunc('day', now() at time zone 'Asia/Kuala_Lumpur') + interval '7 hours 10 min') at time zone 'Asia/Kuala_Lumpur') group by 1, 2 order by 1, 2"
+    echo "-- kiosk tokens minted in 13:00-13:50 MYT by company/label"
+    qpay "select c.name as company, k.label, count(*) as minted from attendance_qr_tokens t join companies c on c.id = t.company_id left join attendance_kiosk_credentials k on k.id = t.kiosk_credential_id where t.created_at >= ((date_trunc('day', now() at time zone 'Asia/Kuala_Lumpur') + interval '13 hours') at time zone 'Asia/Kuala_Lumpur') and t.created_at < ((date_trunc('day', now() at time zone 'Asia/Kuala_Lumpur') + interval '13 hours 50 min') at time zone 'Asia/Kuala_Lumpur') group by 1, 2 order by 1, 2"
+    echo "-- claims all day (should be none if every claim 400 failed before insert)"
+    qpay "select count(*) as claims, count(*) filter (where consumed_at is not null) as consumed from attendance_qr_token_claims where claimed_at >= (date_trunc('day', now() at time zone 'Asia/Kuala_Lumpur') at time zone 'Asia/Kuala_Lumpur')"
+    echo "-- audit_logs in 06:50-07:10 MYT (auth + attendance; name only, no email/ip)"
+    qpay "select to_char(a.created_at at time zone 'Asia/Kuala_Lumpur', 'YYYY-MM-DD HH24:MI:SS') as myt, coalesce(c.name, '(none)') as company, coalesce(u.full_name, '(no user)') as actor, a.action, a.entity_type, a.description from audit_logs a left join companies c on c.id = a.company_id left join users u on u.id = a.user_id where a.created_at >= ((date_trunc('day', now() at time zone 'Asia/Kuala_Lumpur') + interval '6 hours 50 min') at time zone 'Asia/Kuala_Lumpur') and a.created_at < ((date_trunc('day', now() at time zone 'Asia/Kuala_Lumpur') + interval '7 hours 10 min') at time zone 'Asia/Kuala_Lumpur') and (a.entity_type in ('auth', 'attendance_record', 'attendance_qr_token', 'attendance_kiosk_credential', 'attendance_qr_token_claim') or a.action in ('login', 'login_failed', 'logout', 'check_in', 'check_out')) order by a.created_at"
+    echo "-- audit_logs in 13:00-13:50 MYT (auth + attendance; name only, no email/ip)"
+    qpay "select to_char(a.created_at at time zone 'Asia/Kuala_Lumpur', 'YYYY-MM-DD HH24:MI:SS') as myt, coalesce(c.name, '(none)') as company, coalesce(u.full_name, '(no user)') as actor, a.action, a.entity_type, a.description from audit_logs a left join companies c on c.id = a.company_id left join users u on u.id = a.user_id where a.created_at >= ((date_trunc('day', now() at time zone 'Asia/Kuala_Lumpur') + interval '13 hours') at time zone 'Asia/Kuala_Lumpur') and a.created_at < ((date_trunc('day', now() at time zone 'Asia/Kuala_Lumpur') + interval '13 hours 50 min') at time zone 'Asia/Kuala_Lumpur') and (a.entity_type in ('auth', 'attendance_record', 'attendance_qr_token', 'attendance_kiosk_credential', 'attendance_qr_token_claim') or a.action in ('login', 'login_failed', 'logout', 'check_in', 'check_out')) order by a.created_at"
+  } 2>&1 | redact >> "$out"
+else
+  echo "payroll-db container not running" >> "$out"
+fi
+
+{
+  echo "-- caddy log files on disk"
+  ls -la /var/log/caddy /var/log/caddy/ /var/lib/caddy 2>/dev/null | head -n 80
+  echo "-- docker backend containers (current and leftover)"
+  docker ps -a --filter name=payroll-backend --format "name={{.Names}} status={{.Status}} created={{.CreatedAt}} id={{.ID}}"
+  echo "-- docker backend log path and start time"
+  docker inspect payroll-backend --format "started={{.State.StartedAt}} finished={{.State.FinishedAt}} log={{.LogPath}}" 2>/dev/null
+} >> "$out" 2>&1
+
+python3 - <<'CADDYPY' >> "$out" 2>&1
+import json, glob, os, gzip, re
+from datetime import datetime, timezone, timedelta
+
+MYT = timezone(timedelta(hours=8))
+SIZE_REASON = {
+    69: "expired_new: Code expired, scan the new code on the kiosk",
+    66: "wrong_company: This code is not valid for your workplace",
+    70: "invalid_or_used: This code is invalid or has already been used",
+    51: "legacy_invalid_or_expired: Invalid or expired QR code",
+    53: "missing_auth: Missing authorization header",
+    73: "qr_not_enabled: QR code check-in is not enabled for this company",
+}
+
+def open_log(path):
+    if path.endswith(".gz"):
+        return gzip.open(path, "rt", errors="replace")
+    return open(path, "r", errors="replace")
+
+def ua_class(req):
+    headers = req.get("headers") or {}
+    raw = ""
+    for k, v in headers.items():
+        if str(k).lower() == "user-agent":
+            raw = v[0] if isinstance(v, list) and v else (v if isinstance(v, str) else "")
+            break
+    raw = re.sub(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", "<email>", raw)
+    low = raw.lower()
+    if not raw:
+        return "none"
+    if "curl/" in low:
+        return "curl"
+    if "okhttp" in low:
+        return "okhttp"
+    mobile = "mobile" if any(s in low for s in ("mobile", "iphone", "ipad", "android")) else "desktop"
+    if "edg/" in low:
+        brow = "edge"
+    elif "firefox/" in low:
+        brow = "firefox"
+    elif "chrome/" in low or "crios/" in low:
+        brow = "chrome"
+    elif "safari/" in low:
+        brow = "safari"
+    else:
+        brow = "other"
+    return f"{brow}/{mobile}"
+
+def match_path(pth):
+    for want in (
+        "/api/attendance/check-in/qr/claim",
+        "/api/attendance/check-in/qr-face-id",
+        "/api/attendance/check-in/qr",
+        "/api/attendance/kiosk/qr",
+    ):
+        if pth == want or pth.startswith(want + "/"):
+            return want
+    return None
+
+def find_caddy_paths():
+    paths = []
+    candidates = []
+    for base in ("/var/log/caddy", "/var/log", "/opt/caddy", "/var/lib/caddy"):
+        if os.path.isdir(base):
+            candidates.extend(glob.glob(base + "/**/access.log*", recursive=True))
+            candidates.extend(glob.glob(base + "/*access*", recursive=False))
+    for p in ["/var/log/caddy/access.log"] + sorted(set(candidates)):
+        if p not in paths and os.path.isfile(p):
+            paths.append(p)
+    return paths
+
+now = datetime.now(MYT)
+day0 = now.replace(hour=0, minute=0, second=0, microsecond=0)
+win0 = day0 + timedelta(hours=6, minutes=50)
+win1 = day0 + timedelta(hours=7, minutes=10)
+pm0 = day0 + timedelta(hours=13)
+pm1 = day0 + timedelta(hours=13, minutes=50)
+
+paths = find_caddy_paths()
+print("-- caddy files considered:", len(paths))
+for p in paths:
+    print(f"caddy_file {p} bytes={os.path.getsize(p)}")
+
+events = []
+coverage = []
+for path in paths:
+    n = 0
+    first = last = None
+    with open_log(path) as f:
+        for line in f:
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                ev = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            req = ev.get("request") or {}
+            if not isinstance(req, dict):
+                req = {}
+            host = req.get("host") or ev.get("host") or ""
+            ts = ev.get("ts")
+            t = None
+            if ts is not None:
+                try:
+                    t = datetime.fromtimestamp(float(ts), tz=timezone.utc).astimezone(MYT)
+                except (TypeError, ValueError, OSError):
+                    t = None
+            if t is not None:
+                first = t if first is None else min(first, t)
+                last = t if last is None else max(last, t)
+                n += 1
+            if host not in ("api.payrollmy.com",) or t is None:
+                continue
+            pth = match_path((req.get("uri") or ev.get("uri") or ev.get("url") or "").split("?", 1)[0])
+            if not pth:
+                continue
+            method = req.get("method") or ev.get("method") or "?"
+            if pth == "/api/attendance/kiosk/qr" and ev.get("status") == 200:
+                continue
+            events.append({
+                "t": t,
+                "method": method,
+                "path": pth,
+                "status": ev.get("status"),
+                "size": ev.get("size"),
+                "ua": ua_class(req),
+            })
+    def fmt(t):
+        return t.strftime("%Y-%m-%d %H:%M:%S") if t else "none"
+    coverage.append((path, n, fmt(first), fmt(last)))
+
+print("-- caddy coverage (all hosts)")
+for path, n, first, last in coverage:
+    print(f"{path} events={n} first_myt={first} last_myt={last}")
+
+def show(title, start, end):
+    rows = [e for e in events if start <= e["t"] < end]
+    print(f"-- events {title} (check-in/claim all; kiosk non-200 only)")
+    if not rows:
+        print("(none)")
+        return
+    for e in sorted(rows, key=lambda x: x["t"]):
+        size = e["size"]
+        reason = SIZE_REASON.get(size, "unknown size=" + str(size))
+        stamp = e["t"].strftime("%Y-%m-%d %H:%M:%S")
+        print(f"{stamp} {e['method']} {e['path']} status={e['status']} size={size} ua={e['ua']} reason={reason}")
+
+show("06:50-07:10 MYT", win0, win1)
+show("13:00-13:50 MYT", pm0, pm1)
+others = [e for e in events if e["t"] >= day0 and not (win0 <= e["t"] < win1 or pm0 <= e["t"] < pm1)
+          and e["path"] != "/api/attendance/kiosk/qr"]
+print("-- other check-in/claim events today MYT outside the two windows")
+if not others:
+    print("(none)")
+for e in sorted(others, key=lambda x: x["t"]):
+    size = e["size"]
+    reason = SIZE_REASON.get(size, "unknown size=" + str(size))
+    stamp = e["t"].strftime("%Y-%m-%d %H:%M:%S")
+    print(f"{stamp} {e['method']} {e['path']} status={e['status']} size={size} ua={e['ua']} reason={reason}")
+CADDYPY
+
+{
+  echo "-- backend log phrase and request-completed counts"
+  python3 - <<'LOGPY'
+import collections, json, re, subprocess
+from datetime import datetime, timezone
+
+MYT = timezone.utc
+# since midnight Malaysia time
+from datetime import timedelta
+now = datetime.now(timezone(timedelta(hours=8)))
+day0 = now.replace(hour=0, minute=0, second=0, microsecond=0)
+since = day0.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+stamp_pattern = re.compile(r"^20[0-9]{2}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]+)?Z$")
+pretty_path = re.compile(r"\buri=(/api/attendance/(?:check-in/qr(?:/claim)?|check-in/qr-face-id|kiosk/qr))(?:[\s}]|$)")
+pretty_method = re.compile(r"\bmethod=([A-Z]+)(?:[\s}]|$)")
+pretty_status = re.compile(r"\bstatus=([1-5][0-9]{2})")
+PHRASES = (
+    ("expired_new", "Code expired, scan the new code on the kiosk"),
+    ("wrong_company", "This code is not valid for your workplace"),
+    ("invalid_or_used", "This code is invalid or has already been used"),
+    ("legacy_invalid_or_expired", "Invalid or expired QR code"),
+)
+PATHS = {
+    "/api/attendance/check-in/qr/claim",
+    "/api/attendance/check-in/qr",
+    "/api/attendance/check-in/qr-face-id",
+    "/api/attendance/kiosk/qr",
+}
+
+def containers():
+    out = subprocess.check_output([
+        "docker", "ps", "-a", "--filter", "name=payroll-backend",
+        "--format", "{{.Names}}",
+    ], text=True, errors="replace")
+    return [n.strip() for n in out.splitlines() if n.strip()]
+
+def lines_of(name):
+    try:
+        proc = subprocess.run(
+            ["docker", "logs", "--timestamps", "--since", since, name],
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+            errors="replace", timeout=30, check=False,
+        )
+        return proc.stdout.splitlines(), proc.returncode
+    except (subprocess.TimeoutExpired, FileNotFoundError, OSError) as e:
+        return [], "error:" + type(e).__name__
+
+names = containers()
+if not names:
+    print("no payroll-backend containers")
+    raise SystemExit
+
+for name in names:
+    rows, rc = lines_of(name)
+    print(f"-- container={name} docker_logs_exit={rc} lines={len(rows)}")
+    phrases = collections.Counter()
+    completed = collections.Counter()
+    event_lines = 0
+    first = last = None
+    for line in rows:
+        stamp, _, body = line.partition(" ")
+        if not stamp_pattern.fullmatch(stamp):
+            continue
+        first = stamp if first is None else first
+        last = stamp
+        for key, phrase in PHRASES:
+            if phrase in body:
+                phrases[key] += 1
+        path = method = status = None
+        if body.startswith("{"):
+            try:
+                ev = json.loads(body)
+            except json.JSONDecodeError:
+                ev = None
+            if isinstance(ev, dict):
+                fields = ev.get("fields") if isinstance(ev.get("fields"), dict) else {}
+                spans = [ev.get("span")]
+                if isinstance(ev.get("spans"), list):
+                    spans.extend(ev.get("spans"))
+                for span in spans:
+                    if isinstance(span, dict) and span.get("uri") in PATHS:
+                        path = span.get("uri")
+                        method = span.get("method")
+                if fields.get("message") == "request completed" and path:
+                    value = str(fields.get("status", ""))
+                    m = re.match(r"([1-5][0-9]{2})", value)
+                    status = m.group(1) if m else "?"
+        else:
+            pm = pretty_path.search(body)
+            if pm and "request completed" in body:
+                path = pm.group(1)
+                mm = pretty_method.search(body)
+                method = mm.group(1) if mm else "?"
+                sm = pretty_status.search(body)
+                status = sm.group(1) if sm else "?"
+        if path and status:
+            completed[(path, method or "?", status)] += 1
+            event_lines += 1
+    print(f"log_span first={first or 'none'} last={last or 'none'} request_completed_qr={event_lines}")
+    if not phrases:
+        print("error_phrases (none)")
+    for key, _phrase in PHRASES:
+        if phrases[key]:
+            print(f"error_phrase {key} count={phrases[key]}")
+    if not completed:
+        print("request_completed (none)")
+    for item in sorted(completed):
+        path, method, status = item
+        print(f"request_completed {method} {path} status={status} count={completed[item]}")
+LOGPY
+} >> "$out" 2>&1
+
+# Echo the redacted QR, workplace, and forensics sections to the Actions log (counts,
+# clocks, workplace names and coordinates, failure sizes and reasons only; no IPs, tokens, or addresses).
 if grep -q "===== Payroll attendance QR =====" "$out"; then
   echo "----- Payroll attendance QR (stdout, redacted) -----"
   sed -n '/===== Payroll attendance QR =====/,/===== Payroll workplaces =====/p' "$out" | redact | head -n 250
 fi
 if grep -q "===== Payroll workplaces =====" "$out"; then
   echo "----- Payroll workplaces (stdout, redacted) -----"
-  sed -n '/===== Payroll workplaces =====/,/===== Other =====/p' "$out" | redact | head -n 400
+  sed -n '/===== Payroll workplaces =====/,/===== Payroll QR failure forensics =====/p' "$out" | redact | head -n 400
+fi
+if grep -q "===== Payroll QR failure forensics =====" "$out"; then
+  echo "----- Payroll QR failure forensics (stdout, redacted) -----"
+  sed -n '/===== Payroll QR failure forensics =====/,/===== Other =====/p' "$out" | redact | head -n 400
 fi
 
 # ---------------------------------------------------------------- misc
