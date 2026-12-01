@@ -181,7 +181,8 @@ sec "Payroll attendance QR"
 # the database, not signed with a process-local secret, so a restart does not
 # by itself invalidate a still-unexpired token).
 run 'echo "host: $(date -u +%Y-%m-%dT%H:%M:%SZ) $(date +%z); tz=$(timedatectl 2>/dev/null | awk -F: "/Time zone/{print \$2}" | xargs)"; timedatectl 2>/dev/null | grep -E "Local time|Universal time|Time zone|synchronized|NTP"'
-run 'docker inspect payroll-backend --format "health={{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}} restarts={{.RestartCount}} started={{.State.StartedAt}} image={{.Config.Image}}"'
+run 'docker inspect payroll-backend --format "health={{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}} restarts={{.RestartCount}} started={{.State.StartedAt}}"'
+run "docker inspect payroll-backend --format '{{index .Config.Labels \"org.opencontainers.image.revision\"}}' | cut -c1-12 | sed 's/^/backend_revision=/'"
 run 'stat -c "secrets.env mtime=%y perms=%a" /opt/payroll/secrets.env 2>/dev/null || stat -c "secrets.env mtime=%y perms=%a" /opt/payroll*/secrets.env 2>/dev/null || echo "secrets.env not found"'
 # Key names only, never values.
 run 'if [ -f /opt/payroll/secrets.env ]; then grep -E "^[A-Z0-9_]+=" /opt/payroll/secrets.env | cut -d= -f1 | sort | grep -E "JWT|FRONTEND|SECRET|TOKEN" | awk "{print \"env_key=\" \$1}"; fi'
@@ -202,8 +203,14 @@ if docker ps --format "{{.Names}}" | grep -qx payroll-db; then
     qpay "select to_char(created_at at time zone 'Asia/Kuala_Lumpur', 'YYYY-MM-DD HH24:00') as hour_myt, count(*) as minted, count(*) filter (where kiosk_credential_id is not null) as from_kiosk, count(*) filter (where used) as later_marked_used from attendance_qr_tokens where created_at >= (date_trunc('day', now() at time zone 'Asia/Kuala_Lumpur') at time zone 'Asia/Kuala_Lumpur') group by 1 order by 1"
     echo "-- tokens minted in 06:50-07:10 MYT"
     qpay "select count(*) as minted, count(*) filter (where kiosk_credential_id is not null) as from_kiosk from attendance_qr_tokens where created_at >= ((date_trunc('day', now() at time zone 'Asia/Kuala_Lumpur') + interval '6 hours 50 min') at time zone 'Asia/Kuala_Lumpur') and created_at <  ((date_trunc('day', now() at time zone 'Asia/Kuala_Lumpur') + interval '7 hours 10 min') at time zone 'Asia/Kuala_Lumpur')"
-    echo "-- active kiosks (label + last_used only)"
-    qpay "select label, revoked_at is not null as revoked, last_used_at at time zone 'Asia/Kuala_Lumpur' as last_used_myt from attendance_kiosk_credentials order by last_used_at desc nulls last limit 10"
+    echo "-- kiosks (company, label, revoked, last_used only)"
+    qpay "select c.name as company, k.label, k.revoked_at is not null as revoked, k.last_used_at at time zone 'Asia/Kuala_Lumpur' as last_used_myt from attendance_kiosk_credentials k join companies c on c.id = k.company_id order by k.last_used_at desc nulls last, c.name, k.label"
+    echo "-- qr claims today (MYT) by hour; consumed means a later successful check-in used the reservation"
+    qpay "select to_char(claimed_at at time zone 'Asia/Kuala_Lumpur', 'YYYY-MM-DD HH24:00') as hour_myt, count(*) as claims, count(*) filter (where consumed_at is not null) as consumed from attendance_qr_token_claims where claimed_at >= (date_trunc('day', now() at time zone 'Asia/Kuala_Lumpur') at time zone 'Asia/Kuala_Lumpur') group by 1 order by 1"
+    echo "-- qr claims since 11:56 MYT today"
+    qpay "select count(*) as claims, count(*) filter (where consumed_at is not null) as consumed from attendance_qr_token_claims where claimed_at >= ((date_trunc('day', now() at time zone 'Asia/Kuala_Lumpur') + interval '11 hours 56 min') at time zone 'Asia/Kuala_Lumpur')"
+    echo "-- qr check-ins since 11:56 MYT today by method"
+    qpay "select method, count(*) from attendance_records where check_in_at >= ((date_trunc('day', now() at time zone 'Asia/Kuala_Lumpur') + interval '11 hours 56 min') at time zone 'Asia/Kuala_Lumpur') and method in ('qr_code','qr_and_face_id','kiosk_photo') group by 1 order by 1"
   } 2>&1 | redact >> "$out"
 else
   echo "payroll-db container not running" >> "$out"
@@ -211,9 +218,15 @@ fi
 
 # Caddy access log: status counts only, never IPs or bodies.
 run 'python3 - <<"PY"
-import json, glob, os
+import json, glob, os, gzip
 from datetime import datetime, timezone, timedelta
 MYT = timezone(timedelta(hours=8))
+
+def open_log(path):
+    if path.endswith(".gz"):
+        return gzip.open(path, "rt", errors="replace")
+    return open(path, "r", errors="replace")
+
 paths = []
 for p in ["/var/log/caddy/access.log"] + sorted(glob.glob("/var/log/caddy/access.log*")):
     if p not in paths and os.path.isfile(p):
@@ -225,22 +238,34 @@ now = datetime.now(MYT)
 day0 = now.replace(hour=0, minute=0, second=0, microsecond=0)
 win0 = day0 + timedelta(hours=6, minutes=50)
 win1 = day0 + timedelta(hours=7, minutes=10)
+deploy0 = day0 + timedelta(hours=11, minutes=56)
+# Longest prefix first so /check-in/qr/claim is not lumped under /check-in/qr.
 paths_of_interest = (
-    "/api/attendance/check-in/qr",
+    "/api/attendance/check-in/qr/claim",
     "/api/attendance/check-in/qr-face-id",
+    "/api/attendance/check-in/qr",
     "/api/attendance/kiosk/qr",
 )
-# path[:40] or startswith
+
 def norm_path(uri):
-    path = (uri or "").split("?", 1)[0]
-    return path
+    return (uri or "").split("?", 1)[0]
+
+def match_path(pth):
+    for want in paths_of_interest:
+        if pth == want or pth.startswith(want + "/"):
+            return want
+    return None
 
 today = {}
 window = {}
+since_deploy = {}
 hours = {}
 scanned = 0
+file_rows = []
 for path in paths:
-    with open(path, "r", errors="replace") as f:
+    n = 0
+    first = last = None
+    with open_log(path) as f:
         for line in f:
             line = line.strip()
             if not line:
@@ -249,40 +274,53 @@ for path in paths:
                 ev = json.loads(line)
             except json.JSONDecodeError:
                 continue
-            req = ev.get("request") or {}
-            host = req.get("host") or ev.get("host") or ""
+            req = ev.get("request") or ev
+            host = (req.get("host") if isinstance(req, dict) else None) or ev.get("host") or ""
+            ts = ev.get("ts")
+            t = None
+            if ts is not None:
+                try:
+                    t = datetime.fromtimestamp(float(ts), tz=timezone.utc).astimezone(MYT)
+                except (TypeError, ValueError, OSError):
+                    t = None
+            if t is not None:
+                first = t if first is None else min(first, t)
+                last = t if last is None else max(last, t)
+                n += 1
             if host not in ("api.payrollmy.com",):
                 continue
-            pth = norm_path(req.get("uri") or req.get("url") or "")
-            key = None
-            for want in paths_of_interest:
-                if pth == want or pth.startswith(want + "/"):
-                    key = want
-                    break
-            if not key:
-                continue
-            ts = ev.get("ts")
-            if ts is None:
-                continue
-            try:
-                t = datetime.fromtimestamp(float(ts), tz=timezone.utc).astimezone(MYT)
-            except (TypeError, ValueError, OSError):
+            pth = norm_path((req.get("uri") if isinstance(req, dict) else None) or ev.get("uri") or ev.get("url") or "")
+            key = match_path(pth)
+            if not key or t is None:
                 continue
             scanned += 1
             status = ev.get("status")
             if t >= day0:
-                today.setdefault((key, status), 0)
-                today[(key, status)] += 1
+                today[(key, status)] = today.get((key, status), 0) + 1
                 hour = t.replace(minute=0, second=0, microsecond=0)
-                hours.setdefault((hour.strftime("%Y-%m-%d %H:00"), key, status), 0)
-                hours[(hour.strftime("%Y-%m-%d %H:00"), key, status)] += 1
+                hk = (hour.strftime("%Y-%m-%d %H:00"), key, status)
+                hours[hk] = hours.get(hk, 0) + 1
             if win0 <= t < win1:
-                window.setdefault((key, status), 0)
-                window[(key, status)] += 1
+                window[(key, status)] = window.get((key, status), 0) + 1
+            if t >= deploy0:
+                since_deploy[(key, status)] = since_deploy.get((key, status), 0) + 1
+    size = os.path.getsize(path)
+    def fmt(t):
+        return t.strftime("%Y-%m-%d %H:%M:%S") if t else "none"
+    file_rows.append((path, size, n, fmt(first), fmt(last)))
+
 print("caddy files:", len(paths), "matching events parsed:", scanned)
+print("-- caddy log coverage (all hosts, for gap detection)")
+for path, size, n, first, last in file_rows:
+    print(f"{path} bytes={size} events={n} first_myt={first} last_myt={last}")
 print("-- today MYT status counts")
 for (key, status) in sorted(today, key=lambda x: (x[0], x[1] or 0)):
     print(f"{key} status={status} count={today[(key, status)]}")
+print("-- since 11:56 MYT today status counts")
+if not since_deploy:
+    print("(none)")
+for (key, status) in sorted(since_deploy, key=lambda x: (x[0], x[1] or 0)):
+    print(f"{key} status={status} count={since_deploy[(key, status)]}")
 print("-- 06:50-07:10 MYT status counts")
 if not window:
     print("(none)")
@@ -308,11 +346,47 @@ MAXL=40 run 'docker logs payroll-backend --since "$(date -d "today 00:00:00" -u 
 END {print \"log_lines_qr_checkin=\" n+0, \"status200=\" s200+0, \"status400=\" s400+0, \"status401=\" s401+0, \"status403=\" s403+0, \"status409=\" s409+0, \"status429=\" s429+0, \"expired_qr_phrase=\" exp+0}"
 '
 
-# Echo the redacted QR section to the Actions log (counts and clock only;
-# no IPs, tokens, or addresses — those are already stripped).
+# ---------------------------------------------------------------- workplaces (read-only inventory)
+sec "Payroll workplaces"
+# Company locations used for attendance geofence. Kiosks are company-scoped,
+# not tied to a location. Employees are not assigned to a workplace; an
+# employee may check in at any of their company's active locations when the
+# geofence is armed. Coordinates are printed with a comma so redact does not
+# treat them as IPv4. No IPs, tokens, or addresses.
+if docker ps --format "{{.Names}}" | grep -qx payroll-db; then
+  qpay() { T docker exec payroll-db sh -c 'psql -X -U "${POSTGRES_USER:-postgres}" -d "${POSTGRES_DB:-${POSTGRES_USER:-postgres}}" -AtF " | " -v ON_ERROR_STOP=1 -c "$0"' "$1" 2>&1; }
+  {
+    echo "-- platform attendance defaults"
+    qpay "select key, value from platform_settings where key in ('attendance_method', 'allow_company_override') order by key"
+    echo "-- companies (method, geofence, related counts). method=(inherit) means the platform default applies"
+    qpay "select c.name as company, c.is_active as company_active, coalesce(c.attendance_method, '(inherit)') as company_method, c.geofence_mode, c.attendance_device_mode as device_mode, c.attendance_photo_mode as photo_mode, c.attendance_network_mode as network_mode, (select count(*) from employees e where e.company_id = c.id and e.deleted_at is null and e.is_active is true) as active_employees, (select count(*) from employees e where e.company_id = c.id and e.deleted_at is null and e.is_active is not true) as inactive_employees, (select count(*) from company_locations l where l.company_id = c.id) as locations, (select count(*) from company_locations l where l.company_id = c.id and l.is_active) as active_locations, (select count(*) from attendance_kiosk_credentials k where k.company_id = c.id and k.revoked_at is null) as active_kiosks from companies c order by c.name"
+    echo "-- workplaces (all company_locations). maps uses a comma between lat and lng"
+    qpay "select c.name as company, l.name as workplace, case when l.is_active then 'active' else 'inactive' end as status, l.latitude, l.longitude, l.radius_meters, concat('https://www.google.com/maps?q=', l.latitude, ',', l.longitude) as maps from company_locations l join companies c on c.id = l.company_id order by c.name, l.name"
+    echo "-- note: employees are not assigned to a workplace in this system"
+    echo "-- flags: zero or null coordinates"
+    qpay "select c.name as company, l.name as workplace, l.latitude, l.longitude from company_locations l join companies c on c.id = l.company_id where l.latitude is null or l.longitude is null or (l.latitude = 0 and l.longitude = 0)"
+    echo "-- flags: radius under 30m or over 1000m (app allows 10-10000)"
+    qpay "select c.name as company, l.name as workplace, l.radius_meters from company_locations l join companies c on c.id = l.company_id where l.radius_meters < 30 or l.radius_meters > 1000"
+    echo "-- flags: coordinates outside a Malaysia bounding box (0.8-7.6N, 99.5-119.5E)"
+    qpay "select c.name as company, l.name as workplace, l.latitude, l.longitude from company_locations l join companies c on c.id = l.company_id where not (l.latitude between 0.8 and 7.6 and l.longitude between 99.5 and 119.5)"
+    echo "-- flags: geofence warn/enforce with no active location"
+    qpay "select c.name as company, c.geofence_mode from companies c where c.geofence_mode in ('warn', 'enforce') and not exists (select 1 from company_locations l where l.company_id = c.id and l.is_active)"
+    echo "-- flags: company has active employees but no locations at all"
+    qpay "select c.name as company, (select count(*) from employees e where e.company_id = c.id and e.deleted_at is null and e.is_active is true) as active_employees from companies c where exists (select 1 from employees e where e.company_id = c.id and e.deleted_at is null and e.is_active is true) and not exists (select 1 from company_locations l where l.company_id = c.id)"
+  } 2>&1 | redact >> "$out"
+else
+  echo "payroll-db container not running" >> "$out"
+fi
+
+# Echo the redacted QR and workplace sections to the Actions log (counts,
+# clocks, workplace names and coordinates only; no IPs, tokens, or addresses).
 if grep -q "===== Payroll attendance QR =====" "$out"; then
   echo "----- Payroll attendance QR (stdout, redacted) -----"
-  sed -n '/===== Payroll attendance QR =====/,/===== Other =====/p' "$out" | redact | head -n 200
+  sed -n '/===== Payroll attendance QR =====/,/===== Payroll workplaces =====/p' "$out" | redact | head -n 250
+fi
+if grep -q "===== Payroll workplaces =====" "$out"; then
+  echo "----- Payroll workplaces (stdout, redacted) -----"
+  sed -n '/===== Payroll workplaces =====/,/===== Other =====/p' "$out" | redact | head -n 400
 fi
 
 # ---------------------------------------------------------------- misc
