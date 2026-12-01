@@ -1,6 +1,6 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useMutation, useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query';
+import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertCircle, CalendarClock, Loader2, Moon, Pencil, Plus, RefreshCw, Search, Trash2, X } from 'lucide-react';
 import {
   createShiftTemplate,
@@ -17,13 +17,15 @@ import {
   type EmployeeShiftOverview,
   type ShiftDayMode,
   type ShiftTemplate,
+  type ScheduleVersion,
 } from '@/api/shifts';
 import { Modal } from '@/components/ui/Modal';
 import { FormField } from '@/components/ui/FormField';
 import { useToast } from '@/lib/toast';
 import { useConfirm } from '@/lib/confirm';
-import { formatDateMedium, weekdayName } from '@/lib/format';
+import { formatDateDayMonth, formatDateMedium, formatDateWeekday, weekdayName } from '@/lib/format';
 import { getErrorMessage } from '@/lib/utils';
+import { useMediaQuery } from '@/hooks/useMediaQuery';
 
 /** Monday-first display order; values are JS day-of-week (0 = Sunday). */
 const WEEK_ORDER = [1, 2, 3, 4, 5, 6, 0];
@@ -65,7 +67,12 @@ interface TemplateDraft {
 
 const EMPTY_TEMPLATE: TemplateDraft = { name: '', start_time: '09:00', end_time: '18:00', grace_minutes: 15 };
 
-function TemplatesCard({ templates, isLoading }: { templates: ShiftTemplate[]; isLoading: boolean }) {
+function TemplatesCard({ templates, isLoading, isError, retry }: {
+  templates: ShiftTemplate[];
+  isLoading: boolean;
+  isError: boolean;
+  retry: () => void;
+}) {
   const { t } = useTranslation();
   const toast = useToast();
   const confirmDialog = useConfirm();
@@ -187,6 +194,11 @@ function TemplatesCard({ templates, isLoading }: { templates: ShiftTemplate[]; i
 
         {isLoading ? (
           <div className="flex justify-center py-4"><div className="spinner" /></div>
+        ) : isError ? (
+          <div className="flex flex-wrap items-center gap-3" role="alert">
+            <p className="text-sm">{t('attendance.shifts.templates.loadFailed')}</p>
+            <button type="button" onClick={retry} className="btn-secondary">{t('common.retry')}</button>
+          </div>
         ) : templates.length === 0 ? (
           !draft && <p className="text-sm text-gray-500 dark:text-slate-400">{t('attendance.shifts.templates.empty')}</p>
         ) : (
@@ -231,10 +243,11 @@ interface DayDraft {
   shift_template_id: string;
 }
 
-function draftFromDetail(detail: EmployeeShiftDetail): DayDraft[] {
-  // Start from the newest saved week (an upcoming one if there is one), so a
-  // follow-up tweak does not lose it; otherwise all days on the company default.
-  const base = detail.versions[0];
+function versionOn(detail: EmployeeShiftDetail, date: string) {
+  return detail.versions.find((version) => version.effective_from <= date);
+}
+
+function draftFromVersion(base?: ScheduleVersion): DayDraft[] {
   return Array.from({ length: 7 }, (_, dow) => {
     const day = base?.days.find((d) => d.day_of_week === dow);
     return {
@@ -251,11 +264,13 @@ function draftFromDetail(detail: EmployeeShiftDetail): DayDraft[] {
 function ShiftEditorModal({
   employeeId,
   employeeName,
+  viewedDate,
   templates,
   onClose,
 }: {
   employeeId: string;
   employeeName: string;
+  viewedDate: string;
   templates: ShiftTemplate[];
   onClose: () => void;
 }) {
@@ -270,27 +285,32 @@ function ShiftEditorModal({
     queryFn: () => getEmployeeShifts(employeeId),
   });
 
-  const detailKey = detail ? `${detail.employee_id}:${detail.versions.map((v) => v.effective_from + v.saved_at).join('|')}` : '';
-  const [draftState, setDraftState] = useState<{ key: string; effectiveFrom: string; days: DayDraft[] } | null>(null);
-  const draft =
-    draftState && draftState.key === detailKey
-      ? draftState
-      : detail
-        ? {
-            key: detailKey,
-            // Prefilled from an upcoming change? Default to its date so saving edits it.
-            effectiveFrom:
-              detail.versions[0] && detail.versions[0].effective_from > detail.today
-                ? detail.versions[0].effective_from
-                : detail.today,
-            days: draftFromDetail(detail),
-          }
-        : null;
+  const formId = useId();
+  const [effectiveDate, setEffectiveDate] = useState(viewedDate);
+  const [dayEdits, setDayEdits] = useState<Partial<Record<number, DayDraft>>>({});
+  const baseVersion = detail ? versionOn(detail, effectiveDate || viewedDate) : undefined;
+  const readOnly = !!detail && viewedDate < detail.today;
+  const draft = detail ? {
+    effectiveFrom: effectiveDate,
+    days: draftFromVersion(baseVersion).map((day) => dayEdits[day.day_of_week] ?? day),
+  } : null;
   const [quickTemplate, setQuickTemplate] = useState('');
+  const [selectedDays, setSelectedDays] = useState<number[]>([]);
+  const [reviewDraft, setReviewDraft] = useState<typeof draft>(null);
+  const focusReview = useCallback((heading: HTMLHeadingElement | null) => { heading?.focus(); }, []);
+  const dirty = effectiveDate !== viewedDate || Object.keys(dayEdits).length > 0;
+
+  const close = async () => {
+    if (!dirty || await confirmDialog({
+      description: t('attendance.shifts.editor.discard'),
+      confirmLabel: t('common.discard'),
+      variant: 'warning',
+    })) onClose();
+  };
 
   const updateDay = (dow: number, patch: Partial<DayDraft>) => {
     if (!draft) return;
-    setDraftState({ ...draft, days: draft.days.map((d) => (d.day_of_week === dow ? { ...d, ...patch } : d)) });
+    setDayEdits((edits) => ({ ...edits, [dow]: { ...draft.days[dow], ...patch } }));
   };
 
   const applyTemplate = (dow: number, templateId: string) => {
@@ -311,21 +331,15 @@ function ShiftEditorModal({
   const applyQuickFill = () => {
     const tpl = templates.find((x) => x.id === quickTemplate);
     if (!draft || !tpl) return;
-    setDraftState({
-      ...draft,
-      days: draft.days.map((d) =>
-        d.mode === 'off'
-          ? d
-          : {
-              ...d,
-              mode: 'work',
-              shift_template_id: tpl.id,
-              start_time: hhmm(tpl.start_time),
-              end_time: hhmm(tpl.end_time),
-              grace_minutes: tpl.grace_minutes,
-            },
-      ),
-    });
+    const filled = selectedDays.map((dow) => [dow, {
+      day_of_week: dow,
+      mode: 'work' as const,
+      shift_template_id: tpl.id,
+      start_time: hhmm(tpl.start_time),
+      end_time: hhmm(tpl.end_time),
+      grace_minutes: tpl.grace_minutes,
+    }] as const);
+    setDayEdits((edits) => ({ ...edits, ...Object.fromEntries(filled) }));
   };
 
   const invalidate = () => {
@@ -335,10 +349,10 @@ function ShiftEditorModal({
 
   const saveMut = useMutation({
     mutationFn: () => {
-      if (!draft) throw new Error('no draft');
+      if (!reviewDraft) throw new Error('no reviewed draft');
       return saveEmployeeShifts(employeeId, {
-        effective_from: draft.effectiveFrom,
-        days: draft.days.map((d) =>
+        effective_from: reviewDraft.effectiveFrom,
+        days: reviewDraft.days.map((d) =>
           d.mode === 'work'
             ? {
                 day_of_week: d.day_of_week,
@@ -357,7 +371,6 @@ function ShiftEditorModal({
       toast.success(t('attendance.shifts.editor.saved'));
       onClose();
     },
-    onError: (e) => toast.error(getErrorMessage(e, t('attendance.shifts.editor.saveFailed'))),
   });
 
   const removeMut = useMutation({
@@ -391,19 +404,24 @@ function ShiftEditorModal({
     <Modal
       open
       onClose={() => {
-        if (!busy) onClose();
+        if (!busy) void close();
       }}
       title={t('attendance.shifts.editor.title', { name: employeeName })}
       maxWidth="max-w-3xl"
       footer={
         <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
-          <button type="button" onClick={onClose} disabled={busy} className="btn-secondary">
-            {t('common.cancel')}
+          <button type="button" onClick={() => { if (reviewDraft) setReviewDraft(null); else void close(); }} disabled={busy} className="btn-secondary">
+            {reviewDraft ? t('attendance.shifts.editor.backToEdit') : readOnly ? t('common.close') : t('common.cancel')}
           </button>
-          <button type="button" onClick={() => saveMut.mutate()} disabled={busy || !draft} className="btn-primary inline-flex items-center justify-center gap-2">
-            {saveMut.isPending && <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />}
-            {saveMut.isPending ? t('common.saving') : t('attendance.shifts.editor.save')}
-          </button>
+          {!readOnly && (reviewDraft ? (
+            <button type="button" onClick={() => saveMut.mutate()} disabled={busy || !draft || isError} className="btn-primary">
+              {saveMut.isPending ? t('common.saving') : t('attendance.shifts.editor.save')}
+            </button>
+          ) : (
+            <button type="submit" form={formId} disabled={busy || !draft || isError} className="btn-primary">
+              {t('attendance.shifts.editor.review')}
+            </button>
+          ))}
         </div>
       }
     >
@@ -420,134 +438,174 @@ function ShiftEditorModal({
         </div>
       ) : (
         <div className="space-y-5">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <FormField label={t('attendance.shifts.editor.effectiveFrom')} hint={t('attendance.shifts.editor.effectiveHint')} required>
-              {(aria) => (
-                <input
-                  {...aria}
-                  type="date"
-                  required
-                  min={detail.today}
-                  value={draft.effectiveFrom}
-                  onChange={(e) => setDraftState({ ...draft, effectiveFrom: e.target.value })}
-                  className="form-input min-h-11 sm:min-h-9"
-                />
-              )}
-            </FormField>
-            {templates.length > 0 && (
-              <FormField label={t('attendance.shifts.editor.quickFill')} hint={t('attendance.shifts.editor.quickFillHint')}>
+          <p className="text-sm text-gray-600 dark:text-slate-300">
+            {t('attendance.shifts.editor.viewing', { date: formatDateMedium(viewedDate) })}
+            {' · '}
+            {baseVersion ? (
+              baseVersion.effective_from === LEGACY_EFFECTIVE_FROM
+                ? t('attendance.shifts.editor.fromStart')
+                : t('attendance.shifts.editor.from', { date: formatDateMedium(baseVersion.effective_from) })
+            ) : modeLabel('default')}
+          </p>
+          {(reviewDraft || readOnly) ? (
+            <ShiftChangeReview detail={detail} draft={reviewDraft ?? draft} readOnly={readOnly} templates={templates} focusHeading={focusReview} />
+          ) : (
+            <form id={formId} onSubmit={(event) => { event.preventDefault(); setReviewDraft(draft); }} className="space-y-5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <FormField label={t('attendance.shifts.editor.effectiveFrom')} hint={t('attendance.shifts.editor.effectiveHint')} required>
                 {(aria) => (
-                  <div className="flex gap-2">
-                    <select {...aria} value={quickTemplate} onChange={(e) => setQuickTemplate(e.target.value)} className="form-input min-h-11 sm:min-h-9 flex-1 min-w-0">
-                      <option value="">{t('attendance.shifts.editor.pickTemplate')}</option>
-                      {templates.map((tpl) => (
-                        <option key={tpl.id} value={tpl.id}>
-                          {tpl.name} · {timeRange(tpl.start_time, tpl.end_time)}
-                        </option>
-                      ))}
-                    </select>
-                    <button type="button" onClick={applyQuickFill} disabled={!quickTemplate} className="btn-secondary shrink-0 min-h-11 sm:min-h-9">
-                      {t('attendance.shifts.editor.apply')}
-                    </button>
-                  </div>
+                  <input
+                    {...aria}
+                    type="date"
+                    required
+                    min={detail.today}
+                    max={addDays(detail.today, 366)}
+                    value={draft.effectiveFrom}
+                    onChange={(e) => { if (!e.target.value || validRosterDate(e.target.value)) setEffectiveDate(e.target.value); }}
+                    className="form-input min-h-11 sm:min-h-9"
+                  />
                 )}
               </FormField>
-            )}
-          </div>
-
-          {detail.company_default && (
-            <p className="text-xs text-gray-500 dark:text-slate-400">
-              {t('attendance.shifts.editor.defaultIs', {
-                range: timeRange(detail.company_default.start_time, detail.company_default.end_time),
-              })}
-            </p>
-          )}
-
-          <ul className="divide-y divide-gray-100 dark:divide-slate-800 rounded-lg border border-gray-200 dark:border-slate-700">
-            {WEEK_ORDER.map((dow) => {
-              const day = draft.days[dow];
-              const overnight = day.mode === 'work' && isOvernight(day.start_time, day.end_time);
-              return (
-                <li key={dow} className="p-3 space-y-2">
-                  <div className="flex items-center justify-between gap-3">
-                    <span className="font-medium text-gray-900 dark:text-slate-100 w-24 shrink-0">{weekdayName(dow, 'long')}</span>
-                    <select
-                      value={day.mode}
-                      onChange={(e) => updateDay(dow, { mode: e.target.value as ShiftDayMode })}
-                      aria-label={t('attendance.shifts.editor.modeFor', { day: weekdayName(dow, 'long') })}
-                      className="form-input !w-auto min-h-11 sm:min-h-9 !py-1.5 text-sm"
-                    >
-                      <option value="work">{modeLabel('work')}</option>
-                      <option value="off">{modeLabel('off')}</option>
-                      <option value="default">{modeLabel('default')}</option>
-                    </select>
-                  </div>
-                  {day.mode === 'work' && (
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                      {templates.length > 0 && (
-                        <select
-                          value={day.shift_template_id}
-                          onChange={(e) => applyTemplate(dow, e.target.value)}
-                          aria-label={t('attendance.shifts.editor.templateFor', { day: weekdayName(dow, 'long') })}
-                          className="form-input col-span-2 sm:col-span-1 min-h-11 sm:min-h-9 !py-1.5 text-sm"
-                        >
-                          <option value="">{t('attendance.shifts.editor.custom')}</option>
-                          {templates.map((tpl) => (
-                            <option key={tpl.id} value={tpl.id}>{tpl.name}</option>
-                          ))}
-                        </select>
-                      )}
-                      <label className="flex flex-col gap-1 text-xs text-gray-500 dark:text-slate-400">
-                        {t('attendance.shifts.editor.start')}
-                        <input
-                          type="time"
-                          required
-                          value={day.start_time}
-                          onChange={(e) => updateDay(dow, { start_time: e.target.value, shift_template_id: '' })}
-                          className="form-input min-h-11 sm:min-h-9 !py-1.5 text-sm"
-                        />
-                      </label>
-                      <label className="flex flex-col gap-1 text-xs text-gray-500 dark:text-slate-400">
-                        {t('attendance.shifts.editor.end')}
-                        <input
-                          type="time"
-                          required
-                          value={day.end_time}
-                          onChange={(e) => updateDay(dow, { end_time: e.target.value, shift_template_id: '' })}
-                          className="form-input min-h-11 sm:min-h-9 !py-1.5 text-sm"
-                        />
-                      </label>
-                      <label className="flex flex-col gap-1 text-xs text-gray-500 dark:text-slate-400">
-                        {t('attendance.shifts.editor.grace')}
-                        <input
-                          type="number"
-                          min={0}
-                          max={120}
-                          value={day.grace_minutes}
-                          onChange={(e) =>
-                            updateDay(dow, {
-                              grace_minutes: Math.max(0, Math.min(120, parseInt(e.target.value, 10) || 0)),
-                              shift_template_id: '',
-                            })
-                          }
-                          className="form-input min-h-11 sm:min-h-9 !py-1.5 text-sm"
-                        />
-                      </label>
+              {templates.length > 0 && (
+                <FormField label={t('attendance.shifts.editor.quickFill')}>
+                  {(aria) => (
+                    <div className="flex gap-2">
+                      <select {...aria} value={quickTemplate} onChange={(e) => setQuickTemplate(e.target.value)} className="form-input min-h-11 sm:min-h-9 flex-1 min-w-0">
+                        <option value="">{t('attendance.shifts.editor.pickTemplate')}</option>
+                        {templates.map((tpl) => (
+                          <option key={tpl.id} value={tpl.id}>
+                            {tpl.name} · {timeRange(tpl.start_time, tpl.end_time)}
+                          </option>
+                        ))}
+                      </select>
+                      <button type="button" onClick={applyQuickFill} disabled={!quickTemplate || selectedDays.length === 0} className="btn-secondary shrink-0 min-h-11 sm:min-h-9">
+                        {t('attendance.shifts.editor.apply')}
+                      </button>
                     </div>
                   )}
-                  {overnight && (
-                    <p className="text-xs text-indigo-700 dark:text-indigo-300 flex items-center gap-1.5">
-                      <Moon className="w-3.5 h-3.5" aria-hidden="true" />
-                      {t('attendance.shifts.editor.overnightHint')}
-                    </p>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
+                </FormField>
+              )}
+            </div>
 
-          <section className="space-y-2">
-            <h3 className="text-sm font-semibold text-gray-900 dark:text-slate-100">{t('attendance.shifts.editor.history')}</h3>
+            {quickTemplate && (
+              <fieldset className="space-y-2">
+                <legend className="text-sm font-medium">{t('attendance.shifts.editor.selectDays')}</legend>
+                <button type="button" className="btn-secondary min-h-11" onClick={() => setSelectedDays([1, 2, 3, 4, 5])}>
+                  {t('attendance.shifts.editor.weekdays')}
+                </button>
+                <div className="flex flex-wrap gap-x-4">
+                  {WEEK_ORDER.map((dow) => (
+                    <label key={dow} className="inline-flex items-center gap-2 min-h-11 text-sm">
+                      <input type="checkbox" checked={selectedDays.includes(dow)} onChange={(event) =>
+                        setSelectedDays(event.target.checked ? [...selectedDays, dow] : selectedDays.filter((day) => day !== dow))
+                      } />
+                      {weekdayName(dow, 'long')}
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+            )}
+
+            {detail.company_default && (
+              <p className="text-xs text-gray-500 dark:text-slate-400">
+                {t('attendance.shifts.editor.defaultIs', {
+                  range: timeRange(detail.company_default.start_time, detail.company_default.end_time),
+                })}
+              </p>
+            )}
+
+            <ul className="divide-y divide-gray-100 dark:divide-slate-800 rounded-lg border border-gray-200 dark:border-slate-700">
+              {WEEK_ORDER.map((dow) => {
+                const day = draft.days[dow];
+                const overnight = day.mode === 'work' && isOvernight(day.start_time, day.end_time);
+                return (
+                  <li key={dow} className="p-3 space-y-2">
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="font-medium text-gray-900 dark:text-slate-100 w-24 shrink-0">{weekdayName(dow, 'long')}</span>
+                      <select
+                        value={day.mode}
+                        onChange={(e) => updateDay(dow, { mode: e.target.value as ShiftDayMode })}
+                        aria-label={t('attendance.shifts.editor.modeFor', { day: weekdayName(dow, 'long') })}
+                        className="form-input !w-auto min-h-11 sm:min-h-9 !py-1.5 text-sm"
+                      >
+                        <option value="work">{modeLabel('work')}</option>
+                        <option value="off">{modeLabel('off')}</option>
+                        <option value="default">{modeLabel('default')}</option>
+                      </select>
+                    </div>
+                    {day.mode === 'work' && (
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                        {templates.length > 0 && (
+                          <select
+                            value={day.shift_template_id}
+                            onChange={(e) => applyTemplate(dow, e.target.value)}
+                            aria-label={t('attendance.shifts.editor.templateFor', { day: weekdayName(dow, 'long') })}
+                            className="form-input col-span-2 sm:col-span-1 min-h-11 sm:min-h-9 !py-1.5 text-sm"
+                          >
+                            <option value="">{t('attendance.shifts.editor.custom')}</option>
+                            {templates.map((tpl) => (
+                              <option key={tpl.id} value={tpl.id}>{tpl.name}</option>
+                            ))}
+                          </select>
+                        )}
+                        <label className="flex flex-col gap-1 text-xs text-gray-500 dark:text-slate-400">
+                          {t('attendance.shifts.editor.start')}
+                          <input
+                            type="time"
+                            required
+                            value={day.start_time}
+                            onChange={(e) => updateDay(dow, { start_time: e.target.value, shift_template_id: '' })}
+                            className="form-input min-h-11 sm:min-h-9 !py-1.5 text-sm"
+                          />
+                        </label>
+                        <label className="flex flex-col gap-1 text-xs text-gray-500 dark:text-slate-400">
+                          {t('attendance.shifts.editor.end')}
+                          <input
+                            type="time"
+                            required
+                            value={day.end_time}
+                            onChange={(e) => updateDay(dow, { end_time: e.target.value, shift_template_id: '' })}
+                            className="form-input min-h-11 sm:min-h-9 !py-1.5 text-sm"
+                          />
+                        </label>
+                        <label className="flex flex-col gap-1 text-xs text-gray-500 dark:text-slate-400">
+                          {t('attendance.shifts.editor.grace')}
+                          <input
+                            type="number"
+                            min={0}
+                            max={120}
+                            value={day.grace_minutes}
+                            onChange={(e) =>
+                              updateDay(dow, {
+                                grace_minutes: Math.max(0, Math.min(120, parseInt(e.target.value, 10) || 0)),
+                                shift_template_id: '',
+                              })
+                            }
+                            className="form-input min-h-11 sm:min-h-9 !py-1.5 text-sm"
+                          />
+                        </label>
+                      </div>
+                    )}
+                    {overnight && (
+                      <p className="text-xs text-indigo-700 dark:text-indigo-300 flex items-center gap-1.5">
+                        <Moon className="w-3.5 h-3.5" aria-hidden="true" />
+                        {t('attendance.shifts.editor.overnightHint')}
+                      </p>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+
+            </form>
+          )}
+          {saveMut.isError && (
+            <p role="alert" className="text-sm text-red-700 dark:text-red-300">
+              {getErrorMessage(saveMut.error, t('attendance.shifts.editor.saveFailed'))}
+            </p>
+          )}
+          <details className="space-y-2">
+            <summary className="text-sm font-semibold cursor-pointer">{t('attendance.shifts.editor.history')}</summary>
             {detail.versions.length === 0 ? (
               <p className="text-sm text-gray-500 dark:text-slate-400">{t('attendance.shifts.editor.historyEmpty')}</p>
             ) : (
@@ -565,7 +623,7 @@ function ShiftEditorModal({
                             {t(`attendance.shifts.editor.status.${status}`)}
                           </span>
                         </span>
-                        {status === 'upcoming' && (
+                        {status === 'upcoming' && !readOnly && !reviewDraft && (
                           <button
                             type="button"
                             onClick={() => void handleRemove(v.effective_from)}
@@ -597,10 +655,69 @@ function ShiftEditorModal({
                 })}
               </ul>
             )}
-          </section>
+          </details>
         </div>
       )}
     </Modal>
+  );
+}
+
+function ShiftChangeReview({ detail, draft, readOnly, templates, focusHeading }: {
+  detail: EmployeeShiftDetail;
+  draft: { effectiveFrom: string; days: DayDraft[] };
+  readOnly: boolean;
+  templates: ShiftTemplate[];
+  focusHeading: (heading: HTMLHeadingElement | null) => void;
+}) {
+  const { t } = useTranslation();
+  const { timeRange, modeLabel } = useShiftLabels();
+  const existing = versionOn(detail, draft.effectiveFrom);
+  const previous = draftFromVersion(existing);
+  const next = detail.versions.filter((item) => item.effective_from > draft.effectiveFrom).at(-1);
+  const templatesByDay = new Map(existing?.days.map((day) => [day.day_of_week, day.template_name]));
+  const describe = (day: DayDraft, name?: string | null) => {
+    const timing = day.mode === 'work' ? day : day.mode === 'default' ? detail.company_default : null;
+    return (
+      <>
+        <span className="block">{name || modeLabel(day.mode)}</span>
+        {timing && <span className="block text-sm">{timeRange(timing.start_time, timing.end_time)}</span>}
+        {timing && <span className="block text-xs text-gray-500 dark:text-slate-400">{t('attendance.shifts.graceShort', { minutes: timing.grace_minutes })}</span>}
+      </>
+    );
+  };
+  return (
+    <div className="space-y-3">
+      {!readOnly && (
+        <>
+          <h3 className="font-semibold" tabIndex={-1} ref={focusHeading}>{t('attendance.shifts.editor.review')}</h3>
+          <p className="text-sm">{t('attendance.shifts.editor.repeats', { date: formatDateMedium(draft.effectiveFrom) })}</p>
+          {existing?.effective_from === draft.effectiveFrom && <p className="text-sm">{t('attendance.shifts.editor.replaces')}</p>}
+          {next && <p className="text-sm">{t('attendance.shifts.editor.until', { date: formatDateMedium(next.effective_from) })}</p>}
+        </>
+      )}
+      <table className="w-full text-start text-sm">
+        <thead><tr className="text-start">
+          <th className="p-2 text-start" scope="col">{t('attendance.shifts.day')}</th>
+          <th className="p-2 text-start" scope="col">{t('attendance.shifts.editor.existing')}</th>
+          {!readOnly && <th className="p-2 text-start" scope="col">{t('attendance.shifts.editor.proposed')}</th>}
+        </tr></thead>
+        <tbody className="divide-y divide-gray-200 dark:divide-slate-700">
+          {WEEK_ORDER.map((dow) => {
+            const proposed = draft.days[dow];
+            const template = proposed.mode === 'work'
+              ? templates.find((item) => item.id === proposed.shift_template_id)
+              : undefined;
+            return (
+              <tr key={dow}>
+                <th className="p-2 text-start align-top" scope="row">{weekdayName(dow, 'short')}</th>
+                <td className="p-2 align-top">{describe(previous[dow], templatesByDay.get(dow))}</td>
+                {!readOnly && <td className="p-2 align-top">{describe(proposed, template?.name)}</td>}
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
   );
 }
 
@@ -652,94 +769,198 @@ function StaffShiftRow({ row, onEdit }: { row: EmployeeShiftOverview; onEdit: ()
   );
 }
 
+const FIRST_ROSTER_DATE = '0001-01-01';
+const LAST_ROSTER_DATE = '9999-12-31';
+
+function validRosterDate(date: string) {
+  return /^\d{4}-\d{2}-\d{2}$/.test(date) && date >= FIRST_ROSTER_DATE && date <= LAST_ROSTER_DATE;
+}
+
+function addDays(date: string, offset: number) {
+  const day = new Date(`${date}T00:00:00Z`);
+  day.setUTCDate(day.getUTCDate() + offset);
+  if (day.getUTCFullYear() < 1) return FIRST_ROSTER_DATE;
+  if (day.getUTCFullYear() > 9999) return LAST_ROSTER_DATE;
+  return day.toISOString().slice(0, 10);
+}
+
+function mondayOf(date: string) {
+  const weekday = new Date(`${date}T00:00:00Z`).getUTCDay();
+  return addDays(date, -((weekday + 6) % 7));
+}
+
+type OpenShift = (employee: EmployeeShiftOverview, date: string) => void;
+type RosterDay = { date: string; employees: EmployeeShiftOverview[] };
+
+function WeeklyRoster({ days, staff, open }: { days: RosterDay[]; staff: EmployeeShiftOverview[]; open: OpenShift }) {
+  const { t } = useTranslation();
+  const { timeRange, modeLabel } = useShiftLabels();
+  const daysByEmployee = days.map((day) => new Map(day.employees.map((row) => [row.employee_id, row])));
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full min-w-[60rem] text-sm">
+        <caption className="sr-only">{t('attendance.shifts.week')}</caption>
+        <thead className="text-gray-600 dark:text-slate-300">
+          <tr>
+            <th scope="col" className="sticky start-0 bg-[var(--card)] p-3 text-start">{t('attendance.shifts.employee')}</th>
+            {days.map(({ date }, index) => (
+              <th key={date} scope="col" className="p-2 text-start">
+                {weekdayName(WEEK_ORDER[index], 'short')}
+                <span className="block font-normal">{formatDateDayMonth(date)}</span>
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-gray-100 dark:divide-slate-800">
+          {staff.map((employee) => (
+            <tr key={employee.employee_id}>
+              <th scope="row" className="sticky start-0 bg-[var(--card)] p-3 text-start">
+                {employee.full_name}
+                <span className="block text-xs font-normal text-gray-500 dark:text-slate-400">{employee.department || employee.employee_number}</span>
+              </th>
+              {days.map(({ date }, index) => {
+                const row = daysByEmployee[index].get(employee.employee_id);
+                if (!row) return <td key={date} className="p-2">{t('attendance.shifts.unavailable')}</td>;
+                const label = row.template_name || modeLabel(row.mode);
+                const timing = timeRange(row.start_time, row.end_time);
+                return (
+                  <td key={date} className="p-1 align-top">
+                    <button
+                      type="button"
+                      aria-label={[row.full_name, formatDateWeekday(date), label, timing].filter(Boolean).join(', ')}
+                      className={`w-full min-h-11 rounded-md px-2 py-1 text-start text-xs focus-visible:ring-2 ${MODE_BADGE[row.mode]}`}
+                      onClick={() => open(row, date)}
+                    >
+                      <span className="block font-medium">{label}</span>
+                      {timing && <span className="block tabular-nums">{timing}</span>}
+                      {row.mode === 'default' && !timing && <span>{t('attendance.shifts.noSchedule')}</span>}
+                    </button>
+                  </td>
+                );
+              })}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 export function ShiftsTab() {
   const { t } = useTranslation();
+  const desktop = useMediaQuery('(min-width: 768px)');
+  const [weekSelected, setWeekSelected] = useState(true);
+  const weekly = desktop && weekSelected;
   const [date, setDate] = useState('');
   const [search, setSearch] = useState('');
-  const [editing, setEditing] = useState<{ id: string; name: string } | null>(null);
-
-  const overview = useQuery({
-    queryKey: ['shift-overview', date],
-    queryFn: () => getShiftOverview(date || undefined),
-    placeholderData: keepPreviousData,
+  const [department, setDepartment] = useState('');
+  const [editing, setEditing] = useState<{ id: string; name: string; date: string } | null>(null);
+  const companyToday = useQuery({
+    queryKey: ['shift-overview', ''],
+    queryFn: () => getShiftOverview(),
+  });
+  const selectedDate = date || companyToday.data?.date || '';
+  const start = selectedDate && (weekly ? mondayOf(selectedDate) : selectedDate);
+  const dates = start ? [...new Set(Array.from({ length: weekly ? 7 : 1 }, (_, index) => addDays(start, index)))] : [];
+  const roster = useQueries({
+    queries: dates.map((day) => ({
+      queryKey: ['shift-overview', day],
+      queryFn: () => getShiftOverview(day),
+      initialData: () => companyToday.data?.date === day ? companyToday.data : undefined,
+      initialDataUpdatedAt: companyToday.dataUpdatedAt,
+    })),
   });
   const templatesQuery = useQuery({ queryKey: ['shift-templates'], queryFn: listShiftTemplates });
-  const templates = useMemo(() => templatesQuery.data ?? [], [templatesQuery.data]);
-
-  const rows = useMemo(() => {
-    const all = overview.data?.employees ?? [];
-    const q = search.trim().toLowerCase();
-    if (!q) return all;
-    return all.filter(
-      (r) =>
-        r.full_name.toLowerCase().includes(q) ||
-        r.employee_number.toLowerCase().includes(q) ||
-        (r.department ?? '').toLowerCase().includes(q),
-    );
-  }, [overview.data, search]);
+  const templates = templatesQuery.data ?? [];
+  const days = roster.flatMap((query) => query.data ? [query.data] : []);
+  const staff = [...new Map(days.flatMap((day) => day.employees.map((row) => [row.employee_id, row] as const))).values()];
+  const departments = [...new Set(staff.flatMap((row) => row.department ? [row.department] : []))].sort((a, b) => a.localeCompare(b));
+  const q = search.trim().toLowerCase();
+  const rows = staff.filter((row) =>
+    (!department || row.department === department) &&
+    [row.full_name, row.employee_number, row.department].some((value) => value?.toLowerCase().includes(q))
+  ).sort((a, b) => {
+    const timing = weekly ? 0 : (a.start_time ?? '99').localeCompare(b.start_time ?? '99');
+    return timing || a.full_name.localeCompare(b.full_name);
+  });
+  const failures = (selectedDate ? roster : [companyToday]).filter((query) => query.isError);
+  const failed = failures[0];
+  const loading = !failed && (!selectedDate || days.length < dates.length);
+  const open: OpenShift = (row, viewedDate) => setEditing({ id: row.employee_id, name: row.full_name, date: viewedDate });
 
   return (
     <div className="space-y-6">
       <div className="card !p-0 overflow-hidden">
         <div className="p-4 sm:p-5 border-b border-gray-100 dark:border-slate-800 space-y-3">
-          <div>
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 className="font-semibold text-gray-900 dark:text-slate-100">{t('attendance.shifts.title')}</h2>
-            <p className="text-sm text-gray-500 dark:text-slate-400">{t('attendance.shifts.body')}</p>
+            {desktop && (
+              <div className="flex gap-2">
+                <button type="button" aria-pressed={weekly} onClick={() => setWeekSelected(true)} className={weekly ? 'btn-primary' : 'btn-secondary'}>{t('attendance.shifts.week')}</button>
+                <button type="button" aria-pressed={!weekly} onClick={() => setWeekSelected(false)} className={weekly ? 'btn-secondary' : 'btn-primary'}>{t('attendance.shifts.agenda')}</button>
+              </div>
+            )}
           </div>
-          <div className="flex flex-col sm:flex-row gap-2">
-            <label className="relative flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" disabled={!start} onClick={() => setDate(addDays(start, weekly ? -7 : -1))} className="btn-secondary min-h-11">
+              {t(weekly ? 'attendance.shifts.previousWeek' : 'attendance.shifts.previousDay')}
+            </button>
+            <button type="button" disabled={!start} onClick={() => setDate(addDays(start, weekly ? 7 : 1))} className="btn-secondary min-h-11">
+              {t(weekly ? 'attendance.shifts.nextWeek' : 'attendance.shifts.nextAgendaDay')}
+            </button>
+            <button type="button" disabled={!companyToday.data} onClick={() => setDate('')} className="btn-secondary min-h-11">{t('attendance.shifts.today')}</button>
+            <label className="flex items-center gap-2 text-sm">
+              {t('attendance.shifts.date')}
+              <input type="date" value={selectedDate} min={FIRST_ROSTER_DATE} max={LAST_ROSTER_DATE} onChange={(e) => { if (!e.target.value || validRosterDate(e.target.value)) setDate(e.target.value); }} className="form-input min-h-11 !w-auto" />
+            </label>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <label className="relative flex-1 min-w-40">
               <span className="sr-only">{t('attendance.shifts.search')}</span>
-              <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" aria-hidden="true" />
-              <input
-                type="search"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder={t('attendance.shifts.search')}
-                className="form-input !pl-9 min-h-11 sm:min-h-9"
-              />
+              <Search className="w-4 h-4 absolute start-3 top-1/2 -translate-y-1/2 text-gray-400" aria-hidden="true" />
+              <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder={t('attendance.shifts.search')} className="form-input !ps-9 min-h-11" />
             </label>
-            <label className="flex items-center gap-2 text-sm text-gray-600 dark:text-slate-300">
-              <span className="whitespace-nowrap">{t('attendance.shifts.date')}</span>
-              <input
-                type="date"
-                value={date || overview.data?.date || ''}
-                onChange={(e) => setDate(e.target.value)}
-                className="form-input min-h-11 sm:min-h-9 !w-auto"
-              />
-            </label>
+            <select aria-label={t('attendance.shifts.department')} value={department} onChange={(e) => setDepartment(e.target.value)} className="form-input !w-auto min-h-11">
+              <option value="">{t('attendance.shifts.allDepartments')}</option>
+              {department && !departments.includes(department) && <option value={department}>{department}</option>}
+              {departments.map((name) => <option key={name} value={name}>{name}</option>)}
+            </select>
           </div>
+          {start && <h3 className="text-sm font-medium" aria-live="polite">
+            {weekly ? `${formatDateMedium(start)} – ${formatDateMedium(dates.at(-1) ?? start)}` : formatDateWeekday(start)}
+          </h3>}
         </div>
-
-        {overview.isLoading ? (
-          <div className="flex justify-center py-10"><div className="spinner" /></div>
-        ) : overview.isError ? (
-          <div className="flex flex-col items-center gap-3 py-8 text-center">
+        {loading ? (
+          <div className="flex justify-center py-10" role="status" aria-label={t('common.loading')}><div className="spinner" /></div>
+        ) : failed ? (
+          <div className="flex flex-col items-center gap-3 py-8 text-center" role="alert">
             <AlertCircle className="w-8 h-8 text-red-500" aria-hidden="true" />
-            <p className="text-sm text-gray-600 dark:text-slate-300">{getErrorMessage(overview.error, t('attendance.shifts.loadFailed'))}</p>
-            <button type="button" onClick={() => void overview.refetch()} className="btn-secondary !py-1.5">
+            <p className="text-sm">{getErrorMessage(failed.error, t('attendance.shifts.loadFailed'))}</p>
+            <button type="button" onClick={() => { failures.forEach((query) => void query.refetch()); }} className="btn-secondary">
               <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
               {t('common.retry')}
             </button>
           </div>
         ) : rows.length === 0 ? (
           <p className="p-5 text-sm text-gray-500 dark:text-slate-400">
-            {search ? t('attendance.shifts.noMatch') : t('attendance.shifts.empty')}
+            {q || department ? t('attendance.shifts.noMatch') : t('attendance.shifts.empty')}
           </p>
+        ) : weekly ? (
+          <WeeklyRoster days={days} staff={rows} open={open} />
         ) : (
           <ul className="divide-y divide-gray-100 dark:divide-slate-800">
-            {rows.map((row) => (
-              <StaffShiftRow key={row.employee_id} row={row} onEdit={() => setEditing({ id: row.employee_id, name: row.full_name })} />
-            ))}
+            {rows.map((row) => <StaffShiftRow key={row.employee_id} row={row} onEdit={() => open(row, days[0].date)} />)}
           </ul>
         )}
       </div>
 
-      <TemplatesCard templates={templates} isLoading={templatesQuery.isLoading} />
+      <TemplatesCard templates={templates} isLoading={templatesQuery.isLoading} isError={templatesQuery.isError} retry={() => void templatesQuery.refetch()} />
 
       {editing && (
         <ShiftEditorModal
           employeeId={editing.id}
           employeeName={editing.name}
+          viewedDate={editing.date}
           templates={templates}
           onClose={() => setEditing(null)}
         />
