@@ -2,7 +2,7 @@
 # Idempotent installer for the vps-av1w host-ops bundle (monitoring, backups,
 # hardening). Run as root by .github/workflows/host-ops.yml:
 #
-#   install.sh <bundle-dir> [install|report|audit|mail-test|staging-*|sandbox-*|kiosk-salim-inn|kiosk-access]
+#   install.sh <bundle-dir> [install|report|audit|mail-test|staging-*|sandbox-*|kiosk-salim-inn|kiosk-access|attendance-roweslee]
 #
 # <bundle-dir>/secrets/<NAME> holds one GitHub secret per file (0600). Only the
 # names in ALLOWED_SECRETS are accepted; a name that is absent from the bundle
@@ -43,6 +43,7 @@ case "$MODE" in
   audit) exec bash "$BUNDLE/bin/audit.sh" ;;  # read-only, mails the report
   kiosk-salim-inn) exec bash "$BUNDLE/bin/kiosk-salim-inn.sh" ;;  # one-off: Salim Inn Front Desk kiosk
   kiosk-access) exec bash "$BUNDLE/bin/kiosk-access.sh" ;;  # read-only: kiosk company scope
+  attendance-roweslee) exec bash "$BUNDLE/bin/attendance-roweslee.sh" ;;  # read-only: roweslee late lookup
 esac
 
 summary=()    # public, sanitized
