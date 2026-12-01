@@ -1,9 +1,9 @@
 import { StrictMode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthContext, type AuthContextType } from '@/context/AuthContext';
 import { userWithRoles } from './support/permissions';
 
@@ -92,7 +92,11 @@ describe('AttendanceScanPage under StrictMode', () => {
     } as unknown as Awaited<ReturnType<typeof checkInQr>>);
   });
 
-  it('completes QR check-in without getting stuck by in-flight StrictMode cleanup', async () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('completes QR check-in under StrictMode without asking for location when disabled', async () => {
+    const getCurrentPosition = vi.fn();
+    vi.stubGlobal('navigator', { ...navigator, geolocation: { getCurrentPosition } });
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <StrictMode>
@@ -109,6 +113,56 @@ describe('AttendanceScanPage under StrictMode', () => {
     await waitFor(() => {
       expect(checkInQr).toHaveBeenCalledWith('qr-strict-123', undefined, undefined);
     });
+    expect(getCurrentPosition).not.toHaveBeenCalled();
+  });
+
+  it('reserves the code while policy loads, then requests location only for a geofenced company', async () => {
+    type Policy = Awaited<ReturnType<typeof getAttendanceMethod>>;
+    let completePolicy!: (value: Policy) => void;
+    vi.mocked(getAttendanceMethod).mockReturnValue(new Promise((resolve) => { completePolicy = resolve; }));
+    const getCurrentPosition = vi.fn((resolve: PositionCallback) => {
+      resolve({ coords: { latitude: 3.14, longitude: 101.69 } } as GeolocationPosition);
+    });
+    vi.stubGlobal('navigator', { ...navigator, geolocation: { getCurrentPosition } });
+
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <AuthContext.Provider value={authContextValue()}>
+          <MemoryRouter initialEntries={['/attendance/scan#token=qr-geofenced']}>
+            <AttendanceScanPage />
+          </MemoryRouter>
+        </AuthContext.Provider>
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => expect(claimQrToken).toHaveBeenCalledWith('qr-geofenced'));
+    expect(getCurrentPosition).not.toHaveBeenCalled();
+    expect(checkInQr).not.toHaveBeenCalled();
+    await act(async () => completePolicy({ method: 'qr_code', geofence_mode: 'enforce' } as Policy));
+    expect(getCurrentPosition).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(checkInQr).toHaveBeenCalledWith('qr-geofenced', 3.14, 101.69));
+  });
+
+  it('offers a retry without requesting location or submitting if policy fails to load', async () => {
+    const getCurrentPosition = vi.fn();
+    vi.stubGlobal('navigator', { ...navigator, geolocation: { getCurrentPosition } });
+    vi.mocked(getAttendanceMethod).mockRejectedValueOnce(new Error('Policy temporarily unavailable'));
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <AuthContext.Provider value={authContextValue()}>
+          <MemoryRouter initialEntries={['/attendance/scan#token=qr-policy-failed']}>
+            <AttendanceScanPage />
+          </MemoryRouter>
+        </AuthContext.Provider>
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByText('Policy temporarily unavailable')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /retry|try again/i })).toBeInTheDocument();
+    expect(claimQrToken).toHaveBeenCalledWith('qr-policy-failed');
+    expect(getCurrentPosition).not.toHaveBeenCalled();
+    expect(checkInQr).not.toHaveBeenCalled();
   });
 
   it('stores fragment token in sessionStorage when unauthenticated without leaking it in login redirect', async () => {

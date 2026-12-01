@@ -44,6 +44,9 @@ export function CheckInCard() {
   const [kioskPassOpen, setKioskPassOpen] = useState(false);
   const [localDeviceId, setLocalDeviceId] = useState<string | null>(null);
 
+  const activeQrScanRef = useRef<symbol | null>(null);
+  useEffect(() => () => { activeQrScanRef.current = null; }, []);
+
   const warmCoordsRef = useRef<Promise<GeolocationResult> | null>(null);
   const warmOptionsRef = useRef<Promise<AttendanceCheckOptions | undefined> | null>(null);
   const lastGeoErrorRef = useRef<number | null>(null);
@@ -181,14 +184,16 @@ export function CheckInCard() {
     },
   });
 
-  const resolveCoords = useCallback(async (allowWarm: boolean): Promise<GeolocationCoordinates | null> => {
+  const resolveCoords = useCallback(async (allowWarm: boolean, scan?: symbol): Promise<GeolocationCoordinates | null> => {
     if (allowWarm && warmCoordsRef.current) {
       const warm = await warmCoordsRef.current;
+      if (scan && activeQrScanRef.current !== scan) return null;
       lastGeoErrorRef.current = warm.errorCode;
       if (warm.coords) return warm.coords;
       warmCoordsRef.current = null;
     }
     const fresh = await getGeolocationResult(needsLocation);
+    if (scan && activeQrScanRef.current !== scan) return null;
     lastGeoErrorRef.current = fresh.errorCode;
     return fresh.coords;
   }, [needsLocation]);
@@ -264,19 +269,26 @@ export function CheckInCard() {
   });
 
   const qrMut = useMutation({
-    mutationFn: async ({ token, photoBase64 }: { token: string; photoBase64?: string | null }) => {
+    mutationFn: async ({ token, photoBase64, scan }: {
+      token: string; photoBase64?: string | null; scan?: symbol;
+    }) => {
+      if (scan && activeQrScanRef.current !== scan) return null;
       const optsPromise = photoBase64
         ? buildCheckOptions('check_in', photoBase64)
         : (warmOptionsRef.current ?? buildCheckOptions('check_in'));
       const [coords, opts] = await Promise.all([
-        resolveCoords(true),
+        resolveCoords(true, scan),
         optsPromise,
       ]);
+      // Closing can still cancel the scan while local proofs are being prepared.
+      // It cannot undo a request that has already been sent.
+      if (scan && activeQrScanRef.current !== scan) return null;
       return opts
         ? checkInQr(token, coords?.latitude, coords?.longitude, opts)
         : checkInQr(token, coords?.latitude, coords?.longitude);
     },
     onSuccess: (rec) => {
+      if (!rec) return;
       setScanning(false);
       setPendingPhoto(null);
       setScanErrorText('');
@@ -431,6 +443,7 @@ export function CheckInCard() {
     if (method.method === 'face_id') {
       void runFaceIdCeremony();
     } else {
+      activeQrScanRef.current = Symbol();
       warmCoordsRef.current = needsLocation ? getGeolocationResult(true) : null;
       warmOptionsRef.current = buildCheckOptions('check_in');
       setScanErrorText('');
@@ -708,6 +721,7 @@ export function CheckInCard() {
           }
           onRetryScan={() => { setScanErrorText(''); setScanErrorKind(null); }}
           onClose={() => {
+            activeQrScanRef.current = null;
             setScanning(false);
             setScanErrorText('');
             setScanErrorKind(null);
@@ -724,6 +738,8 @@ export function CheckInCard() {
             }
           }}
           onToken={(token) => {
+            const scan = activeQrScanRef.current;
+            if (!scan) return;
             setScanErrorText('');
             setScanErrorKind(null);
             void (async () => {
@@ -731,6 +747,7 @@ export function CheckInCard() {
               try {
                 await claimQrToken(token);
               } catch (err) {
+                if (activeQrScanRef.current !== scan) return;
                 buzz(120);
                 const detail = explain(err, t('attendance.scan.checkInFailed'));
                 const raw =
@@ -742,8 +759,9 @@ export function CheckInCard() {
                 setFeedback(detail);
                 return;
               } finally {
-                setClaiming(false);
+                if (activeQrScanRef.current === scan) setClaiming(false);
               }
+              if (activeQrScanRef.current !== scan) return;
               if (method?.method === 'qr_and_face_id') {
                 setScanning(false);
                 setPendingQrToken(token);
@@ -751,7 +769,7 @@ export function CheckInCard() {
                 setScanning(false);
                 setPendingPhoto({ kind: 'qr', token });
               } else {
-                qrMut.mutate({ token });
+                qrMut.mutate({ token, scan });
               }
             })();
           }}

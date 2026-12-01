@@ -104,7 +104,7 @@ export function QrScanSheet({ onClose, onToken, onRetryScan, onCameraReady, busy
     let cancelled = false;
 
     const handleDecoded = (decodedText: string) => {
-      if (claimedRef.current) return;
+      if (cancelled || claimedRef.current) return;
       const parsed = parseScanToken(decodedText);
       if ('error' in parsed) {
         // Keep the camera running — the employee just needs a different code.
