@@ -48,6 +48,7 @@ pub async fn retire_for_kiosk_rotation(
     company_id: Uuid,
     kiosk_credential_id: Uuid,
     grace_seconds: i64,
+    max_lifetime_seconds: i64,
 ) -> AppResult<()> {
     sqlx::query!(
         r#"WITH latest AS (
@@ -67,7 +68,10 @@ pub async fn retire_for_kiosk_rotation(
                END,
                expires_at = CASE
                    WHEN t.id IN (SELECT id FROM latest)
-                       THEN LEAST(t.expires_at, NOW() + make_interval(secs => $3::double precision))
+                       THEN LEAST(
+                           t.created_at + make_interval(secs => $4::double precision),
+                           NOW() + make_interval(secs => $3::double precision)
+                       )
                    ELSE t.expires_at
                END
            WHERE t.company_id = $1
@@ -76,6 +80,7 @@ pub async fn retire_for_kiosk_rotation(
         company_id,
         kiosk_credential_id,
         grace_seconds as f64,
+        max_lifetime_seconds as f64,
     )
     .execute(executor)
     .await?;

@@ -115,6 +115,7 @@ export const msAttendance: typeof enAttendance = {
       tryCameraAgain: 'Cuba kamera semula',
       backToCamera: 'Kembali ke kamera',
       scanAgain: 'Imbas semula',
+      expiredKeepScanning: 'Teruskan halakan ke kios — kod baharu akan diimbas secara automatik.',
       enterCode: 'Masukkan kod secara manual',
       checkingIn: 'Sedang mendaftar masuk…',
       codePlaceholder: 'Tampal atau taip kod',

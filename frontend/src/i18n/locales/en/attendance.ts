@@ -113,6 +113,7 @@ export const enAttendance = {
       tryCameraAgain: 'Try camera again',
       backToCamera: 'Back to camera',
       scanAgain: 'Scan again',
+      expiredKeepScanning: 'Keep pointing at the kiosk — a new code will scan automatically.',
       enterCode: 'Enter the code instead',
       checkingIn: 'Checking you in…',
       codePlaceholder: 'Paste or type the code',

@@ -13,19 +13,20 @@ use super::photo::{cleanup_stored_photo, parse_photo_payload, store_attendance_p
 use super::settings::{get_company_timezone, get_effective_method};
 use super::{
     CONSOLE_QR_TOKEN_TTL_SECONDS, CheckInContext, KIOSK_QR_TOKEN_TTL_SECONDS,
-    PERSONAL_QR_TOKEN_TTL_SECONDS, QR_TOKEN_ROTATION_GRACE_SECONDS,
+    PERSONAL_QR_TOKEN_TTL_SECONDS, QR_TOKEN_CLAIM_TTL_SECONDS, QR_TOKEN_MAX_LIFETIME_SECONDS,
+    QR_TOKEN_ROTATION_GRACE_SECONDS,
 };
 use crate::core::crypto::sha256_hex;
 use crate::core::error::{AppError, AppResult};
 use crate::models::attendance::{
-    AttendanceRecord, CreatePersonalQrRequest, KioskCheckInRequest, KioskCheckInResponse,
-    PersonalQrResponse, QrTokenResponse,
+    AttendanceRecord, ClaimQrResponse, CreatePersonalQrRequest, KioskCheckInRequest,
+    KioskCheckInResponse, PersonalQrResponse, QrTokenResponse,
 };
 use crate::models::attendance_kiosk::KioskCredential;
 use crate::repositories::attendance_records::{CheckInInsertParams, CheckOutUpdateParams};
 use crate::repositories::{
-    attendance_kiosk_credentials, attendance_personal_qr_tokens, attendance_qr_tokens,
-    attendance_records, companies, employees, user_sessions,
+    attendance_kiosk_credentials, attendance_personal_qr_tokens, attendance_qr_token_claims,
+    attendance_qr_tokens, attendance_records, companies, employees, user_sessions,
 };
 use crate::services::audit_service::{self, AuditRequestMeta};
 use crate::services::{attendance_device_service, settings_service};
@@ -48,6 +49,7 @@ async fn mint_qr_token_on(
             company_id,
             kiosk_id,
             QR_TOKEN_ROTATION_GRACE_SECONDS,
+            QR_TOKEN_MAX_LIFETIME_SECONDS,
         )
         .await?;
         KIOSK_QR_TOKEN_TTL_SECONDS
@@ -95,11 +97,36 @@ pub async fn generate_qr_token(
     Ok(resp)
 }
 
+pub const QR_EXPIRED_MSG: &str = "Code expired, scan the new code on the kiosk";
+pub const QR_WRONG_COMPANY_MSG: &str = "This code is not valid for your workplace";
+pub const QR_INVALID_OR_USED_MSG: &str = "This code is invalid or has already been used";
+
 /// Validate a QR token without consuming it — multiple employees may check in with the
 /// same active token during its TTL window. The `used` flag means admin-revoked (a new
 /// token was generated), not employee-scanned.
+pub async fn validate_qr_token_for_employee(
+    pool: &PgPool,
+    token: &str,
+    company_id: Uuid,
+    employee_id: Uuid,
+) -> AppResult<Uuid> {
+    let (token_id, _) = validate_qr_token_details(pool, token, company_id, employee_id).await?;
+    Ok(token_id)
+}
+
 pub async fn validate_qr_token(pool: &PgPool, token: &str, company_id: Uuid) -> AppResult<Uuid> {
-    let (token_id, _) = validate_qr_token_details(pool, token, company_id).await?;
+    validate_qr_token_at(pool, token, company_id, Utc::now()).await
+}
+
+/// Same as [`validate_qr_token`], evaluated at an explicit instant so tests can
+/// walk the rotation timeline without sleeping.
+pub async fn validate_qr_token_at(
+    pool: &PgPool,
+    token: &str,
+    company_id: Uuid,
+    at: DateTime<Utc>,
+) -> AppResult<Uuid> {
+    let (token_id, _) = validate_live_qr_token(pool, token, company_id, at).await?;
     Ok(token_id)
 }
 
@@ -107,16 +134,122 @@ pub(super) async fn validate_qr_token_details(
     pool: &PgPool,
     token: &str,
     company_id: Uuid,
+    employee_id: Uuid,
 ) -> AppResult<(Uuid, bool)> {
-    let token_hash = sha256_hex(token.as_bytes());
-    let row = attendance_qr_tokens::find_by_token(pool, &token_hash).await?;
+    validate_qr_token_details_at(pool, token, company_id, employee_id, Utc::now()).await
+}
 
-    match row {
-        Some(t) if t.company_id == company_id && !t.used && t.expires_at >= Utc::now() => {
-            Ok((t.id, t.kiosk_credential_id.is_some()))
-        }
-        _ => Err(AppError::BadRequest("Invalid or expired QR code".into())),
+pub(super) async fn validate_qr_token_details_at(
+    pool: &PgPool,
+    token: &str,
+    company_id: Uuid,
+    employee_id: Uuid,
+    at: DateTime<Utc>,
+) -> AppResult<(Uuid, bool)> {
+    let row = load_qr_token(pool, token).await?;
+    let Some(t) = row else {
+        return Err(AppError::BadRequest(QR_INVALID_OR_USED_MSG.into()));
+    };
+    if t.company_id != company_id {
+        return Err(AppError::BadRequest(QR_WRONG_COMPANY_MSG.into()));
     }
+    if attendance_qr_token_claims::employee_already_used_token(pool, t.id, employee_id).await? {
+        return Err(AppError::BadRequest(QR_INVALID_OR_USED_MSG.into()));
+    }
+    if let Some(claim) =
+        attendance_qr_token_claims::find_for_employee(pool, t.id, employee_id).await?
+        && claim.consumed_at.is_none()
+        && claim.expires_at >= at
+    {
+        return Ok((t.id, t.kiosk_credential_id.is_some()));
+    }
+    if !t.used && t.expires_at >= at {
+        return Ok((t.id, t.kiosk_credential_id.is_some()));
+    }
+    Err(AppError::BadRequest(QR_EXPIRED_MSG.into()))
+}
+
+async fn validate_live_qr_token(
+    pool: &PgPool,
+    token: &str,
+    company_id: Uuid,
+    at: DateTime<Utc>,
+) -> AppResult<(Uuid, bool)> {
+    let row = load_qr_token(pool, token).await?;
+    let Some(t) = row else {
+        return Err(AppError::BadRequest(QR_INVALID_OR_USED_MSG.into()));
+    };
+    if t.company_id != company_id {
+        return Err(AppError::BadRequest(QR_WRONG_COMPANY_MSG.into()));
+    }
+    if !t.used && t.expires_at >= at {
+        return Ok((t.id, t.kiosk_credential_id.is_some()));
+    }
+    Err(AppError::BadRequest(QR_EXPIRED_MSG.into()))
+}
+
+async fn load_qr_token(
+    pool: &PgPool,
+    token: &str,
+) -> AppResult<Option<crate::models::attendance::AttendanceQrToken>> {
+    let token_hash = sha256_hex(token.as_bytes());
+    attendance_qr_tokens::find_by_token(pool, &token_hash).await
+}
+
+/// Reserve a still-valid token for this employee so GPS, device proof, or
+/// Face ID can finish after the kiosk rotates the displayed code. The claim
+/// is proven server-side; client timestamps are ignored. Other employees can
+/// still claim or use the same kiosk token.
+pub async fn claim_qr_token(
+    pool: &PgPool,
+    token: &str,
+    company_id: Uuid,
+    employee_id: Uuid,
+) -> AppResult<ClaimQrResponse> {
+    claim_qr_token_at(pool, token, company_id, employee_id, Utc::now()).await
+}
+
+pub async fn claim_qr_token_at(
+    pool: &PgPool,
+    token: &str,
+    company_id: Uuid,
+    employee_id: Uuid,
+    at: DateTime<Utc>,
+) -> AppResult<ClaimQrResponse> {
+    // A claim is only accepted while the displayed token is still live.
+    // Completing check-in later is allowed via the claim window.
+    let (token_id, _) = validate_live_qr_token(pool, token, company_id, at).await?;
+    if attendance_qr_token_claims::employee_already_used_token(pool, token_id, employee_id).await? {
+        return Err(AppError::BadRequest(QR_INVALID_OR_USED_MSG.into()));
+    }
+    let expires_at = at + chrono::Duration::seconds(QR_TOKEN_CLAIM_TTL_SECONDS);
+    let claim = attendance_qr_token_claims::upsert_claim(
+        pool,
+        company_id,
+        token_id,
+        employee_id,
+        at,
+        expires_at,
+    )
+    .await?;
+    if claim.consumed_at.is_some() {
+        return Err(AppError::BadRequest(QR_INVALID_OR_USED_MSG.into()));
+    }
+    let ttl_seconds = (claim.expires_at - at).num_seconds().max(0);
+    Ok(ClaimQrResponse {
+        expires_at: claim.expires_at,
+        ttl_seconds,
+    })
+}
+
+pub(super) async fn mark_qr_token_consumed(
+    pool: &PgPool,
+    company_id: Uuid,
+    token_id: Uuid,
+    employee_id: Uuid,
+) -> AppResult<()> {
+    attendance_qr_token_claims::mark_consumed(pool, company_id, token_id, employee_id, Utc::now())
+        .await
 }
 
 // ─── Kiosk Credentials (public-URL kiosk display) ───

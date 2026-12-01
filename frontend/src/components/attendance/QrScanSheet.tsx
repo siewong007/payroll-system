@@ -17,6 +17,8 @@ interface QrScanSheetProps {
   busy?: boolean;
   /** Server-side failure from the parent's submit, shown in place. */
   errorText?: string;
+  /** Extra guidance under the error, e.g. keep the camera on after expiry. */
+  errorHint?: string;
 }
 
 /**
@@ -28,7 +30,7 @@ interface QrScanSheetProps {
  * employee out of the portal shell and re-fetching the attendance method that
  * had been in the React Query cache seconds earlier.
  */
-export function QrScanSheet({ onClose, onToken, onRetryScan, onCameraReady, busy, errorText }: QrScanSheetProps) {
+export function QrScanSheet({ onClose, onToken, onRetryScan, onCameraReady, busy, errorText, errorHint }: QrScanSheetProps) {
   const { t } = useTranslation();
   // html5-qrcode addresses its mount point by id, so give each instance its own.
   const readerId = `qr-reader-${useId().replace(/:/g, '')}`;
@@ -342,7 +344,12 @@ export function QrScanSheet({ onClose, onToken, onRetryScan, onCameraReady, busy
           <div role="alert" className="flex items-start justify-between gap-2 rounded-xl bg-red-500/20 border border-red-500/40 px-4 py-3 text-sm text-red-100">
             <div className="flex items-start gap-2 min-w-0">
               <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
-              <span>{message}</span>
+              <div className="min-w-0">
+                <span>{message}</span>
+                {errorHint && (
+                  <p className="mt-1 text-xs text-red-100/80">{errorHint}</p>
+                )}
+              </div>
             </div>
             {errorText && (
               <button

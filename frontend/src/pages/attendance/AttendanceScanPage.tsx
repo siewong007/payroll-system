@@ -3,7 +3,7 @@ import { useLocation, useNavigate } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { useQueryClient } from '@tanstack/react-query';
 import { Camera, Fingerprint, Loader2 } from 'lucide-react';
-import { beginFaceIdCheckIn, checkInQr, checkInQrFaceId, enrollAttendanceDevice, getAttendanceMethod, getMyAttendanceDevices, issueDeviceChallenge, type AttendanceCheckOptions, type AttendanceMethodResponse } from '@/api/attendance';
+import { beginFaceIdCheckIn, checkInQr, checkInQrFaceId, claimQrToken, enrollAttendanceDevice, getAttendanceMethod, getMyAttendanceDevices, issueDeviceChallenge, type AttendanceCheckOptions, type AttendanceMethodResponse } from '@/api/attendance';
 import { useAuth } from '@/context/AuthContext';
 import { BrandLogo } from '@/components/ui/BrandLogo';
 import { LivePhotoCaptureModal } from '@/components/attendance/LivePhotoCaptureModal';
@@ -197,6 +197,11 @@ export function AttendanceScanPage() {
 
     const executeCheckIn = async () => {
       try {
+        // Reserve the token immediately so GPS / device proof cannot burn the
+        // kiosk TTL. Location and device checks still run before check-in.
+        const claimPromise = claimQrToken(token);
+        const geoWarm = getGeolocationResult(true);
+
         let method: AttendanceMethodResponse | null = null;
         let needsLocation = true;
         try {
@@ -207,9 +212,17 @@ export function AttendanceScanPage() {
           needsLocation = true;
         }
 
+        try {
+          await claimPromise;
+        } catch (e: unknown) {
+          if (cancelled) return;
+          applyCheckInError(e, null);
+          return;
+        }
+
         if (cancelled) return;
         setState(needsLocation ? 'locating' : 'checking-in');
-        const geo = await getGeolocationResult(needsLocation);
+        const geo = needsLocation ? await geoWarm : { coords: null, errorCode: null };
         if (cancelled) return;
         setGeoCoords({
           latitude: geo.coords?.latitude,

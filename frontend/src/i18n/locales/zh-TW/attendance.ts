@@ -115,6 +115,7 @@ export const zhTWAttendance: typeof enAttendance = {
       tryCameraAgain: '重試相機',
       backToCamera: '返回相機',
       scanAgain: '重新掃描',
+      expiredKeepScanning: '請繼續對準 kiosk，新的 QR 碼會自動辨識。',
       enterCode: '改為輸入代碼',
       checkingIn: '正在為您打卡…',
       codePlaceholder: '貼上或輸入代碼',

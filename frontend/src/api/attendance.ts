@@ -179,6 +179,16 @@ export function checkInQr(
     .then(r => r.data);
 }
 
+export interface ClaimQrResponse {
+  expires_at: string;
+  ttl_seconds: number;
+}
+
+/** Reserve a still-valid kiosk token for this employee at decode time. */
+export function claimQrToken(token: string): Promise<ClaimQrResponse> {
+  return api.post('/attendance/check-in/qr/claim', { token }).then(r => r.data);
+}
+
 export interface FaceIdBeginResponse {
   challenge_id: string;
   options: { publicKey: PublicKeyCredentialRequestOptionsJSON };

@@ -7,7 +7,7 @@ use crate::core::error::{AppError, AppResult};
 use crate::core::extract::ClientIp;
 use crate::models::attendance::{
     CheckInFaceIdRequest, CheckInQrFaceIdRequest, CheckInQrRequest, CheckOutRequest,
-    QrTokenResponse,
+    ClaimQrRequest, ClaimQrResponse, QrTokenResponse,
 };
 use crate::services::attendance_service::CheckInContext;
 use crate::services::{attendance_service, audit_service::AuditRequestMeta};
@@ -54,6 +54,28 @@ pub async fn generate_qr_token(
     )
     .await;
 
+    Ok(Json(resp))
+}
+
+// ─── Claim QR at decode time ───
+
+pub async fn claim_qr_token(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Json(req): Json<ClaimQrRequest>,
+) -> AppResult<Json<ClaimQrResponse>> {
+    let employee_id = auth.employee_id()?;
+    let company_id = auth.company_id()?;
+
+    let effective = attendance_service::get_effective_method(&state.pool, company_id).await?;
+    if effective.method != "qr_code" && effective.method != "qr_and_face_id" {
+        return Err(AppError::BadRequest(
+            "QR code check-in is not enabled for this company".into(),
+        ));
+    }
+
+    let resp = attendance_service::claim_qr_token(&state.pool, &req.token, company_id, employee_id)
+        .await?;
     Ok(Json(resp))
 }
 
@@ -235,7 +257,13 @@ pub async fn check_in_qr_face_id(
     }
 
     // Validate QR token first so an expired QR does not burn the WebAuthn challenge.
-    attendance_service::validate_qr_token(&state.pool, &req.token, company_id).await?;
+    attendance_service::validate_qr_token_for_employee(
+        &state.pool,
+        &req.token,
+        company_id,
+        employee_id,
+    )
+    .await?;
 
     let face_id_info = attendance_service::face_id_verify(
         &state.pool,

@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS(\n               SELECT 1 FROM attendance_qr_token_claims\n               WHERE token_id = $1 AND employee_id = $2 AND consumed_at IS NOT NULL\n           ) OR EXISTS(\n               SELECT 1 FROM attendance_records\n               WHERE qr_token_id = $1 AND employee_id = $2\n           ) AS \"used!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "used!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "35856dda3bebee5000e3c6f9fa65fa5e6bbf1a2a53933cf6f17628adcc602690"
+}
