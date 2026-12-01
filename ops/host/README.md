@@ -68,6 +68,7 @@ Actions -> **Host ops (vps-av1w)** -> Run workflow (branch `master`):
 | `sandbox-status` | Read-only: anything of the sandbox still on the host. |
 
 | `kiosk-access` | Read-only: aggregate totals for privileged accounts and kiosk credentials. Public Actions output does not include account membership or kiosk inventory rows. |
+| `attendance-roweslee` | Read-only: reconstruct why the employee matching "roweslee" was marked late (work schedule, grace, recent check-ins in MYT). Public Actions output is numeric totals only; the detailed report is mailed to the alert address. Nothing is changed. |
 | `kiosk-salim-inn` | One-off: create (or reuse) an active Salim Inn kiosk labelled "Salim Inn Front Desk". Uses the same hash-and-insert path as the app. Does not un-revoke older sample kiosks or change geofence / attendance. The display URL is written only to a root-only file on the server; the public log prints an RSA-OAEP ciphertext of that URL, never the secret. |
 
 Pause registry: `/var/lib/host-ops/paused/<staging|sandbox>`. While a target is listed, `job-result.sh` sends no mail and no heartbeat for its jobs, Host ops mails show it as PAUSED, the uptime check shows PAUSED, and `workflow-monitor.sh` is re-rendered from its saved original (`/var/lib/host-ops/paused/.workflow-monitor.sh.orig`) without that target's checks. Restore drill, off-host copy and the security report never covered staging or the sandbox, and `docker-prune` removes only dangling images and old build cache, never stopped containers or volumes.
