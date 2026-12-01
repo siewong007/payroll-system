@@ -35,6 +35,8 @@ export const msAdmin: typeof enAdmin = {
     title: 'Syarikat',
     subtitle: 'Urus syarikat berdaftar',
     add: 'Tambah Syarikat',
+    switchTo: 'Tukar ke',
+    switchToName: 'Tukar ke {{name}}',
     empty: 'Belum ada syarikat berdaftar',
     name: 'Nama Syarikat',
     namePlaceholder: 'cth., Acme Sdn Bhd',

@@ -35,6 +35,8 @@ export const zhTWAdmin: typeof enAdmin = {
     title: '公司',
     subtitle: '管理已註冊公司',
     add: '新增公司',
+    switchTo: '切換到',
+    switchToName: '切換到{{name}}',
     empty: '尚無已註冊公司',
     name: '公司名稱',
     namePlaceholder: '例如 Acme Sdn Bhd',

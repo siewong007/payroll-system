@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Mobile company switcher** — the signed-in company is shown in the mobile top bar and can be switched there when the account belongs to more than one company. The Open menu keeps a labelled Company switcher, and a loading placeholder is shown while the company list loads. Super admins also get a Switch to action on the Companies page for companies they belong to.
 - **Read-only audit (`ops/host/bin/audit.sh`)** — Host ops `mode=audit` collects a redacted snapshot for enhancement reviews and mails it to the alert address. It changes nothing on the server; the public log shows section names only.
 - **Retire the Ekoway HitPay sandbox (`sandbox.sh plan|retire`)** — Host ops `mode=sandbox-retire` takes a verified final backup to `/root/retired/`, then removes the sandbox containers, volumes, networks, images, app dir and Caddy site, and drops it from workflow-monitor, the pause registry and the uptime check.
 - **Pause registry + HitPay sandbox pause (`ops/host/bin/pause-lib.sh`, `sandbox.sh`)** — Host ops `mode=sandbox-stop|start|status`; one registry (`/var/lib/host-ops/paused`) drives workflow-monitor muting, silent job hooks and PAUSED rows in status mails for both staging and the sandbox; the uptime check reports the sandbox as PAUSED.

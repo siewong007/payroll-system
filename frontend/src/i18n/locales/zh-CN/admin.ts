@@ -35,6 +35,8 @@ export const zhCNAdmin: typeof enAdmin = {
     title: '公司',
     subtitle: '管理已注册公司',
     add: '添加公司',
+    switchTo: '切换到',
+    switchToName: '切换到{{name}}',
     empty: '尚无已注册公司',
     name: '公司名称',
     namePlaceholder: '例如 Acme Sdn Bhd',

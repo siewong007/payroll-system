@@ -14,7 +14,9 @@ const navigateMock = vi.hoisted(() => vi.fn());
 
 vi.mock('@/context/AuthContext', () => ({ useAuth: authMocks.useAuth }));
 vi.mock('@/api/admin', () => ({ getMyCompanies: adminMocks.getMyCompanies }));
-vi.mock('@/api/notifications', () => ({ getNotificationCount: notificationMocks.getNotificationCount }));
+vi.mock('@/api/notifications', () => ({
+  getNotificationCount: notificationMocks.getNotificationCount,
+}));
 vi.mock('react-router', async (importOriginal) => ({
   ...(await importOriginal<typeof import('react-router')>()),
   useNavigate: () => navigateMock,
@@ -50,7 +52,11 @@ beforeEach(() => {
   adminMocks.getMyCompanies.mockReset().mockResolvedValue([]);
   notificationMocks.getNotificationCount.mockReset().mockResolvedValue({ unread: 0 });
   navigateMock.mockReset();
-  authMocks.useAuth.mockReturnValue({ user: asUser(['admin']), logout: vi.fn(), switchCompany: vi.fn() });
+  authMocks.useAuth.mockReturnValue({
+    user: asUser(['admin']),
+    logout: vi.fn(),
+    switchCompany: vi.fn(),
+  });
 });
 
 describe('Sidebar role-based navigation', () => {
@@ -59,7 +65,17 @@ describe('Sidebar role-based navigation', () => {
 
     const links = navLinks();
     expect(links).toEqual(
-      expect.arrayContaining(['Company', 'Employees', 'Teams', 'Calendar', 'Attendance', 'Approvals', 'Reports', 'Roles', 'User Groups']),
+      expect.arrayContaining([
+        'Company',
+        'Employees',
+        'Teams',
+        'Calendar',
+        'Attendance',
+        'Approvals',
+        'Reports',
+        'Roles',
+        'User Groups',
+      ]),
     );
     expect(links).not.toContain('Companies');
     expect(links).not.toContain('Users');
@@ -72,11 +88,29 @@ describe('Sidebar role-based navigation', () => {
 
     const links = navLinks();
     expect(links).toEqual(
-      expect.arrayContaining(['Companies', 'Users', 'Roles', 'Attendance Settings', 'Platform Settings', 'Audit Trail', 'Backup']),
+      expect.arrayContaining([
+        'Companies',
+        'Users',
+        'Roles',
+        'Attendance Settings',
+        'Platform Settings',
+        'Audit Trail',
+        'Backup',
+      ]),
     );
     // Every tenant-scoped entry is hidden; the platform-wide Payroll and
     // Reports entries stay because super_admin is on their allow-lists.
-    for (const hidden of ['Company', 'Employees', 'Teams', 'Calendar', 'Attendance', 'Approvals', 'Documents', 'Letters', 'Settings']) {
+    for (const hidden of [
+      'Company',
+      'Employees',
+      'Teams',
+      'Calendar',
+      'Attendance',
+      'Approvals',
+      'Documents',
+      'Letters',
+      'Settings',
+    ]) {
       expect(links).not.toContain(hidden);
     }
     expect(links).toEqual(expect.arrayContaining(['Payroll', 'Reports']));
@@ -91,9 +125,22 @@ describe('Sidebar role-based navigation', () => {
 
     const links = navLinks();
     expect(links).toEqual(
-      expect.arrayContaining(['Companies', 'Users', 'Roles', 'Attendance Settings', 'Platform Settings', 'Backup']),
+      expect.arrayContaining([
+        'Companies',
+        'Users',
+        'Roles',
+        'Attendance Settings',
+        'Platform Settings',
+        'Backup',
+      ]),
     );
-    for (const companyScoped of ['Payroll', 'Reports', 'User Groups', 'Audit Trail', 'Merit & demerit']) {
+    for (const companyScoped of [
+      'Payroll',
+      'Reports',
+      'User Groups',
+      'Audit Trail',
+      'Merit & demerit',
+    ]) {
       expect(links).not.toContain(companyScoped);
     }
   });
@@ -121,7 +168,13 @@ describe('Sidebar role-based navigation', () => {
       expect(navLinks()).toContain('Merit & demerit');
       unmount();
     }
-    for (const role of ['hr_manager', 'payroll_admin', 'finance', 'exec', 'employee'] as AppRole[]) {
+    for (const role of [
+      'hr_manager',
+      'payroll_admin',
+      'finance',
+      'exec',
+      'employee',
+    ] as AppRole[]) {
       authMocks.useAuth.mockReturnValue({ user: asUser([role]), logout: vi.fn() });
       const { unmount } = renderWithProviders(<Sidebar />);
       expect(navLinks()).not.toContain('Merit & demerit');
@@ -187,7 +240,10 @@ describe('Sidebar role-based navigation', () => {
 
     expect(navLinks()).toContain('My Attendance');
     // Not /portal/attendance: that leaves the admin shell, which has no way back.
-    expect(screen.getByRole('link', { name: 'My Attendance' })).toHaveAttribute('href', '/my/attendance');
+    expect(screen.getByRole('link', { name: 'My Attendance' })).toHaveAttribute(
+      'href',
+      '/my/attendance',
+    );
   });
 
   it('hides My Attendance from a login with no employee record', () => {
@@ -211,7 +267,10 @@ describe('Sidebar role-based navigation', () => {
 
 describe('Sidebar user panel', () => {
   it('renders the display name, humanised roles, and an initial', () => {
-    authMocks.useAuth.mockReturnValue({ user: asUser(['payroll_admin', 'finance']), logout: vi.fn() });
+    authMocks.useAuth.mockReturnValue({
+      user: asUser(['payroll_admin', 'finance']),
+      logout: vi.fn(),
+    });
     renderWithProviders(<Sidebar />);
 
     expect(screen.getByText('Aisyah Rahman')).toBeInTheDocument();
@@ -264,7 +323,10 @@ describe('Portal header', () => {
     // `/` rather than a fixed page: HomeRedirect resolves the landing screen
     // their roles allow, which is /companies for a super_admin and /company
     // otherwise. Hardcoding either would 403 half the people who see this link.
-    expect(await screen.findByRole('link', { name: /admin console/i })).toHaveAttribute('href', '/');
+    expect(await screen.findByRole('link', { name: /admin console/i })).toHaveAttribute(
+      'href',
+      '/',
+    );
   });
 
   it('shows no console link to a sole-role employee', async () => {
@@ -284,13 +346,22 @@ describe('CompanySwitcher', () => {
     { id: 'company-2', name: 'Beta Holdings' },
   ];
 
-  it('stays hidden when the user belongs to a single assigned company', async () => {
+  it('shows a read-only company name when the user belongs to a single assigned company', async () => {
     adminMocks.getMyCompanies.mockResolvedValue([companies[0]]);
-    const { container } = renderWithProviders(<CompanySwitcher />);
+    renderWithProviders(<CompanySwitcher />);
 
-    await waitFor(() => expect(adminMocks.getMyCompanies).toHaveBeenCalled());
-    // A switcher with one option that is already active is a no-op control.
-    expect(container).toBeEmptyDOMElement();
+    expect(await screen.findByText('Acme Sdn Bhd')).toBeInTheDocument();
+    expect(screen.getByText('Company')).toBeInTheDocument();
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+  });
+
+  it('shows a loading placeholder instead of hiding while companies are fetched', () => {
+    adminMocks.getMyCompanies.mockReturnValue(new Promise(() => undefined));
+    renderWithProviders(<CompanySwitcher />);
+
+    expect(screen.getByRole('status', { name: /loading/i })).toBeInTheDocument();
+    expect(screen.getByText('Company')).toBeInTheDocument();
   });
 
   it('stays visible when the user has one available company and company_id is null', async () => {
@@ -310,7 +381,7 @@ describe('CompanySwitcher', () => {
     const { container } = renderWithProviders(<CompanySwitcher />);
 
     await waitFor(() => expect(adminMocks.getMyCompanies).toHaveBeenCalled());
-    expect(container).toBeEmptyDOMElement();
+    await waitFor(() => expect(container).toBeEmptyDOMElement());
   });
 
   it('shows the active company once more than one is available', async () => {
@@ -328,7 +399,7 @@ describe('CompanySwitcher', () => {
     renderWithProviders(<CompanySwitcher />);
 
     await user.click(await screen.findByRole('button'));
-    await user.click(await screen.findByRole('button', { name: /Beta Holdings/ }));
+    await user.click(await screen.findByRole('option', { name: /Beta Holdings/ }));
 
     await waitFor(() => expect(switchCompany).toHaveBeenCalledWith('company-2'));
     // A stale company-scoped route would 404 or leak the previous tenant's view.
@@ -351,5 +422,31 @@ describe('CompanySwitcher', () => {
 
     expect(switchCompany).not.toHaveBeenCalled();
     expect(navigateMock).not.toHaveBeenCalled();
+  });
+
+  it('shows a Company label in the sidebar variant', async () => {
+    adminMocks.getMyCompanies.mockResolvedValue(companies);
+    renderWithProviders(<CompanySwitcher variant="sidebar" />);
+
+    expect(await screen.findByRole('button', { name: /company: acme sdn bhd/i })).toBeInTheDocument();
+    expect(screen.getByText('Company')).toBeInTheDocument();
+  });
+
+  it('renders a compact header switcher without a visible Company heading', async () => {
+    adminMocks.getMyCompanies.mockResolvedValue(companies);
+    renderWithProviders(<CompanySwitcher variant="header" />);
+
+    const trigger = await screen.findByRole('button', { name: /company: acme sdn bhd/i });
+    expect(trigger).toBeInTheDocument();
+    // The visible "Company" heading is for the menu, not the tight top bar.
+    expect(screen.queryByText('Company')).not.toBeInTheDocument();
+  });
+
+  it('shows a read-only header name when only one company is assigned', async () => {
+    adminMocks.getMyCompanies.mockResolvedValue([companies[0]]);
+    renderWithProviders(<CompanySwitcher variant="header" />);
+
+    expect(await screen.findByText('Acme Sdn Bhd')).toBeInTheDocument();
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
   });
 });

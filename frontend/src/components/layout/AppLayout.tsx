@@ -7,6 +7,7 @@ import { usePwa } from '@/context/PwaContext';
 import { useTranslation } from 'react-i18next';
 import { getNotificationCount } from '@/api/notifications';
 import { Sidebar } from './Sidebar';
+import { CompanySwitcher } from './CompanySwitcher';
 import { BrandLogo } from '@/components/ui/BrandLogo';
 import { PageTransition } from '@/components/ui/PageTransition';
 import { PwaInstallBanner } from '@/components/pwa/PwaInstallBanner';
@@ -121,6 +122,9 @@ export function AppLayout() {
               <Menu className="w-5 h-5" />
             </button>
             <BrandLogo variant="lockup-auto" priority className="md:hidden h-6 w-auto shrink-0" />
+            <div className="md:hidden flex-1 min-w-0 max-w-[11rem] sm:max-w-[16rem]">
+              <CompanySwitcher variant="header" />
+            </div>
             <span className="hidden md:inline-flex items-center rounded border border-[var(--border)] bg-[var(--surface-subtle)] px-2 py-0.5 text-[11px] font-medium text-[var(--muted-foreground)]">
               {t('nav.adminConsoleBadge')}
             </span>
@@ -258,11 +262,17 @@ export function AppLayout() {
                 {t('legal.links.terms')}
               </Link>
               <span aria-hidden="true">·</span>
-              <Link to={ROUTES.PRIVACY} className="hover:text-[var(--foreground)] transition-colors">
+              <Link
+                to={ROUTES.PRIVACY}
+                className="hover:text-[var(--foreground)] transition-colors"
+              >
                 {t('legal.links.privacy')}
               </Link>
               <span aria-hidden="true">·</span>
-              <Link to={ROUTES.COMPLIANCE} className="hover:text-[var(--foreground)] transition-colors">
+              <Link
+                to={ROUTES.COMPLIANCE}
+                className="hover:text-[var(--foreground)] transition-colors"
+              >
                 {t('legal.links.compliance')}
               </Link>
             </footer>

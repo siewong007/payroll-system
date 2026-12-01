@@ -161,11 +161,7 @@ function SidebarContent({
       </div>
 
       {/* Company Switcher */}
-      {!collapsed && (
-        <div className="relative">
-          <CompanySwitcher />
-        </div>
-      )}
+      {!collapsed && <CompanySwitcher variant="sidebar" />}
 
       {/* Navigation */}
       <nav className="relative flex-1 py-2.5 px-2.5 overflow-y-auto scrollbar-thin">

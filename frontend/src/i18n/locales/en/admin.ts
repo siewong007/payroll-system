@@ -33,6 +33,8 @@ export const enAdmin = {
     title: 'Companies',
     subtitle: 'Manage registered companies',
     add: 'Add Company',
+    switchTo: 'Switch to',
+    switchToName: 'Switch to {{name}}',
     empty: 'No companies registered yet',
     name: 'Company Name',
     namePlaceholder: 'e.g., Acme Sdn Bhd',
