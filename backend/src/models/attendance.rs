@@ -15,6 +15,28 @@ pub struct AttendanceQrToken {
     pub created_at: DateTime<Utc>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
+pub struct AttendanceQrTokenClaim {
+    pub id: Uuid,
+    pub company_id: Uuid,
+    pub token_id: Uuid,
+    pub employee_id: Uuid,
+    pub claimed_at: DateTime<Utc>,
+    pub expires_at: DateTime<Utc>,
+    pub consumed_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ClaimQrRequest {
+    pub token: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ClaimQrResponse {
+    pub expires_at: DateTime<Utc>,
+    pub ttl_seconds: i64,
+}
+
 // ─── Attendance Record ───
 
 #[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]

@@ -1,7 +1,7 @@
 use aws_lc_rs::rand::SystemRandom;
 use aws_lc_rs::signature::{ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair, KeyPair};
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
-use chrono::{Duration, NaiveDate, NaiveTime};
+use chrono::{Duration, NaiveDate, NaiveTime, Utc};
 use rust_decimal::Decimal;
 use uuid::Uuid;
 
@@ -2088,6 +2088,206 @@ async fn kiosk_qr_uses_30s_ttl_with_10s_rotation_grace_while_console_revokes_imm
     attendance_service::validate_qr_token(&pool, &c2.token, company_id)
         .await
         .expect("latest console token must be valid");
+}
+
+fn assert_qr_bad_request(err: AppError, expected: &str) {
+    match err {
+        AppError::BadRequest(msg) => assert_eq!(msg, expected),
+        other => panic!("expected BadRequest({expected:?}), got {other:?}"),
+    }
+}
+
+async fn backdate_qr_token(
+    pool: &sqlx::PgPool,
+    raw_token: &str,
+    created_at: chrono::DateTime<Utc>,
+    expires_at: chrono::DateTime<Utc>,
+) {
+    let hash = crate::core::crypto::sha256_hex(raw_token.as_bytes());
+    let updated = sqlx::query(
+        "UPDATE attendance_qr_tokens SET created_at = $1, expires_at = $2 WHERE token = $3",
+    )
+    .bind(created_at)
+    .bind(expires_at)
+    .bind(&hash)
+    .execute(pool)
+    .await
+    .expect("backdate token")
+    .rows_affected();
+    assert_eq!(updated, 1, "expected to backdate exactly one token");
+}
+
+#[tokio::test]
+async fn kiosk_qr_rotation_is_valid_at_0s_30s_35s_39s_and_expires_at_41s_46s() {
+    let Some(pool) = skip_if_no_db().await else {
+        return;
+    };
+    let company_id = seed_company(&pool).await;
+    let admin_id = seed_user(&pool, company_id, "admin").await;
+    let (_cred, secret) = attendance_service::create_kiosk_credential(
+        &pool,
+        company_id,
+        "Lobby Kiosk",
+        admin_id,
+        None,
+    )
+    .await
+    .expect("create kiosk credential");
+
+    let (qr1, _) =
+        attendance_service::generate_qr_via_kiosk(&pool, &secret, "https://app.example", None)
+            .await
+            .expect("first kiosk QR");
+
+    // t = 0s: freshly minted token is valid.
+    attendance_service::validate_qr_token_at(&pool, &qr1.token, company_id, Utc::now())
+        .await
+        .expect("valid at 0s");
+
+    // Rewind the first token so a remint now is a rotation at t = 30s.
+    // Keep expires_at slightly in the future so retire still sees it as live.
+    backdate_qr_token(
+        &pool,
+        &qr1.token,
+        Utc::now() - Duration::seconds(30),
+        Utc::now() + Duration::seconds(5),
+    )
+    .await;
+
+    let (qr2, _) =
+        attendance_service::generate_qr_via_kiosk(&pool, &secret, "https://app.example", None)
+            .await
+            .expect("rotation remint");
+    let rotated_at = Utc::now();
+    attendance_service::validate_qr_token(&pool, &qr2.token, company_id)
+        .await
+        .expect("fresh token after rotation is valid");
+
+    attendance_service::validate_qr_token_at(&pool, &qr1.token, company_id, rotated_at)
+        .await
+        .expect("valid at 30s (rotation instant)");
+    attendance_service::validate_qr_token_at(
+        &pool,
+        &qr1.token,
+        company_id,
+        rotated_at + Duration::seconds(5),
+    )
+    .await
+    .expect("valid at 35s (in 10s grace)");
+    attendance_service::validate_qr_token_at(
+        &pool,
+        &qr1.token,
+        company_id,
+        rotated_at + Duration::seconds(9),
+    )
+    .await
+    .expect("valid at 39s (still inside grace)");
+
+    let err_41 = attendance_service::validate_qr_token_at(
+        &pool,
+        &qr1.token,
+        company_id,
+        rotated_at + Duration::seconds(11),
+    )
+    .await
+    .expect_err("expired at 41s");
+    assert_qr_bad_request(err_41, attendance_service::QR_EXPIRED_MSG);
+
+    let err_46 = attendance_service::validate_qr_token_at(
+        &pool,
+        &qr1.token,
+        company_id,
+        rotated_at + Duration::seconds(16),
+    )
+    .await
+    .expect_err("expired at 46s");
+    assert_qr_bad_request(err_46, attendance_service::QR_EXPIRED_MSG);
+}
+
+#[tokio::test]
+async fn kiosk_qr_claim_survives_expiry_and_errors_are_split() {
+    let Some(pool) = skip_if_no_db().await else {
+        return;
+    };
+    let company_id = seed_company(&pool).await;
+    let other_company = seed_company(&pool).await;
+    let admin_id = seed_user(&pool, company_id, "admin").await;
+    let (emp_a, _) = seed_employee_with_user(&pool, company_id).await;
+    let (emp_b, _) = seed_employee_with_user(&pool, company_id).await;
+
+    let (_cred, secret) = attendance_service::create_kiosk_credential(
+        &pool,
+        company_id,
+        "Hotel Kiosk",
+        admin_id,
+        None,
+    )
+    .await
+    .expect("create kiosk credential");
+    let (qr, _) =
+        attendance_service::generate_qr_via_kiosk(&pool, &secret, "https://app.example", None)
+            .await
+            .expect("mint kiosk QR");
+
+    let unknown = attendance_service::validate_qr_token(
+        &pool,
+        "ffffffffffffffffffffffffffffffff",
+        company_id,
+    )
+    .await
+    .expect_err("unknown token");
+    assert_qr_bad_request(unknown, attendance_service::QR_INVALID_OR_USED_MSG);
+
+    let wrong = attendance_service::validate_qr_token(&pool, &qr.token, other_company)
+        .await
+        .expect_err("wrong company");
+    assert_qr_bad_request(wrong, attendance_service::QR_WRONG_COMPANY_MSG);
+
+    attendance_service::claim_qr_token(&pool, &qr.token, company_id, emp_a)
+        .await
+        .expect("employee A claims while the code is live");
+    attendance_service::claim_qr_token(&pool, &qr.token, company_id, emp_b)
+        .await
+        .expect("employee B can claim the same kiosk token");
+
+    // Token expires, but A's claim must still authorize check-in.
+    backdate_qr_token(
+        &pool,
+        &qr.token,
+        Utc::now() - Duration::seconds(40),
+        Utc::now() - Duration::seconds(2),
+    )
+    .await;
+
+    let live_err = attendance_service::validate_qr_token(&pool, &qr.token, company_id)
+        .await
+        .expect_err("live validation fails after expiry");
+    assert_qr_bad_request(live_err, attendance_service::QR_EXPIRED_MSG);
+
+    let claim_too_late = attendance_service::claim_qr_token(&pool, &qr.token, company_id, emp_a)
+        .await
+        .expect_err("cannot start a new claim after the code expires");
+    // A already has an unexpired claim, but claim_qr_token requires the token
+    // to still be live. Completing check-in is the path that honors the claim.
+    assert_qr_bad_request(claim_too_late, attendance_service::QR_EXPIRED_MSG);
+
+    attendance_service::validate_qr_token_for_employee(&pool, &qr.token, company_id, emp_a)
+        .await
+        .expect("existing claim lets employee A proceed after expiry");
+
+    attendance_service::check_in_qr(&pool, emp_a, company_id, &qr.token, None, None, None)
+        .await
+        .expect("check-in with a prior claim after the displayed code expired");
+
+    let reused =
+        attendance_service::check_in_qr(&pool, emp_a, company_id, &qr.token, None, None, None)
+            .await
+            .expect_err("one use per token per employee");
+    assert_qr_bad_request(reused, attendance_service::QR_INVALID_OR_USED_MSG);
+
+    attendance_service::check_in_qr(&pool, emp_b, company_id, &qr.token, None, None, None)
+        .await
+        .expect("employee B's claim still works after A has checked in");
 }
 
 #[tokio::test]

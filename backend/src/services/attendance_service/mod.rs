@@ -25,8 +25,10 @@ pub use checkin::{
 };
 pub use photo::purge_expired_attendance_photos;
 pub use qr_kiosk::{
-    create_kiosk_credential, create_personal_qr_token, generate_qr_token, generate_qr_via_kiosk,
-    kiosk_camera_check_in, list_kiosk_credentials, revoke_kiosk_credential, validate_qr_token,
+    QR_EXPIRED_MSG, QR_INVALID_OR_USED_MSG, QR_WRONG_COMPANY_MSG, claim_qr_token,
+    claim_qr_token_at, create_kiosk_credential, create_personal_qr_token, generate_qr_token,
+    generate_qr_via_kiosk, kiosk_camera_check_in, list_kiosk_credentials, revoke_kiosk_credential,
+    validate_qr_token, validate_qr_token_at, validate_qr_token_for_employee,
 };
 #[cfg(test)]
 pub(crate) use records::{MAX_EXPORT_RANGE_DAYS, export_attendance_csv_bounded};
@@ -44,6 +46,10 @@ pub use settings::{
 pub(super) const KIOSK_QR_TOKEN_TTL_SECONDS: i64 = 30;
 pub(super) const CONSOLE_QR_TOKEN_TTL_SECONDS: i64 = 60;
 pub(super) const QR_TOKEN_ROTATION_GRACE_SECONDS: i64 = 10;
+/// Upper bound on a kiosk token's life, including rotation grace.
+pub(super) const QR_TOKEN_MAX_LIFETIME_SECONDS: i64 = 45;
+/// How long a decode-time claim keeps a token reserved for one employee.
+pub(super) const QR_TOKEN_CLAIM_TTL_SECONDS: i64 = 30;
 pub(super) const PERSONAL_QR_TOKEN_TTL_SECONDS: i64 = 60;
 pub const ATTENDANCE_PHOTO_MAX_BYTES: usize = 512 * 1024;
 pub(super) const MAX_ANOMALY_RANGE_DAYS: i64 = 90;

@@ -43,6 +43,8 @@ export type CheckInFailure =
   | 'offsite-network'
   | 'location-permission'
   | 'expired-code'
+  | 'wrong-workplace'
+  | 'invalid-or-used'
   | 'no-passkey'
   | 'not-enabled'
   | 'device-not-approved'
@@ -75,7 +77,9 @@ export function classifyCheckInError(message: string): CheckInFailure {
   if (/live check-?in photo is required|live check-?out photo is required|photo is required/.test(m)) {
     return 'photo-required';
   }
-  if (/revoked|expired/.test(m)) return 'expired-code';
+  if (/invalid or has already been used/.test(m)) return 'invalid-or-used';
+  if (/not valid for your workplace/.test(m)) return 'wrong-workplace';
+  if (/revoked|expired|scan the new code/.test(m)) return 'expired-code';
   if (/no passkeys registered/.test(m)) return 'no-passkey';
   if (/not enabled for this company/.test(m)) return 'not-enabled';
   return 'generic';

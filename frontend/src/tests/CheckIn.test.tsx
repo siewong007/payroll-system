@@ -37,6 +37,7 @@ vi.mock('@/api/attendance', () => ({
   getAttendanceMethod: vi.fn(),
   getMyTodayAttendance: vi.fn(),
   checkInQr: vi.fn(),
+  claimQrToken: vi.fn(),
   beginFaceIdCheckIn: vi.fn(),
   checkInFaceId: vi.fn(),
   checkInQrFaceId: vi.fn(),
@@ -53,7 +54,7 @@ vi.mock('@/api/company', () => ({
 }));
 
 import {
-  beginFaceIdCheckIn, checkInFaceId, checkInQr, checkOut, getAttendanceMethod, getMyTodayAttendance,
+  beginFaceIdCheckIn, checkInFaceId, checkInQr, claimQrToken, checkOut, getAttendanceMethod, getMyTodayAttendance,
 } from '@/api/attendance';
 import { getCompany, getCompanyStats } from '@/api/company';
 import { getPasskeyCredential } from '@/lib/webauthn';
@@ -137,6 +138,9 @@ describe('classifyCheckInError', () => {
   it('recognises a dead QR code and a missing passkey', () => {
     expect(classifyCheckInError('QR code has expired — please refresh the kiosk screen.')).toBe('expired-code');
     expect(classifyCheckInError('This QR code has been revoked — please refresh the kiosk screen.')).toBe('expired-code');
+    expect(classifyCheckInError('Code expired, scan the new code on the kiosk')).toBe('expired-code');
+    expect(classifyCheckInError('This code is not valid for your workplace')).toBe('wrong-workplace');
+    expect(classifyCheckInError('This code is invalid or has already been used')).toBe('invalid-or-used');
     expect(classifyCheckInError('No passkeys registered. Add a passkey in your profile to use Face ID check-in.'))
       .toBe('no-passkey');
   });
@@ -292,6 +296,10 @@ beforeEach(() => {
   camera.onScan = null;
   todayMock.mockResolvedValue({ record: null });
   setMethod('qr_code');
+  vi.mocked(claimQrToken).mockResolvedValue({
+    expires_at: '2026-12-01T00:00:30Z',
+    ttl_seconds: 30,
+  });
 });
 
 afterEach(() => {
@@ -335,8 +343,75 @@ describe('CheckInCard', () => {
     });
 
     await waitFor(() => expect(checkInQr).toHaveBeenCalledWith('abc123def4567890', undefined, undefined));
+    expect(claimQrToken).toHaveBeenCalledWith('abc123def4567890');
+    expect(vi.mocked(claimQrToken).mock.invocationCallOrder[0])
+      .toBeLessThan(vi.mocked(checkInQr).mock.invocationCallOrder[0]);
     // The sheet closes on success rather than handing off to /attendance/scan.
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
+  it('keeps the camera on after an expired code and auto-retries the next one', async () => {
+    setMethod('qr_code');
+    vi.mocked(claimQrToken)
+      .mockRejectedValueOnce({ response: { data: { error: 'Code expired, scan the new code on the kiosk' } } })
+      .mockResolvedValue({ expires_at: '2026-12-01T00:00:30Z', ttl_seconds: 30 });
+    vi.mocked(checkInQr).mockResolvedValue(baseRecord);
+
+    renderCard();
+    await userEvent.click(await screen.findByRole('button', { name: /^check in$/i }));
+    await waitFor(() => expect(camera.onScan).not.toBeNull());
+
+    await act(async () => {
+      camera.onScan?.('https://payroll.example/attendance/scan#token=oldtoken00000000');
+    });
+
+    expect((await screen.findAllByText(/code expired, scan the new code on the kiosk/i)).length).toBeGreaterThan(0);
+    expect(screen.getByText(/keep pointing at the kiosk/i)).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: /scan attendance qr/i })).toBeInTheDocument();
+    expect(checkInQr).not.toHaveBeenCalled();
+
+    await act(async () => {
+      camera.onScan?.('https://payroll.example/attendance/scan#token=newtoken00000000');
+    });
+
+    await waitFor(() => expect(checkInQr).toHaveBeenCalledWith('newtoken00000000', undefined, undefined));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
+  it('posts pre-warmed coordinates immediately after a successful claim', async () => {
+    setMethod('qr_code', 'enforce');
+    vi.mocked(checkInQr).mockResolvedValue(baseRecord);
+    vi.stubGlobal('navigator', {
+      ...navigator,
+      geolocation: {
+        getCurrentPosition: (ok: PositionCallback) => {
+          ok({
+            coords: {
+              latitude: 3.14,
+              longitude: 101.69,
+              accuracy: 8,
+              altitude: null,
+              altitudeAccuracy: null,
+              heading: null,
+              speed: null,
+              toJSON() { return this; },
+            },
+            timestamp: Date.now(),
+          } as GeolocationPosition);
+        },
+      },
+    });
+
+    renderCard();
+    await userEvent.click(await screen.findByRole('button', { name: /^check in$/i }));
+    await waitFor(() => expect(camera.onScan).not.toBeNull());
+
+    await act(async () => {
+      camera.onScan?.('https://payroll.example/attendance/scan#token=abc123def4567890');
+    });
+
+    await waitFor(() => expect(checkInQr).toHaveBeenCalledWith('abc123def4567890', 3.14, 101.69));
+    expect(claimQrToken).toHaveBeenCalledWith('abc123def4567890');
   });
 
   it('does not branch on the check-in method before it has loaded', async () => {

@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO attendance_qr_token_claims (\n               company_id, token_id, employee_id, claimed_at, expires_at, consumed_at\n           )\n           VALUES ($1, $2, $3, $4, $4, $4)\n           ON CONFLICT (token_id, employee_id) DO UPDATE\n           SET consumed_at = COALESCE(attendance_qr_token_claims.consumed_at, EXCLUDED.consumed_at)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "63230d7e71a450f38b1b8085d159ff8c9efb7cbc23c09820fe1c387fbeb05752"
+}

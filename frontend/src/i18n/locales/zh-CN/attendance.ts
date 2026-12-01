@@ -115,6 +115,7 @@ export const zhCNAttendance: typeof enAttendance = {
       tryCameraAgain: '重试相机',
       backToCamera: '返回相机',
       scanAgain: '重新扫描',
+      expiredKeepScanning: '请继续对准 kiosk，新的二维码会自动识别。',
       enterCode: '改为输入代码',
       checkingIn: '正在为您打卡…',
       codePlaceholder: '粘贴或输入代码',

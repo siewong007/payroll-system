@@ -9,7 +9,7 @@ use webauthn_rs::prelude::{PasskeyAuthentication, PublicKeyCredential};
 use super::CheckInContext;
 use super::FaceIdVerification;
 use super::photo::{cleanup_stored_photo, store_attendance_photo};
-use super::qr_kiosk::validate_qr_token_details;
+use super::qr_kiosk::{mark_qr_token_consumed, validate_qr_token_details};
 use super::settings::get_company_timezone;
 use crate::core::error::{AppError, AppResult};
 use crate::models::attendance::{AttendanceRecord, FaceIdBeginResponse};
@@ -392,8 +392,9 @@ pub async fn check_in_qr_with_context(
 ) -> AppResult<AttendanceRecord> {
     // Validate the QR token first so expired/revoked tokens fail fast without
     // running geofence or network checks or counting against denied_count.
-    let (token_id, kiosk_minted) = validate_qr_token_details(pool, token, company_id).await?;
-    record_checkin_with_security(
+    let (token_id, kiosk_minted) =
+        validate_qr_token_details(pool, token, company_id, employee_id).await?;
+    let record = record_checkin_with_security(
         pool,
         employee_id,
         company_id,
@@ -406,7 +407,9 @@ pub async fn check_in_qr_with_context(
         ctx,
         true,
     )
-    .await
+    .await?;
+    mark_qr_token_consumed(pool, company_id, token_id, employee_id).await?;
+    Ok(record)
 }
 
 /// Record the observation, swallowing failures — learning is evidence
@@ -482,8 +485,9 @@ pub async fn check_in_qr_face_id(
     client_ip: Option<IpAddr>,
     ctx: &CheckInContext,
 ) -> AppResult<AttendanceRecord> {
-    let (token_id, kiosk_minted) = validate_qr_token_details(pool, token, company_id).await?;
-    record_checkin_with_security(
+    let (token_id, kiosk_minted) =
+        validate_qr_token_details(pool, token, company_id, employee_id).await?;
+    let record = record_checkin_with_security(
         pool,
         employee_id,
         company_id,
@@ -496,7 +500,9 @@ pub async fn check_in_qr_face_id(
         ctx,
         true,
     )
-    .await
+    .await?;
+    mark_qr_token_consumed(pool, company_id, token_id, employee_id).await?;
+    Ok(record)
 }
 
 /// Run a check-in insert closure, translating the one-open-session unique

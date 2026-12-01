@@ -20,6 +20,7 @@ vi.mock('react-router', async () => {
 vi.mock('@/api/attendance', () => ({
   getAttendanceMethod: vi.fn(),
   checkInQr: vi.fn(),
+  claimQrToken: vi.fn(),
 }));
 
 vi.mock('@/api/notifications', () => ({
@@ -33,7 +34,7 @@ vi.mock('@/components/pwa/NotificationActivationCard', () => ({
   NotificationActivationCard: () => null,
 }));
 
-import { checkInQr, getAttendanceMethod } from '@/api/attendance';
+import { checkInQr, claimQrToken, getAttendanceMethod } from '@/api/attendance';
 import { getNotificationCount, getNotifications, markAsRead } from '@/api/notifications';
 import { AttendanceScanPage } from '@/pages/attendance/AttendanceScanPage';
 import { Notifications } from '@/pages/portal/Notifications';
@@ -67,6 +68,10 @@ describe('AttendanceScanPage under StrictMode', () => {
       method: 'qr_code',
       geofence_mode: 'none',
     } as Awaited<ReturnType<typeof getAttendanceMethod>>);
+    vi.mocked(claimQrToken).mockResolvedValue({
+      expires_at: '2026-07-01T01:00:30Z',
+      ttl_seconds: 30,
+    });
     vi.mocked(checkInQr).mockResolvedValue({
       id: 'att-1',
       company_id: 'company-1',

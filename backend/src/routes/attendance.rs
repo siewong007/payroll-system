@@ -25,6 +25,10 @@ pub(super) fn session_ops_routes() -> Router<AppState> {
             post(attendance::generate_qr_token),
         )
         .route(
+            "/attendance/check-in/qr/claim",
+            post(attendance::claim_qr_token),
+        )
+        .route(
             "/attendance/check-in/qr",
             post(attendance::check_in_qr)
                 .layer(DefaultBodyLimit::max(ATTENDANCE_PHOTO_REQUEST_MAX_BYTES)),

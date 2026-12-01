@@ -13,6 +13,7 @@ pub mod attendance_device_challenges;
 pub mod attendance_kiosk_credentials;
 pub mod attendance_network_observations;
 pub mod attendance_personal_qr_tokens;
+pub mod attendance_qr_token_claims;
 pub mod attendance_qr_tokens;
 pub mod attendance_records;
 pub mod audit_logs;

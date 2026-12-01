@@ -3,11 +3,11 @@ import { Link, useLocation } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertCircle, Camera, CheckCircle2, Fingerprint, LogOut, MapPin, QrCode, RefreshCw, ScanLine, ShieldCheck, ShieldAlert, Smartphone, TriangleAlert, Wifi, X } from 'lucide-react';
-import { beginFaceIdCheckIn, checkInFaceId, checkInQr, checkInQrFaceId, checkOut, enrollAttendanceDevice, getAttendanceMethod, getMyAttendanceDevices, getMyTodayAttendance, issueDeviceChallenge, type AttendanceCheckOptions } from '@/api/attendance';
+import { beginFaceIdCheckIn, checkInFaceId, checkInQr, checkInQrFaceId, checkOut, claimQrToken, enrollAttendanceDevice, getAttendanceMethod, getMyAttendanceDevices, getMyTodayAttendance, issueDeviceChallenge, type AttendanceCheckOptions } from '@/api/attendance';
 import { getPasskeyCredential, type AuthenticationResponseJSON } from '@/lib/webauthn';
 import { useAuth } from '@/context/AuthContext';
 import { getErrorMessage } from '@/lib/utils';
-import { buzz, classifyCheckInError, deriveTodayState, formatZonedTime, getGeolocationResult, type GeolocationResult } from '@/lib/attendance';
+import { buzz, classifyCheckInError, deriveTodayState, formatZonedTime, getGeolocationResult, type CheckInFailure, type GeolocationResult } from '@/lib/attendance';
 import { detectDefaultDeviceLabel, deviceScopeKey, getEnrolledDeviceId, getOrCreateDeviceKey, isDeviceKeySupported, rotateDeviceKeyForScope, setEnrolledDeviceId, signDeviceChallenge } from '@/lib/deviceKey';
 import { QrScanSheet } from './QrScanSheet';
 import { LivePhotoCaptureModal } from './LivePhotoCaptureModal';
@@ -37,12 +37,15 @@ export function CheckInCard() {
   const [confirmingOut, setConfirmingOut] = useState(false);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
   const [scanErrorText, setScanErrorText] = useState('');
+  const [claiming, setClaiming] = useState(false);
+  const [scanErrorKind, setScanErrorKind] = useState<CheckInFailure | null>(null);
   const [pendingQrToken, setPendingQrToken] = useState<string | null>(null);
   const [pendingPhoto, setPendingPhoto] = useState<PendingPhotoAction | null>(null);
   const [kioskPassOpen, setKioskPassOpen] = useState(false);
   const [localDeviceId, setLocalDeviceId] = useState<string | null>(null);
 
   const warmCoordsRef = useRef<Promise<GeolocationResult> | null>(null);
+  const warmOptionsRef = useRef<Promise<AttendanceCheckOptions | undefined> | null>(null);
   const lastGeoErrorRef = useRef<number | null>(null);
 
   const hasEmployee = Boolean(user?.employee_id);
@@ -262,9 +265,12 @@ export function CheckInCard() {
 
   const qrMut = useMutation({
     mutationFn: async ({ token, photoBase64 }: { token: string; photoBase64?: string | null }) => {
+      const optsPromise = photoBase64
+        ? buildCheckOptions('check_in', photoBase64)
+        : (warmOptionsRef.current ?? buildCheckOptions('check_in'));
       const [coords, opts] = await Promise.all([
         resolveCoords(true),
-        buildCheckOptions('check_in', photoBase64),
+        optsPromise,
       ]);
       return opts
         ? checkInQr(token, coords?.latitude, coords?.longitude, opts)
@@ -274,17 +280,24 @@ export function CheckInCard() {
       setScanning(false);
       setPendingPhoto(null);
       setScanErrorText('');
+      setScanErrorKind(null);
       succeed(t('attendance.checkin.checkedInAt', { time: formatZonedTime(rec.check_in_at, tz) }));
     },
     onError: (err) => {
       setPendingPhoto(null);
       buzz(120);
       const detail = explain(err, t('attendance.scan.checkInFailed'));
+      const rawMsg =
+        typeof err === 'object' && err !== null && 'response' in err
+          ? ((err as { response?: { data?: { error?: string } } }).response?.data?.error ?? '')
+          : '';
       if (detail.tone === 'info') {
         setScanning(false);
         setScanErrorText('');
+        setScanErrorKind(null);
         setFeedback(detail);
       } else {
+        setScanErrorKind(classifyCheckInError(rawMsg || detail.text));
         setScanErrorText(detail.text);
         setFeedback(detail);
       }
@@ -298,9 +311,12 @@ export function CheckInCard() {
       credential: AuthenticationResponseJSON;
       photoBase64?: string | null;
     }) => {
+      const optsPromise = params.photoBase64
+        ? buildCheckOptions('check_in', params.photoBase64)
+        : (warmOptionsRef.current ?? buildCheckOptions('check_in'));
       const [coords, opts] = await Promise.all([
         resolveCoords(true),
-        buildCheckOptions('check_in', params.photoBase64),
+        optsPromise,
       ]);
       return checkInQrFaceId(
         params.token,
@@ -401,6 +417,7 @@ export function CheckInCard() {
 
   const submitting =
     ceremonyBusy ||
+    claiming ||
     faceIdMut.isPending ||
     qrMut.isPending ||
     qrFaceIdMut.isPending ||
@@ -414,8 +431,10 @@ export function CheckInCard() {
     if (method.method === 'face_id') {
       void runFaceIdCeremony();
     } else {
-      warmCoordsRef.current = null;
+      warmCoordsRef.current = needsLocation ? getGeolocationResult(true) : null;
+      warmOptionsRef.current = buildCheckOptions('check_in');
       setScanErrorText('');
+      setScanErrorKind(null);
       setScanning(true);
     }
   };
@@ -680,26 +699,61 @@ export function CheckInCard() {
 
       {scanning && (
         <QrScanSheet
-          busy={qrMut.isPending || qrFaceIdMut.isPending}
+          busy={claiming || qrMut.isPending || qrFaceIdMut.isPending}
           errorText={scanErrorText}
-          onRetryScan={() => setScanErrorText('')}
-          onClose={() => { setScanning(false); setScanErrorText(''); warmCoordsRef.current = null; }}
+          errorHint={
+            scanErrorKind === 'expired-code'
+              ? t('attendance.qr.expiredKeepScanning')
+              : undefined
+          }
+          onRetryScan={() => { setScanErrorText(''); setScanErrorKind(null); }}
+          onClose={() => {
+            setScanning(false);
+            setScanErrorText('');
+            setScanErrorKind(null);
+            setClaiming(false);
+            warmCoordsRef.current = null;
+            warmOptionsRef.current = null;
+          }}
           onCameraReady={() => {
-            if (needsLocation) {
+            if (needsLocation && !warmCoordsRef.current) {
               warmCoordsRef.current = getGeolocationResult(true);
+            }
+            if (!warmOptionsRef.current) {
+              warmOptionsRef.current = buildCheckOptions('check_in');
             }
           }}
           onToken={(token) => {
             setScanErrorText('');
-            if (method?.method === 'qr_and_face_id') {
-              setScanning(false);
-              setPendingQrToken(token);
-            } else if (photoMode !== 'none') {
-              setScanning(false);
-              setPendingPhoto({ kind: 'qr', token });
-            } else {
-              qrMut.mutate({ token });
-            }
+            setScanErrorKind(null);
+            void (async () => {
+              setClaiming(true);
+              try {
+                await claimQrToken(token);
+              } catch (err) {
+                buzz(120);
+                const detail = explain(err, t('attendance.scan.checkInFailed'));
+                const raw =
+                  typeof err === 'object' && err !== null && 'response' in err
+                    ? ((err as { response?: { data?: { error?: string } } }).response?.data?.error ?? '')
+                    : '';
+                setScanErrorKind(classifyCheckInError(raw || detail.text));
+                setScanErrorText(detail.text);
+                setFeedback(detail);
+                return;
+              } finally {
+                setClaiming(false);
+              }
+              if (method?.method === 'qr_and_face_id') {
+                setScanning(false);
+                setPendingQrToken(token);
+              } else if (photoMode !== 'none') {
+                setScanning(false);
+                setPendingPhoto({ kind: 'qr', token });
+              } else {
+                qrMut.mutate({ token });
+              }
+            })();
           }}
         />
       )}
