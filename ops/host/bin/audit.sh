@@ -175,6 +175,146 @@ run 'grep -hvE "^\s*(#|$)" /etc/cron.d/* 2>/dev/null | head -n 30'
 sec "Response time (origin, from the server)"
 run 'for u in https://api.payrollmy.com/api/health/ready https://payrollmy.com/ https://saliminn.my/ https://saliminn.my/health https://ekowayhardware.com/ https://ekowayhardware.com/health https://graceride.saliminn.my/ https://graceride.saliminn.my/api/health; do d=${u#https://}; d=${d%%/*}; for i in 1 2 3; do curl -sko /dev/null --resolve "$d:443:127.0.0.1" --max-time 15 -w "%{http_code} total=%{time_total}s ttfb=%{time_starttransfer}s size=%{size_download}\n" "$u"; done | sed "s#^#$u #"; done'
 
+# ---------------------------------------------------------------- payroll attendance QR
+sec "Payroll attendance QR"
+# Clock, sync, and whether payroll-backend restarted (QR tokens are hashed in
+# the database, not signed with a process-local secret, so a restart does not
+# by itself invalidate a still-unexpired token).
+run 'echo "host: $(date -u +%Y-%m-%dT%H:%M:%SZ) $(date +%z); tz=$(timedatectl 2>/dev/null | awk -F: "/Time zone/{print \$2}" | xargs)"; timedatectl 2>/dev/null | grep -E "Local time|Universal time|Time zone|synchronized|NTP"'
+run 'docker inspect payroll-backend --format "health={{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}} restarts={{.RestartCount}} started={{.State.StartedAt}} image={{.Config.Image}}"'
+run 'stat -c "secrets.env mtime=%y perms=%a" /opt/payroll/secrets.env 2>/dev/null || stat -c "secrets.env mtime=%y perms=%a" /opt/payroll*/secrets.env 2>/dev/null || echo "secrets.env not found"'
+# Key names only, never values.
+run 'if [ -f /opt/payroll/secrets.env ]; then grep -E "^[A-Z0-9_]+=" /opt/payroll/secrets.env | cut -d= -f1 | sort | grep -E "JWT|FRONTEND|SECRET|TOKEN" | awk "{print \"env_key=\" \$1}"; fi'
+
+# Postgres clock vs host, plus success/mint counts. No employee or token values.
+if docker ps --format "{{.Names}}" | grep -qx payroll-db; then
+  qpay() { T docker exec payroll-db sh -c 'psql -X -U "${POSTGRES_USER:-postgres}" -d "${POSTGRES_DB:-${POSTGRES_USER:-postgres}}" -AtF " | " -v ON_ERROR_STOP=1 -c "$0"' "$1" 2>&1; }
+  {
+    echo "-- clocks"
+    qpay "select now() at time zone 'utc' as utc_now, now() at time zone 'Asia/Kuala_Lumpur' as myt_now"
+    echo "-- qr check-ins today (MYT) by hour and method"
+    qpay "select to_char(check_in_at at time zone 'Asia/Kuala_Lumpur', 'YYYY-MM-DD HH24:00') as hour_myt, method, count(*) from attendance_records where check_in_at >= (date_trunc('day', now() at time zone 'Asia/Kuala_Lumpur') at time zone 'Asia/Kuala_Lumpur') and method in ('qr_code','qr_and_face_id','kiosk_photo') group by 1, 2 order by 1, 2"
+    echo "-- all check-ins today (MYT) by method"
+    qpay "select method, count(*) from attendance_records where check_in_at >= (date_trunc('day', now() at time zone 'Asia/Kuala_Lumpur') at time zone 'Asia/Kuala_Lumpur') group by 1 order by 2 desc"
+    echo "-- window 06:50-07:10 MYT today"
+    qpay "select 'window_checkins' as k, method, count(*) from attendance_records where check_in_at >= ((date_trunc('day', now() at time zone 'Asia/Kuala_Lumpur') + interval '6 hours 50 min') at time zone 'Asia/Kuala_Lumpur') and check_in_at <  ((date_trunc('day', now() at time zone 'Asia/Kuala_Lumpur') + interval '7 hours 10 min') at time zone 'Asia/Kuala_Lumpur') group by 2 order by 2"
+    echo "-- qr tokens minted today (MYT) by hour; used=revoked-on-rotate, not scanned"
+    qpay "select to_char(created_at at time zone 'Asia/Kuala_Lumpur', 'YYYY-MM-DD HH24:00') as hour_myt, count(*) as minted, count(*) filter (where kiosk_credential_id is not null) as from_kiosk, count(*) filter (where used) as later_marked_used from attendance_qr_tokens where created_at >= (date_trunc('day', now() at time zone 'Asia/Kuala_Lumpur') at time zone 'Asia/Kuala_Lumpur') group by 1 order by 1"
+    echo "-- tokens minted in 06:50-07:10 MYT"
+    qpay "select count(*) as minted, count(*) filter (where kiosk_credential_id is not null) as from_kiosk from attendance_qr_tokens where created_at >= ((date_trunc('day', now() at time zone 'Asia/Kuala_Lumpur') + interval '6 hours 50 min') at time zone 'Asia/Kuala_Lumpur') and created_at <  ((date_trunc('day', now() at time zone 'Asia/Kuala_Lumpur') + interval '7 hours 10 min') at time zone 'Asia/Kuala_Lumpur')"
+    echo "-- active kiosks (label + last_used only)"
+    qpay "select label, revoked_at is not null as revoked, last_used_at at time zone 'Asia/Kuala_Lumpur' as last_used_myt from attendance_kiosk_credentials order by last_used_at desc nulls last limit 10"
+  } 2>&1 | redact >> "$out"
+else
+  echo "payroll-db container not running" >> "$out"
+fi
+
+# Caddy access log: status counts only, never IPs or bodies.
+run 'python3 - <<"PY"
+import json, glob, os
+from datetime import datetime, timezone, timedelta
+MYT = timezone(timedelta(hours=8))
+paths = []
+for p in ["/var/log/caddy/access.log"] + sorted(glob.glob("/var/log/caddy/access.log*")):
+    if p not in paths and os.path.isfile(p):
+        paths.append(p)
+if not paths:
+    print("no caddy access logs")
+    raise SystemExit
+now = datetime.now(MYT)
+day0 = now.replace(hour=0, minute=0, second=0, microsecond=0)
+win0 = day0 + timedelta(hours=6, minutes=50)
+win1 = day0 + timedelta(hours=7, minutes=10)
+paths_of_interest = (
+    "/api/attendance/check-in/qr",
+    "/api/attendance/check-in/qr-face-id",
+    "/api/attendance/kiosk/qr",
+)
+# path[:40] or startswith
+def norm_path(uri):
+    path = (uri or "").split("?", 1)[0]
+    return path
+
+today = {}
+window = {}
+hours = {}
+scanned = 0
+for path in paths:
+    with open(path, "r", errors="replace") as f:
+        for line in f:
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                ev = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            req = ev.get("request") or {}
+            host = req.get("host") or ev.get("host") or ""
+            if host not in ("api.payrollmy.com",):
+                continue
+            pth = norm_path(req.get("uri") or req.get("url") or "")
+            key = None
+            for want in paths_of_interest:
+                if pth == want or pth.startswith(want + "/"):
+                    key = want
+                    break
+            if not key:
+                continue
+            ts = ev.get("ts")
+            if ts is None:
+                continue
+            try:
+                t = datetime.fromtimestamp(float(ts), tz=timezone.utc).astimezone(MYT)
+            except (TypeError, ValueError, OSError):
+                continue
+            scanned += 1
+            status = ev.get("status")
+            if t >= day0:
+                today.setdefault((key, status), 0)
+                today[(key, status)] += 1
+                hour = t.replace(minute=0, second=0, microsecond=0)
+                hours.setdefault((hour.strftime("%Y-%m-%d %H:00"), key, status), 0)
+                hours[(hour.strftime("%Y-%m-%d %H:00"), key, status)] += 1
+            if win0 <= t < win1:
+                window.setdefault((key, status), 0)
+                window[(key, status)] += 1
+print("caddy files:", len(paths), "matching events parsed:", scanned)
+print("-- today MYT status counts")
+for (key, status) in sorted(today, key=lambda x: (x[0], x[1] or 0)):
+    print(f"{key} status={status} count={today[(key, status)]}")
+print("-- 06:50-07:10 MYT status counts")
+if not window:
+    print("(none)")
+for (key, status) in sorted(window, key=lambda x: (x[0], x[1] or 0)):
+    print(f"{key} status={status} count={window[(key, status)]}")
+print("-- today MYT by hour")
+for row in sorted(hours):
+    print(f"{row[0]} {row[1]} status={row[2]} count={hours[row]}")
+PY'
+
+# Backend logs: status/path only. TraceLayer does not log the QR payload.
+# Count 400s on the check-in route since midnight UTC-8, and mention the
+# exact error string if it was logged (it usually is not).
+MAXL=40 run 'docker logs payroll-backend --since "$(date -d "today 00:00:00" -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u +%Y-%m-%dT00:00:00Z)" 2>&1 | grep -E "attendance/check-in/qr|Invalid or expired QR" | grep -viE "authorization|password|secret|token=" | sed -E "s/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/<uuid>/g; s/[0-9a-fA-F]{16,}/<hex>/g" | awk "
+/check-in\\/qr/ {n++}
+/status=400/ {s400++}
+/status=200/ {s200++}
+/status=401/ {s401++}
+/status=403/ {s403++}
+/status=409/ {s409++}
+/status=429/ {s429++}
+/Invalid or expired QR/ {exp++}
+END {print \"log_lines_qr_checkin=\" n+0, \"status200=\" s200+0, \"status400=\" s400+0, \"status401=\" s401+0, \"status403=\" s403+0, \"status409=\" s409+0, \"status429=\" s429+0, \"expired_qr_phrase=\" exp+0}"
+'
+
+# Echo the redacted QR section to the Actions log (counts and clock only;
+# no IPs, tokens, or addresses — those are already stripped).
+if grep -q "===== Payroll attendance QR =====" "$out"; then
+  echo "----- Payroll attendance QR (stdout, redacted) -----"
+  sed -n '/===== Payroll attendance QR =====/,/===== Other =====/p' "$out" | redact | head -n 200
+fi
+
 # ---------------------------------------------------------------- misc
 sec "Other"
 run 'systemctl list-units --type=service --state=running --no-legend | awk "{print \$1}"'
