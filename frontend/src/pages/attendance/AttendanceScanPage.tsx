@@ -197,32 +197,31 @@ export function AttendanceScanPage() {
 
     const executeCheckIn = async () => {
       try {
-        // Reserve the token immediately so GPS / device proof cannot burn the
-        // kiosk TTL. Location and device checks still run before check-in.
-        const claimPromise = claimQrToken(token);
-        const geoWarm = getGeolocationResult(true);
+        // Reserve before loading policy, but attach the rejection handler
+        // immediately in case the claim answers before the policy request.
+        const claimPromise = claimQrToken(token).then(
+          () => ({ ok: true } as const),
+          (error: unknown) => ({ ok: false, error } as const),
+        );
 
-        let method: AttendanceMethodResponse | null = null;
-        let needsLocation = true;
+        let method: AttendanceMethodResponse;
         try {
           method = await getAttendanceMethod();
-          if (!cancelled) setMethodMeta(method);
-          needsLocation = method.geofence_mode !== 'none';
-        } catch {
-          needsLocation = true;
-        }
-
-        try {
-          await claimPromise;
-        } catch (e: unknown) {
-          if (cancelled) return;
-          applyCheckInError(e, null);
+        } catch (error: unknown) {
+          if (!cancelled) applyCheckInError(error, null);
           return;
         }
-
         if (cancelled) return;
+        setMethodMeta(method);
+        const needsLocation = method.geofence_mode !== 'none';
+        const claim = await claimPromise;
+        if (cancelled) return;
+        if (!claim.ok) {
+          applyCheckInError(claim.error, null);
+          return;
+        }
         setState(needsLocation ? 'locating' : 'checking-in');
-        const geo = needsLocation ? await geoWarm : { coords: null, errorCode: null };
+        const geo = await getGeolocationResult(needsLocation);
         if (cancelled) return;
         setGeoCoords({
           latitude: geo.coords?.latitude,
@@ -230,11 +229,11 @@ export function AttendanceScanPage() {
           errorCode: geo.errorCode,
         });
 
-        if (method?.method === 'qr_and_face_id') {
+        if (method.method === 'qr_and_face_id') {
           setState('needs-face-id');
           return;
         }
-        if ((method?.photo_mode ?? 'none') !== 'none') {
+        if ((method.photo_mode ?? 'none') !== 'none') {
           setState('needs-photo');
           setPhotoModalOpen(true);
           return;
@@ -243,6 +242,7 @@ export function AttendanceScanPage() {
         setState('checking-in');
         try {
           const opts = await buildScanOptions(method, null);
+          if (cancelled) return;
           const result = opts
             ? await checkInQr(token, geo.coords?.latitude, geo.coords?.longitude, opts)
             : await checkInQr(token, geo.coords?.latitude, geo.coords?.longitude);

@@ -350,6 +350,59 @@ describe('CheckInCard', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 
+  it.each(['success', 'failure'] as const)('discards an old claim after closing and reopening the scanner (%s)', async (outcome) => {
+    type Claim = Awaited<ReturnType<typeof claimQrToken>>;
+    let resolveOld!: (value: Claim) => void;
+    let rejectOld!: (reason: Error) => void;
+    vi.mocked(claimQrToken).mockReturnValueOnce(new Promise((resolve, reject) => {
+      resolveOld = resolve;
+      rejectOld = reject;
+    }));
+    vi.mocked(checkInQr).mockResolvedValue(baseRecord);
+    renderCard();
+
+    await userEvent.click(await screen.findByRole('button', { name: /^check in$/i }));
+    await waitFor(() => expect(camera.onScan).not.toBeNull());
+    const oldScan = camera.onScan;
+    await act(async () => oldScan?.('https://payroll.example/attendance/scan#token=oldtoken00000000'));
+    expect(claimQrToken).toHaveBeenCalledWith('oldtoken00000000');
+    await userEvent.click(screen.getByRole('button', { name: /close scanner/i }));
+
+    await userEvent.click(screen.getByRole('button', { name: /^check in$/i }));
+    await waitFor(() => expect(camera.onScan).not.toBe(oldScan));
+    await act(async () => {
+      if (outcome === 'success') resolveOld({ expires_at: '2026-12-01T00:00:30Z', ttl_seconds: 30 });
+      else rejectOld(new Error('Previous claim failed'));
+    });
+    expect(checkInQr).not.toHaveBeenCalled();
+    expect(screen.queryByText('Previous claim failed')).not.toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: /scan attendance qr/i })).toBeInTheDocument();
+
+    await act(async () => camera.onScan?.('https://payroll.example/attendance/scan#token=newtoken00000000'));
+    await waitFor(() => expect(checkInQr).toHaveBeenCalledWith('newtoken00000000', undefined, undefined));
+  });
+
+  it('does not submit a decoded scan closed while location was pending', async () => {
+    setMethod('qr_code', 'enforce');
+    let returnPosition!: PositionCallback;
+    vi.stubGlobal('navigator', {
+      ...navigator,
+      geolocation: { getCurrentPosition: (resolve: PositionCallback) => { returnPosition = resolve; } },
+    });
+    vi.mocked(checkInQr).mockResolvedValue(baseRecord);
+    renderCard();
+    await userEvent.click(await screen.findByRole('button', { name: /^check in$/i }));
+    await waitFor(() => expect(camera.onScan).not.toBeNull());
+    await act(async () => camera.onScan?.('https://payroll.example/attendance/scan#token=oldtoken00000000'));
+    expect(claimQrToken).toHaveBeenCalledWith('oldtoken00000000');
+    expect(checkInQr).not.toHaveBeenCalled();
+
+    await userEvent.click(screen.getByRole('button', { name: /close scanner/i }));
+    await act(async () => returnPosition({ coords: { latitude: 3.14, longitude: 101.69 } } as GeolocationPosition));
+    expect(checkInQr).not.toHaveBeenCalled();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
   it('keeps the camera on after an expired code and auto-retries the next one', async () => {
     setMethod('qr_code');
     vi.mocked(claimQrToken)
