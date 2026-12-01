@@ -140,6 +140,11 @@ describe('classifyCheckInError', () => {
     expect(classifyCheckInError('This QR code has been revoked — please refresh the kiosk screen.')).toBe('expired-code');
     expect(classifyCheckInError('Code expired, scan the new code on the kiosk')).toBe('expired-code');
     expect(classifyCheckInError('This code is not valid for your workplace')).toBe('wrong-workplace');
+    expect(
+      classifyCheckInError(
+        "You're signed in to Salim Inn. This code is for a different workplace, so scan your own workplace's kiosk.",
+      ),
+    ).toBe('wrong-workplace');
     expect(classifyCheckInError('This code is invalid or has already been used')).toBe('invalid-or-used');
     expect(classifyCheckInError('No passkeys registered. Add a passkey in your profile to use Face ID check-in.'))
       .toBe('no-passkey');
@@ -429,6 +434,37 @@ describe('CheckInCard', () => {
 
     await waitFor(() => expect(checkInQr).toHaveBeenCalledWith('newtoken00000000', undefined, undefined));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
+  it('shows the signed-in company on a wrong-workplace code and does not treat it as expired', async () => {
+    setMethod('qr_code');
+    vi.mocked(claimQrToken).mockRejectedValue({
+      response: {
+        data: {
+          error:
+            "You're signed in to Salim Inn. This code is for a different workplace, so scan your own workplace's kiosk.",
+        },
+      },
+    });
+
+    renderCard();
+    await userEvent.click(await screen.findByRole('button', { name: /^check in$/i }));
+    await waitFor(() => expect(camera.onScan).not.toBeNull());
+
+    await act(async () => {
+      camera.onScan?.('https://payroll.example/attendance/scan#token=hoteltoken0000000');
+    });
+
+    expect(
+      (await screen.findAllByText(/you're signed in to salim inn/i)).length,
+    ).toBeGreaterThan(0);
+    expect(
+      screen.getAllByText(/this code is for a different workplace, so scan your own workplace's kiosk/i)
+        .length,
+    ).toBeGreaterThan(0);
+    expect(screen.queryByText(/keep pointing at the kiosk/i)).not.toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: /scan attendance qr/i })).toBeInTheDocument();
+    expect(checkInQr).not.toHaveBeenCalled();
   });
 
   it('posts pre-warmed coordinates immediately after a successful claim', async () => {

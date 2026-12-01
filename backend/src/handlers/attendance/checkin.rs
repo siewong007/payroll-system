@@ -12,6 +12,22 @@ use crate::models::attendance::{
 use crate::services::attendance_service::CheckInContext;
 use crate::services::{attendance_service, audit_service::AuditRequestMeta};
 
+fn reject_qr_method_disabled(
+    user_id: uuid::Uuid,
+    company_id: uuid::Uuid,
+    token: Option<&str>,
+    message: &str,
+) -> AppError {
+    attendance_service::log_qr_rejection(
+        attendance_service::QR_REASON_NOT_ENABLED,
+        Some(user_id),
+        Some(company_id),
+        None,
+        token.map(attendance_service::qr_token_prefix).as_deref(),
+    );
+    AppError::BadRequest(message.into())
+}
+
 // ─── QR Code Generation (admin) ───
 
 pub async fn generate_qr_token(
@@ -69,13 +85,22 @@ pub async fn claim_qr_token(
 
     let effective = attendance_service::get_effective_method(&state.pool, company_id).await?;
     if effective.method != "qr_code" && effective.method != "qr_and_face_id" {
-        return Err(AppError::BadRequest(
-            "QR code check-in is not enabled for this company".into(),
+        return Err(reject_qr_method_disabled(
+            auth.0.sub,
+            company_id,
+            Some(&req.token),
+            "QR code check-in is not enabled for this company",
         ));
     }
 
-    let resp = attendance_service::claim_qr_token(&state.pool, &req.token, company_id, employee_id)
-        .await?;
+    let resp = attendance_service::claim_qr_token(
+        &state.pool,
+        &req.token,
+        company_id,
+        employee_id,
+        Some(auth.0.sub),
+    )
+    .await?;
     Ok(Json(resp))
 }
 
@@ -95,8 +120,11 @@ pub async fn check_in_qr(
     // Verify method is QR
     let effective = attendance_service::get_effective_method(&state.pool, company_id).await?;
     if effective.method != "qr_code" {
-        return Err(AppError::BadRequest(
-            "QR code check-in is not enabled for this company".into(),
+        return Err(reject_qr_method_disabled(
+            auth.0.sub,
+            company_id,
+            Some(&req.token),
+            "QR code check-in is not enabled for this company",
         ));
     }
 
@@ -251,8 +279,11 @@ pub async fn check_in_qr_face_id(
 
     let effective = attendance_service::get_effective_method(&state.pool, company_id).await?;
     if effective.method != "qr_and_face_id" {
-        return Err(AppError::BadRequest(
-            "Combined QR + Face ID check-in is not enabled for this company".into(),
+        return Err(reject_qr_method_disabled(
+            auth.0.sub,
+            company_id,
+            Some(&req.token),
+            "Combined QR + Face ID check-in is not enabled for this company",
         ));
     }
 
@@ -262,6 +293,7 @@ pub async fn check_in_qr_face_id(
         &req.token,
         company_id,
         employee_id,
+        Some(auth.0.sub),
     )
     .await?;
 

@@ -2238,15 +2238,33 @@ async fn kiosk_qr_claim_survives_expiry_and_errors_are_split() {
     .expect_err("unknown token");
     assert_qr_bad_request(unknown, attendance_service::QR_INVALID_OR_USED_MSG);
 
+    let other_name: String = sqlx::query_scalar("SELECT name FROM companies WHERE id = $1")
+        .bind(other_company)
+        .fetch_one(&pool)
+        .await
+        .expect("other company name");
+    let (emp_other, _) = seed_employee_with_user(&pool, other_company).await;
     let wrong = attendance_service::validate_qr_token(&pool, &qr.token, other_company)
         .await
         .expect_err("wrong company");
-    assert_qr_bad_request(wrong, attendance_service::QR_WRONG_COMPANY_MSG);
+    assert_qr_bad_request(
+        wrong,
+        &attendance_service::qr_wrong_company_msg(&other_name),
+    );
 
-    attendance_service::claim_qr_token(&pool, &qr.token, company_id, emp_a)
+    let wrong_claim =
+        attendance_service::claim_qr_token(&pool, &qr.token, other_company, emp_other, None)
+            .await
+            .expect_err("claim by an employee of another company");
+    assert_qr_bad_request(
+        wrong_claim,
+        &attendance_service::qr_wrong_company_msg(&other_name),
+    );
+
+    attendance_service::claim_qr_token(&pool, &qr.token, company_id, emp_a, None)
         .await
         .expect("employee A claims while the code is live");
-    attendance_service::claim_qr_token(&pool, &qr.token, company_id, emp_b)
+    attendance_service::claim_qr_token(&pool, &qr.token, company_id, emp_b, None)
         .await
         .expect("employee B can claim the same kiosk token");
 
@@ -2264,14 +2282,15 @@ async fn kiosk_qr_claim_survives_expiry_and_errors_are_split() {
         .expect_err("live validation fails after expiry");
     assert_qr_bad_request(live_err, attendance_service::QR_EXPIRED_MSG);
 
-    let claim_too_late = attendance_service::claim_qr_token(&pool, &qr.token, company_id, emp_a)
-        .await
-        .expect_err("cannot start a new claim after the code expires");
+    let claim_too_late =
+        attendance_service::claim_qr_token(&pool, &qr.token, company_id, emp_a, None)
+            .await
+            .expect_err("cannot start a new claim after the code expires");
     // A already has an unexpired claim, but claim_qr_token requires the token
     // to still be live. Completing check-in is the path that honors the claim.
     assert_qr_bad_request(claim_too_late, attendance_service::QR_EXPIRED_MSG);
 
-    attendance_service::validate_qr_token_for_employee(&pool, &qr.token, company_id, emp_a)
+    attendance_service::validate_qr_token_for_employee(&pool, &qr.token, company_id, emp_a, None)
         .await
         .expect("existing claim lets employee A proceed after expiry");
 

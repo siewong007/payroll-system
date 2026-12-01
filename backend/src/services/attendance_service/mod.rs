@@ -25,10 +25,12 @@ pub use checkin::{
 };
 pub use photo::purge_expired_attendance_photos;
 pub use qr_kiosk::{
-    QR_EXPIRED_MSG, QR_INVALID_OR_USED_MSG, QR_WRONG_COMPANY_MSG, claim_qr_token,
-    claim_qr_token_at, create_kiosk_credential, create_personal_qr_token, generate_qr_token,
-    generate_qr_via_kiosk, kiosk_camera_check_in, list_kiosk_credentials, revoke_kiosk_credential,
-    validate_qr_token, validate_qr_token_at, validate_qr_token_for_employee,
+    QR_EXPIRED_MSG, QR_INVALID_OR_USED_MSG, QR_REASON_NOT_ENABLED, claim_qr_token,
+    claim_qr_token_at, classify_qr_checkin_reject_reason, create_kiosk_credential,
+    create_personal_qr_token, generate_qr_token, generate_qr_via_kiosk, kiosk_camera_check_in,
+    list_kiosk_credentials, log_qr_rejection, qr_token_prefix, qr_wrong_company_msg,
+    revoke_kiosk_credential, validate_qr_token, validate_qr_token_at,
+    validate_qr_token_for_employee,
 };
 #[cfg(test)]
 pub(crate) use records::{MAX_EXPORT_RANGE_DAYS, export_attendance_csv_bounded};

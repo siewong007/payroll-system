@@ -533,6 +533,7 @@ export const enServerErrors = {
     "youHaveAlreadyCheckedInTodayPleaseCheck": 'You have already checked in today. Please check out first.',
     "yourSessionFromXIsMoreThan24": 'Your session from {{local_date}} is more than 24 hours old and can no longer be closed here. Ask an administrator to correct it.',
     "youreNotOnAnApprovedOfficeNetworkConnect": 'You\'re not on an approved office network. Connect to the office Wi-Fi and try again — if you\'re already on it, ask an administrator to check the approved networks.',
+    "youreSignedInToXThisCodeIs": 'You\'re signed in to {{company_name}}. This code is for a different workplace, so scan your own workplace\'s kiosk.',
     "twoFaSetupStateChangedWhileConfirming": '2FA setup state changed while confirming. Restart 2FA setup and try again.',
     "amountMustBeGreaterThanZeroWithinLimits": 'Amount must be greater than zero and within supported limits',
     "approvedLeaveCannotBeCancelledOnceStarted": 'Approved leave cannot be cancelled once it has started; contact HR',

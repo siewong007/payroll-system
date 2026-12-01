@@ -78,7 +78,7 @@ export function classifyCheckInError(message: string): CheckInFailure {
     return 'photo-required';
   }
   if (/invalid or has already been used/.test(m)) return 'invalid-or-used';
-  if (/not valid for your workplace/.test(m)) return 'wrong-workplace';
+  if (/for a different workplace|not valid for your workplace/.test(m)) return 'wrong-workplace';
   if (/revoked|expired|scan the new code/.test(m)) return 'expired-code';
   if (/no passkeys registered/.test(m)) return 'no-passkey';
   if (/not enabled for this company/.test(m)) return 'not-enabled';
