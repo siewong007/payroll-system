@@ -2,13 +2,14 @@ import { useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, Plus, Building2, Loader2, Pencil, Trash2 } from 'lucide-react';
-import { listCompanies, createCompany, updateCompanyAdmin, deleteCompany } from '@/api/admin';
+import { listCompanies, createCompany, updateCompanyAdmin, deleteCompany, getMyCompanies } from '@/api/admin';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Modal } from '@/components/ui/Modal';
 import { FormField } from '@/components/ui/FormField';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { useAuth } from '@/context/AuthContext';
+import { hasAnyRole } from '@/lib/roles';
 import { useToast } from '@/lib/toast';
 import { getErrorMessage } from '@/lib/utils';
 import type { Company, CreateCompanyRequest, StepUpCredentials, UpdateCompanyRequest } from '@/types';
@@ -16,9 +17,11 @@ import type { Company, CreateCompanyRequest, StepUpCredentials, UpdateCompanyReq
 export function CompanyManagement() {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
-  const { user: currentUser, setSession } = useAuth();
+  const { user: currentUser, setSession, switchCompany } = useAuth();
   const actorTwoFactorEnabled = Boolean(currentUser?.two_factor_enabled);
+  const canOfferSwitch = hasAnyRole(currentUser, ['super_admin']);
   const toast = useToast();
+  const [switchingId, setSwitchingId] = useState<string | null>(null);
   const [showCreate, setShowCreate] = useState(false);
   const [editCompany, setEditCompany] = useState<Company | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Company | null>(null);
@@ -38,6 +41,28 @@ export function CompanyManagement() {
     queryKey: ['admin-companies'],
     queryFn: listCompanies,
   });
+
+  const { data: myCompanies = [] } = useQuery({
+    queryKey: ['my-companies'],
+    queryFn: getMyCompanies,
+    enabled: canOfferSwitch,
+  });
+
+  const canSwitchTo = (companyId: string) =>
+    canOfferSwitch &&
+    myCompanies.some((company) => company.id === companyId) &&
+    companyId !== currentUser?.company_id;
+
+  const handleSwitchTo = async (company: Company) => {
+    setSwitchingId(company.id);
+    try {
+      await switchCompany(company.id);
+    } catch (err) {
+      toast.error(getErrorMessage(err));
+    } finally {
+      setSwitchingId(null);
+    }
+  };
 
   const createMutation = useMutation({
     mutationFn: createCompany,
@@ -177,6 +202,22 @@ export function CompanyManagement() {
                     </div>
                   </div>
                   <div className="flex flex-wrap gap-2 pt-1">
+                    {canSwitchTo(c.id) && (
+                      <button
+                        type="button"
+                        onClick={() => void handleSwitchTo(c)}
+                        disabled={switchingId === c.id}
+                        aria-label={t('companies.switchToName', { name: c.name })}
+                        className="btn-secondary flex-1 min-h-11 text-sm inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
+                      >
+                        {switchingId === c.id ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                        ) : (
+                          <Building2 className="w-3.5 h-3.5" aria-hidden="true" />
+                        )}
+                        <span>{switchingId === c.id ? t('common.switching') : t('companies.switchTo')}</span>
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => setEditCompany(c)}
@@ -233,6 +274,22 @@ export function CompanyManagement() {
                       </td>
                       <td className="text-center whitespace-nowrap">
                         <div className="inline-flex items-center justify-center gap-1">
+                          {canSwitchTo(c.id) && (
+                            <button
+                              type="button"
+                              onClick={() => void handleSwitchTo(c)}
+                              disabled={switchingId === c.id}
+                              aria-label={t('companies.switchToName', { name: c.name })}
+                              className="text-sm text-gray-600 dark:text-slate-300 hover:text-gray-900 dark:hover:text-slate-100 min-h-10 min-w-10 sm:min-h-8 sm:min-w-8 px-2.5 py-1.5 rounded-lg hover:bg-gray-100 dark:hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] transition-colors inline-flex items-center gap-1 disabled:opacity-50"
+                            >
+                              {switchingId === c.id ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                              ) : (
+                                <Building2 className="w-3.5 h-3.5" aria-hidden="true" />
+                              )}
+                              <span>{switchingId === c.id ? t('common.switching') : t('companies.switchTo')}</span>
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => setEditCompany(c)}
