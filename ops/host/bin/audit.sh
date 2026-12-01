@@ -331,20 +331,9 @@ for row in sorted(hours):
     print(f"{row[0]} {row[1]} status={row[2]} count={hours[row]}")
 PY'
 
-# Backend logs: status/path only. TraceLayer does not log the QR payload.
-# Count 400s on the check-in route since midnight UTC-8, and mention the
-# exact error string if it was logged (it usually is not).
-MAXL=40 run 'docker logs payroll-backend --since "$(date -d "today 00:00:00" -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u +%Y-%m-%dT00:00:00Z)" 2>&1 | grep -E "attendance/check-in/qr|Invalid or expired QR" | grep -viE "authorization|password|secret|token=" | sed -E "s/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/<uuid>/g; s/[0-9a-fA-F]{16,}/<hex>/g" | awk "
-/check-in\\/qr/ {n++}
-/status=400/ {s400++}
-/status=200/ {s200++}
-/status=401/ {s401++}
-/status=403/ {s403++}
-/status=409/ {s409++}
-/status=429/ {s429++}
-/Invalid or expired QR/ {exp++}
-END {print \"log_lines_qr_checkin=\" n+0, \"status200=\" s200+0, \"status400=\" s400+0, \"status401=\" s401+0, \"status403=\" s403+0, \"status409=\" s409+0, \"status429=\" s429+0, \"expired_qr_phrase=\" exp+0}"
-'
+# Backend logs: fixed aggregate counts over the same Malaysia-time window.
+# Keep an explicit unavailable marker in the report if the collector fails.
+bash "$(dirname "$(readlink -f "$0")")/qr-audit-counts.sh" >> "$out" || true
 
 # ---------------------------------------------------------------- workplaces (read-only inventory)
 sec "Payroll workplaces"
