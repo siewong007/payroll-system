@@ -2,7 +2,7 @@
 # Idempotent installer for the vps-av1w host-ops bundle (monitoring, backups,
 # hardening). Run as root by .github/workflows/host-ops.yml:
 #
-#   install.sh <bundle-dir> [install|report|audit|mail-test|staging-*|sandbox-*|kiosk-salim-inn|kiosk-access|attendance-roweslee|ekoway-users|ekoway-test-passwords|smtp-status|smtp-install|smtp-test-send]
+#   install.sh <bundle-dir> [install|report|audit|mail-test|staging-*|sandbox-*|kiosk-salim-inn|kiosk-access|attendance-roweslee|ekoway-users|ekoway-test-passwords|smtp-status|smtp-install|smtp-test-send|smtp-reset-rurin]
 #
 # <bundle-dir>/secrets/<NAME> holds one GitHub secret per file (0600). Only the
 # names in ALLOWED_SECRETS are accepted; a name that is absent from the bundle
@@ -49,6 +49,7 @@ case "$MODE" in
   smtp-status) exec bash "$BUNDLE/bin/smtp-status.sh" ;;  # read-only: app SMTP mailer config (no secret values)
   smtp-install) export BUNDLE; exec bash "$BUNDLE/bin/smtp-install.sh" ;;  # one-off: write Gmail SMTP into secrets.env and recreate backend
   smtp-test-send) exec bash "$BUNDLE/bin/smtp-test-send.sh" ;;  # one-off: test mail to the configured From address
+  smtp-reset-rurin) exec bash "$BUNDLE/bin/smtp-reset-rurin.sh" ;;  # one-off: resend forgot-password mail for the unique rurin match
 esac
 
 summary=()    # public, sanitized
