@@ -33,6 +33,7 @@ pub struct EmployeeScheduleRow {
     pub effective_from: NaiveDate,
     pub is_active: bool,
     pub is_day_off: bool,
+    pub is_open: bool,
     pub start_time: NaiveTime,
     pub end_time: NaiveTime,
     pub grace_minutes: i32,
@@ -48,6 +49,7 @@ pub enum ShiftDayMode {
     Default,
     Work,
     Off,
+    Open,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -68,6 +70,19 @@ pub struct ScheduleVersion {
     /// Always seven entries, Sunday first.
     pub days: Vec<ShiftDay>,
     pub saved_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(tag = "mode", rename_all = "snake_case")]
+pub enum AttendanceSchedule {
+    Open,
+    Shift {
+        start_time: NaiveTime,
+        end_time: NaiveTime,
+        overnight: bool,
+        outside_hours: bool,
+    },
+    Off,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -124,6 +139,7 @@ pub struct EmployeeShiftOverviewRow {
     /// own schedule for it (company default applies).
     pub row_is_active: Option<bool>,
     pub row_is_day_off: Option<bool>,
+    pub row_is_open: Option<bool>,
     pub row_start_time: Option<NaiveTime>,
     pub row_end_time: Option<NaiveTime>,
     pub row_grace_minutes: Option<i32>,

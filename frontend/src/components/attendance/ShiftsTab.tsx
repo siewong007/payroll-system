@@ -36,6 +36,7 @@ const LEGACY_EFFECTIVE_FROM = '1970-01-01';
 
 const MODE_BADGE: Record<ShiftDayMode, string> = {
   work: 'bg-indigo-50 text-indigo-800 border border-indigo-200 dark:bg-indigo-500/12 dark:text-indigo-300 dark:border-indigo-500/25',
+  open: 'bg-teal-50 text-teal-800 border border-teal-200 dark:bg-teal-900 dark:text-teal-200',
   off: 'bg-gray-100 text-gray-700 border border-gray-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700',
   default: 'bg-emerald-50 text-emerald-800 border border-emerald-200 dark:bg-emerald-500/12 dark:text-emerald-300 dark:border-emerald-500/25',
 };
@@ -52,7 +53,9 @@ function useShiftLabels() {
       ? t('attendance.shifts.modeWork')
       : mode === 'off'
         ? t('attendance.shifts.modeOff')
-        : t('attendance.shifts.modeDefault');
+        : mode === 'open'
+          ? t('attendance.shifts.modeOpen')
+          : t('attendance.shifts.modeDefault');
   return { timeRange, modeLabel };
 }
 
@@ -507,6 +510,12 @@ function ShiftEditorModal({
               </fieldset>
             )}
 
+            <button type="button" className="btn-secondary min-h-11" onClick={() =>
+              setDayEdits(Object.fromEntries(draft.days.map((day) => [day.day_of_week, { ...day, mode: 'open' }])))
+            }>
+              {t('attendance.shifts.openAllWeek')}
+            </button>
+
             {detail.company_default && (
               <p className="text-xs text-gray-500 dark:text-slate-400">
                 {t('attendance.shifts.editor.defaultIs', {
@@ -531,6 +540,7 @@ function ShiftEditorModal({
                       >
                         <option value="work">{modeLabel('work')}</option>
                         <option value="off">{modeLabel('off')}</option>
+                        <option value="open">{modeLabel('open')}</option>
                         <option value="default">{modeLabel('default')}</option>
                       </select>
                     </div>

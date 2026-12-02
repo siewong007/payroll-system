@@ -114,7 +114,15 @@ pub async fn my_today(
         rec.redact_for_employee();
     }
 
-    Ok(Json(serde_json::json!({ "record": record })))
+    let schedule = crate::services::shift_schedule_service::current_attendance_schedule(
+        &state.pool,
+        employee_id,
+        company_id,
+    )
+    .await?;
+    Ok(Json(
+        serde_json::json!({ "record": record, "schedule": schedule }),
+    ))
 }
 
 // ─── My Attendance History (employee portal) ───

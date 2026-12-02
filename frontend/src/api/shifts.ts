@@ -1,7 +1,7 @@
 import api from './client';
 
 /** `default` = company default schedule, `work` = own shift, `off` = rest day. */
-export type ShiftDayMode = 'default' | 'work' | 'off';
+export type ShiftDayMode = 'default' | 'work' | 'off' | 'open';
 
 export interface ShiftTemplate {
   id: string;

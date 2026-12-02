@@ -76,6 +76,7 @@ pub async fn resolve_day_plans(
     Ok(dates
         .iter()
         .map(|d| match rows.iter().find(|r| r.date == *d) {
+            Some(r) if r.is_open => DayPlan::Open,
             Some(r) if r.is_active && r.is_day_off => DayPlan::Off,
             Some(r) if r.is_active => {
                 DayPlan::Work(ShiftTiming::new(r.start_time, r.end_time, r.grace_minutes))
@@ -83,6 +84,36 @@ pub async fn resolve_day_plans(
             _ => default_plan,
         })
         .collect())
+}
+
+pub async fn current_attendance_schedule(
+    pool: &PgPool,
+    employee_id: Uuid,
+    company_id: Uuid,
+) -> AppResult<Option<crate::models::shift::AttendanceSchedule>> {
+    use crate::models::shift::AttendanceSchedule;
+    let tz = get_company_timezone(pool, company_id).await;
+    let (today, time) = clock::date_and_time_in_tz(pool, &tz).await?;
+    let dates = [today - chrono::Duration::days(1), today];
+    let plans = resolve_day_plans(pool, employee_id, company_id, &dates).await?;
+    let shift = |timing: ShiftTiming, outside_hours| AttendanceSchedule::Shift {
+        start_time: timing.start,
+        end_time: timing.end,
+        overnight: timing.is_overnight(),
+        outside_hours,
+    };
+    Ok(match (plans[0], plans[1]) {
+        (_, DayPlan::Open) => Some(AttendanceSchedule::Open),
+        (DayPlan::Work(previous), _) if previous.is_overnight() && time < previous.end => {
+            Some(shift(previous, false))
+        }
+        (_, DayPlan::Work(today)) => Some(shift(
+            today,
+            time < today.start || (!today.is_overnight() && time >= today.end),
+        )),
+        (_, DayPlan::Off) => Some(AttendanceSchedule::Off),
+        _ => None,
+    })
 }
 
 async fn company_today(pool: &PgPool, company_id: Uuid) -> AppResult<NaiveDate> {
@@ -216,6 +247,8 @@ pub async fn delete_template(
 fn row_to_day(r: &EmployeeScheduleRow) -> ShiftDay {
     let mode = if !r.is_active {
         ShiftDayMode::Default
+    } else if r.is_open {
+        ShiftDayMode::Open
     } else if r.is_day_off {
         ShiftDayMode::Off
     } else {
@@ -316,10 +349,11 @@ pub(crate) fn build_week_rows(
         seen[d.day_of_week as usize] = true;
         let placeholder = NaiveTime::from_hms_opt(0, 0, 0).expect("midnight");
         let row = match d.mode {
-            ShiftDayMode::Default => NewScheduleRow {
+            ShiftDayMode::Default | ShiftDayMode::Open => NewScheduleRow {
                 day_of_week: d.day_of_week,
-                is_active: false,
+                is_active: d.mode == ShiftDayMode::Open,
                 is_day_off: false,
+                is_open: d.mode == ShiftDayMode::Open,
                 start_time: placeholder,
                 end_time: placeholder,
                 grace_minutes: 0,
@@ -329,6 +363,7 @@ pub(crate) fn build_week_rows(
                 day_of_week: d.day_of_week,
                 is_active: true,
                 is_day_off: true,
+                is_open: false,
                 start_time: placeholder,
                 end_time: placeholder,
                 grace_minutes: 0,
@@ -370,6 +405,7 @@ pub(crate) fn build_week_rows(
                     day_of_week: d.day_of_week,
                     is_active: true,
                     is_day_off: false,
+                    is_open: false,
                     start_time: start,
                     end_time: end,
                     grace_minutes: grace,
@@ -520,7 +556,9 @@ pub async fn overview(
         .into_iter()
         .map(|r| {
             let own = r.row_is_active == Some(true);
-            let (mode, start, end, grace, template) = if own && r.row_is_day_off == Some(true) {
+            let (mode, start, end, grace, template) = if r.row_is_open == Some(true) {
+                (ShiftDayMode::Open, None, None, None, None)
+            } else if own && r.row_is_day_off == Some(true) {
                 (ShiftDayMode::Off, None, None, None, None)
             } else if own {
                 (
@@ -664,6 +702,7 @@ mod tests {
             effective_from: NaiveDate::from_ymd_opt(from.0, from.1, from.2).unwrap(),
             is_active: true,
             is_day_off: false,
+            is_open: false,
             start_time: NaiveTime::from_hms_opt(9, 0, 0).unwrap(),
             end_time: NaiveTime::from_hms_opt(18, 0, 0).unwrap(),
             grace_minutes: 15,

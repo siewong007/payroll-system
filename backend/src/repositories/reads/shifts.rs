@@ -16,7 +16,7 @@ pub async fn overview_for_date(
         EmployeeShiftOverviewRow,
         r#"SELECT e.id AS employee_id, e.full_name, e.employee_number, e.department,
                   cur.is_active AS "row_is_active?", cur.is_day_off AS "row_is_day_off?",
-                  cur.start_time AS "row_start_time?", cur.end_time AS "row_end_time?",
+                  cur.is_open AS "row_is_open?", cur.start_time AS "row_start_time?", cur.end_time AS "row_end_time?",
                   cur.grace_minutes AS "row_grace_minutes?", cur.template_name AS "row_template_name?",
                   (SELECT MAX(v.effective_from) FROM employee_work_schedules v
                     WHERE v.employee_id = e.id AND v.effective_from <= $2) AS current_effective_from,
@@ -24,7 +24,7 @@ pub async fn overview_for_date(
                     WHERE v.employee_id = e.id AND v.effective_from > $2) AS next_effective_from
            FROM employees e
            LEFT JOIN LATERAL (
-               SELECT ews.is_active, ews.is_day_off, ews.start_time, ews.end_time,
+               SELECT ews.is_active, ews.is_day_off, ews.is_open, ews.start_time, ews.end_time,
                       ews.grace_minutes, st.name AS template_name
                FROM employee_work_schedules ews
                LEFT JOIN shift_templates st ON st.id = ews.shift_template_id

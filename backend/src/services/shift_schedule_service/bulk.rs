@@ -225,6 +225,7 @@ pub async fn publish_bulk(
                 day_of_week: day.day_of_week,
                 is_active: day.mode != ShiftDayMode::Default,
                 is_day_off: day.mode == ShiftDayMode::Off,
+                is_open: day.mode == ShiftDayMode::Open,
                 start_time: day.start_time.unwrap_or_default(),
                 end_time: day.end_time.unwrap_or_default(),
                 grace_minutes: day.grace_minutes.unwrap_or_default(),

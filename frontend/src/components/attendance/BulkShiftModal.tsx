@@ -72,6 +72,7 @@ export function BulkShiftModal({ staff, templates, today, date, onClose, onPubli
     .some((value) => value?.toLocaleLowerCase().includes(search)));
 
   function describe(day: ShiftDay) {
+    if (day.mode === 'open') return t('attendance.shifts.modeOpen');
     if (day.mode === 'off') return t('attendance.shifts.modeOff');
     const timing = day.mode === 'default' ? review?.preview.company_default : day;
     const label = day.mode === 'default' ? t('attendance.shifts.modeDefault') : day.template_name ?? t('attendance.shifts.modeWork');
