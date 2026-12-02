@@ -767,6 +767,12 @@ export const msServerErrors: typeof enServerErrors = {
     "onlyAShiftChangeThatHasNotStarted": 'Hanya perubahan syif yang belum bermula boleh dibuang',
     "shiftNameMustBe160Characters": 'Nama syif mestilah 1–60 aksara',
     "shiftScheduleNotFound": 'Jadual syif tidak ditemui',
+    "bulkShiftStaffCount": 'Pilih antara 1 hingga 200 pekerja yang berbeza',
+    "bulkShiftWeekdays": 'Pilih hari yang sah dan berbeza untuk corak ini',
+    "bulkShiftDate": 'Perubahan syif pukal mesti bermula dalam tempoh setahun',
+    "bulkShiftEmployeeUnavailable": 'Seorang pekerja tidak tersedia untuk dijadualkan',
+    "bulkShiftUnresolved": 'Selesaikan semua konflik jadual sebelum menerbitkan',
+    "bulkShiftStale": 'Jadual telah berubah sejak pratonton ini. Semak kelompok semula.',
     "shiftTemplateNotFound": 'Templat syif tidak ditemui',
   },
 };

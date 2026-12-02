@@ -5,6 +5,9 @@
 //! shift they were judged against. Only versions starting today or later can
 //! be written or removed.
 
+mod bulk;
+pub use bulk::{preview_bulk, publish_bulk};
+
 use std::collections::BTreeMap;
 
 use chrono::{NaiveDate, NaiveTime};
@@ -475,12 +478,15 @@ pub async fn delete_employee_shift_version(
             "Only a shift change that has not started yet can be removed".into(),
         ));
     }
+    let mut tx = pool.begin().await?;
+    employees::lock_for_update(&mut *tx, employee_id, company_id).await?;
     let deleted =
-        employee_work_schedules::delete_version(pool, company_id, employee_id, effective_from)
+        employee_work_schedules::delete_version(&mut *tx, company_id, employee_id, effective_from)
             .await?;
     if deleted == 0 {
         return Err(AppError::NotFound("Shift schedule not found".into()));
     }
+    tx.commit().await?;
     let _ = audit_service::log_action_with_metadata(
         pool,
         Some(company_id),

@@ -767,6 +767,12 @@ export const zhTWServerErrors: typeof enServerErrors = {
     "onlyAShiftChangeThatHasNotStarted": '只能移除尚未開始的班次變更',
     "shiftNameMustBe160Characters": '班次名稱必須為 1–60 個字元',
     "shiftScheduleNotFound": '找不到班次表',
+    "bulkShiftStaffCount": '請選擇 1 至 200 名不同的員工',
+    "bulkShiftWeekdays": '請選擇有效且不重複的星期',
+    "bulkShiftDate": '批次排班變更須在一年內生效',
+    "bulkShiftEmployeeUnavailable": '有員工無法在該日期排班',
+    "bulkShiftUnresolved": '請先解決所有排班衝突再發布',
+    "bulkShiftStale": '排班在預覽後已變更。請重新檢視批次。',
     "shiftTemplateNotFound": '找不到班次範本',
   },
 };

@@ -765,6 +765,12 @@ export const enServerErrors = {
     "onlyAShiftChangeThatHasNotStarted": 'Only a shift change that has not started yet can be removed',
     "shiftNameMustBe160Characters": 'Shift name must be 1–60 characters',
     "shiftScheduleNotFound": 'Shift schedule not found',
+    "bulkShiftStaffCount": 'Select between 1 and 200 distinct employees',
+    "bulkShiftWeekdays": 'Select valid, distinct weekdays for the pattern',
+    "bulkShiftDate": 'A bulk shift change must start within the next year',
+    "bulkShiftEmployeeUnavailable": 'An employee is unavailable for scheduling',
+    "bulkShiftUnresolved": 'Resolve every schedule conflict before publishing',
+    "bulkShiftStale": 'Schedules changed since this preview. Review the batch again.',
     "shiftTemplateNotFound": 'Shift template not found',
   },
 };

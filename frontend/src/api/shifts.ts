@@ -131,3 +131,36 @@ export function isOvernight(start: string | null | undefined, end: string | null
   if (!start || !end) return false;
   return hhmm(end) <= hhmm(start);
 }
+
+export interface BulkShiftRequest {
+  employee_ids: string[];
+  template_id: string;
+  effective_from: string;
+  weekdays: number[];
+}
+
+export interface BulkShiftPreview {
+  token: string;
+  company_default: CompanyDefaultTiming | null;
+  employees: {
+    employee_id: string;
+    replaces_existing: boolean;
+    next_effective_from: string | null;
+    changes: { before: ShiftDay; after: ShiftDay }[];
+  }[];
+}
+
+export async function previewBulkShift(batch: BulkShiftRequest): Promise<BulkShiftPreview> {
+  const response = await api.post<BulkShiftPreview>('/employee-shifts/bulk/preview', batch);
+  return response.data;
+}
+
+export async function publishBulkShift(request: {
+  batch: BulkShiftRequest;
+  token: string;
+  replace_ids: string[];
+  exclude_ids: string[];
+}): Promise<{ published: number }> {
+  const response = await api.post<{ published: number }>('/employee-shifts/bulk/publish', request);
+  return response.data;
+}

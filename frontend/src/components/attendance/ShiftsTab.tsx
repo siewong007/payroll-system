@@ -1,3 +1,4 @@
+import { BulkShiftModal } from './BulkShiftModal';
 import { useCallback, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -854,6 +855,7 @@ export function ShiftsTab() {
   const [date, setDate] = useState('');
   const [search, setSearch] = useState('');
   const [department, setDepartment] = useState('');
+  const [bulkOpen, setBulkOpen] = useState(false);
   const [editing, setEditing] = useState<{ id: string; name: string; date: string } | null>(null);
   const companyToday = useQuery({
     queryKey: ['shift-overview', ''],
@@ -894,6 +896,8 @@ export function ShiftsTab() {
         <div className="p-4 sm:p-5 border-b border-gray-100 dark:border-slate-800 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 className="font-semibold text-gray-900 dark:text-slate-100">{t('attendance.shifts.title')}</h2>
+            <button type="button" className="btn-primary min-h-11" disabled={!staff.length || !companyToday.data}
+              onClick={() => setBulkOpen(true)}>{t('attendance.shifts.bulk.title')}</button>
             {desktop && (
               <div className="flex gap-2">
                 <button type="button" aria-pressed={weekly} onClick={() => setWeekSelected(true)} className={weekly ? 'btn-primary' : 'btn-secondary'}>{t('attendance.shifts.week')}</button>
@@ -956,6 +960,10 @@ export function ShiftsTab() {
 
       <TemplatesCard templates={templates} isLoading={templatesQuery.isLoading} isError={templatesQuery.isError} retry={() => void templatesQuery.refetch()} />
 
+      {bulkOpen && companyToday.data && (
+        <BulkShiftModal staff={companyToday.data.employees} templates={templates} today={companyToday.data.date}
+          date={selectedDate} onClose={() => setBulkOpen(false)} onPublished={setDate} />
+      )}
       {editing && (
         <ShiftEditorModal
           employeeId={editing.id}

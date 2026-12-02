@@ -12,7 +12,8 @@ use crate::core::app_state::AppState;
 use crate::core::auth::{AuthUser, Permission};
 use crate::core::error::AppResult;
 use crate::models::shift::{
-    EmployeeShiftDetail, SaveEmployeeShiftsRequest, ShiftOverviewQuery, ShiftOverviewResponse,
+    BulkShiftPreview, BulkShiftPublished, BulkShiftRequest, EmployeeShiftDetail,
+    PublishBulkShiftRequest, SaveEmployeeShiftsRequest, ShiftOverviewQuery, ShiftOverviewResponse,
     ShiftTemplate, ShiftTemplateRequest,
 };
 use crate::services::{audit_service::AuditRequestMeta, shift_schedule_service};
@@ -156,6 +157,36 @@ pub async fn delete_employee_version(
             company_id,
             employee_id,
             effective_from,
+            auth.0.sub,
+            Some(&audit_meta),
+        )
+        .await?,
+    ))
+}
+
+pub async fn preview_bulk(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Json(batch): Json<BulkShiftRequest>,
+) -> AppResult<Json<BulkShiftPreview>> {
+    auth.require_permission(Permission::ManageWorkSchedules)?;
+    Ok(Json(
+        shift_schedule_service::preview_bulk(&state.pool, auth.company_id()?, &batch).await?,
+    ))
+}
+
+pub async fn publish_bulk(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    audit_meta: AuditRequestMeta,
+    Json(request): Json<PublishBulkShiftRequest>,
+) -> AppResult<Json<BulkShiftPublished>> {
+    auth.require_permission(Permission::ManageWorkSchedules)?;
+    Ok(Json(
+        shift_schedule_service::publish_bulk(
+            &state.pool,
+            auth.company_id()?,
+            &request,
             auth.0.sub,
             Some(&audit_meta),
         )
