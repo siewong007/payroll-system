@@ -3283,3 +3283,166 @@ async fn shift_versions_cannot_be_backdated_and_only_upcoming_ones_can_be_remove
     .expect_err("cross-company save must fail");
     assert!(matches!(err, AppError::NotFound(_)));
 }
+
+#[tokio::test]
+async fn bulk_shift_publish_rejects_stale_conflicts_and_rolls_back_failed_writes() {
+    use crate::models::shift::{BulkShiftRequest, PublishBulkShiftRequest, ShiftTemplateRequest};
+    use crate::services::shift_schedule_service as shifts;
+
+    let Some(pool) = skip_if_no_db().await else {
+        return;
+    };
+    let (company_id, first) = seed_company_and_employee(&pool).await;
+    let second = seed_employee(&pool, company_id, None, 250_000).await;
+    let actor = seed_user(&pool, company_id, "admin").await;
+    let (today, _) = local_now(&pool, KL).await;
+    let template = shifts::create_template(
+        &pool,
+        company_id,
+        &ShiftTemplateRequest {
+            name: "Night".into(),
+            start_time: "22:00".into(),
+            end_time: "07:00".into(),
+            grace_minutes: Some(10),
+        },
+        actor,
+        None,
+    )
+    .await
+    .unwrap();
+    let batch = BulkShiftRequest {
+        employee_ids: vec![first, second],
+        template_id: template.id,
+        effective_from: today + chrono::Days::new(7),
+        weekdays: vec![1, 2],
+    };
+    let preview = shifts::preview_bulk(&pool, company_id, &batch)
+        .await
+        .unwrap();
+    let publish =
+        |token: String, replace_ids: Vec<Uuid>, exclude_ids: Vec<Uuid>| PublishBulkShiftRequest {
+            batch: batch.clone(),
+            token,
+            replace_ids,
+            exclude_ids,
+        };
+    let invalid_actor = shifts::publish_bulk(
+        &pool,
+        company_id,
+        &publish(preview.token.clone(), vec![], vec![]),
+        Uuid::new_v4(),
+        None,
+    )
+    .await;
+    assert!(invalid_actor.is_err());
+    for id in [first, second] {
+        assert!(
+            shifts::get_employee_shifts(&pool, company_id, id)
+                .await
+                .unwrap()
+                .versions
+                .is_empty()
+        );
+    }
+
+    let single = BulkShiftRequest {
+        employee_ids: vec![second],
+        ..batch.clone()
+    };
+    let single_preview = shifts::preview_bulk(&pool, company_id, &single)
+        .await
+        .unwrap();
+    shifts::publish_bulk(
+        &pool,
+        company_id,
+        &PublishBulkShiftRequest {
+            batch: single,
+            token: single_preview.token,
+            replace_ids: vec![],
+            exclude_ids: vec![],
+        },
+        actor,
+        None,
+    )
+    .await
+    .unwrap();
+    let different = shifts::create_template(
+        &pool,
+        company_id,
+        &ShiftTemplateRequest {
+            name: "Early".into(),
+            start_time: "07:00".into(),
+            end_time: "15:00".into(),
+            grace_minutes: Some(10),
+        },
+        actor,
+        None,
+    )
+    .await
+    .unwrap();
+    assert!(matches!(
+        shifts::publish_bulk(
+            &pool,
+            company_id,
+            &publish(preview.token, vec![], vec![]),
+            actor,
+            None,
+        )
+        .await,
+        Err(AppError::Conflict(_))
+    ));
+    let batch = BulkShiftRequest {
+        template_id: different.id,
+        ..batch
+    };
+    let preview = shifts::preview_bulk(&pool, company_id, &batch)
+        .await
+        .unwrap();
+    let publish = |replace_ids, exclude_ids| PublishBulkShiftRequest {
+        batch: batch.clone(),
+        token: preview.token.clone(),
+        replace_ids,
+        exclude_ids,
+    };
+    assert!(
+        preview
+            .employees
+            .iter()
+            .any(|row| row.employee_id == second && row.replaces_existing)
+    );
+    assert!(matches!(
+        shifts::publish_bulk(&pool, company_id, &publish(vec![], vec![]), actor, None,).await,
+        Err(AppError::Conflict(_))
+    ));
+    assert!(
+        shifts::get_employee_shifts(&pool, company_id, first)
+            .await
+            .unwrap()
+            .versions
+            .is_empty()
+    );
+    assert_eq!(
+        shifts::publish_bulk(
+            &pool,
+            company_id,
+            &publish(vec![], vec![second]),
+            actor,
+            None,
+        )
+        .await
+        .unwrap()
+        .published,
+        1
+    );
+    let detail = shifts::get_employee_shifts(&pool, company_id, first)
+        .await
+        .unwrap();
+    assert_eq!(
+        detail.versions[0].days[1].shift_template_id,
+        Some(different.id)
+    );
+    assert_eq!(
+        detail.versions[0].days[6].mode,
+        crate::models::shift::ShiftDayMode::Default
+    );
+}

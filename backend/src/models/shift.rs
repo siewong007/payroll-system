@@ -50,7 +50,7 @@ pub enum ShiftDayMode {
     Off,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ShiftDay {
     /// 0 = Sunday … 6 = Saturday
     pub day_of_week: i16,
@@ -155,4 +155,46 @@ pub struct ShiftOverviewResponse {
     pub date: NaiveDate,
     pub company_default: Option<CompanyDefaultTiming>,
     pub employees: Vec<EmployeeShiftOverview>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct BulkShiftRequest {
+    pub employee_ids: Vec<Uuid>,
+    pub template_id: Uuid,
+    pub effective_from: NaiveDate,
+    pub weekdays: Vec<i16>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct PublishBulkShiftRequest {
+    pub batch: BulkShiftRequest,
+    pub token: String,
+    pub replace_ids: Vec<Uuid>,
+    pub exclude_ids: Vec<Uuid>,
+}
+
+#[derive(Serialize)]
+pub struct BulkShiftPreview {
+    pub token: String,
+    pub employees: Vec<BulkShiftEmployee>,
+    pub company_default: Option<CompanyDefaultTiming>,
+}
+
+#[derive(Serialize)]
+pub struct BulkShiftEmployee {
+    pub employee_id: Uuid,
+    pub replaces_existing: bool,
+    pub next_effective_from: Option<NaiveDate>,
+    pub changes: Vec<BulkShiftDayChange>,
+}
+
+#[derive(Serialize)]
+pub struct BulkShiftDayChange {
+    pub before: ShiftDay,
+    pub after: ShiftDay,
+}
+
+#[derive(Serialize)]
+pub struct BulkShiftPublished {
+    pub published: usize,
 }

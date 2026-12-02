@@ -507,6 +507,12 @@ export const SERVER_ERROR_KEYS: Record<string, string> = {
   'Only a shift change that has not started yet can be removed': 'serverErrors.onlyAShiftChangeThatHasNotStarted',
   'Shift name must be 1–60 characters': 'serverErrors.shiftNameMustBe160Characters',
   'Shift schedule not found': 'serverErrors.shiftScheduleNotFound',
+  'Select between 1 and 200 distinct employees': 'serverErrors.bulkShiftStaffCount',
+  'Select valid, distinct weekdays for the pattern': 'serverErrors.bulkShiftWeekdays',
+  'A bulk shift change must start within the next year': 'serverErrors.bulkShiftDate',
+  'An employee is unavailable for scheduling': 'serverErrors.bulkShiftEmployeeUnavailable',
+  'Resolve every schedule conflict before publishing': 'serverErrors.bulkShiftUnresolved',
+  'Schedules changed since this preview. Review the batch again.': 'serverErrors.bulkShiftStale',
   'Shift template not found': 'serverErrors.shiftTemplateNotFound',
 };
 
