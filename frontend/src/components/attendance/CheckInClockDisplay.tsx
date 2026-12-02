@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Fingerprint, QrCode } from 'lucide-react';
 import { type AttendanceMethodResponse, type AttendanceRecord } from '@/api/attendance';
-import { formatDuration, formatScheduleTime, formatZonedClock, formatZonedDateLine, formatZonedDateTime, formatZonedTime, isPriorLocalDay, parseScheduleTime, shiftStanding, zonedParts, type TodayState } from '@/lib/attendance';
+import { formatDuration, formatZonedClock, formatZonedDateLine, formatZonedDateTime, formatZonedTime, isPriorLocalDay, type TodayState } from '@/lib/attendance';
 
 /** Isolated 1-second clock/elapsed ticker so CheckInCard buttons & scanner sheet stay calm. */
 export function CheckInClockDisplay({
@@ -26,14 +26,6 @@ export function CheckInClockDisplay({
 
   const dateLine = formatZonedDateLine(now, tz);
   const clock = formatZonedClock(now, tz);
-  const { hour, minute } = zonedParts(now, tz);
-  const standing = shiftStanding(
-    hour * 60 + minute,
-    parseScheduleTime(method?.shift_start_time),
-    method?.grace_minutes ?? 0,
-  );
-  const startLabel = formatScheduleTime(method?.shift_start_time);
-
   const elapsed =
     record?.check_in_at && state === 'checked-in'
       ? formatDuration(now.getTime() - new Date(record.check_in_at).getTime())
@@ -95,21 +87,6 @@ export function CheckInClockDisplay({
                   {formatZonedTime(record?.check_out_at, tz)}
                   {record?.hours_worked != null && Number.isFinite(Number(record.hours_worked)) && (
                     <> · {t('attendance.checkin.hoursShort', { count: Number(record.hours_worked) })}</>
-                  )}
-                </>
-              ) : startLabel && standing.kind !== 'unknown' ? (
-                <>
-                  {t('attendance.checkin.shiftStarts', { time: startLabel })}
-                  {standing.kind === 'late' ? (
-                    <span className="text-amber-300">
-                      {' '}
-                      ·{' '}
-                      {t('attendance.checkin.pastGrace', {
-                        duration: formatDuration(standing.minutes * 60_000),
-                      })}
-                    </span>
-                  ) : (
-                    <span className="text-emerald-300"> · {t('attendance.checkin.onTime')}</span>
                   )}
                 </>
               ) : (

@@ -10,7 +10,7 @@ pub use bulk::{preview_bulk, publish_bulk};
 
 use std::collections::BTreeMap;
 
-use chrono::{NaiveDate, NaiveTime};
+use chrono::{Datelike, NaiveDate, NaiveTime};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -22,7 +22,9 @@ use crate::models::shift::{
 };
 use crate::repositories::employee_work_schedules::{self, NewScheduleRow};
 use crate::repositories::reads::shifts as shift_reads;
-use crate::repositories::{clock, company_work_schedules, employees, shift_templates};
+use crate::repositories::{
+    attendance_records, clock, company_work_schedules, employees, shift_templates,
+};
 use crate::services::attendance_service::get_company_timezone;
 use crate::services::audit_service::{self, AuditRequestMeta};
 use crate::services::shift_rules::{DayPlan, ShiftTiming};
@@ -430,7 +432,8 @@ pub async fn save_employee_shifts(
     if !employees::exists_in_company(pool, employee_id, company_id).await? {
         return Err(AppError::NotFound("Employee not found".into()));
     }
-    let today = company_today(pool, company_id).await?;
+    let tz = get_company_timezone(pool, company_id).await;
+    let (today, _) = clock::date_and_time_in_tz(pool, &tz).await?;
     if req.effective_from < today {
         return Err(AppError::BadRequest(
             "A shift change can start today or later, not in the past".into(),
@@ -464,6 +467,10 @@ pub async fn save_employee_shifts(
             row,
         )
         .await?;
+    }
+    if req.effective_from == today && rows[today.weekday().num_days_from_sunday() as usize].is_open
+    {
+        attendance_records::delete_auto_absent_today(&mut *tx, employee_id, &tz).await?;
     }
     tx.commit().await?;
 
