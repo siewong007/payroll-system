@@ -6,6 +6,7 @@
 //! be written or removed.
 
 mod bulk;
+pub(crate) mod import;
 pub use bulk::{preview_bulk, publish_bulk};
 
 use std::collections::BTreeMap;

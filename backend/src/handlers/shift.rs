@@ -193,3 +193,68 @@ pub async fn publish_bulk(
         .await?,
     ))
 }
+
+pub async fn download_roster_template(
+    State(state): State<AppState>,
+    auth: AuthUser,
+) -> AppResult<impl axum::response::IntoResponse> {
+    use axum::http::header;
+    auth.require_permission(Permission::ManageWorkSchedules)?;
+    let bytes =
+        shift_schedule_service::import::download_template(&state.pool, auth.company_id()?).await?;
+    Ok((
+        [
+            (
+                header::CONTENT_TYPE,
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            ),
+            (
+                header::CONTENT_DISPOSITION,
+                "attachment; filename=weekly-roster.xlsx",
+            ),
+        ],
+        bytes,
+    ))
+}
+
+pub async fn preview_roster_import(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Query(date): Query<RosterImportDate>,
+    bytes: axum::body::Bytes,
+) -> AppResult<Json<crate::models::shift::RosterImportPreview>> {
+    auth.require_permission(Permission::ManageWorkSchedules)?;
+    let company = auth.company_id()?;
+    let batch = tokio::task::spawn_blocking(move || {
+        shift_schedule_service::import::parse_roster_workbook(&bytes, date.effective_from)
+    })
+    .await
+    .map_err(|error| crate::core::error::AppError::Internal(error.to_string()))??;
+    Ok(Json(
+        shift_schedule_service::import::preview_import(&state.pool, company, batch).await?,
+    ))
+}
+
+#[derive(serde::Deserialize)]
+pub struct RosterImportDate {
+    effective_from: NaiveDate,
+}
+
+pub async fn publish_roster_import(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    audit_meta: AuditRequestMeta,
+    Json(request): Json<crate::models::shift::PublishRosterImport>,
+) -> AppResult<Json<BulkShiftPublished>> {
+    auth.require_permission(Permission::ManageWorkSchedules)?;
+    Ok(Json(
+        shift_schedule_service::import::publish_import(
+            &state.pool,
+            auth.company_id()?,
+            &request,
+            auth.0.sub,
+            Some(&audit_meta),
+        )
+        .await?,
+    ))
+}

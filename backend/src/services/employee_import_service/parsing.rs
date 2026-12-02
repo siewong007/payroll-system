@@ -331,7 +331,7 @@ const MAX_XLSX_COLS: usize = 200;
 const MAX_CELL_BYTES: usize = 4_096;
 const MAX_TOTAL_PARSED_BYTES: usize = 16 * 1024 * 1024;
 
-fn validate_xlsx_archive(data: &[u8]) -> AppResult<()> {
+pub(crate) fn validate_xlsx_archive(data: &[u8]) -> AppResult<()> {
     use std::io::Read;
 
     let mut archive = zip::ZipArchive::new(Cursor::new(data))

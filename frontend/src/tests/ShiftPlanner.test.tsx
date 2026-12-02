@@ -58,6 +58,15 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('shift planner', () => {
+  it('opens the weekly Excel roster import', async () => {
+    const user = userEvent.setup();
+    renderPlanner();
+    await user.click(await screen.findByRole('button', { name: 'Import Excel roster' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.getByLabelText('Excel workbook')).toHaveAttribute('accept', '.xlsx');
+    expect(dialog.getByRole('button', { name: 'Review changes' })).toBeDisabled();
+  });
+
   it('reviews and saves open attendance for the entire week', async () => {
     const user = userEvent.setup();
     renderPlanner();

@@ -5,6 +5,7 @@
 
 mod confirm;
 mod parsing;
+pub(crate) use parsing::validate_xlsx_archive;
 mod template;
 mod validation;
 mod values;

@@ -1,0 +1,212 @@
+import { useEffect, useRef, useState } from 'react';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useTranslation } from 'react-i18next';
+import {
+  downloadRosterTemplate, hhmm, isOvernight, previewRosterImport, publishRosterImport,
+  type RosterImportPreview, type ShiftDay,
+} from '@/api/shifts';
+import { Modal } from '@/components/ui/Modal';
+import { triggerBlobDownload } from '@/lib/download';
+import { formatDateMedium, weekdayName } from '@/lib/format';
+import { getErrorMessage } from '@/lib/utils';
+
+const week = [1, 2, 3, 4, 5, 6, 0];
+type Decision = '' | 'replace' | 'exclude';
+
+export function RosterImportModal({ today, date, onClose, onPublished }: {
+  today: string;
+  date: string;
+  onClose: () => void;
+  onPublished: (date: string) => void;
+}) {
+  const { t } = useTranslation();
+  const queryClient = useQueryClient();
+  const heading = useRef<HTMLHeadingElement>(null);
+  const [stage, setStage] = useState<'upload' | 'review' | 'confirm' | 'published'>('upload');
+  const [file, setFile] = useState<File>();
+  const [effectiveFrom, setEffectiveFrom] = useState(date >= today ? date : today);
+  const [review, setReview] = useState<RosterImportPreview>();
+  const [decisions, setDecisions] = useState<Record<string, Decision>>({});
+  useEffect(() => { heading.current?.focus(); }, [stage]);
+
+  const download = useMutation({
+    mutationFn: downloadRosterTemplate,
+    onSuccess: (blob) => triggerBlobDownload(blob, 'weekly-roster.xlsx'),
+  });
+  const preview = useMutation({
+    mutationFn: ({ file, date }: { file: File; date: string }) => previewRosterImport(file, date),
+    onSuccess: (result) => {
+      setReview(result);
+      setDecisions({});
+      setStage('review');
+    },
+  });
+  const publish = useMutation({
+    mutationFn: (snapshot: RosterImportPreview) => publishRosterImport({
+      batch: snapshot.batch,
+      token: snapshot.preview.token,
+      replace_ids: Object.keys(decisions).filter((id) => decisions[id] === 'replace'),
+      exclude_ids: Object.keys(decisions).filter((id) => decisions[id] === 'exclude'),
+    }),
+    onSuccess: (_, snapshot) => {
+      void queryClient.invalidateQueries({ queryKey: ['shift-overview'] });
+      void queryClient.invalidateQueries({ queryKey: ['employee-shifts'] });
+      onPublished(snapshot.batch.effective_from);
+      setStage('published');
+    },
+  });
+
+  const busy = preview.isPending || publish.isPending;
+  const list = review?.preview.employees ?? [];
+  const changed = list.filter((person) => person.changes.length);
+  const included = changed.filter((person) => decisions[person.employee_id] !== 'exclude');
+  const unresolved = changed.some((person) => person.replaces_existing && !decisions[person.employee_id]);
+  const names = new Map(review?.staff.map((person) => [person.employee_id, person]));
+  const dateText = review ? formatDateMedium(review.batch.effective_from) : '';
+  const changedDays = changed.reduce((total, person) => total + person.changes.length, 0);
+
+  function label(day: ShiftDay) {
+    if (day.mode === 'open') return t('attendance.shifts.rosterImport.flexi');
+    if (day.mode === 'off') return t('attendance.shifts.modeOff');
+    if (day.mode === 'default') return t('attendance.shifts.modeDefault');
+    const name = day.template_name ?? t('attendance.shifts.modeWork');
+    const overnight = isOvernight(day.start_time, day.end_time) ? ` (${t('attendance.shifts.nextDay')})` : '';
+    return `${name} · ${hhmm(day.start_time)}–${hhmm(day.end_time)}${overnight} · ${t('attendance.shifts.graceShort', { minutes: day.grace_minutes })}`;
+  }
+
+  function validate() {
+    if (file && effectiveFrom) {
+      publish.reset();
+      preview.mutate({ file, date: effectiveFrom });
+    }
+  }
+
+  return (
+    <Modal open onClose={() => { if (!busy) onClose(); }} title={t('attendance.shifts.rosterImport.title')} maxWidth="max-w-5xl">
+      <div className="space-y-4">
+        <h3 ref={heading} tabIndex={-1} className="font-semibold">{t(`attendance.shifts.rosterImport.${stage}`)}</h3>
+        {stage === 'upload' && (
+          <form className="space-y-4" onSubmit={(event) => { event.preventDefault(); validate(); }}>
+            <p className="text-sm">{t('attendance.shifts.rosterImport.instructions')}</p>
+            <button type="button" className="btn-secondary min-h-11" disabled={download.isPending} onClick={() => download.mutate()}>
+              {t('attendance.shifts.rosterImport.template')}
+            </button>
+            {download.isError && <p role="alert">{t('attendance.shifts.rosterImport.templateFailed')}</p>}
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="min-w-0">{t('attendance.shifts.rosterImport.file')}
+                <input type="file" accept=".xlsx" className="form-input mt-1 min-w-0" disabled={busy}
+                  onChange={(event) => { setFile(event.target.files?.[0]); preview.reset(); }} />
+              </label>
+              <label className="min-w-0">{t('attendance.shifts.editor.effectiveFrom')}
+                <input type="date" required min={today} value={effectiveFrom} className="form-input mt-1 min-w-0" disabled={busy}
+                  onChange={(event) => setEffectiveFrom(event.target.value)} />
+              </label>
+            </div>
+            {file && <p className="break-all text-sm">{file.name}</p>}
+            {preview.isError && <p role="alert" className="whitespace-pre-line text-red-700 dark:text-red-300">{getErrorMessage(preview.error, t('attendance.shifts.loadFailed'))}</p>}
+            <button className="btn-primary min-h-11" type="submit" disabled={!file || !effectiveFrom || busy}>
+              {t(busy ? 'common.loading' : 'attendance.shifts.bulk.review')}
+            </button>
+          </form>
+        )}
+        {stage === 'review' && (
+          <>
+            <p>{t('attendance.shifts.editor.repeats', { date: dateText })}</p>
+            {changed.length ? (
+              <p>{t('attendance.shifts.rosterImport.summary', { employees: changed.length, days: changedDays })}</p>
+            ) : <p>{t('attendance.shifts.bulk.noChanges')}</p>}
+            <div className="hidden overflow-x-auto md:block">
+              <table className="w-full min-w-[44rem] border-collapse text-sm">
+                <caption className="sr-only">{t('attendance.shifts.rosterImport.review')}</caption>
+                <thead><tr><th scope="col" className="p-2 text-start">{t('attendance.shifts.employee')}</th>
+                  {week.map((day) => <th key={day} scope="col" className="p-2 text-start">{weekdayName(day, 'short')}</th>)}
+                </tr></thead>
+                <tbody className="divide-y dark:divide-slate-800">
+                  {changed.map((person) => (
+                    <tr key={person.employee_id} className={decisions[person.employee_id] === 'exclude' ? 'align-top opacity-60' : 'align-top'}>
+                      <th scope="row" className="p-2 text-start">{names.get(person.employee_id)?.full_name}
+                        <small className="block font-normal">{names.get(person.employee_id)?.employee_number}</small>
+                      </th>
+                      {week.map((day) => {
+                        const change = person.changes.find(({ after }) => after.day_of_week === day);
+                        return <td key={day} className="p-2">{change ? <>
+                          <span className="block text-gray-600 dark:text-slate-300">{label(change.before)} →</span>
+                          <strong>{label(change.after)}</strong>
+                        </> : t('attendance.shifts.rosterImport.keep')}</td>;
+                      })}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div className="divide-y dark:divide-slate-800">
+              {changed.map((person) => {
+                const name = names.get(person.employee_id)?.full_name;
+                const groups = new Map<string, string[]>();
+                week.forEach((day) => {
+                  const change = person.changes.find(({ after }) => after.day_of_week === day);
+                  if (!change) return;
+                  const transition = `${label(change.before)} → ${label(change.after)}`;
+                  groups.set(transition, [...(groups.get(transition) ?? []), weekdayName(day, 'short')]);
+                });
+                return (
+                  <section key={person.employee_id} className="space-y-2 py-2">
+                    <details className="md:hidden">
+                      <summary className="min-h-11 py-2 font-medium">{name} · {t('attendance.shifts.bulk.changedDays', { count: person.changes.length })}</summary>
+                      <ul className="space-y-2 ps-4 text-sm">
+                        {Array.from(groups, ([transition, days]) => (
+                          <li key={transition}><strong>{days.join(', ')}</strong> · {transition}</li>
+                        ))}
+                      </ul>
+                    </details>
+                    {person.replaces_existing && (
+                      <label className="block rounded-lg bg-amber-50 p-3 text-amber-950 dark:bg-amber-950 dark:text-amber-100">
+                        {name} · {t('attendance.shifts.bulk.conflict')}
+                        <select className="form-input mt-1 min-h-11" value={decisions[person.employee_id] ?? ''} onChange={(event) =>
+                          setDecisions({ ...decisions, [person.employee_id]: event.target.value as Decision })}>
+                          <option value="">{t('attendance.shifts.bulk.decide')}</option>
+                          <option value="exclude">{t('attendance.shifts.bulk.exclude')}</option>
+                          <option value="replace">{t('attendance.shifts.bulk.replace')}</option>
+                        </select>
+                      </label>
+                    )}
+                    {person.next_effective_from && decisions[person.employee_id] !== 'exclude' && (
+                      <p className="text-sm">{name} · {t('attendance.shifts.editor.until', { date: formatDateMedium(person.next_effective_from) })}</p>
+                    )}
+                  </section>
+                );
+              })}
+            </div>
+            <div className="flex flex-wrap justify-between gap-2">
+              <button type="button" className="btn-secondary min-h-11" onClick={() => setStage('upload')}>{t('common.back')}</button>
+              <button type="button" className="btn-primary min-h-11" disabled={!included.length || unresolved}
+                onClick={() => { publish.reset(); setStage('confirm'); }}>{t('attendance.shifts.rosterImport.confirm')}</button>
+            </div>
+          </>
+        )}
+        {stage === 'confirm' && review && (
+          <>
+            <p>{t('attendance.shifts.editor.repeats', { date: dateText })}</p>
+            <p>{t('attendance.shifts.rosterImport.atomic', { count: included.length })}</p>
+            {publish.isError && <p role="alert">{getErrorMessage(publish.error, t('attendance.shifts.editor.saveFailed'))}</p>}
+            <div className="flex flex-wrap justify-between gap-2">
+              <button type="button" className="btn-secondary min-h-11" disabled={busy} onClick={() => setStage('review')}>{t('common.back')}</button>
+              {publish.isError ? (
+                <button type="button" className="btn-primary min-h-11" disabled={busy} onClick={() => setStage('upload')}>{t('attendance.shifts.bulk.refresh')}</button>
+              ) : (
+                <button type="button" className="btn-primary min-h-11" disabled={busy}
+                  onClick={() => publish.mutate(review)}>{t('attendance.shifts.bulk.publish', { count: included.length })}</button>
+              )}
+            </div>
+          </>
+        )}
+        {stage === 'published' && (
+          <>
+            <p role="status">{t('attendance.shifts.bulk.result', { count: publish.data?.published ?? 0 })}</p>
+            <button type="button" className="btn-primary min-h-11" onClick={onClose}>{t('common.done')}</button>
+          </>
+        )}
+      </div>
+    </Modal>
+  );
+}

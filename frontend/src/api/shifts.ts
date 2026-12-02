@@ -164,3 +164,35 @@ export async function publishBulkShift(request: {
   const response = await api.post<{ published: number }>('/employee-shifts/bulk/publish', request);
   return response.data;
 }
+
+export interface RosterImportPreview {
+  batch: {
+    effective_from: string;
+    rows: { row: number; employee_number: string; weekdays: string[] }[];
+  };
+  preview: BulkShiftPreview;
+  staff: Pick<EmployeeShiftOverview, 'employee_id' | 'employee_number' | 'full_name'>[];
+}
+
+export async function downloadRosterTemplate(): Promise<Blob> {
+  const { data } = await api.get<Blob>('/employee-shifts/import/template', { responseType: 'blob' });
+  return data;
+}
+
+export async function previewRosterImport(file: File, date: string): Promise<RosterImportPreview> {
+  const { data } = await api.post<RosterImportPreview>('/employee-shifts/import/preview', file, {
+    params: { effective_from: date },
+    headers: { 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' },
+  });
+  return data;
+}
+
+export async function publishRosterImport(request: {
+  batch: RosterImportPreview['batch'];
+  token: string;
+  replace_ids: string[];
+  exclude_ids: string[];
+}): Promise<{ published: number }> {
+  const { data } = await api.post<{ published: number }>('/employee-shifts/import/publish', request);
+  return data;
+}

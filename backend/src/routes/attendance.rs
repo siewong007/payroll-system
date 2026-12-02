@@ -199,3 +199,19 @@ pub(super) fn routes() -> Router<AppState> {
             get(attendance_network::whoami),
         )
 }
+
+pub(super) fn import_routes() -> Router<AppState> {
+    Router::new()
+        .route(
+            "/employee-shifts/import/template",
+            get(shift::download_roster_template),
+        )
+        .route(
+            "/employee-shifts/import/preview",
+            post(shift::preview_roster_import),
+        )
+        .route(
+            "/employee-shifts/import/publish",
+            post(shift::publish_roster_import).layer(DefaultBodyLimit::max(4 * 1024 * 1024)),
+        )
+}

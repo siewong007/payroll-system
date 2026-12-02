@@ -290,6 +290,7 @@ pub fn create_router(state: AppState) -> Router {
     let rate_limited_uploads = portal::upload_routes().layer(GovernorLayer::new(upload_rate_limit));
     let rate_limited_imports = Router::new()
         .merge(employees::import_routes())
+        .merge(attendance::import_routes())
         .merge(approvals::import_routes())
         .merge(payroll::import_routes())
         .layer(GovernorLayer::new(import_rate_limit));

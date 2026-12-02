@@ -214,3 +214,39 @@ pub struct BulkShiftDayChange {
 pub struct BulkShiftPublished {
     pub published: usize,
 }
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct RosterImportRow {
+    pub row: usize,
+    pub employee_number: String,
+    /// Monday first. Empty cells retain the current assignment.
+    pub weekdays: [String; 7],
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct RosterImportBatch {
+    pub effective_from: NaiveDate,
+    pub rows: Vec<RosterImportRow>,
+}
+
+#[derive(Serialize)]
+pub struct RosterImportPreview {
+    pub batch: RosterImportBatch,
+    pub preview: BulkShiftPreview,
+    pub staff: Vec<RosterImportEmployee>,
+}
+
+#[derive(Serialize)]
+pub struct RosterImportEmployee {
+    pub employee_id: Uuid,
+    pub employee_number: String,
+    pub full_name: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct PublishRosterImport {
+    pub batch: RosterImportBatch,
+    pub token: String,
+    pub replace_ids: Vec<Uuid>,
+    pub exclude_ids: Vec<Uuid>,
+}
