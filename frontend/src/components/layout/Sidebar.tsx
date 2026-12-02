@@ -26,6 +26,7 @@ import {
   UserCircle,
   PanelLeftClose,
   PanelLeftOpen,
+  CircleHelp,
 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { useTranslation } from 'react-i18next';
@@ -37,6 +38,7 @@ import { hasAnyRole, roleList, type AppRole } from '@/lib/roles';
 import { userCan, userCanAny } from '@/hooks/usePermissions';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { prefetchRoute } from '@/lib/routePrefetch';
+import { ROUTES } from '@/lib/routes';
 import type { PermissionKey } from '@/api/permissions';
 
 const SIDEBAR_COLLAPSED_KEY = 'payroll-sidebar-collapsed';
@@ -64,6 +66,7 @@ const navigation = [
   { nameKey: 'nav.letters', href: '/letters', icon: Mail, requiresAny: ['view_email_logs', 'manage_email_templates', 'send_letters'], hideFor: ['super_admin'], requiresCompany: true, section: 'workspace' },
   { nameKey: 'nav.settings', href: '/settings', icon: Settings, requires: 'manage_company_settings', hideFor: ['super_admin'], requiresCompany: true, section: 'workspace' },
   { nameKey: 'nav.myAttendance', href: '/my/attendance', icon: UserCheck, requiresEmployeeProfile: true, section: 'personal' },
+  { nameKey: 'help.title', href: ROUTES.APP_HELP, icon: CircleHelp, section: 'workspace' },
   { nameKey: 'nav.myPortal', href: '/portal/profile', icon: UserCircle, requiresEmployeeProfile: true, section: 'personal' },
   { nameKey: 'nav.companies', href: '/companies', icon: Building2, requires: 'manage_companies', section: 'admin' },
   { nameKey: 'nav.users', href: '/users', icon: UserCog, requires: 'manage_users', section: 'admin' },

@@ -9,6 +9,7 @@
  * - Shared actions/states live in `common`; feature groups mirror pages/.
  * - Interpolation uses `{{var}}`; plurals use i18next `_one`/`_other`.
  */
+import { help } from './help';
 import { enCommon } from './common';
 import { enAuth } from './auth';
 import { enEmployees } from './employees';
@@ -20,6 +21,7 @@ import { enMerit } from './merit';
 import { enServerErrors } from './serverErrors';
 
 const en = {
+  help,
   ...enCommon,
   ...enAuth,
   ...enEmployees,

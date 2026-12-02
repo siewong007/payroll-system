@@ -72,6 +72,7 @@ describe('Sidebar role-based navigation', () => {
         'Calendar',
         'Attendance',
         'Approvals',
+        'Help centre',
         'Reports',
         'Roles',
         'User Groups',
@@ -312,6 +313,14 @@ describe('Portal header', () => {
   function openUserMenu() {
     return userEvent.click(screen.getByRole('button', { name: /Aisyah Rahman/ }));
   }
+
+  it('offers help in the mobile More menu', async () => {
+    renderPortal(['employee']);
+    const mobileNav = screen.getAllByRole('navigation').find((nav) => nav.classList.contains('md:hidden'));
+    expect(mobileNav).toBeDefined();
+    await userEvent.click(within(mobileNav!).getByRole('button', { name: 'More' }));
+    expect(within(mobileNav!).getByRole('link', { name: 'Help centre' })).toHaveAttribute('href', '/portal/help');
+  });
 
   it('offers a way back to the console to staff holding a second role', async () => {
     // AppLayout holds everyone who is not a sole-role employee, so a supervisor

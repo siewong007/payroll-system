@@ -8,6 +8,7 @@ import { formatMYR, getErrorMessage } from '@/lib/utils';
 import { formatDateLong, formatPeriod, monthName } from '@/lib/format';
 import { KpiSkeletonGrid, Skeleton } from '@/components/ui/Skeleton';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { HelpArticleLink } from '@/pages/help/HelpArticleLink';
 import { PageHeader } from '@/components/ui/PageHeader';
 import type { MyPayslip, Employee } from '@/types';
 
@@ -136,36 +137,39 @@ export function MyPayslips() {
         title={pageTitle}
         subtitle={t('portal.payslips.title')}
         actions={
-          currentPayslip ? (
-            <div className="flex flex-wrap items-center gap-2 no-print w-full sm:w-auto">
-              <button
-                type="button"
-                disabled={downloading}
-                onClick={async () => {
-                  setDownloadError('');
-                  setDownloading(true);
-                  try {
-                    await downloadPayslipPdf(currentPayslip.id);
-                  } catch (err) {
-                    setDownloadError(getErrorMessage(err, t('portal.payslips.downloadFailed')));
-                  } finally {
-                    setDownloading(false);
-                  }
-                }}
-                className="btn-secondary flex-1 sm:flex-initial"
-              >
-                {downloading ? (
-                  <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
-                ) : (
-                  <Download className="w-4 h-4" aria-hidden="true" />
-                )}
-                {downloading ? t('common.loading') : t('portal.payslips.downloadPdf')}
-              </button>
-              <button type="button" onClick={() => window.print()} className="btn-primary flex-1 sm:flex-initial">
-                <Printer className="w-4 h-4" aria-hidden="true" /> {t('portal.payslips.print')}
-              </button>
-            </div>
-          ) : undefined
+          <div className="flex flex-wrap items-center gap-2 no-print w-full sm:w-auto">
+            <HelpArticleLink slug="find-payslip" />
+            {currentPayslip && (
+              <>
+                <button
+                  type="button"
+                  disabled={downloading}
+                  onClick={async () => {
+                    setDownloadError('');
+                    setDownloading(true);
+                    try {
+                      await downloadPayslipPdf(currentPayslip.id);
+                    } catch (err) {
+                      setDownloadError(getErrorMessage(err, t('portal.payslips.downloadFailed')));
+                    } finally {
+                      setDownloading(false);
+                    }
+                  }}
+                  className="btn-secondary flex-1 sm:flex-initial"
+                >
+                  {downloading ? (
+                    <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <Download className="w-4 h-4" aria-hidden="true" />
+                  )}
+                  {downloading ? t('common.loading') : t('portal.payslips.downloadPdf')}
+                </button>
+                <button type="button" onClick={() => window.print()} className="btn-primary flex-1 sm:flex-initial">
+                  <Printer className="w-4 h-4" aria-hidden="true" /> {t('portal.payslips.print')}
+                </button>
+              </>
+            )}
+          </div>
         }
       />
 

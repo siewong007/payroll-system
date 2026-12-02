@@ -38,7 +38,7 @@ const switchedUser: User = {
   company_id: 'company-2',
 };
 
-function renderAuth() {
+function renderAuth(reactStrictMode = false) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -47,7 +47,7 @@ function renderAuth() {
       <AuthProvider>{children}</AuthProvider>
     </QueryClientProvider>
   );
-  const hook = renderHook(() => useAuth(), { wrapper: Wrapper });
+  const hook = renderHook(() => useAuth(), { wrapper: Wrapper, reactStrictMode });
   return { ...hook, queryClient };
 }
 
@@ -73,6 +73,17 @@ describe('AuthProvider', () => {
     expect(result.current.token).toBe('restored-token');
     expect(result.current.isAuthenticated).toBe(true);
     expect(JSON.parse(localStorage.getItem('user') ?? 'null')).toEqual(user);
+  });
+
+  it('restores a help deep link with just one refresh under Strict Mode', async () => {
+    window.history.replaceState(null, '', '/app/help/blocked-payroll');
+    apiMocks.post.mockResolvedValueOnce({ data: { token: 'restored-token', user } });
+    const { result } = renderAuth(true);
+
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+
+    expect(apiMocks.post).toHaveBeenCalledTimes(1);
+    expect(result.current.token).toBe('restored-token');
   });
 
   it('finishes unauthenticated and removes stale display data when restoration fails', async () => {

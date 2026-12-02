@@ -1,6 +1,9 @@
 export const ROUTES = {
   HOME: '/',
   LOGIN: '/login',
+  HELP: '/help',
+  APP_HELP: '/app/help',
+  PORTAL_HELP: '/portal/help',
   OAUTH2_CALLBACK: '/oauth2/callback',
   OAUTH2_LINK: '/oauth2/link',
   FORGOT_PASSWORD: '/forgot-password',

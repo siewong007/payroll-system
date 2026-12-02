@@ -41,6 +41,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [token, setToken] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const queryClient = useQueryClient();
+  const restorationStarted = useRef(false);
   const identityRef = useRef<{ id: string; companyId: string | null } | null>(null);
 
   useEffect(() => {
@@ -130,10 +131,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setIsLoading(false);
       return;
     }
+    // Refresh rotates the cookie. Strict Mode replays effects on mount, so
+    // send one request per provider and coordinate it with other tabs.
+    if (restorationStarted.current) return;
+    restorationStarted.current = true;
     const restoreSession = async () => {
       try {
         // Refresh token is sent automatically via httpOnly cookie
-        const { data } = await api.post<LoginResponse>('/auth/refresh', {});
+        const { data } = await runSerializedRefresh(() => api.post<LoginResponse>('/auth/refresh', {}));
         setAccessToken(data.token);
         setAuthIdentity(data.user);
         setToken(data.token);

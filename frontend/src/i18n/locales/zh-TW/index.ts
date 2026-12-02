@@ -1,5 +1,6 @@
 import type { Messages } from '../en';
 
+import { help } from './help';
 import { zhTWCommon } from './common';
 import { zhTWAuth } from './auth';
 import { zhTWEmployees } from './employees';
@@ -11,6 +12,7 @@ import { zhTWMerit } from './merit';
 import { zhTWServerErrors } from './serverErrors';
 
 const zhTW: Messages = {
+  help,
   ...zhTWCommon,
   ...zhTWAuth,
   ...zhTWEmployees,

@@ -6,6 +6,7 @@ import { ChevronDown, Eye, EyeOff, Fingerprint, LifeBuoy, Loader2, ScanLine, Sma
 import { useAuth } from '@/context/AuthContext';
 import { usePwa } from '@/context/PwaContext';
 import { useTranslation } from 'react-i18next';
+import { ROUTES } from '@/lib/routes';
 import { AuthLayout } from '@/components/layout/AuthLayout';
 import { getErrorMessage, safeRedirectPath } from '@/lib/utils';
 import { hasOnlyEmployeeRole } from '@/lib/roles';
@@ -491,6 +492,11 @@ export function Login() {
             )}
           </>
         )}
+        <div className="mt-4 text-center">
+          <Link className="inline-flex min-h-11 items-center text-sm underline underline-offset-4" to={ROUTES.HELP}>
+            {t('help.title')}
+          </Link>
+        </div>
       </div>
     </AuthLayout>
   );
