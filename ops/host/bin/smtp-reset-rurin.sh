@@ -283,34 +283,37 @@ dt = datetime.strptime(s, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=ZoneInfo("UTC")).
 print(dt.strftime("%Y-%m-%d %H:%M:%S %Z"))
 ')
 
-# Expire older unused tokens and insert the new approved hash. Never select the
-# raw token or write it to SQL (only the SHA-256 hash).
+# Expire older unused tokens and insert the new approved hash in one statement.
+# Never select the raw token or write it to SQL (only the SHA-256 hash).
 MINT_SQL=$(cat <<SQL
-BEGIN;
-DO \$\$
-DECLARE
-  uid uuid;
-BEGIN
-  SELECT id INTO uid FROM users
-    WHERE id = '${user_id}'::uuid
-      AND is_active = TRUE AND deleted_at IS NULL AND archived_at IS NULL
-    FOR UPDATE;
-  IF uid IS NULL THEN
-    RAISE EXCEPTION 'user not lockable';
-  END IF;
-  UPDATE password_reset_requests
-    SET status = 'expired'
-    WHERE user_id = uid AND status IN ('pending', 'approved');
+WITH locked AS (
+  SELECT id, company_id FROM users
+   WHERE id = '${user_id}'::uuid
+     AND is_active = TRUE AND deleted_at IS NULL AND archived_at IS NULL
+   FOR UPDATE
+),
+expired AS (
+  UPDATE password_reset_requests r
+     SET status = 'expired'
+    FROM locked
+   WHERE r.user_id = locked.id AND r.status IN ('pending', 'approved')
+  RETURNING r.id
+),
+ins AS (
   INSERT INTO password_reset_requests (user_id, status, reset_token_hash, reset_token_expires_at)
-    VALUES (uid, 'approved', '${token_hash}', '${expires_at_utc}'::timestamptz);
+  SELECT id, 'approved', '${token_hash}', '${expires_at_utc}'::timestamptz FROM locked
+  RETURNING id
+),
+aud AS (
   INSERT INTO audit_logs (
     company_id, user_id, action, entity_type, entity_id, old_values, new_values, description
-  ) VALUES (
-    (SELECT company_id FROM users WHERE id = uid),
-    uid,
+  )
+  SELECT
+    company_id,
+    id,
     'password_reset_requested',
     'auth',
-    uid,
+    id,
     NULL,
     jsonb_build_object(
       'email', '${masked}',
@@ -318,17 +321,35 @@ BEGIN
       'source', 'host-ops smtp-reset-rurin'
     ),
     'Password reset requested'
-  );
-END
-\$\$;
-COMMIT;
-SELECT 'ok';
+  FROM locked
+  RETURNING id
+)
+SELECT count(*)::text FROM locked, ins, aud;
 SQL
 )
 
+# Publish the lookup to the public log before minting, so a later failure still
+# identifies the match (masked) without a token.
+printf 'match_count=%s
+login_email_masked=%s
+company=%s
+roles=%s
+active=%s
+unfulfilled_14d=%s
+completed_14d=%s
+last_request_status=%s
+'   "$match_count" "$masked" "$company" "$roles" "$active" "$unfulfilled" "$completed" "$last_status" >&3
+
 if [[ -z "${SMTP_RESET_SKIP_DB:-}" ]]; then
-  if ! mint_out=$(payroll_psql "$MINT_SQL" 2>/dev/null) || [[ "$mint_out" != "ok" ]]; then
-    die "failed to mint the reset request in the database"
+  set +e
+  mint_out=$(payroll_psql "$MINT_SQL" 2>"$tmpd/mint.err")
+  mint_rc=$?
+  set -e
+  mint_out=$(tr -d '[:space:]' <<<"$mint_out")
+  if [[ "$mint_rc" -ne 0 || "$mint_out" != "1" ]]; then
+    # Redact hashes and anything token-like before showing a hint.
+    err=$(tr '\n' ' ' <"$tmpd/mint.err" 2>/dev/null | sed -E 's/[0-9a-f]{64}/[hash]/g; s/rst_[^[:space:]]+/[token]/g; s/reset-password#token=[^[:space:]]+/[link]/g' || true)
+    die "failed to mint the reset request in the database (psql_rc=${mint_rc} rows=${mint_out:-none}${err:+; $err})"
   fi
   echo "database: expired older unused tokens and inserted a new approved request" >>"$out"
 fi
