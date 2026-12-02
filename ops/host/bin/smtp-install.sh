@@ -107,6 +107,9 @@ PY
 fi
 
 [[ -f "$SECRETS_FILE" ]] || die "secrets.env is missing"
+if [[ -z "${SMTP_INSTALL_SKIP_RECREATE:-}" && -e "$APP_DIR/deploy.lock" ]] && ! flock -n "$APP_DIR/deploy.lock" -c true; then
+  die "a payroll deploy is running (deploy.lock is held); secrets.env not changed"
+fi
 # Backup the pre-change file once. Do not overwrite an existing backup: a
 # later run would otherwise copy the already-installed app password into it.
 if [[ -z "${SMTP_INSTALL_SKIP_BACKUP:-}" && ! -e "$BACKUP_FILE" ]]; then
@@ -203,8 +206,10 @@ if [[ -z "${SMTP_INSTALL_SKIP_RECREATE:-}" ]]; then
     image_tag=$(docker inspect payroll-backend --format '{{.Config.Image}}' 2>/dev/null | sed 's/^payroll-backend://')
   fi
   [[ -n "$image_tag" && "$image_tag" != "n/a" ]] || die "could not determine IMAGE_TAG"
-  if [[ -f "$APP_DIR/deploy.lock" ]]; then
-    die "deploy.lock is present; not recreating the backend during an in-flight deploy"
+  # deploy.sh keeps this file around and holds an flock on it only while a
+  # deploy is actually running. Presence of the file is not a live deploy.
+  if [[ -e "$APP_DIR/deploy.lock" ]] && ! flock -n "$APP_DIR/deploy.lock" -c true; then
+    die "a payroll deploy is running (deploy.lock is held); not recreating the backend"
   fi
   # Source secrets for compose interpolation. Never enable xtrace.
   set +x
