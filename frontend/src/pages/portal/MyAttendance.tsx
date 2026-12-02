@@ -7,6 +7,7 @@ import {
 import { getAttendanceMethod, getMyAttendance, getMyTodayAttendance, type AttendanceRecord } from '@/api/attendance';
 import { CheckInCard } from '@/components/attendance/CheckInCard';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { HelpArticleLink } from '@/pages/help/HelpArticleLink';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { useAuth } from '@/context/AuthContext';
@@ -281,7 +282,12 @@ export function MyAttendance() {
 
   return (
     <div className="space-y-6">
-      <PageHeader className="mb-0" title={t('portal.myAttendance.title')} subtitle={t('portal.myAttendance.subtitle')} />
+      <PageHeader
+        className="mb-0"
+        title={t('portal.myAttendance.title')}
+        subtitle={t('portal.myAttendance.subtitle')}
+        actions={<HelpArticleLink slug="check-in-and-out" />}
+      />
 
       {/* The same card as the portal home — one implementation of check-in,
           so the two surfaces cannot drift apart. */}

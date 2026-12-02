@@ -9,6 +9,7 @@ import { getAttendanceMethod, getAttendanceRecords, downloadAttendanceCsv, runAb
 import { usePermissions } from '@/hooks/usePermissions';
 import { getErrorMessage } from '@/lib/utils';
 import { EmployeePicker } from '@/components/employees/EmployeePicker';
+import { HelpArticleLink } from '@/pages/help/HelpArticleLink';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { StatsBar, SummaryTab } from './AttendanceSummaryTab';
 import { AttendancePhotoModal, EditAttendanceModal, ManualEntryModal } from './AttendanceRecordModals';
@@ -270,6 +271,7 @@ export function AttendancePage() {
         title={t('attendance.page.title')}
         actions={
           <div className="flex flex-wrap gap-2 shrink-0">
+            {canEdit && <HelpArticleLink slug="correct-attendance" />}
             {canManageKiosks && method?.method !== 'qr_code' && method?.method !== 'qr_and_face_id' && (
               <button
                 type="button"

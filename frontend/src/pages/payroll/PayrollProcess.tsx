@@ -11,6 +11,7 @@ import { monthName } from '@/lib/format';
 import { PayrollPreviewPanel } from './PayrollPreviewPanel';
 import { PayrollLifecycleStepper } from './PayrollLifecycleStepper';
 import { FormField } from '@/components/ui/FormField';
+import { HelpArticleLink } from '@/pages/help/HelpArticleLink';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { useToast } from '@/lib/toast';
 import { useUnsavedChanges } from '@/hooks/useUnsavedChanges';
@@ -288,6 +289,7 @@ export function PayrollProcess() {
     <div className="max-w-6xl space-y-6">
       <PageHeader
         title={t('payroll.process.title')}
+        actions={<HelpArticleLink slug={preview?.blocking.length ? 'blocked-payroll' : 'preview-payroll'} />}
         breadcrumbs={[
           { label: t('nav.payroll'), href: '/payroll' },
           { label: t('payroll.process.title') },

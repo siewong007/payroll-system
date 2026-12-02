@@ -82,6 +82,7 @@ const Overtime = lazyNamed(() => import('@/pages/portal/Overtime'), 'Overtime');
 const TeamCalendar = lazyNamed(() => import('@/pages/portal/TeamCalendar'), 'TeamCalendar');
 const Notifications = lazyNamed(() => import('@/pages/portal/Notifications'), 'Notifications');
 const MyAttendance = lazyNamed(() => import('@/pages/portal/MyAttendance'), 'MyAttendance');
+const HelpCentre = lazy(() => import('@/pages/help/HelpCentre').then(({ HelpCentre }) => ({ default: HelpCentre })));
 const LegalPage = lazyNamed(() => import('@/pages/legal/LegalPage'), 'LegalPage');
 
 function RouteFallback() {
@@ -216,6 +217,8 @@ export default function App() {
                     <RouteErrorBoundary>
                     <Suspense fallback={<RouteFallback />}>
                     <Routes>
+                      <Route path={ROUTES.HELP} element={<HelpCentre audience="public" />} />
+                      <Route path={`${ROUTES.HELP}/:slug`} element={<HelpCentre audience="public" />} />
                       <Route path={ROUTES.LOGIN} element={<Login />} />
                       <Route path={ROUTES.OAUTH2_CALLBACK} element={<OAuth2Callback />} />
                       <Route path={ROUTES.OAUTH2_LINK} element={<OAuth2Link />} />
@@ -232,6 +235,8 @@ export default function App() {
                       <Route path={ROUTES.FORBIDDEN} element={<ForbiddenPage />} />
 
                       <Route element={<AppLayout />}>
+                        <Route path={ROUTES.APP_HELP} element={<HelpCentre audience="staff" />} />
+                        <Route path={`${ROUTES.APP_HELP}/:slug`} element={<HelpCentre audience="staff" />} />
                         <Route path={ROUTES.HOME} element={<HomeRedirect />} />
                         <Route
                           path={ROUTES.DASHBOARD}
@@ -462,6 +467,8 @@ export default function App() {
                 </Route>
 
                 <Route element={<PortalLayout />}>
+                  <Route path={ROUTES.PORTAL_HELP} element={<HelpCentre audience="portal" />} />
+                  <Route path={`${ROUTES.PORTAL_HELP}/:slug`} element={<HelpCentre audience="portal" />} />
                   <Route path={ROUTES.PORTAL} element={<Navigate to={ROUTES.PORTAL_PROFILE} replace />} />
                   <Route path={ROUTES.PORTAL_PROFILE} element={<MyProfile />} />
                   <Route path={ROUTES.PORTAL_PAYSLIPS} element={<MyPayslips />} />

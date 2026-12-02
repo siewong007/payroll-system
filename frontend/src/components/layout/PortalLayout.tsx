@@ -1,5 +1,6 @@
 import { Outlet, Link, useLocation, Navigate } from 'react-router';
-import { User, FileText, Calendar, Receipt, LogOut, ChevronDown, Bell, Users, Clock, MoreHorizontal, ScanLine, LayoutDashboard, Search, Download, Smartphone, Info } from 'lucide-react';
+import { User, FileText, Calendar, Receipt, LogOut, ChevronDown, Bell, Users, Clock, MoreHorizontal, ScanLine, LayoutDashboard, Search, Download, Smartphone, Info, CircleHelp } from 'lucide-react';
+import { ROUTES } from '@/lib/routes';
 import { useAuth } from '@/context/AuthContext';
 import { usePwa } from '@/context/PwaContext';
 import { canUseAdminConsole } from '@/lib/roles';
@@ -15,6 +16,8 @@ import { prefetchRoute } from '@/lib/routePrefetch';
 import { PageTransition } from '@/components/ui/PageTransition';
 import { useTranslation } from 'react-i18next';
 
+const helpNavItem = { nameKey: 'help.title', href: ROUTES.PORTAL_HELP, icon: CircleHelp };
+
 const portalNav = [
   { nameKey: 'nav.portal.profile', href: '/portal/profile', icon: User },
   { nameKey: 'nav.portal.payslips', href: '/portal/payslips', icon: FileText },
@@ -23,9 +26,10 @@ const portalNav = [
   { nameKey: 'nav.portal.claims', href: '/portal/claims', icon: Receipt },
   { nameKey: 'nav.portal.overtime', href: '/portal/overtime', icon: Clock },
   { nameKey: 'nav.portal.teamCalendar', href: '/portal/team-calendar', icon: Users },
+  helpNavItem,
 ];
 
-// Compact desktop nav for md..lg viewports before xl fits all 7 links
+// Compact desktop navigation keeps secondary pages in More.
 const compactDesktopPrimaryNav = [
   { nameKey: 'nav.portal.profileShort', href: '/portal/profile', icon: User },
   { nameKey: 'nav.portal.payslipsShort', href: '/portal/payslips', icon: FileText },
@@ -48,6 +52,7 @@ const mobileMoreNav = [
   { nameKey: 'nav.portal.overtime', href: '/portal/overtime', icon: Clock },
   { nameKey: 'nav.portal.teamCalendar', href: '/portal/team-calendar', icon: Users },
   { nameKey: 'nav.portal.notifications', href: '/portal/notifications', icon: Bell },
+  helpNavItem,
 ];
 
 export function PortalLayout() {

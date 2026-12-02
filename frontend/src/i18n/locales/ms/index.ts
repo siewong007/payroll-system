@@ -1,5 +1,6 @@
 import type { Messages } from '../en';
 
+import { help } from './help';
 import { msCommon } from './common';
 import { msAuth } from './auth';
 import { msEmployees } from './employees';
@@ -11,6 +12,7 @@ import { msMerit } from './merit';
 import { msServerErrors } from './serverErrors';
 
 const ms: Messages = {
+  help,
   ...msCommon,
   ...msAuth,
   ...msEmployees,
