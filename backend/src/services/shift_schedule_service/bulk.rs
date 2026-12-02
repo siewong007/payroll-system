@@ -26,6 +26,14 @@ pub(super) enum Assignment {
     Template(Uuid),
     Open,
     Off,
+    /// Company work schedule, with no own shift.
+    Default,
+    /// Own hours that are not a named template.
+    Custom {
+        start: chrono::NaiveTime,
+        end: chrono::NaiveTime,
+        grace: i32,
+    },
 }
 
 #[derive(Serialize)]
@@ -129,6 +137,14 @@ async fn plan(
                 },
                 Some(Assignment::Off) => ShiftDay {
                     mode: ShiftDayMode::Off,
+                    ..empty
+                },
+                Some(Assignment::Default) => empty.clone(),
+                Some(Assignment::Custom { start, end, grace }) => ShiftDay {
+                    mode: ShiftDayMode::Work,
+                    start_time: Some(*start),
+                    end_time: Some(*end),
+                    grace_minutes: Some(*grace),
                     ..empty
                 },
                 Some(Assignment::Template(id)) => {

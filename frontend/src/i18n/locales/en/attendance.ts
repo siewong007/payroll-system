@@ -6,7 +6,8 @@ export const enAttendance = {
       startTime: 'Start Time',
       endTime: 'End Time',
       gracePeriod: 'Grace Period (minutes)',
-      graceHint: 'Employees arriving within {{minutes}} minutes after {{start}} are still marked Present.',
+      graceHint:
+        'Employees arriving within {{minutes}} minutes after {{start}} are still marked Present.',
       timezone: 'Timezone',
       save: 'Save Schedule',
       saved: 'Work schedule saved',
@@ -71,10 +72,20 @@ export const enAttendance = {
         file: 'Excel workbook',
         template: 'Download Excel template',
         templateFailed: 'Could not download the Excel template.',
-        instructions: 'Use one row per employee number. Enter a shift template name, Flexi, or Off. Blank days keep their existing assignments.',
+        instructions:
+          'Each row is one employee, with the name beside the employee number. Date columns are already filled with the current shift. Choose a shift name, Flexi, Off, or Company. Clear a cell to keep its shift. Dates before today are shown for reference and are not imported. An older Mon–Sun workbook starts on {{date}}.',
         flexi: 'Flexi · Open attendance',
         keep: 'Keep',
         atomic: 'The roster changes for {{count}} employees will publish together.',
+      },
+      cell: {
+        title: '{{name}} · {{date}}',
+        applyTo: 'Apply to',
+        thisDay: 'This day',
+        restOfWeek: 'Rest of this week',
+        everyone: 'Everyone shown this day ({{count}})',
+        editWeek: 'Edit times for the week',
+        repeats: 'This repeats every week from this date.',
       },
       modeOff: 'Day off',
       modeDefault: 'Company schedule',
@@ -259,7 +270,8 @@ export const enAttendance = {
       alreadyIn: "You're already checked in today — nothing more to do.",
       viewHistory: 'View history',
       offsiteSuffix: "{{message}} Check you're on Wi-Fi and not mobile data.",
-      locationRequired: 'Location is required to check in. Allow location for this site, then tap again.',
+      locationRequired:
+        'Location is required to check in. Allow location for this site, then tap again.',
       locationTimeout:
         'Could not get a GPS fix in time. Move closer to a window or step outside briefly, then try again.',
       networkHint: 'Connect to your office Wi-Fi before checking in',
@@ -274,7 +286,8 @@ export const enAttendance = {
       qrAndFaceId: 'QR + Face ID',
       checkInQrFaceId: 'Scan QR + Face ID',
       qrFaceIdStepTitle: 'Confirm with Face ID',
-      qrFaceIdStepBody: 'Kiosk QR verified. Tap below to confirm your identity with Face ID / Passkey.',
+      qrFaceIdStepBody:
+        'Kiosk QR verified. Tap below to confirm your identity with Face ID / Passkey.',
       confirmFaceIdButton: 'Verify with Face ID',
       notSetUpTitle: "Attendance isn't set up for your account",
       notSetUpBody:
@@ -305,14 +318,13 @@ export const enAttendance = {
     },
     network: {
       title: 'Office Network',
-      body:
-        "Require employees to be on the company network to check in. The check uses the address the server sees, which a phone cannot fake — not the Wi-Fi name, which it can.",
+      body: 'Require employees to be on the company network to check in. The check uses the address the server sees, which a phone cannot fake — not the Wi-Fi name, which it can.',
       reachesAs: 'This browser reaches the server as',
       unknown: 'unknown',
       approved: 'Approved',
       notApproved: 'Not approved',
       privateWarning:
-        "That is a private address, so the server is seeing its own proxy rather than the employee. Approving it would let anyone check in from anywhere. Check that requests reach the API only through CloudFront and that <code>TRUST_PROXY_HEADERS</code> matches.",
+        'That is a private address, so the server is seeing its own proxy rather than the employee. Approving it would let anyone check in from anywhere. Check that requests reach the API only through CloudFront and that <code>TRUST_PROXY_HEADERS</code> matches.',
       approveHint: 'If you are on the office Wi-Fi right now, approve {{cidr}}.',
       namePlaceholder: 'Name (e.g. HQ Wi-Fi)',
       thisNetwork: 'This network',
@@ -478,7 +490,13 @@ export const enAttendance = {
       exportCsv: 'Export CSV',
       exportFailed: 'Export failed. Please try again.',
       manualEntry: 'Manual Entry',
-      tabs: { records: 'Records', summary: 'Summary', anomalies: 'Anomalies', shifts: 'Shifts', settings: 'Settings' },
+      tabs: {
+        records: 'Records',
+        summary: 'Summary',
+        anomalies: 'Anomalies',
+        shifts: 'Shifts',
+        settings: 'Settings',
+      },
       filters: 'Filters:',
       from: 'From',
       to: 'To',
@@ -549,7 +567,8 @@ export const enAttendance = {
     },
     security: {
       title: 'Anti-Buddy-Punching & Device Security',
-      subtitle: 'Require cryptographically bound devices, manage approvals, and configure live camera photo verification.',
+      subtitle:
+        'Require cryptographically bound devices, manage approvals, and configure live camera photo verification.',
       saved: 'Security settings saved',
       saveFailed: 'Failed to save security settings',
       deviceApproved: 'Bound device approved',
@@ -587,7 +606,8 @@ export const enAttendance = {
       approveDevice: 'Approve',
       revokeDevice: 'Revoke',
       revokeConfirmTitle: 'Revoke bound device?',
-      revokeConfirmBody: 'Revoking "{{device}}" for {{name}} blocks future check-ins from this browser key until an administrator approves a new enrollment.',
+      revokeConfirmBody:
+        'Revoking "{{device}}" for {{name}} blocks future check-ins from this browser key until an administrator approves a new enrollment.',
     },
     anomalies: {
       loadFailed: 'Could not load attendance anomalies report.',
@@ -621,22 +641,30 @@ export const enAttendance = {
     subtitle: 'Control how all companies record attendance',
     saveFailed: 'Failed to save settings. Please try again.',
     methodTitle: 'Global Attendance Method',
-    methodDescription: 'Set the default check-in method for all companies. This applies to every company unless you allow per-company overrides.',
+    methodDescription:
+      'Set the default check-in method for all companies. This applies to every company unless you allow per-company overrides.',
     qrTitle: 'QR Code',
     qrDescription: 'Admin displays a rotating QR on the kiosk. Employees scan with their phone.',
     faceIdTitle: 'Face ID / Passkey',
-    faceIdDescription: 'Employees use biometric (Face ID, Touch ID, Windows Hello) on their device.',
+    faceIdDescription:
+      'Employees use biometric (Face ID, Touch ID, Windows Hello) on their device.',
     qrFaceIdTitle: 'QR Code + Face ID',
-    qrFaceIdDescription: 'Employees must scan the rotating kiosk QR at the office AND confirm with their own passkey/biometric.',
-    faceIdNote: 'Employees must have a registered passkey (Face ID, Touch ID, Windows Hello) to use this method. They can register one from <b>Settings → Security</b>.',
+    qrFaceIdDescription:
+      'Employees must scan the rotating kiosk QR at the office AND confirm with their own passkey/biometric.',
+    faceIdNote:
+      'Employees must have a registered passkey (Face ID, Touch ID, Windows Hello) to use this method. They can register one from <b>Settings → Security</b>.',
     overrideTitle: 'Allow Company-Level Override',
-    overrideDescription: 'When enabled, individual company admins can choose a different method for their company.',
+    overrideDescription:
+      'When enabled, individual company admins can choose a different method for their company.',
     saved: 'Settings saved',
     howItWorks: 'How this works',
     note1: 'The global method applies to <b>all companies</b> immediately.',
-    note2: 'If "Allow Company Override" is on, a company admin can switch their own method on the <b>Attendance</b> page.',
-    note3: 'A displayed QR code lasts <b>5 minutes</b>. Everyone present can scan the same code during that window; generating a new one retires the previous code on that screen.',
-    note4: 'Face ID requires employees to register a passkey first. Each check-in runs a fresh passkey challenge that the server verifies.',
+    note2:
+      'If "Allow Company Override" is on, a company admin can switch their own method on the <b>Attendance</b> page.',
+    note3:
+      'A displayed QR code lasts <b>5 minutes</b>. Everyone present can scan the same code during that window; generating a new one retires the previous code on that screen.',
+    note4:
+      'Face ID requires employees to register a passkey first. Each check-in runs a fresh passkey challenge that the server verifies.',
     confirmSaveTitle: 'Confirm Attendance Settings Change',
     confirmSaveDescription: 'Confirm your password to update the global attendance settings.',
   },
@@ -660,7 +688,8 @@ export const enAttendance = {
     recurring: 'Recurring',
     deleteConfirm: 'Delete "{{name}}"?',
     workingDaysTitle: 'Working Day Configuration',
-    workingDaysDescription: 'Configure which days of the week are working days. This affects payroll calculations for unpaid leave deductions.',
+    workingDaysDescription:
+      'Configure which days of the week are working days. This affects payroll calculations for unpaid leave deductions.',
     working: 'Working',
     off: 'Off',
     namePlaceholder: 'e.g. Hari Raya Aidilfitri',
@@ -669,13 +698,15 @@ export const enAttendance = {
     statePlaceholder: 'e.g. Selangor, Kuala Lumpur',
     recurringLabel: 'Recurring annually (same month & day each year)',
     importTitle: 'Import Calendar (ICS)',
-    importDescription: 'Import holidays from a Google Calendar ICS feed URL or upload an .ics file directly.',
+    importDescription:
+      'Import holidays from a Google Calendar ICS feed URL or upload an .ics file directly.',
     uploadFile: 'Upload File',
     pasteUrl: 'Paste URL',
     icsFile: 'ICS File',
     clickToSelect: 'Click to select an',
     orDragDrop: 'or drag and drop',
-    icsExportHint: 'Export your Google Calendar as .ics: Google Calendar → Settings → Import & Export → Export',
+    icsExportHint:
+      'Export your Google Calendar as .ics: Google Calendar → Settings → Import & Export → Export',
     icsUrl: 'ICS Calendar URL',
     icsHowTo: 'How to get the ICS URL:',
     icsStep1: 'Open Google Calendar → Settings',

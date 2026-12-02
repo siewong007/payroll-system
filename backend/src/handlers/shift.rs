@@ -194,14 +194,24 @@ pub async fn publish_bulk(
     ))
 }
 
+#[derive(serde::Deserialize)]
+pub struct RosterTemplateQuery {
+    week_of: Option<NaiveDate>,
+}
+
 pub async fn download_roster_template(
     State(state): State<AppState>,
     auth: AuthUser,
+    Query(query): Query<RosterTemplateQuery>,
 ) -> AppResult<impl axum::response::IntoResponse> {
     use axum::http::header;
     auth.require_permission(Permission::ManageWorkSchedules)?;
-    let bytes =
-        shift_schedule_service::import::download_template(&state.pool, auth.company_id()?).await?;
+    let bytes = shift_schedule_service::import::download_template(
+        &state.pool,
+        auth.company_id()?,
+        query.week_of,
+    )
+    .await?;
     Ok((
         [
             (
@@ -225,8 +235,9 @@ pub async fn preview_roster_import(
 ) -> AppResult<Json<crate::models::shift::RosterImportPreview>> {
     auth.require_permission(Permission::ManageWorkSchedules)?;
     let company = auth.company_id()?;
+    let today = shift_schedule_service::company_today(&state.pool, company).await?;
     let batch = tokio::task::spawn_blocking(move || {
-        shift_schedule_service::import::parse_roster_workbook(&bytes, date.effective_from)
+        shift_schedule_service::import::parse_roster_workbook(&bytes, date.effective_from, today)
     })
     .await
     .map_err(|error| crate::core::error::AppError::Internal(error.to_string()))??;

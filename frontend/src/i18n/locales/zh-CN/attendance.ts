@@ -73,10 +73,20 @@ export const zhCNAttendance: typeof enAttendance = {
         file: 'Excel 工作簿',
         template: '下载 Excel 模板',
         templateFailed: '无法下载 Excel 模板。',
-        instructions: '每个员工编号占一行。输入班次模板名称、Flexi 或 Off。留空的日期保留原排班。',
+        instructions:
+          '每一行是一名员工，姓名在员工编号旁边。每个日期列已填入当前班次。从列表中选择班次名称、Flexi、Off 或 Company。清空单元格则保留当前班次。今天之前的日期仅供查看，不会导入。只有周一到周日列的旧表从 {{date}} 开始。',
         flexi: 'Flexi · 开放考勤',
         keep: '保留',
         atomic: '{{count}} 名员工的排班变更将一起发布。',
+      },
+      cell: {
+        title: '{{name}}，{{date}}',
+        applyTo: '应用到',
+        thisDay: '这一天',
+        restOfWeek: '本周剩下的几天',
+        everyone: '这一天显示的所有人（{{count}}）',
+        editWeek: '编辑整周的上下班时间',
+        repeats: '从这一天起每周重复。',
       },
       modeOff: '休息日',
       modeDefault: '公司时间表',
@@ -239,8 +249,7 @@ export const zhCNAttendance: typeof enAttendance = {
       subtitle: '对准 kiosk 屏幕上的二维码',
       close: '关闭扫描器',
       starting: '正在启动相机…',
-      cameraFailed:
-        '无法启动相机。请在浏览器设置中检查此网站的相机权限。',
+      cameraFailed: '无法启动相机。请在浏览器设置中检查此网站的相机权限。',
       tryCameraAgain: '重试相机',
       backToCamera: '返回相机',
       scanAgain: '重新扫描',
@@ -253,8 +262,7 @@ export const zhCNAttendance: typeof enAttendance = {
       torch: '手电筒',
       enterCodeShort: '输入代码',
       nothingScanned: '未扫描到内容。请重试。',
-      notAttendance:
-        '这是一个有效的二维码，但不是考勤码。请扫描 kiosk 屏幕上的二维码。',
+      notAttendance: '这是一个有效的二维码，但不是考勤码。请扫描 kiosk 屏幕上的二维码。',
       invalid: '这看起来不像考勤二维码。请扫描 kiosk 屏幕上的二维码。',
     },
     checkin: {
@@ -262,8 +270,7 @@ export const zhCNAttendance: typeof enAttendance = {
       viewHistory: '查看历史',
       offsiteSuffix: '{{message}} 请确认您使用的是 Wi-Fi 而非移动数据。',
       locationRequired: '打卡需要位置信息。请允许此网站的位置权限，然后再次点击。',
-      locationTimeout:
-        '未能及时获取定位。请靠近窗户或暂到室外，然后重试。',
+      locationTimeout: '未能及时获取定位。请靠近窗户或暂到室外，然后重试。',
       networkHint: '打卡前请先连接办公室 Wi-Fi',
       dismiss: '关闭',
       addPasskey: '添加通行密钥',
@@ -279,11 +286,9 @@ export const zhCNAttendance: typeof enAttendance = {
       qrFaceIdStepBody: 'kiosk 二维码已验证。请点击下方按钮使用 Face ID / 通行密钥确认身份。',
       confirmFaceIdButton: '使用 Face ID 验证',
       notSetUpTitle: '您的账户尚未设置考勤',
-      notSetUpBody:
-        '您的登录尚未关联员工档案。请联系 HR 进行关联。',
+      notSetUpBody: '您的登录尚未关联员工档案。请联系 HR 进行关联。',
       loadFailedTitle: '无法加载今天的状态',
-      loadFailedBody:
-        '在不确定您是否已打卡的情况下，我们不想显示打卡按钮。',
+      loadFailedBody: '在不确定您是否已打卡的情况下，我们不想显示打卡按钮。',
       onTheClockSince: '自 {{time}} 起在岗',
       onTheClockSinceDate: '自 {{dateTime}} 起在岗',
       markedLate: '已标记迟到',
@@ -307,8 +312,7 @@ export const zhCNAttendance: typeof enAttendance = {
     },
     network: {
       title: '办公网络',
-      body:
-        '要求员工在公司网络内才能打卡。检查使用服务器看到的地址，手机无法伪造 — 而不是 Wi-Fi 名称，那是可以伪造的。',
+      body: '要求员工在公司网络内才能打卡。检查使用服务器看到的地址，手机无法伪造 — 而不是 Wi-Fi 名称，那是可以伪造的。',
       reachesAs: '此浏览器访问服务器时显示为',
       unknown: '未知',
       approved: '已批准',
@@ -348,8 +352,7 @@ export const zhCNAttendance: typeof enAttendance = {
       dismissTitle: '不再建议此网络',
       nameThis: '命名此网络',
       modeFailed: '无法更改模式',
-      learnHint:
-        '学习中。没有人被阻止或标记 — 先运行一两周，然后批准下面发现的内容。',
+      learnHint: '学习中。没有人被阻止或标记 — 先运行一两周，然后批准下面发现的内容。',
       enforceProof:
         '<strong>这能证明什么。</strong>证明打卡请求通过您办公室的互联网连接到达我们 — 而不是该人在大楼内。任何运行 VPN 或 SSH 隧道回到办公室的人都会通过，而全公司 VPN 会让每个人都能在家通过。请将其视为对随意远程打卡的威慑和审查证据，而不是出勤证明。',
       suggestedTitle: '建议的网络',
@@ -375,8 +378,7 @@ export const zhCNAttendance: typeof enAttendance = {
       treatLikePassword: '任何拥有链接的人都可以显示二维码。请像对待密码一样对待它。',
       doneHide: '完成 — 隐藏此链接',
       copyFailed: '无法复制到剪贴板，请从上方输入框手动复制链接。',
-      hideUncopiedConfirm:
-        '您尚未复制此终端链接，隐藏后将无法再次查看。确定要隐藏吗？',
+      hideUncopiedConfirm: '您尚未复制此终端链接，隐藏后将无法再次查看。确定要隐藏吗？',
       nameRequired: '请为此 kiosk 命名',
       namePlaceholder: '前台平板',
       createLink: '创建链接',
@@ -393,8 +395,7 @@ export const zhCNAttendance: typeof enAttendance = {
       },
       revoked: '已撤销',
       revoke: '撤销',
-      revokeConfirm:
-        '撤销 "{{label}}"？使用此链接的平板将在约 5 分钟内停止工作。',
+      revokeConfirm: '撤销 "{{label}}"？使用此链接的平板将在约 5 分钟内停止工作。',
       confirmCreateTitle: '确认创建 Kiosk 链接',
       confirmCreateBody: '请输入密码以创建“{{label}}”的公共 Kiosk 链接。',
       confirmRevokeTitle: '撤销 Kiosk 链接',
@@ -402,8 +403,7 @@ export const zhCNAttendance: typeof enAttendance = {
     qrPanel: {
       title: '考勤二维码',
       noPermission: '您的角色可以查看考勤，但不能显示打卡二维码。',
-      showHint:
-        '在此屏幕上显示轮换的打卡码。如需永久壁挂显示，请创建 kiosk 链接。',
+      showHint: '在此屏幕上显示轮换的打卡码。如需永久壁挂显示，请创建 kiosk 链接。',
       showButton: '显示二维码',
       generateFailed: '无法生成二维码。',
       refreshing: '刷新中…',
@@ -480,7 +480,13 @@ export const zhCNAttendance: typeof enAttendance = {
       exportCsv: '导出 CSV',
       exportFailed: '导出失败。请重试。',
       manualEntry: '手动录入',
-      tabs: { records: '记录', summary: '汇总', anomalies: '异常排查', shifts: '排班', settings: '设置' },
+      tabs: {
+        records: '记录',
+        summary: '汇总',
+        anomalies: '异常排查',
+        shifts: '排班',
+        settings: '设置',
+      },
       filters: '筛选：',
       from: '从',
       to: '至',
@@ -493,8 +499,7 @@ export const zhCNAttendance: typeof enAttendance = {
       filterEmployee: '按员工筛选…',
       backfillHint: '遗漏了过去某天的缺勤标记？',
       markAbsences: '标记缺勤',
-      backfillConfirm:
-        '要为 {{date}} 运行自动缺勤标记吗？没有打卡或获批请假的员工将被标记为缺勤。',
+      backfillConfirm: '要为 {{date}} 运行自动缺勤标记吗？没有打卡或获批请假的员工将被标记为缺勤。',
       backfillDone_one: '已为 {{date}} 标记 {{count}} 条缺勤。',
       backfillDone_other: '已为 {{date}} 标记 {{count}} 条缺勤。',
       backfillFailed: '缺勤标记失败',
@@ -589,7 +594,8 @@ export const zhCNAttendance: typeof enAttendance = {
       approveDevice: '批准',
       revokeDevice: '撤销',
       revokeConfirmTitle: '撤销已绑定设备？',
-      revokeConfirmBody: '撤销 {{name}} 的“{{device}}”后，该浏览器密钥将无法继续用于打卡，直至管理员批准新的绑定申请。',
+      revokeConfirmBody:
+        '撤销 {{name}} 的“{{device}}”后，该浏览器密钥将无法继续用于打卡，直至管理员批准新的绑定申请。',
     },
     anomalies: {
       loadFailed: '无法加载考勤异常报告。',
@@ -629,15 +635,18 @@ export const zhCNAttendance: typeof enAttendance = {
     faceIdTitle: 'Face ID / 通行密钥',
     faceIdDescription: '员工在其设备上使用生物识别（Face ID、Touch ID、Windows Hello）。',
     qrFaceIdTitle: '二维码 + Face ID',
-    qrFaceIdDescription: '员工必须在办公室扫描轮换的 kiosk 二维码，并使用自己的通行密钥或生物识别二次验证。',
-    faceIdNote: '员工必须已注册通行密钥（Face ID、Touch ID、Windows Hello）才能使用此方式。他们可以在<b>设置 → 安全</b>中注册。',
+    qrFaceIdDescription:
+      '员工必须在办公室扫描轮换的 kiosk 二维码，并使用自己的通行密钥或生物识别二次验证。',
+    faceIdNote:
+      '员工必须已注册通行密钥（Face ID、Touch ID、Windows Hello）才能使用此方式。他们可以在<b>设置 → 安全</b>中注册。',
     overrideTitle: '允许公司级覆盖',
     overrideDescription: '启用后，各公司管理员可以为其公司选择不同的方式。',
     saved: '设置已保存',
     howItWorks: '工作原理',
     note1: '全局方式立即适用于<b>所有公司</b>。',
     note2: '如果开启"允许公司覆盖"，公司管理员可以在<b>考勤</b>页面切换自己的方式。',
-    note3: '显示的二维码持续 <b>5 分钟</b>。在该窗口内所有在场人员可扫描同一二维码；生成新码会使该屏幕上的旧码失效。',
+    note3:
+      '显示的二维码持续 <b>5 分钟</b>。在该窗口内所有在场人员可扫描同一二维码；生成新码会使该屏幕上的旧码失效。',
     note4: 'Face ID 要求员工先注册通行密钥。每次打卡都会运行由服务器验证的新通行密钥挑战。',
     confirmSaveTitle: '确认更改考勤设置',
     confirmSaveDescription: '请输入密码以更新全局考勤设置。',

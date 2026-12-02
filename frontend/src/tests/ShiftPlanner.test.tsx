@@ -19,40 +19,79 @@ vi.mock('@/api/shifts', async (importOriginal) => {
 const today = '2026-12-02';
 const chosenDate = '2026-12-08';
 const employee = {
-  employee_id: 'aina', full_name: 'Aina', employee_number: 'E01', department: 'Reception',
-  mode: 'default' as const, start_time: '09:00', end_time: '18:00', grace_minutes: 15,
-  template_name: null, has_own_schedule: true, current_effective_from: null, next_effective_from: null,
+  employee_id: 'aina',
+  full_name: 'Aina',
+  employee_number: 'E01',
+  department: 'Reception',
+  mode: 'default' as const,
+  start_time: '09:00',
+  end_time: '18:00',
+  grace_minutes: 15,
+  template_name: null,
+  has_own_schedule: true,
+  current_effective_from: null,
+  next_effective_from: null,
 };
 const version = (effective_from: string, fridayOff: boolean): shifts.ScheduleVersion => ({
-  effective_from, saved_at: effective_from,
+  effective_from,
+  saved_at: effective_from,
   days: Array.from({ length: 7 }, (_, day_of_week) => ({
-    day_of_week, mode: fridayOff && day_of_week === 5 ? 'off' : 'default',
-    start_time: null, end_time: null, grace_minutes: null, shift_template_id: null, template_name: null,
+    day_of_week,
+    mode: fridayOff && day_of_week === 5 ? 'off' : 'default',
+    start_time: null,
+    end_time: null,
+    grace_minutes: null,
+    shift_template_id: null,
+    template_name: null,
   })),
 });
 const detail: shifts.EmployeeShiftDetail = {
-  ...employee, today, company_default: { start_time: '09:00', end_time: '18:00', grace_minutes: 15 },
+  ...employee,
+  today,
+  company_default: { start_time: '09:00', end_time: '18:00', grace_minutes: 15 },
   versions: [version('2026-12-14', false), version('2026-12-07', true)],
 };
 
 function renderPlanner() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(<QueryClientProvider client={client}><ShiftsTab /></QueryClientProvider>);
+  render(
+    <QueryClientProvider client={client}>
+      <ShiftsTab />
+    </QueryClientProvider>,
+  );
 }
 
 beforeEach(() => {
   vi.resetAllMocks();
   vi.mocked(shifts.getShiftOverview).mockImplementation(async (date = today) => ({
-    date, company_default: detail.company_default, employees: [date >= '2026-12-07'
-      ? { ...employee, mode: 'work', start_time: '22:00', end_time: '07:00', template_name: 'Night' }
-      : employee],
+    date,
+    company_default: detail.company_default,
+    employees: [
+      date >= '2026-12-07'
+        ? {
+            ...employee,
+            mode: 'work',
+            start_time: '22:00',
+            end_time: '07:00',
+            template_name: 'Night',
+          }
+        : employee,
+    ],
   }));
   vi.mocked(shifts.getEmployeeShifts).mockResolvedValue(detail);
   vi.mocked(shifts.saveEmployeeShifts).mockResolvedValue(detail);
-  vi.mocked(shifts.listShiftTemplates).mockResolvedValue([{
-    id: 'late', company_id: 'company', name: 'Late', start_time: '15:00', end_time: '23:00',
-    grace_minutes: 10, created_at: '', updated_at: '',
-  }]);
+  vi.mocked(shifts.listShiftTemplates).mockResolvedValue([
+    {
+      id: 'late',
+      company_id: 'company',
+      name: 'Late',
+      start_time: '15:00',
+      end_time: '23:00',
+      grace_minutes: 10,
+      created_at: '',
+      updated_at: '',
+    },
+  ]);
 });
 
 afterEach(() => vi.unstubAllGlobals());
@@ -72,14 +111,17 @@ describe('shift planner', () => {
     renderPlanner();
     await user.click(screen.getByRole('button', { name: 'Day agenda' }));
     await user.click(await screen.findByRole('button', { name: 'Edit shift for Aina' }));
+    await user.click(await screen.findByRole('button', { name: 'Edit times for the week' }));
     const dialog = within(await screen.findByRole('dialog'));
     await user.click(await dialog.findByRole('button', { name: 'Use open attendance all week' }));
     await user.click(dialog.getByRole('button', { name: 'Review change' }));
     await user.click(dialog.getByRole('button', { name: 'Save shift' }));
-    await waitFor(() => expect(shifts.saveEmployeeShifts).toHaveBeenCalledWith('aina', {
-      effective_from: today,
-      days: Array.from({ length: 7 }, (_, day_of_week) => ({ day_of_week, mode: 'open' })),
-    }));
+    await waitFor(() =>
+      expect(shifts.saveEmployeeShifts).toHaveBeenCalledWith('aina', {
+        effective_from: today,
+        days: Array.from({ length: 7 }, (_, day_of_week) => ({ day_of_week, mode: 'open' })),
+      }),
+    );
   });
 
   it('starts from the viewed date, applies a template only to selected days, and saves after review', async () => {
@@ -90,9 +132,20 @@ describe('shift planner', () => {
       .mockImplementationOnce(async () => {
         vi.mocked(shifts.getShiftOverview).mockImplementation(async (date) => {
           const result = await overview(date);
-          return result.date === chosenDate ? {
-            ...result, employees: [{ ...employee, mode: 'work', template_name: 'Late', start_time: '15:00', end_time: '23:00' }],
-          } : result;
+          return result.date === chosenDate
+            ? {
+                ...result,
+                employees: [
+                  {
+                    ...employee,
+                    mode: 'work',
+                    template_name: 'Late',
+                    start_time: '15:00',
+                    end_time: '23:00',
+                  },
+                ],
+              }
+            : result;
         });
         return detail;
       });
@@ -101,6 +154,7 @@ describe('shift planner', () => {
     await screen.findByRole('button', { name: 'Edit shift for Aina' });
     fireEvent.change(screen.getByLabelText('Shifts on'), { target: { value: chosenDate } });
     await user.click(await screen.findByRole('button', { name: 'Edit shift for Aina' }));
+    await user.click(await screen.findByRole('button', { name: 'Edit times for the week' }));
     const dialog = within(await screen.findByRole('dialog'));
     expect(await dialog.findByLabelText(/Starts from/)).toHaveValue(chosenDate);
     expect(dialog.getByLabelText('Shift type for Friday')).toHaveValue('off');
@@ -111,15 +165,24 @@ describe('shift planner', () => {
     expect(dialog.getByText('15:00–23:00')).toBeVisible();
     expect(shifts.saveEmployeeShifts).not.toHaveBeenCalled();
     await user.click(dialog.getByRole('button', { name: 'Save shift' }));
-    await waitFor(() => expect(shifts.saveEmployeeShifts).toHaveBeenCalledWith('aina', {
-      effective_from: chosenDate,
-      days: expect.arrayContaining([
-        { day_of_week: 1, mode: 'work', start_time: '15:00', end_time: '23:00', grace_minutes: 10, shift_template_id: 'late' },
-        { day_of_week: 5, mode: 'off' },
-        { day_of_week: 6, mode: 'default' },
-        { day_of_week: 0, mode: 'default' },
-      ]),
-    }));
+    await waitFor(() =>
+      expect(shifts.saveEmployeeShifts).toHaveBeenCalledWith('aina', {
+        effective_from: chosenDate,
+        days: expect.arrayContaining([
+          {
+            day_of_week: 1,
+            mode: 'work',
+            start_time: '15:00',
+            end_time: '23:00',
+            grace_minutes: 10,
+            shift_template_id: 'late',
+          },
+          { day_of_week: 5, mode: 'off' },
+          { day_of_week: 6, mode: 'default' },
+          { day_of_week: 0, mode: 'default' },
+        ]),
+      }),
+    );
     expect(await dialog.findByRole('alert')).toHaveTextContent('Save offline');
     await user.click(dialog.getByRole('button', { name: 'Save shift' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
@@ -136,7 +199,55 @@ describe('shift planner', () => {
     const cells = await screen.findAllByRole('button', { name: /Aina.*22:00–07:00/ });
     expect(cells).toHaveLength(7);
     await user.click(cells[1]);
-    expect(await screen.findByLabelText(/Starts from/)).toHaveValue(chosenDate);
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.getByRole('radio', { name: 'This day' })).toBeChecked();
+    await user.click(dialog.getByRole('button', { name: 'Flexi · Open attendance' }));
+    await waitFor(() =>
+      expect(shifts.saveEmployeeShifts).toHaveBeenCalledWith('aina', {
+        effective_from: chosenDate,
+        days: [
+          { day_of_week: 0, mode: 'default' },
+          { day_of_week: 1, mode: 'default' },
+          { day_of_week: 2, mode: 'open' },
+          { day_of_week: 3, mode: 'default' },
+          { day_of_week: 4, mode: 'default' },
+          { day_of_week: 5, mode: 'off' },
+          { day_of_week: 6, mode: 'default' },
+        ],
+      }),
+    );
+  });
+
+  it('applies one template from the clicked day through Sunday', async () => {
+    const user = userEvent.setup();
+    renderPlanner();
+    await user.click(screen.getByRole('button', { name: 'Next week' }));
+    const cells = await screen.findAllByRole('button', { name: /Aina.*22:00–07:00/ });
+    await user.click(cells[1]);
+    const dialog = within(await screen.findByRole('dialog'));
+    await user.click(dialog.getByRole('radio', { name: 'Rest of this week' }));
+    await user.click(dialog.getByRole('button', { name: /Late/ }));
+    const late = {
+      mode: 'work',
+      start_time: '15:00',
+      end_time: '23:00',
+      grace_minutes: 10,
+      shift_template_id: 'late',
+    };
+    await waitFor(() =>
+      expect(shifts.saveEmployeeShifts).toHaveBeenCalledWith('aina', {
+        effective_from: chosenDate,
+        days: [
+          { day_of_week: 0, ...late },
+          { day_of_week: 1, mode: 'default' },
+          { day_of_week: 2, ...late },
+          { day_of_week: 3, ...late },
+          { day_of_week: 4, ...late },
+          { day_of_week: 5, ...late },
+          { day_of_week: 6, ...late },
+        ],
+      }),
+    );
   });
 
   it('uses the destination version for weekdays the manager did not edit', async () => {
@@ -146,19 +257,27 @@ describe('shift planner', () => {
     await screen.findByRole('button', { name: 'Edit shift for Aina' });
     fireEvent.change(screen.getByLabelText('Shifts on'), { target: { value: chosenDate } });
     await user.click(await screen.findByRole('button', { name: 'Edit shift for Aina' }));
+    await user.click(await screen.findByRole('button', { name: 'Edit times for the week' }));
     const effectiveDate = await screen.findByLabelText(/Starts from/);
     await user.selectOptions(screen.getByLabelText('Shift type for Monday'), 'off');
     fireEvent.change(effectiveDate, { target: { value: '2026-12-14' } });
     expect(screen.getByLabelText('Shift type for Monday')).toHaveValue('off');
     expect(screen.getByLabelText('Shift type for Friday')).toHaveValue('default');
     await user.click(screen.getByRole('button', { name: 'Review change' }));
-    expect(screen.getByText('Saving replaces the schedule already set for this date.')).toBeVisible();
+    expect(
+      screen.getByText('Saving replaces the schedule already set for this date.'),
+    ).toBeVisible();
   });
 
   it('uses the day agenda on mobile and opens past dates read-only', async () => {
-    vi.stubGlobal('matchMedia', vi.fn().mockReturnValue({
-      matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn(),
-    }));
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn().mockReturnValue({
+        matches: false,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      }),
+    );
     const user = userEvent.setup();
     renderPlanner();
     await screen.findByRole('button', { name: 'Edit shift for Aina' });
@@ -171,5 +290,4 @@ describe('shift planner', () => {
     expect(dialog.queryByRole('button', { name: 'Review change' })).toBeNull();
     expect(shifts.saveEmployeeShifts).not.toHaveBeenCalled();
   });
-
 });

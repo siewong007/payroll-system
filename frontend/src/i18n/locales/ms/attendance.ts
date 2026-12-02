@@ -8,7 +8,8 @@ export const msAttendance: typeof enAttendance = {
       startTime: 'Masa Mula',
       endTime: 'Masa Tamat',
       gracePeriod: 'Tempoh Tangguh (minit)',
-      graceHint: 'Pekerja yang tiba dalam {{minutes}} minit selepas {{start}} masih ditandakan Hadir.',
+      graceHint:
+        'Pekerja yang tiba dalam {{minutes}} minit selepas {{start}} masih ditandakan Hadir.',
       timezone: 'Zon Masa',
       save: 'Simpan Jadual',
       saved: 'Jadual kerja disimpan',
@@ -73,10 +74,20 @@ export const msAttendance: typeof enAttendance = {
         file: 'Fail Excel',
         template: 'Muat turun templat Excel',
         templateFailed: 'Templat Excel gagal dimuat turun.',
-        instructions: 'Gunakan satu baris bagi setiap nombor pekerja. Masukkan nama templat syif, Flexi, atau Off. Hari yang kosong mengekalkan jadual sedia ada.',
+        instructions:
+          'Satu baris untuk seorang pekerja, dengan nama di sebelah nombor pekerja. Lajur tarikh sudah diisi dengan syif semasa. Pilih nama syif, Flexi, Off, atau Company. Kosongkan sel untuk mengekalkan syif itu. Tarikh sebelum hari ini dipaparkan sebagai rujukan dan tidak diimport. Buku lama yang hanya ada lajur Isn–Ahd bermula pada {{date}}.',
         flexi: 'Flexi · Kehadiran terbuka',
         keep: 'Kekal',
         atomic: 'Perubahan jadual untuk {{count}} pekerja akan diterbitkan bersama.',
+      },
+      cell: {
+        title: '{{name}}, {{date}}',
+        applyTo: 'Guna pada',
+        thisDay: 'Hari ini',
+        restOfWeek: 'Baki minggu ini',
+        everyone: 'Semua yang dipaparkan pada hari ini ({{count}})',
+        editWeek: 'Ubah waktu sepanjang minggu',
+        repeats: 'Ini berulang setiap minggu dari tarikh ini.',
       },
       modeOff: 'Cuti rehat',
       modeDefault: 'Jadual syarikat',
@@ -102,7 +113,8 @@ export const msAttendance: typeof enAttendance = {
       editor: {
         title: 'Syif untuk {{name}}',
         effectiveFrom: 'Bermula dari',
-        effectiveHint: 'Hari sebelum tarikh ini mengekalkan syif lama, jadi kehadiran lepas tidak berubah.',
+        effectiveHint:
+          'Hari sebelum tarikh ini mengekalkan syif lama, jadi kehadiran lepas tidak berubah.',
         quickFill: 'Guna templat pada hari yang dipilih',
         selectDays: 'Pilih hari untuk diisi',
         weekdays: 'Pilih Isn–Jum',
@@ -150,7 +162,10 @@ export const msAttendance: typeof enAttendance = {
       modeLabel: 'Mod Penguatkuasaan',
       modes: {
         none: { label: 'Mati', desc: 'Tiada semakan lokasi semasa daftar masuk' },
-        warn: { label: 'Amaran', desc: 'Benarkan daftar masuk tetapi tandakan jika di luar radius pejabat' },
+        warn: {
+          label: 'Amaran',
+          desc: 'Benarkan daftar masuk tetapi tandakan jika di luar radius pejabat',
+        },
         enforce: { label: 'Kuatkuasa', desc: 'Sekat daftar masuk jika di luar radius pejabat' },
       },
       locationsLabel: 'Lokasi Pejabat',
@@ -202,7 +217,8 @@ export const msAttendance: typeof enAttendance = {
       },
       checkedInOk: 'Didaftar masuk',
       checkedOutOk: 'Didaftar keluar',
-      cameraCheckInFailed: 'Daftar masuk kios gagal. Segarkan semula pas peribadi anda dan cuba lagi.',
+      cameraCheckInFailed:
+        'Daftar masuk kios gagal. Segarkan semula pas peribadi anda dan cuba lagi.',
       cameraHint: 'Halakan kod QR Pas Kios peribadi anda ke arah kamera.',
       cameraFooter: 'Kamera kios merakam foto pengesahan bagi setiap imbasan',
     },
@@ -253,15 +269,15 @@ export const msAttendance: typeof enAttendance = {
       torch: 'Lampu suluh',
       enterCodeShort: 'Masukkan kod',
       nothingScanned: 'Tiada apa-apa diimbas. Cuba lagi.',
-      notAttendance:
-        'Itu kod QR yang sah, tetapi bukan kod kehadiran. Imbas kod pada skrin kios.',
+      notAttendance: 'Itu kod QR yang sah, tetapi bukan kod kehadiran. Imbas kod pada skrin kios.',
       invalid: 'Itu tidak kelihatan seperti kod QR kehadiran. Imbas kod pada skrin kios.',
     },
     checkin: {
       alreadyIn: 'Anda sudah mendaftar masuk hari ini — tiada apa lagi perlu dilakukan.',
       viewHistory: 'Lihat sejarah',
       offsiteSuffix: '{{message}} Pastikan anda menggunakan Wi-Fi dan bukan data mudah alih.',
-      locationRequired: 'Lokasi diperlukan untuk daftar masuk. Benarkan lokasi untuk laman ini, kemudian ketik semula.',
+      locationRequired:
+        'Lokasi diperlukan untuk daftar masuk. Benarkan lokasi untuk laman ini, kemudian ketik semula.',
       locationTimeout:
         'Tidak dapat mengesan lokasi tepat pada masanya. Bergerak dekat dengan tingkap atau keluar sebentar, kemudian cuba lagi.',
       networkHint: 'Sambung ke Wi-Fi pejabat anda sebelum daftar masuk',
@@ -276,7 +292,8 @@ export const msAttendance: typeof enAttendance = {
       qrAndFaceId: 'Kod QR + Face ID',
       checkInQrFaceId: 'Imbas QR + Face ID',
       qrFaceIdStepTitle: 'Sahkan dengan Face ID',
-      qrFaceIdStepBody: 'QR kios disahkan. Ketik di bawah untuk mengesahkan identiti anda dengan Face ID / Passkey.',
+      qrFaceIdStepBody:
+        'QR kios disahkan. Ketik di bawah untuk mengesahkan identiti anda dengan Face ID / Passkey.',
       confirmFaceIdButton: 'Sahkan dengan Face ID',
       notSetUpTitle: 'Kehadiran belum disediakan untuk akaun anda',
       notSetUpBody:
@@ -294,7 +311,8 @@ export const msAttendance: typeof enAttendance = {
       pastGrace: '{{duration}} melepasi tangguh',
       onTime: 'anda tepat pada masanya',
       ready: 'Sedia apabila anda sedia',
-      absentNotice: 'Anda ditandakan tidak hadir hari ini. Daftar masuk sekarang akan menggantikannya.',
+      absentNotice:
+        'Anda ditandakan tidak hadir hari ini. Daftar masuk sekarang akan menggantikannya.',
       checkingOut: 'Mendaftar keluar…',
       tapToConfirm: 'Ketik sekali lagi untuk mengesahkan',
       checkOut: 'Daftar keluar',
@@ -307,8 +325,7 @@ export const msAttendance: typeof enAttendance = {
     },
     network: {
       title: 'Rangkaian Pejabat',
-      body:
-        'Wajibkan pekerja berada pada rangkaian syarikat untuk mendaftar masuk. Semakan menggunakan alamat yang dilihat oleh pelayan, yang tidak boleh dipalsukan oleh telefon — bukan nama Wi-Fi, yang boleh.',
+      body: 'Wajibkan pekerja berada pada rangkaian syarikat untuk mendaftar masuk. Semakan menggunakan alamat yang dilihat oleh pelayan, yang tidak boleh dipalsukan oleh telefon — bukan nama Wi-Fi, yang boleh.',
       reachesAs: 'Pelayar ini mencapai pelayan sebagai',
       unknown: 'tidak diketahui',
       approved: 'Diluluskan',
@@ -353,7 +370,8 @@ export const msAttendance: typeof enAttendance = {
       enforceProof:
         '<strong>Apa yang dibuktikan.</strong> Bahawa daftar masuk sampai kepada kami melalui sambungan internet pejabat anda — bukan bahawa orang itu berada di dalam bangunan. Sesiapa yang menjalankan VPN atau terowong SSH kembali ke pejabat akan lulus, dan VPN seluruh syarikat akan membenarkan semua orang lulus dari rumah. Anggap ia sebagai pencegah terhadap daftar masuk jarak jauh kasual dan sebagai bukti untuk semakan, bukan bukti kehadiran.',
       suggestedTitle: 'Rangkaian Dicadangkan',
-      suggestedBody: 'Dilihat sedang digunakan, belum dipercayai. Meluluskan satu sentiasa keputusan anda.',
+      suggestedBody:
+        'Dilihat sedang digunakan, belum dipercayai. Meluluskan satu sentiasa keputusan anda.',
       approvedTitle: 'Rangkaian Diluluskan',
       empty: 'Belum ada rangkaian diluluskan.',
       emptyHint: 'Sehingga anda meluluskan satu, daftar masuk tidak dihadkan.',
@@ -361,9 +379,18 @@ export const msAttendance: typeof enAttendance = {
         'Hanya satu rangkaian diluluskan semasa penguatkuasaan. Jika alamat pejabat berubah, tiada sesiapa dapat mendaftar masuk sehingga anda menambah yang baharu.',
       modes: {
         none: { label: 'Mati', desc: 'Tiada semakan rangkaian semasa daftar masuk' },
-        learn: { label: 'Belajar', desc: 'Perhatikan rangkaian yang digunakan — tidak pernah menyekat' },
-        warn: { label: 'Amaran', desc: 'Benarkan daftar masuk tetapi tandakan jika di luar rangkaian' },
-        enforce: { label: 'Kuatkuasa', desc: 'Sekat daftar masuk daripada luar rangkaian diluluskan' },
+        learn: {
+          label: 'Belajar',
+          desc: 'Perhatikan rangkaian yang digunakan — tidak pernah menyekat',
+        },
+        warn: {
+          label: 'Amaran',
+          desc: 'Benarkan daftar masuk tetapi tandakan jika di luar rangkaian',
+        },
+        enforce: {
+          label: 'Kuatkuasa',
+          desc: 'Sekat daftar masuk daripada luar rangkaian diluluskan',
+        },
       },
     },
     hoursShort: '{{value}}j',
@@ -372,9 +399,11 @@ export const msAttendance: typeof enAttendance = {
       title: 'Pautan kios',
       body: 'Setiap pautan membuka QR berputar pada tablet tanpa sesiapa perlu log masuk.',
       copyNow: 'Salin pautan ini sekarang — ia tidak akan ditunjukkan lagi.',
-      treatLikePassword: 'Sesiapa yang mempunyai pautan boleh memaparkan QR. Anggap ia seperti kata laluan.',
+      treatLikePassword:
+        'Sesiapa yang mempunyai pautan boleh memaparkan QR. Anggap ia seperti kata laluan.',
       doneHide: 'Selesai — sembunyikan pautan ini',
-      copyFailed: 'Tidak dapat menyalin ke papan klip. Salin pautan secara manual daripada kotak di atas.',
+      copyFailed:
+        'Tidak dapat menyalin ke papan klip. Salin pautan secara manual daripada kotak di atas.',
       hideUncopiedConfirm:
         'Anda belum menyalin pautan kios ini dan ia tidak akan ditunjukkan lagi. Sembunyikan juga?',
       nameRequired: 'Sila berikan nama untuk kios ini',
@@ -383,7 +412,8 @@ export const msAttendance: typeof enAttendance = {
       createFailed: 'Gagal mencipta pautan kios',
       revokeFailed: 'Gagal membatalkan pautan kios',
       existing: 'Pautan sedia ada',
-      loadFailed: 'Tidak dapat memuatkan pautan kios. Anda mungkin tidak mempunyai kebenaran untuk menguruskannya.',
+      loadFailed:
+        'Tidak dapat memuatkan pautan kios. Anda mungkin tidak mempunyai kebenaran untuk menguruskannya.',
       empty: 'Belum ada pautan kios.',
       cols: {
         label: 'Label',
@@ -396,7 +426,8 @@ export const msAttendance: typeof enAttendance = {
       revokeConfirm:
         'Batalkan "{{label}}"? Tablet yang menggunakan pautan ini akan berhenti berfungsi dalam ~5 minit.',
       confirmCreateTitle: 'Sahkan Penciptaan Pautan Kios',
-      confirmCreateBody: 'Sahkan kata laluan anda untuk mencipta pautan kios awam bagi "{{label}}".',
+      confirmCreateBody:
+        'Sahkan kata laluan anda untuk mencipta pautan kios awam bagi "{{label}}".',
       confirmRevokeTitle: 'Batalkan Pautan Kios',
     },
     qrPanel: {
@@ -480,7 +511,13 @@ export const msAttendance: typeof enAttendance = {
       exportCsv: 'Eksport CSV',
       exportFailed: 'Eksport gagal. Sila cuba lagi.',
       manualEntry: 'Kemasukan Manual',
-      tabs: { records: 'Rekod', summary: 'Ringkasan', anomalies: 'Anomali', shifts: 'Syif', settings: 'Tetapan' },
+      tabs: {
+        records: 'Rekod',
+        summary: 'Ringkasan',
+        anomalies: 'Anomali',
+        shifts: 'Syif',
+        settings: 'Tetapan',
+      },
       filters: 'Penapis:',
       from: 'Dari',
       to: 'Hingga',
@@ -510,11 +547,13 @@ export const msAttendance: typeof enAttendance = {
       checkInTitle: 'Foto Daftar Masuk Langsung',
       checkOutTitle: 'Foto Daftar Keluar Langsung',
       requiredDescription: 'Ambil gambar kamera langsung untuk mengesahkan tindakan kehadiran ini.',
-      optionalDescription: 'Secara pilihan ambil gambar kamera langsung, atau langkau untuk meneruskan.',
+      optionalDescription:
+        'Secara pilihan ambil gambar kamera langsung, atau langkau untuk meneruskan.',
       requiredHint: 'Foto kamera langsung diperlukan',
       optionalHint: 'Foto kamera langsung adalah pilihan',
       cameraUnavailable: 'Kamera langsung tidak tersedia dalam pelayar ini.',
-      cameraDenied: 'Akses kamera ditolak. Benarkan kebenaran kamera untuk laman ini dan cuba lagi.',
+      cameraDenied:
+        'Akses kamera ditolak. Benarkan kebenaran kamera untuk laman ini dan cuba lagi.',
       capture: 'Ambil Foto',
       retake: 'Ambil Semula',
       confirmUse: 'Sahkan & Hantar',
@@ -534,7 +573,8 @@ export const msAttendance: typeof enAttendance = {
       unboundWarn: 'Pelayar tidak terikat (ikatan disyorkan)',
       enrollButton: 'Ikat peranti ini',
       enrolledApproved: 'Peranti ini kini diikat dan diluluskan untuk kehadiran.',
-      enrolledPending: 'Permintaan pengikatan dihantar — minta HR meluluskannya di Kehadiran → Tetapan.',
+      enrolledPending:
+        'Permintaan pengikatan dihantar — minta HR meluluskannya di Kehadiran → Tetapan.',
       enrollFailed: 'Tidak dapat mengikat peranti ini.',
       signFailed: 'Tidak dapat menandatangani cabaran peranti terikat.',
       blockedTitle: 'Peranti Diluluskan Diperlukan',
@@ -551,7 +591,8 @@ export const msAttendance: typeof enAttendance = {
     },
     security: {
       title: 'Keselamatan Peranti & Anti-Penipuan Kehadiran',
-      subtitle: 'Wajibkan peranti terikat kriptografi, urus kelulusan, dan tetapkan pengesahan foto kamera langsung.',
+      subtitle:
+        'Wajibkan peranti terikat kriptografi, urus kelulusan, dan tetapkan pengesahan foto kamera langsung.',
       saved: 'Tetapan keselamatan disimpan',
       saveFailed: 'Gagal menyimpan tetapan keselamatan',
       deviceApproved: 'Peranti terikat diluluskan',
@@ -589,7 +630,8 @@ export const msAttendance: typeof enAttendance = {
       approveDevice: 'Luluskan',
       revokeDevice: 'Batalkan',
       revokeConfirmTitle: 'Batalkan peranti terikat?',
-      revokeConfirmBody: 'Membatalkan "{{device}}" untuk {{name}} menyekat daftar masuk masa hadapan daripada kunci pelayar ini sehingga pentadbir meluluskan pendaftaran baharu.',
+      revokeConfirmBody:
+        'Membatalkan "{{device}}" untuk {{name}} menyekat daftar masuk masa hadapan daripada kunci pelayar ini sehingga pentadbir meluluskan pendaftaran baharu.',
     },
     anomalies: {
       loadFailed: 'Tidak dapat memuatkan laporan anomali kehadiran.',
@@ -623,22 +665,31 @@ export const msAttendance: typeof enAttendance = {
     subtitle: 'Kawal cara semua syarikat merekodkan kehadiran',
     saveFailed: 'Gagal menyimpan tetapan. Sila cuba lagi.',
     methodTitle: 'Kaedah Kehadiran Global',
-    methodDescription: 'Tetapkan kaedah daftar masuk lalai untuk semua syarikat. Ini terpakai kepada setiap syarikat melainkan anda membenarkan pintasan setiap syarikat.',
+    methodDescription:
+      'Tetapkan kaedah daftar masuk lalai untuk semua syarikat. Ini terpakai kepada setiap syarikat melainkan anda membenarkan pintasan setiap syarikat.',
     qrTitle: 'Kod QR',
-    qrDescription: 'Pentadbir memaparkan QR berputar pada kios. Pekerja mengimbas dengan telefon mereka.',
+    qrDescription:
+      'Pentadbir memaparkan QR berputar pada kios. Pekerja mengimbas dengan telefon mereka.',
     faceIdTitle: 'Face ID / Passkey',
-    faceIdDescription: 'Pekerja menggunakan biometrik (Face ID, Touch ID, Windows Hello) pada peranti mereka.',
+    faceIdDescription:
+      'Pekerja menggunakan biometrik (Face ID, Touch ID, Windows Hello) pada peranti mereka.',
     qrFaceIdTitle: 'Kod QR + Face ID',
-    qrFaceIdDescription: 'Pekerja mesti mengimbas QR kios berputar di pejabat DAN mengesahkan dengan passkey/biometrik mereka sendiri.',
-    faceIdNote: 'Pekerja mesti mempunyai passkey berdaftar (Face ID, Touch ID, Windows Hello) untuk menggunakan kaedah ini. Mereka boleh mendaftarkannya dari <b>Tetapan → Keselamatan</b>.',
+    qrFaceIdDescription:
+      'Pekerja mesti mengimbas QR kios berputar di pejabat DAN mengesahkan dengan passkey/biometrik mereka sendiri.',
+    faceIdNote:
+      'Pekerja mesti mempunyai passkey berdaftar (Face ID, Touch ID, Windows Hello) untuk menggunakan kaedah ini. Mereka boleh mendaftarkannya dari <b>Tetapan → Keselamatan</b>.',
     overrideTitle: 'Benarkan Pintasan Peringkat Syarikat',
-    overrideDescription: 'Apabila didayakan, pentadbir syarikat individu boleh memilih kaedah berbeza untuk syarikat mereka.',
+    overrideDescription:
+      'Apabila didayakan, pentadbir syarikat individu boleh memilih kaedah berbeza untuk syarikat mereka.',
     saved: 'Tetapan disimpan',
     howItWorks: 'Cara ia berfungsi',
     note1: 'Kaedah global terpakai kepada <b>semua syarikat</b> serta-merta.',
-    note2: 'Jika "Benarkan Pintasan Syarikat" dihidupkan, pentadbir syarikat boleh menukar kaedah mereka sendiri pada halaman <b>Kehadiran</b>.',
-    note3: 'Kod QR yang dipaparkan berlangsung <b>5 minit</b>. Semua yang hadir boleh mengimbas kod yang sama dalam tempoh itu; menjana yang baharu menamatkan kod sebelumnya pada skrin itu.',
-    note4: 'Face ID memerlukan pekerja mendaftar passkey dahulu. Setiap daftar masuk menjalankan cabaran passkey baharu yang disahkan oleh pelayan.',
+    note2:
+      'Jika "Benarkan Pintasan Syarikat" dihidupkan, pentadbir syarikat boleh menukar kaedah mereka sendiri pada halaman <b>Kehadiran</b>.',
+    note3:
+      'Kod QR yang dipaparkan berlangsung <b>5 minit</b>. Semua yang hadir boleh mengimbas kod yang sama dalam tempoh itu; menjana yang baharu menamatkan kod sebelumnya pada skrin itu.',
+    note4:
+      'Face ID memerlukan pekerja mendaftar passkey dahulu. Setiap daftar masuk menjalankan cabaran passkey baharu yang disahkan oleh pelayan.',
     confirmSaveTitle: 'Sahkan Perubahan Tetapan Kehadiran',
     confirmSaveDescription: 'Sahkan kata laluan anda untuk mengemas kini tetapan kehadiran global.',
   },
@@ -662,7 +713,8 @@ export const msAttendance: typeof enAttendance = {
     recurring: 'Berulang',
     deleteConfirm: 'Padam "{{name}}"?',
     workingDaysTitle: 'Konfigurasi Hari Bekerja',
-    workingDaysDescription: 'Konfigurasikan hari-hari dalam minggu yang merupakan hari bekerja. Ini menjejaskan pengiraan gaji untuk potongan cuti tanpa gaji.',
+    workingDaysDescription:
+      'Konfigurasikan hari-hari dalam minggu yang merupakan hari bekerja. Ini menjejaskan pengiraan gaji untuk potongan cuti tanpa gaji.',
     working: 'Bekerja',
     off: 'Cuti',
     namePlaceholder: 'cth. Hari Raya Aidilfitri',
@@ -671,13 +723,15 @@ export const msAttendance: typeof enAttendance = {
     statePlaceholder: 'cth. Selangor, Kuala Lumpur',
     recurringLabel: 'Berulang setiap tahun (bulan & hari yang sama setiap tahun)',
     importTitle: 'Import Kalendar (ICS)',
-    importDescription: 'Import cuti daripada URL suapan Google Calendar ICS atau muat naik fail .ics secara langsung.',
+    importDescription:
+      'Import cuti daripada URL suapan Google Calendar ICS atau muat naik fail .ics secara langsung.',
     uploadFile: 'Muat Naik Fail',
     pasteUrl: 'Tampal URL',
     icsFile: 'Fail ICS',
     clickToSelect: 'Klik untuk memilih',
     orDragDrop: 'atau seret dan lepas',
-    icsExportHint: 'Eksport Google Calendar anda sebagai .ics: Google Calendar → Settings → Import & Export → Export',
+    icsExportHint:
+      'Eksport Google Calendar anda sebagai .ics: Google Calendar → Settings → Import & Export → Export',
     icsUrl: 'URL Kalendar ICS',
     icsHowTo: 'Cara mendapatkan URL ICS:',
     icsStep1: 'Buka Google Calendar → Settings',

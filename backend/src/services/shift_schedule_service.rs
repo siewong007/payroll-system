@@ -119,7 +119,7 @@ pub async fn current_attendance_schedule(
     })
 }
 
-async fn company_today(pool: &PgPool, company_id: Uuid) -> AppResult<NaiveDate> {
+pub(crate) async fn company_today(pool: &PgPool, company_id: Uuid) -> AppResult<NaiveDate> {
     let tz = get_company_timezone(pool, company_id).await;
     let (today, _) = clock::date_and_time_in_tz(pool, &tz).await?;
     Ok(today)

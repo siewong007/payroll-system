@@ -73,10 +73,20 @@ export const zhTWAttendance: typeof enAttendance = {
         file: 'Excel 活頁簿',
         template: '下載 Excel 範本',
         templateFailed: '無法下載 Excel 範本。',
-        instructions: '每個員工編號占一列。輸入班次範本名稱、Flexi 或 Off。留空的日期保留原排班。',
+        instructions:
+          '每一列是一名員工，姓名在員工編號旁邊。每個日期欄已填入目前班次。從清單中選擇班次名稱、Flexi、Off 或 Company。清空儲存格則保留目前班次。今天之前的日期僅供查看，不會匯入。只有週一到週日欄的舊表從 {{date}} 開始。',
         flexi: 'Flexi · 開放出勤',
         keep: '保留',
         atomic: '{{count}} 名員工的排班變更將一起發布。',
+      },
+      cell: {
+        title: '{{name}}，{{date}}',
+        applyTo: '套用到',
+        thisDay: '這一天',
+        restOfWeek: '本週剩下的幾天',
+        everyone: '這一天顯示的所有人（{{count}}）',
+        editWeek: '編輯整週的上下班時間',
+        repeats: '從這一天起每週重複。',
       },
       modeOff: '休息日',
       modeDefault: '公司班表',
@@ -239,8 +249,7 @@ export const zhTWAttendance: typeof enAttendance = {
       subtitle: '對準 kiosk 螢幕上的 QR 碼',
       close: '關閉掃描器',
       starting: '正在啟動相機…',
-      cameraFailed:
-        '無法啟動相機。請在瀏覽器設定中檢查此網站的相機權限。',
+      cameraFailed: '無法啟動相機。請在瀏覽器設定中檢查此網站的相機權限。',
       tryCameraAgain: '重試相機',
       backToCamera: '返回相機',
       scanAgain: '重新掃描',
@@ -253,8 +262,7 @@ export const zhTWAttendance: typeof enAttendance = {
       torch: '手電筒',
       enterCodeShort: '輸入代碼',
       nothingScanned: '未掃描到內容。請重試。',
-      notAttendance:
-        '這是一個有效的 QR 碼，但不是出勤碼。請掃描 kiosk 螢幕上的 QR 碼。',
+      notAttendance: '這是一個有效的 QR 碼，但不是出勤碼。請掃描 kiosk 螢幕上的 QR 碼。',
       invalid: '這看起來不像出勤 QR 碼。請掃描 kiosk 螢幕上的 QR 碼。',
     },
     checkin: {
@@ -262,8 +270,7 @@ export const zhTWAttendance: typeof enAttendance = {
       viewHistory: '檢視歷史',
       offsiteSuffix: '{{message}} 請確認您使用的是 Wi-Fi 而非行動數據。',
       locationRequired: '打卡需要位置資訊。請允許此網站的位置權限，然後再次點擊。',
-      locationTimeout:
-        '無法及時取得定位。請靠近窗邊或暫時移動到室外，然後再試。',
+      locationTimeout: '無法及時取得定位。請靠近窗邊或暫時移動到室外，然後再試。',
       networkHint: '打卡前請先連線至辦公室 Wi-Fi',
       dismiss: '關閉',
       addPasskey: '新增通行密鑰',
@@ -279,11 +286,9 @@ export const zhTWAttendance: typeof enAttendance = {
       qrFaceIdStepBody: 'kiosk QR 碼已驗證。請點擊下方按鈕使用 Face ID / 通行密鑰確認身分。',
       confirmFaceIdButton: '使用 Face ID 驗證',
       notSetUpTitle: '您的帳戶尚未設定出勤',
-      notSetUpBody:
-        '您的登入尚未連結員工資料。請聯絡人資進行連結。',
+      notSetUpBody: '您的登入尚未連結員工資料。請聯絡人資進行連結。',
       loadFailedTitle: '無法載入今天的狀態',
-      loadFailedBody:
-        '在不確定您是否已打卡的情況下，我們不想顯示打卡按鈕。',
+      loadFailedBody: '在不確定您是否已打卡的情況下，我們不想顯示打卡按鈕。',
       onTheClockSince: '自 {{time}} 起在崗',
       onTheClockSinceDate: '自 {{dateTime}} 起在崗',
       markedLate: '已標記遲到',
@@ -307,8 +312,7 @@ export const zhTWAttendance: typeof enAttendance = {
     },
     network: {
       title: '辦公網路',
-      body:
-        '要求員工在公司網路內才能打卡。檢查使用伺服器看到的位址，手機無法偽造 — 而不是 Wi-Fi 名稱，那是可以偽造的。',
+      body: '要求員工在公司網路內才能打卡。檢查使用伺服器看到的位址，手機無法偽造 — 而不是 Wi-Fi 名稱，那是可以偽造的。',
       reachesAs: '此瀏覽器存取伺服器時顯示為',
       unknown: '未知',
       approved: '已核准',
@@ -348,8 +352,7 @@ export const zhTWAttendance: typeof enAttendance = {
       dismissTitle: '不再建議此網路',
       nameThis: '命名此網路',
       modeFailed: '無法變更模式',
-      learnHint:
-        '學習中。沒有人被阻止或標記 — 先執行一兩週，然後核准下面發現的內容。',
+      learnHint: '學習中。沒有人被阻止或標記 — 先執行一兩週，然後核准下面發現的內容。',
       enforceProof:
         '<strong>這能證明什麼。</strong>證明打卡請求透過您辦公室的網際網路連線到達我們 — 而不是該人在大樓內。任何執行 VPN 或 SSH 隧道回到辦公室的人都會通過，而全公司 VPN 會讓每個人都能在家通過。請將其視為對隨意遠端打卡的威懾和審查證據，而不是出勤證明。',
       suggestedTitle: '建議的網路',
@@ -375,8 +378,7 @@ export const zhTWAttendance: typeof enAttendance = {
       treatLikePassword: '任何擁有連結的人都可以顯示 QR 碼。請像對待密碼一樣對待它。',
       doneHide: '完成 — 隱藏此連結',
       copyFailed: '無法複製到剪貼簿，請從上方輸入框手動複製連結。',
-      hideUncopiedConfirm:
-        '您尚未複製此終端機連結，隱藏後將無法再次檢視。確定要隱藏嗎？',
+      hideUncopiedConfirm: '您尚未複製此終端機連結，隱藏後將無法再次檢視。確定要隱藏嗎？',
       nameRequired: '請為此 kiosk 命名',
       namePlaceholder: '櫃檯平板',
       createLink: '建立連結',
@@ -393,8 +395,7 @@ export const zhTWAttendance: typeof enAttendance = {
       },
       revoked: '已撤銷',
       revoke: '撤銷',
-      revokeConfirm:
-        '撤銷「{{label}}」？使用此連結的平板將在約 5 分鐘內停止運作。',
+      revokeConfirm: '撤銷「{{label}}」？使用此連結的平板將在約 5 分鐘內停止運作。',
       confirmCreateTitle: '確認建立 Kiosk 連結',
       confirmCreateBody: '請輸入密碼以建立「{{label}}」的公開 Kiosk 連結。',
       confirmRevokeTitle: '撤銷 Kiosk 連結',
@@ -402,8 +403,7 @@ export const zhTWAttendance: typeof enAttendance = {
     qrPanel: {
       title: '出勤 QR 碼',
       noPermission: '您的角色可以檢視出勤，但不能顯示打卡 QR 碼。',
-      showHint:
-        '在此螢幕上顯示輪換的打卡碼。如需永久壁掛顯示，請建立 kiosk 連結。',
+      showHint: '在此螢幕上顯示輪換的打卡碼。如需永久壁掛顯示，請建立 kiosk 連結。',
       showButton: '顯示 QR 碼',
       generateFailed: '無法產生 QR 碼。',
       refreshing: '重新整理中…',
@@ -480,7 +480,13 @@ export const zhTWAttendance: typeof enAttendance = {
       exportCsv: '匯出 CSV',
       exportFailed: '匯出失敗。請重試。',
       manualEntry: '手動輸入',
-      tabs: { records: '記錄', summary: '彙總', anomalies: '異常排查', shifts: '排班', settings: '設定' },
+      tabs: {
+        records: '記錄',
+        summary: '彙總',
+        anomalies: '異常排查',
+        shifts: '排班',
+        settings: '設定',
+      },
       filters: '篩選：',
       from: '從',
       to: '至',
@@ -589,7 +595,8 @@ export const zhTWAttendance: typeof enAttendance = {
       approveDevice: '核准',
       revokeDevice: '撤銷',
       revokeConfirmTitle: '撤銷已綁定裝置？',
-      revokeConfirmBody: '撤銷 {{name}} 的「{{device}}」後，該瀏覽器金鑰將無法繼續用於打卡，直到管理員核准新的綁定申請為止。',
+      revokeConfirmBody:
+        '撤銷 {{name}} 的「{{device}}」後，該瀏覽器金鑰將無法繼續用於打卡，直到管理員核准新的綁定申請為止。',
     },
     anomalies: {
       loadFailed: '無法載入出勤異常報告。',
@@ -629,15 +636,18 @@ export const zhTWAttendance: typeof enAttendance = {
     faceIdTitle: 'Face ID / 通行密鑰',
     faceIdDescription: '員工在其裝置上使用生物辨識（Face ID、Touch ID、Windows Hello）。',
     qrFaceIdTitle: 'QR 碼 + Face ID',
-    qrFaceIdDescription: '員工必須在辦公室掃描輪換的 kiosk QR 碼，並使用自己的通行密鑰或生物辨識二次驗證。',
-    faceIdNote: '員工必須已註冊通行密鑰（Face ID、Touch ID、Windows Hello）才能使用此方式。他們可以在<b>設定 → 安全</b>中註冊。',
+    qrFaceIdDescription:
+      '員工必須在辦公室掃描輪換的 kiosk QR 碼，並使用自己的通行密鑰或生物辨識二次驗證。',
+    faceIdNote:
+      '員工必須已註冊通行密鑰（Face ID、Touch ID、Windows Hello）才能使用此方式。他們可以在<b>設定 → 安全</b>中註冊。',
     overrideTitle: '允許公司級覆寫',
     overrideDescription: '啟用後，各公司管理員可以為其公司選擇不同的方式。',
     saved: '設定已儲存',
     howItWorks: '運作方式',
     note1: '全域方式立即適用於<b>所有公司</b>。',
     note2: '如果開啟「允許公司覆寫」，公司管理員可以在<b>出勤</b>頁面切換自己的方式。',
-    note3: '顯示的 QR 碼持續 <b>5 分鐘</b>。在該視窗內所有在場人員可掃描同一 QR 碼；產生新碼會使該螢幕上的舊碼失效。',
+    note3:
+      '顯示的 QR 碼持續 <b>5 分鐘</b>。在該視窗內所有在場人員可掃描同一 QR 碼；產生新碼會使該螢幕上的舊碼失效。',
     note4: 'Face ID 要求員工先註冊通行密鑰。每次打卡都會執行由伺服器驗證的新通行密鑰挑戰。',
     confirmSaveTitle: '確認變更出勤設定',
     confirmSaveDescription: '請輸入密碼以更新全域出勤設定。',

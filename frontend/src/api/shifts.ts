@@ -3,6 +3,10 @@ import api from './client';
 /** `default` = company default schedule, `work` = own shift, `off` = rest day. */
 export type ShiftDayMode = 'default' | 'work' | 'off' | 'open';
 
+/** A cell on the roster: a named shift, flexi attendance, a rest day, or the company schedule. */
+export type CellChoice =
+  { mode: 'open' | 'off' | 'default' } | { mode: 'work'; template: ShiftTemplate };
+
 export interface ShiftTemplate {
   id: string;
   company_id: string;
@@ -127,7 +131,10 @@ export function hhmm(t: string | null | undefined): string {
 }
 
 /** A shift whose end is not after its start finishes the next day. */
-export function isOvernight(start: string | null | undefined, end: string | null | undefined): boolean {
+export function isOvernight(
+  start: string | null | undefined,
+  end: string | null | undefined,
+): boolean {
   if (!start || !end) return false;
   return hhmm(end) <= hhmm(start);
 }
@@ -174,15 +181,20 @@ export interface RosterImportPreview {
   staff: Pick<EmployeeShiftOverview, 'employee_id' | 'employee_number' | 'full_name'>[];
 }
 
-export async function downloadRosterTemplate(): Promise<Blob> {
-  const { data } = await api.get<Blob>('/employee-shifts/import/template', { responseType: 'blob' });
+export async function downloadRosterTemplate(weekOf: string): Promise<Blob> {
+  const { data } = await api.get<Blob>('/employee-shifts/import/template', {
+    params: { week_of: weekOf },
+    responseType: 'blob',
+  });
   return data;
 }
 
 export async function previewRosterImport(file: File, date: string): Promise<RosterImportPreview> {
   const { data } = await api.post<RosterImportPreview>('/employee-shifts/import/preview', file, {
     params: { effective_from: date },
-    headers: { 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' },
+    headers: {
+      'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    },
   });
   return data;
 }
@@ -193,6 +205,9 @@ export async function publishRosterImport(request: {
   replace_ids: string[];
   exclude_ids: string[];
 }): Promise<{ published: number }> {
-  const { data } = await api.post<{ published: number }>('/employee-shifts/import/publish', request);
+  const { data } = await api.post<{ published: number }>(
+    '/employee-shifts/import/publish',
+    request,
+  );
   return data;
 }
