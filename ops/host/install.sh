@@ -2,7 +2,7 @@
 # Idempotent installer for the vps-av1w host-ops bundle (monitoring, backups,
 # hardening). Run as root by .github/workflows/host-ops.yml:
 #
-#   install.sh <bundle-dir> [install|report|audit|mail-test|staging-*|sandbox-*|kiosk-salim-inn|kiosk-access|attendance-roweslee|ekoway-users|ekoway-test-passwords|smtp-status]
+#   install.sh <bundle-dir> [install|report|audit|mail-test|staging-*|sandbox-*|kiosk-salim-inn|kiosk-access|attendance-roweslee|ekoway-users|ekoway-test-passwords|smtp-status|smtp-install|smtp-test-send]
 #
 # <bundle-dir>/secrets/<NAME> holds one GitHub secret per file (0600). Only the
 # names in ALLOWED_SECRETS are accepted; a name that is absent from the bundle
@@ -47,6 +47,8 @@ case "$MODE" in
   ekoway-users) export BUNDLE; exec bash "$BUNDLE/bin/ekoway-users.sh" ;;  # read-only: Ekoway login inventory
   ekoway-test-passwords) export BUNDLE; exec bash "$BUNDLE/bin/ekoway-test-passwords.sh" ;;  # one-off: apply pre-hashed test passwords
   smtp-status) exec bash "$BUNDLE/bin/smtp-status.sh" ;;  # read-only: app SMTP mailer config (no secret values)
+  smtp-install) export BUNDLE; exec bash "$BUNDLE/bin/smtp-install.sh" ;;  # one-off: write Gmail SMTP into secrets.env and recreate backend
+  smtp-test-send) exec bash "$BUNDLE/bin/smtp-test-send.sh" ;;  # one-off: test mail to the configured From address
 esac
 
 summary=()    # public, sanitized
