@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO employee_work_schedules\n             (employee_id, company_id, day_of_week, start_time, end_time, grace_minutes,\n              is_active, is_day_off, shift_template_id, effective_from, created_by, is_open)\n         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Int2",
+        "Time",
+        "Time",
+        "Int4",
+        "Bool",
+        "Bool",
+        "Uuid",
+        "Date",
+        "Uuid",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "44e10f1edeb30619dd435ca8e195b0ef8458131f0ea6fde059bea639f8167b28"
+}

@@ -519,6 +519,23 @@ export function CheckInCard() {
           method={method}
         />
 
+        {today?.schedule && (
+          <div className="mt-3 text-sm text-white">
+            {today.schedule.mode === 'open' && t('attendance.shifts.flexibleHours')}
+            {today.schedule.mode === 'off' && t('attendance.shifts.modeOff')}
+            {today.schedule.mode === 'shift' && (
+              <>
+                <p>{today.schedule.start_time.slice(0, 5)}–{today.schedule.end_time.slice(0, 5)}
+                  {today.schedule.overnight && <> ({t('attendance.shifts.nextDay')})</>}
+                </p>
+                {today.schedule.outside_hours && (state === 'not-checked-in' || state === 'absent') && (
+                  <p>{t('attendance.shifts.outsideHours')}</p>
+                )}
+              </>
+            )}
+          </div>
+        )}
+
         {/* Absent notice */}
         {state === 'absent' && (
           <div className="mt-4 flex items-start gap-2 rounded-lg bg-amber-400/15 border border-amber-300/30 px-3 py-2.5 text-sm text-amber-100">

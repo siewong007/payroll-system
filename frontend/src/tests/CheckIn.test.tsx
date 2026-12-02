@@ -312,6 +312,26 @@ afterEach(() => {
 });
 
 describe('CheckInCard', () => {
+  it('shows flexible hours without company shift guidance for open attendance', async () => {
+    todayMock.mockResolvedValue({ record: null, schedule: { mode: 'open' } });
+    renderCard();
+    expect(await screen.findByText('Flexible hours')).toBeInTheDocument();
+    expect(screen.queryByText(/shift starts/i)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /clock in|check in/i })).toBeEnabled();
+  });
+
+  it('shows the assigned shift and keeps out-of-hours check-in available', async () => {
+    todayMock.mockResolvedValue({
+      record: null,
+      schedule: { mode: 'shift', start_time: '22:00:00', end_time: '07:00:00', overnight: true, outside_hours: true },
+    });
+    renderCard();
+    expect(await screen.findByText(/22:00–07:00/)).toBeInTheDocument();
+    expect(screen.getByText('Outside assigned hours. You can still clock in.')).toBeInTheDocument();
+    expect(screen.queryByText(/shift starts/i)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /clock in|check in/i })).toBeEnabled();
+  });
+
   it('checks in with a single tap at a Face ID company', async () => {
     setMethod('face_id');
     vi.mocked(beginFaceIdCheckIn).mockResolvedValue({

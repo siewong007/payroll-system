@@ -872,7 +872,7 @@ pub async fn mark_absent_returning(
                        ON wdc.company_id = e.company_id
                        AND wdc.day_of_week = EXTRACT(DOW FROM $2::date)::int
                    LEFT JOIN LATERAL (
-                       SELECT s.is_active, s.is_day_off, s.start_time
+                       SELECT s.is_active, s.is_day_off, s.is_open, s.start_time
                        FROM employee_work_schedules s
                        WHERE s.employee_id = e.id
                          AND s.day_of_week = EXTRACT(DOW FROM $2::date)::int2
@@ -890,7 +890,7 @@ pub async fn mark_absent_returning(
                            -- starting at/after the daily cutoff is judged by
                            -- mark_absent_late_shift_returning once it has ended.
                            WHEN ews.is_active IS TRUE
-                               THEN NOT ews.is_day_off AND ews.start_time < $5::time
+                               THEN NOT ews.is_day_off AND NOT ews.is_open AND ews.start_time < $5::time
                            WHEN EXISTS (
                                SELECT 1 FROM working_day_config w
                                WHERE w.company_id = e.company_id
@@ -969,7 +969,7 @@ pub async fn mark_absent_returning(
                        ON wdc.company_id = e.company_id
                        AND wdc.day_of_week = EXTRACT(DOW FROM $2::date)::int
                    LEFT JOIN LATERAL (
-                       SELECT s.is_active, s.is_day_off, s.start_time
+                       SELECT s.is_active, s.is_day_off, s.is_open, s.start_time
                        FROM employee_work_schedules s
                        WHERE s.employee_id = e.id
                          AND s.day_of_week = EXTRACT(DOW FROM $2::date)::int2
@@ -986,7 +986,7 @@ pub async fn mark_absent_returning(
                            -- starting at/after the daily cutoff is judged by
                            -- mark_absent_late_shift_returning once it has ended.
                            WHEN ews.is_active IS TRUE
-                               THEN NOT ews.is_day_off AND ews.start_time < $4::time
+                               THEN NOT ews.is_day_off AND NOT ews.is_open AND ews.start_time < $4::time
                            WHEN EXISTS (
                                SELECT 1 FROM working_day_config w
                                WHERE w.company_id = e.company_id
@@ -1077,7 +1077,7 @@ pub async fn mark_absent_late_shift_returning(
                $4::text
            FROM employees e
            CROSS JOIN LATERAL (
-               SELECT s.is_active, s.is_day_off, s.start_time, s.end_time
+               SELECT s.is_active, s.is_day_off, s.is_open, s.start_time, s.end_time
                FROM employee_work_schedules s
                WHERE s.employee_id = e.id
                  AND s.day_of_week = EXTRACT(DOW FROM $2::date)::int2
@@ -1088,6 +1088,7 @@ pub async fn mark_absent_late_shift_returning(
            WHERE ($3::uuid IS NULL OR e.company_id = $3)
              AND ews.is_active = TRUE
              AND ews.is_day_off = FALSE
+             AND ews.is_open = FALSE
              AND ews.start_time >= $5::time
              AND e.is_active = TRUE
              AND e.deleted_at IS NULL

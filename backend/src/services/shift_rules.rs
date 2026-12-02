@@ -44,6 +44,8 @@ pub enum DayPlan {
     Work(ShiftTiming),
     /// Scheduled rest day.
     Off,
+    /// Explicit flexible attendance without a shift target.
+    Open,
     /// No schedule at all (no employee shift and no company default).
     Unscheduled,
 }
@@ -111,6 +113,9 @@ pub fn arrival_status(
     today: DayPlan,
     tomorrow: DayPlan,
 ) -> ArrivalStatus {
+    if today == DayPlan::Open {
+        return ArrivalStatus::Present;
+    }
     let date = now.date();
     let instances: Vec<Instance> = [
         (date - Duration::days(1), yesterday),
@@ -170,6 +175,14 @@ mod tests {
 
     use ArrivalStatus::{Late, Present};
     use DayPlan::{Off, Unscheduled};
+
+    #[test]
+    fn open_attendance_is_present_even_during_the_previous_overnight_shift() {
+        assert_eq!(
+            arrival_status(at(2, 0, 10, 0), night(), DayPlan::Open, Unscheduled),
+            ArrivalStatus::Present
+        );
+    }
 
     #[test]
     fn day_shift_on_time_grace_and_late() {

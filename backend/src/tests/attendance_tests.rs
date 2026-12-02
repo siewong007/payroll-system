@@ -3177,6 +3177,91 @@ async fn auto_absent_respects_day_offs_weekend_shifts_and_defers_night_shifts() 
 }
 
 #[tokio::test]
+async fn saving_open_attendance_today_clears_only_the_current_automatic_absence() {
+    use crate::models::shift::{SaveEmployeeShiftsRequest, ShiftDayInput, ShiftDayMode};
+    use crate::services::shift_schedule_service;
+    let Some(pool) = skip_if_no_db().await else {
+        return;
+    };
+    let (company_id, employee_id) = seed_company_and_employee(&pool).await;
+    let actor = seed_user(&pool, company_id, "admin").await;
+    let (today, _) = local_now(&pool, KL).await;
+    let yesterday = today - Duration::days(1);
+    sqlx::query(
+        r#"INSERT INTO attendance_records
+            (company_id, employee_id, check_in_at, check_out_at, method, status, notes, created_by)
+           SELECT $1, $2, punch, punch, 'manual', 'absent', $5, editor
+           FROM (VALUES
+             ($3::date::timestamp AT TIME ZONE 'Asia/Kuala_Lumpur', NULL::uuid),
+             ($4::date::timestamp AT TIME ZONE 'Asia/Kuala_Lumpur', NULL::uuid),
+             (($3::date + TIME '01:00') AT TIME ZONE 'Asia/Kuala_Lumpur', $6::uuid)
+           ) AS fixtures(punch, editor)"#,
+    )
+    .bind(company_id)
+    .bind(employee_id)
+    .bind(today)
+    .bind(yesterday)
+    .bind(attendance_records::AUTO_ABSENT_NOTE)
+    .bind(actor)
+    .execute(&pool)
+    .await
+    .expect("seed two system placeholders and a manual absence");
+
+    let mut request = SaveEmployeeShiftsRequest {
+        effective_from: today + Duration::days(7),
+        days: (0..7)
+            .map(|day_of_week| ShiftDayInput {
+                day_of_week,
+                mode: ShiftDayMode::Open,
+                start_time: None,
+                end_time: None,
+                grace_minutes: None,
+                shift_template_id: None,
+            })
+            .collect(),
+    };
+    let absences = || {
+        sqlx::query_as::<_, (NaiveDate, Option<Uuid>)>(
+            "SELECT (check_in_at AT TIME ZONE 'Asia/Kuala_Lumpur')::date, created_by
+         FROM attendance_records WHERE employee_id = $1 ORDER BY check_in_at",
+        )
+        .bind(employee_id)
+        .fetch_all(&pool)
+    };
+
+    shift_schedule_service::save_employee_shifts(
+        &pool,
+        company_id,
+        employee_id,
+        &request,
+        actor,
+        None,
+    )
+    .await
+    .expect("save future open attendance");
+    assert_eq!(
+        absences().await.unwrap(),
+        [(yesterday, None), (today, None), (today, Some(actor))]
+    );
+
+    request.effective_from = today;
+    shift_schedule_service::save_employee_shifts(
+        &pool,
+        company_id,
+        employee_id,
+        &request,
+        actor,
+        None,
+    )
+    .await
+    .expect("save open attendance starting today");
+    assert_eq!(
+        absences().await.unwrap(),
+        [(yesterday, None), (today, Some(actor))]
+    );
+}
+
+#[tokio::test]
 async fn shift_versions_cannot_be_backdated_and_only_upcoming_ones_can_be_removed() {
     use crate::models::shift::{SaveEmployeeShiftsRequest, ShiftDayInput, ShiftDayMode};
     use crate::services::shift_schedule_service;

@@ -246,7 +246,11 @@ export function checkOut(
 
 // ─── Portal ───
 
-export function getMyTodayAttendance(): Promise<{ record: AttendanceRecord | null }> {
+type AttendanceSchedule =
+  | { mode: 'open' | 'off' }
+  | { mode: 'shift'; start_time: string; end_time: string; overnight: boolean; outside_hours: boolean };
+
+export function getMyTodayAttendance(): Promise<{ record: AttendanceRecord | null; schedule?: AttendanceSchedule | null }> {
   return api.get('/attendance/my/today').then(r => r.data);
 }
 

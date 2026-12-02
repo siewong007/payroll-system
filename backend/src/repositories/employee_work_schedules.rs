@@ -16,6 +16,7 @@ pub struct EffectiveDayRow {
     pub date: NaiveDate,
     pub is_active: bool,
     pub is_day_off: bool,
+    pub is_open: bool,
     pub start_time: NaiveTime,
     pub end_time: NaiveTime,
     pub grace_minutes: i32,
@@ -28,10 +29,10 @@ pub async fn find_effective_for_dates(
     dates: &[NaiveDate],
 ) -> AppResult<Vec<EffectiveDayRow>> {
     let rows = sqlx::query!(
-        r#"SELECT d.day AS "date!", s.is_active, s.is_day_off, s.start_time, s.end_time, s.grace_minutes
+        r#"SELECT d.day AS "date!", s.is_active, s.is_day_off, s.is_open, s.start_time, s.end_time, s.grace_minutes
            FROM unnest($2::date[]) AS d(day)
            CROSS JOIN LATERAL (
-               SELECT ews.is_active, ews.is_day_off, ews.start_time, ews.end_time, ews.grace_minutes
+               SELECT ews.is_active, ews.is_day_off, ews.is_open, ews.start_time, ews.end_time, ews.grace_minutes
                FROM employee_work_schedules ews
                WHERE ews.employee_id = $1
                  AND ews.day_of_week = EXTRACT(DOW FROM d.day)::int2
@@ -50,6 +51,7 @@ pub async fn find_effective_for_dates(
             date: r.date,
             is_active: r.is_active,
             is_day_off: r.is_day_off,
+            is_open: r.is_open,
             start_time: r.start_time,
             end_time: r.end_time,
             grace_minutes: r.grace_minutes,
@@ -65,7 +67,7 @@ pub async fn list_for_employee(
 ) -> AppResult<Vec<EmployeeScheduleRow>> {
     let rows = sqlx::query_as!(
         EmployeeScheduleRow,
-        r#"SELECT ews.day_of_week, ews.effective_from, ews.is_active, ews.is_day_off,
+        r#"SELECT ews.day_of_week, ews.effective_from, ews.is_active, ews.is_day_off, ews.is_open,
                   ews.start_time, ews.end_time, ews.grace_minutes, ews.shift_template_id,
                   st.name AS "template_name?", ews.created_at
            FROM employee_work_schedules ews
@@ -103,6 +105,7 @@ pub struct NewScheduleRow {
     pub day_of_week: i16,
     pub is_active: bool,
     pub is_day_off: bool,
+    pub is_open: bool,
     pub start_time: NaiveTime,
     pub end_time: NaiveTime,
     pub grace_minutes: i32,
@@ -120,8 +123,8 @@ pub async fn insert_row(
     sqlx::query!(
         "INSERT INTO employee_work_schedules
              (employee_id, company_id, day_of_week, start_time, end_time, grace_minutes,
-              is_active, is_day_off, shift_template_id, effective_from, created_by)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
+              is_active, is_day_off, shift_template_id, effective_from, created_by, is_open)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
         employee_id,
         company_id,
         row.day_of_week,
@@ -133,6 +136,7 @@ pub async fn insert_row(
         row.shift_template_id,
         effective_from,
         created_by,
+        row.is_open,
     )
     .execute(executor)
     .await?;

@@ -58,6 +58,21 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('shift planner', () => {
+  it('reviews and saves open attendance for the entire week', async () => {
+    const user = userEvent.setup();
+    renderPlanner();
+    await user.click(screen.getByRole('button', { name: 'Day agenda' }));
+    await user.click(await screen.findByRole('button', { name: 'Edit shift for Aina' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    await user.click(await dialog.findByRole('button', { name: 'Use open attendance all week' }));
+    await user.click(dialog.getByRole('button', { name: 'Review change' }));
+    await user.click(dialog.getByRole('button', { name: 'Save shift' }));
+    await waitFor(() => expect(shifts.saveEmployeeShifts).toHaveBeenCalledWith('aina', {
+      effective_from: today,
+      days: Array.from({ length: 7 }, (_, day_of_week) => ({ day_of_week, mode: 'open' })),
+    }));
+  });
+
   it('starts from the viewed date, applies a template only to selected days, and saves after review', async () => {
     const user = userEvent.setup();
     const overview = vi.mocked(shifts.getShiftOverview).getMockImplementation()!;
