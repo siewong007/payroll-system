@@ -1,12 +1,14 @@
 import { webcrypto } from 'node:crypto';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import * as attendance from '@/api/attendance';
 import {
   clearDeviceKey,
   deviceScopeKey,
   getEnrolledDeviceId,
   getOrCreateDeviceKey,
-  rotateDeviceKeyForScope,
+  enrollReplacementKey,
+  resolveRotation,
   setEnrolledDeviceId,
   signDeviceChallenge,
 } from '@/lib/deviceKey';
@@ -34,27 +36,32 @@ function installMemoryIndexedDb(initialRecords: Record<string, unknown> = {}) {
         objectStoreNames: { contains: () => true },
         createObjectStore: () => ({}),
         close: () => {},
-        transaction: () => ({
-          objectStore: () => ({
-            get: (key: string) => {
-              const req: { result?: unknown; onsuccess?: (() => void) | null; onerror?: null } = {};
-              fire(req, backing.get(key));
-              return req;
-            },
-            put: (value: { id: string }) => {
-              const req: { result?: unknown; onsuccess?: (() => void) | null; onerror?: null } = {};
-              backing.set(value.id, value);
-              fire(req, undefined);
-              return req;
-            },
-            delete: (key: string) => {
-              const req: { result?: unknown; onsuccess?: (() => void) | null; onerror?: null } = {};
-              backing.delete(key);
-              fire(req, undefined);
-              return req;
-            },
-          }),
-        }),
+        transaction: () => {
+          const tx = {
+            oncomplete: null as (() => void) | null,
+            objectStore: () => ({
+              get: (key: string) => {
+                const req: { result?: unknown; onsuccess?: (() => void) | null; onerror?: null } = {};
+                fire(req, backing.get(key));
+                return req;
+              },
+              put: (value: { id: string }) => {
+                const req: { result?: unknown; onsuccess?: (() => void) | null; onerror?: null } = {};
+                backing.set(value.id, value);
+                queueMicrotask(() => tx.oncomplete?.());
+                fire(req, undefined);
+                return req;
+              },
+              delete: (key: string) => {
+                const req: { result?: unknown; onsuccess?: (() => void) | null; onerror?: null } = {};
+                backing.delete(key);
+                fire(req, undefined);
+                return req;
+              },
+            }),
+          };
+          return tx;
+        },
       };
       openReq.result = db;
       queueMicrotask(() => {
@@ -87,6 +94,8 @@ describe('deviceKey per-scope IndexedDB isolation', () => {
     installMemoryIndexedDb();
   });
 
+  afterEach(() => vi.restoreAllMocks());
+
   it('isolates device keys across tenant/employee scopes and supports key rotation', async () => {
     const scopeA = deviceScopeKey('comp-a', 'emp-1');
     const scopeB = deviceScopeKey('comp-b', 'emp-2');
@@ -109,13 +118,51 @@ describe('deviceKey per-scope IndexedDB isolation', () => {
     expect(proof?.device_id).toBe('dev-a-1');
     expect(proof?.signature).toBeTruthy();
 
-    const rotatedA = await rotateDeviceKeyForScope(scopeA);
-    expect(rotatedA.publicKeyRawB64Url).not.toBe(keyA.publicKeyRawB64Url);
+    const enroll = vi.fn(async (raw: string) => ({ id: 'dev-new', public_key_raw: raw, status: 'pending' as const }));
+    await expect(enrollReplacementKey(scopeA, async () => { throw new Error('offline'); })).rejects.toThrow('offline');
+    expect(await getEnrolledDeviceId(scopeA)).toBe('dev-a-1');
+    const pending = await enrollReplacementKey(scopeA, enroll);
+    expect(pending.public_key_raw).not.toBe(keyA.publicKeyRawB64Url);
+    expect(await enrollReplacementKey(scopeA, enroll)).toEqual(pending);
+    expect(await resolveRotation(scopeA, async () => [pending])).toBe('dev-a-1');
+    expect(await resolveRotation(scopeA, async () => [{ ...pending, status: 'approved' }])).toBe('dev-new');
+    expect((await getOrCreateDeviceKey(scopeA)).publicKeyRawB64Url).toBe(pending.public_key_raw);
     expect(await getEnrolledDeviceId(scopeB)).toBe('dev-b-1');
 
     await clearDeviceKey(scopeA);
     expect(await getEnrolledDeviceId(scopeA)).toBeNull();
     expect(await getEnrolledDeviceId(scopeB)).toBe('dev-b-1');
+  });
+
+  it('signs with the approved key after a failed lookup, rejection, and later approval', async () => {
+    const scope = 'company:employee';
+    const original = await getOrCreateDeviceKey(scope);
+    await setEnrolledDeviceId('original', scope);
+    const enroll = async (raw: string) => ({ id: 'replacement', public_key_raw: raw, status: 'pending' });
+    const rejected = await enrollReplacementKey(scope, enroll);
+    const list = vi.spyOn(attendance, 'getMyAttendanceDevices');
+    const challenge = { challenge_id: 'challenge', nonce: 'nonce', expires_at: new Date().toISOString() };
+    async function verify(id: string, raw: string) {
+      const proof = await signDeviceChallenge(challenge, 'check_in', scope);
+      expect(proof?.device_id).toBe(id);
+      const key = await window.crypto.subtle.importKey(
+        'raw', Uint8Array.from(Buffer.from(raw, 'base64url')), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify'],
+      );
+      expect(await window.crypto.subtle.verify(
+        { name: 'ECDSA', hash: 'SHA-256' }, key, Uint8Array.from(Buffer.from(proof!.signature, 'base64url')),
+        new TextEncoder().encode('payroll-att-device:v1:check_in:nonce'),
+      )).toBe(true);
+    }
+
+    list.mockRejectedValueOnce(new Error('offline'));
+    await verify('original', original.publicKeyRawB64Url);
+    await resolveRotation(scope, async () => [{ ...rejected, status: 'revoked' }]);
+    const replacement = await enrollReplacementKey(scope, enroll);
+    expect(replacement.public_key_raw).not.toBe(rejected.public_key_raw);
+    const approved = { ...replacement, status: 'approved' } as attendance.EmployeeAttendanceDevice;
+    list.mockResolvedValueOnce([approved]);
+    await verify(replacement.id, replacement.public_key_raw);
+    expect(list).toHaveBeenCalledTimes(2);
   });
 
   it('falls back to legacy current key record when reading pre-migration enrollment', async () => {

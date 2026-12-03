@@ -2334,13 +2334,14 @@ async fn bound_device_lifecycle_auto_approve_exclusive_approval_and_cross_employ
     .await
     .expect("enable auto approve first device");
 
-    let (_pair_1, pub_1) = generate_test_device_keypair();
+    let (pair_1, pub_1) = generate_test_device_keypair();
     let dev_1 = attendance_device_service::enroll_device(
         &pool,
         company_id,
         emp_a,
         user_a,
         &EnrollDeviceRequest {
+            key_algorithm: None,
             public_key_raw: pub_1.clone(),
             device_label: Some("iPhone A".into()),
         },
@@ -2359,6 +2360,7 @@ async fn bound_device_lifecycle_auto_approve_exclusive_approval_and_cross_employ
         emp_b,
         user_b,
         &EnrollDeviceRequest {
+            key_algorithm: Some("ES256".into()),
             public_key_raw: pub_1,
             device_label: Some("Borrowed Phone".into()),
         },
@@ -2371,13 +2373,14 @@ async fn bound_device_lifecycle_auto_approve_exclusive_approval_and_cross_employ
     assert!(matches!(err, AppError::Conflict(_)), "got {err:?}");
 
     // Second device for emp_a starts as pending.
-    let (_pair_2, pub_2) = generate_test_device_keypair();
+    let (pair_2, pub_2) = generate_test_device_keypair();
     let dev_2 = attendance_device_service::enroll_device(
         &pool,
         company_id,
         emp_a,
         user_a,
         &EnrollDeviceRequest {
+            key_algorithm: Some("ES256".into()),
             public_key_raw: pub_2,
             device_label: Some("New Phone".into()),
         },
@@ -2389,6 +2392,31 @@ async fn bound_device_lifecycle_auto_approve_exclusive_approval_and_cross_employ
     .expect("second device pending");
     assert_eq!(dev_2.status, "pending");
 
+    assert_eq!(dev_1.key_algorithm, "ES256");
+    assert_eq!(dev_2.key_algorithm, "ES256");
+
+    let verify = async |id, pair: &EcdsaKeyPair| {
+        let proof =
+            sign_device_challenge_for_test(&pool, company_id, user_a, emp_a, id, pair, "check_in")
+                .await;
+        attendance_device_service::verify_device_for_action(
+            &pool,
+            company_id,
+            emp_a,
+            user_a,
+            "check_in",
+            Some(&proof),
+            None,
+            true,
+        )
+        .await
+    };
+    assert_eq!(
+        verify(dev_1.id, &pair_1).await.unwrap().verified_device_id,
+        Some(dev_1.id)
+    );
+    assert!(verify(dev_2.id, &pair_2).await.is_err());
+
     // HR approval of dev_2 revokes dev_1 exclusively.
     let approved_2 = attendance_device_service::approve_device(
         &pool, company_id, dev_2.id, admin_id, false, None,
@@ -2396,6 +2424,11 @@ async fn bound_device_lifecycle_auto_approve_exclusive_approval_and_cross_employ
     .await
     .expect("approve replacement device");
     assert_eq!(approved_2.status, "approved");
+    assert_eq!(
+        verify(dev_2.id, &pair_2).await.unwrap().verified_device_id,
+        Some(dev_2.id)
+    );
+    assert!(verify(dev_1.id, &pair_1).await.is_err());
 
     let devices_a = attendance_device_service::list_my_devices(&pool, company_id, emp_a)
         .await
@@ -2469,6 +2502,7 @@ async fn device_enforce_blocks_unproven_checkin_and_checkout_records_mismatch_fl
         emp_id,
         user_id,
         &EnrollDeviceRequest {
+            key_algorithm: Some("ES256".into()),
             public_key_raw: pub_raw,
             device_label: Some("Pixel 9".into()),
         },
@@ -2861,6 +2895,7 @@ async fn non_super_admin_cannot_self_approve_device_while_super_admin_audits_ove
         emp_id,
         emp_user_id,
         &EnrollDeviceRequest {
+            key_algorithm: Some("ES256".into()),
             public_key_raw: pub_raw,
             device_label: Some("Self Approval Device".into()),
         },

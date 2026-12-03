@@ -8,7 +8,7 @@ import { getPasskeyCredential, type AuthenticationResponseJSON } from '@/lib/web
 import { useAuth } from '@/context/AuthContext';
 import { getErrorMessage } from '@/lib/utils';
 import { buzz, classifyCheckInError, deriveTodayState, formatZonedTime, getGeolocationResult, type CheckInFailure, type GeolocationResult } from '@/lib/attendance';
-import { detectDefaultDeviceLabel, deviceScopeKey, getEnrolledDeviceId, getOrCreateDeviceKey, isDeviceKeySupported, rotateDeviceKeyForScope, setEnrolledDeviceId, signDeviceChallenge } from '@/lib/deviceKey';
+import { detectDefaultDeviceLabel, deviceScopeKey, getEnrolledDeviceId, getOrCreateDeviceKey, isDeviceKeySupported, resolveRotation, enrollReplacementKey, setEnrolledDeviceId, signDeviceChallenge } from '@/lib/deviceKey';
 import { QrScanSheet } from './QrScanSheet';
 import { LivePhotoCaptureModal } from './LivePhotoCaptureModal';
 import { PersonalKioskPassModal } from './PersonalKioskPassModal';
@@ -76,13 +76,13 @@ export function CheckInCard() {
 
   useEffect(() => {
     let active = true;
-    void getEnrolledDeviceId(scopeKey).then((id) => {
+    void resolveRotation(scopeKey, async () => myDevices).catch(() => getEnrolledDeviceId(scopeKey)).then((id) => {
       if (active) setLocalDeviceId(id);
     });
     return () => {
       active = false;
     };
-  }, [scopeKey]);
+  }, [scopeKey, myDevices]);
 
   const matchedDevice = useMemo(
     () => (localDeviceId ? myDevices.find((d) => d.id === localDeviceId) ?? null : null),
@@ -157,15 +157,14 @@ export function CheckInCard() {
   }, [historyHref, profileSecurityHref, refreshAttendance, t]);
 
   const enrollMut = useMutation({
-    mutationFn: async (replaceRevoked: boolean) => {
-      const { publicKeyRawB64Url } = replaceRevoked
-        ? await rotateDeviceKeyForScope(scopeKey)
-        : await getOrCreateDeviceKey(scopeKey);
-      const device = await enrollAttendanceDevice({
-        public_key_raw: publicKeyRawB64Url,
-        device_label: detectDefaultDeviceLabel(),
+    mutationFn: async (replace: boolean) => {
+      const enroll = (raw: string) => enrollAttendanceDevice({
+        public_key_raw: raw, device_label: detectDefaultDeviceLabel(),
       });
-      await setEnrolledDeviceId(device.id, scopeKey);
+      if (replace) return enrollReplacementKey(scopeKey, enroll);
+      const key = await getOrCreateDeviceKey(scopeKey);
+      const device = await enroll(key.publicKeyRawB64Url);
+      await setEnrolledDeviceId(device.id, scopeKey, device.public_key_raw);
       setLocalDeviceId(device.id);
       return device;
     },
@@ -214,7 +213,7 @@ export function CheckInCard() {
             public_key_raw: publicKeyRawB64Url,
             device_label: detectDefaultDeviceLabel(),
           });
-          await setEnrolledDeviceId(enrolled.id, scopeKey);
+          await setEnrolledDeviceId(enrolled.id, scopeKey, enrolled.public_key_raw);
           setLocalDeviceId(enrolled.id);
           activeDeviceId = enrolled.id;
           void refetchMyDevices();
@@ -227,7 +226,7 @@ export function CheckInCard() {
       if (activeDeviceId && deviceMode !== 'none') {
         try {
           const challenge = await issueDeviceChallenge(purpose);
-          const signed = await signDeviceChallenge(challenge, purpose, scopeKey, activeDeviceId);
+          const signed = await signDeviceChallenge(challenge, purpose, scopeKey);
           if (signed) deviceProof = signed;
         } catch {
           // Server will evaluate presence/absence of device_proof per policy
@@ -659,10 +658,16 @@ export function CheckInCard() {
             {deviceMode !== 'none' && isDeviceKeySupported() && (
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-black/20 border border-white/10 px-3 py-2 text-xs">
                 {matchedDevice?.status === 'approved' ? (
-                  <span className="inline-flex items-center gap-1.5 text-emerald-200">
-                    <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-                    {t('attendance.device.trustedBadge', { label: matchedDevice.device_label })}
-                  </span>
+                  <>
+                    <span className="inline-flex items-center gap-1.5 text-emerald-200">
+                      <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                      {t('attendance.device.trustedBadge', { label: matchedDevice.device_label })}
+                    </span>
+                    <button type="button" onClick={() => enrollMut.mutate(true)} disabled={enrollMut.isPending}
+                      className="font-semibold text-white underline underline-offset-2">
+                      {t('attendance.device.rotateKey')}
+                    </button>
+                  </>
                 ) : matchedDevice?.status === 'pending' ? (
                   <span className="inline-flex items-center gap-1.5 text-amber-200">
                     <ShieldAlert className="w-3.5 h-3.5 shrink-0" />

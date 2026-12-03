@@ -467,6 +467,8 @@ pub struct DeviceChallengeResponse {
 
 #[derive(Debug, Deserialize)]
 pub struct EnrollDeviceRequest {
+    /// Older browsers enroll P-256 keys without an algorithm identifier.
+    pub key_algorithm: Option<String>,
     /// Base64url-encoded 65-byte uncompressed SEC1 P-256 public key
     pub public_key_raw: String,
     pub device_label: Option<String>,
@@ -478,6 +480,7 @@ pub struct EmployeeAttendanceDevice {
     pub company_id: Uuid,
     pub employee_id: Uuid,
     pub user_id: Uuid,
+    pub key_algorithm: String,
     pub public_key_raw: String,
     pub public_key_fingerprint: String,
     pub device_label: String,

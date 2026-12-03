@@ -633,6 +633,7 @@ export const msServerErrors: typeof enServerErrors = {
     "invalidJpegImageData": 'Data imej JPEG tidak sah',
     "invalidPngImageData": 'Data imej PNG tidak sah',
     "invalidWebpImageData": 'Data imej WebP tidak sah',
+    "unsupportedDeviceKeyAlgorithm": 'Algoritma kunci peranti tidak disokong',
     "invalidDevicePublicKey": 'Kunci awam peranti tidak sah',
     "invalidEmailOrCode": 'E-mel atau kod tidak sah',
     "invalidOrExpiredRefreshToken": 'Token muat semula tidak sah atau tamat tempoh',

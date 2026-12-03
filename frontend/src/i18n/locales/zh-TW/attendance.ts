@@ -554,6 +554,7 @@ export const zhTWAttendance: typeof enAttendance = {
       trustedBadge: '已綁定裝置：{{label}}',
       pendingBadge: '此裝置正在等待人資核准',
       revokedBadge: '此裝置已被人資撤銷',
+      rotateKey: '申請更換裝置金鑰',
       reEnrollButton: '綁定新裝置',
       unboundEnforced: '請先綁定此裝置再打卡',
       unboundWarn: '未綁定瀏覽器（建議綁定）',

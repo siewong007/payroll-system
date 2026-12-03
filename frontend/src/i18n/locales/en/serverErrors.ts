@@ -631,6 +631,7 @@ export const enServerErrors = {
     "invalidJpegImageData": 'Invalid JPEG image data',
     "invalidPngImageData": 'Invalid PNG image data',
     "invalidWebpImageData": 'Invalid WebP image data',
+    "unsupportedDeviceKeyAlgorithm": 'Unsupported device key algorithm',
     "invalidDevicePublicKey": 'Invalid device public key',
     "invalidEmailOrCode": 'Invalid email or code',
     "invalidOrExpiredRefreshToken": 'Invalid or expired refresh token',

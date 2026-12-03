@@ -564,6 +564,7 @@ export const enAttendance = {
       trustedBadge: 'Bound device: {{label}}',
       pendingBadge: 'This device is awaiting HR approval',
       revokedBadge: 'This device was revoked by HR',
+      rotateKey: 'Request key rotation',
       reEnrollButton: 'Bind replacement device',
       unboundEnforced: 'Bind this device to check in',
       unboundWarn: 'Unbound browser (bind recommended)',

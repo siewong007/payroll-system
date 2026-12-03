@@ -1,3 +1,4 @@
+import { getMyAttendanceDevices } from '@/api/attendance';
 import type { DeviceChallengePurpose, DeviceChallengeResponse, DeviceProofRequest } from '@/api/attendance';
 
 const DB_NAME = 'payroll_attendance_device_v1';
@@ -8,11 +9,15 @@ function recordKeyForScope(scopeKey = 'default'): string {
   return `scope:${scopeKey}`;
 }
 
-interface StoredDeviceRecord {
-  id: string;
+interface DeviceKeyPair {
   privateKey: CryptoKey;
   publicKey: CryptoKey;
   publicKeyRawB64Url: string;
+}
+
+interface StoredDeviceRecord extends DeviceKeyPair {
+  id: string;
+  replacement?: DeviceKeyPair;
   /** Maps `${companyId}:${employeeId}` (or `'default'`) to the backend device UUID. */
   enrolledByScope: Record<string, string>;
 }
@@ -85,46 +90,44 @@ async function deleteRecordByKey(key: string): Promise<void> {
   }
 }
 
-async function writeStoredRecord(record: StoredDeviceRecord): Promise<void> {
-  if (!isDeviceKeySupported()) return;
+// Read and update in one IndexedDB transaction so tabs cannot replace each
+// other's staged key. Resolve only after the private key is durably stored.
+async function updateRecord(
+  id: string,
+  update: (current: StoredDeviceRecord | undefined) => StoredDeviceRecord,
+): Promise<StoredDeviceRecord> {
   const db = await openKeyDb();
   try {
-    await new Promise<void>((resolve, reject) => {
+    return await new Promise<StoredDeviceRecord>((resolve, reject) => {
       const tx = db.transaction(STORE_NAME, 'readwrite');
-      const req = tx.objectStore(STORE_NAME).put(record);
-      req.onsuccess = () => resolve();
-      req.onerror = () => reject(req.error ?? new Error('Failed to store device key'));
+      const store = tx.objectStore(STORE_NAME);
+      const read = store.get(id);
+      let next: StoredDeviceRecord;
+      read.onsuccess = () => {
+        try {
+          next = update(read.result);
+          store.put(next);
+        } catch (error) {
+          tx.abort();
+          reject(error);
+        }
+      };
+      tx.oncomplete = () => resolve(next);
+      tx.onabort = () => reject(tx.error ?? new Error('Failed to store device key'));
     });
   } finally {
     db.close();
   }
 }
 
-async function generateAndStoreScopedKey(scopeKey: string): Promise<{
-  publicKeyRawB64Url: string;
-  privateKey: CryptoKey;
-  enrolledByScope: Record<string, string>;
-}> {
+async function generateKeyPair(): Promise<DeviceKeyPair> {
   const pair = await window.crypto.subtle.generateKey(
     { name: 'ECDSA', namedCurve: 'P-256' },
     false,
     ['sign', 'verify'],
   );
   const rawPub = await window.crypto.subtle.exportKey('raw', pair.publicKey);
-  const publicKeyRawB64Url = toBase64Url(rawPub);
-  const record: StoredDeviceRecord = {
-    id: recordKeyForScope(scopeKey),
-    privateKey: pair.privateKey,
-    publicKey: pair.publicKey,
-    publicKeyRawB64Url,
-    enrolledByScope: {},
-  };
-  await writeStoredRecord(record);
-  return {
-    publicKeyRawB64Url,
-    privateKey: record.privateKey,
-    enrolledByScope: record.enrolledByScope,
-  };
+  return { ...pair, publicKeyRawB64Url: toBase64Url(rawPub) };
 }
 
 export async function getOrCreateDeviceKey(scopeKey = 'default'): Promise<{
@@ -154,26 +157,48 @@ export async function getOrCreateDeviceKey(scopeKey = 'default'): Promise<{
       publicKeyRawB64Url: legacy.publicKeyRawB64Url,
       enrolledByScope: { [scopeKey]: legacyDeviceId },
     };
-    await writeStoredRecord(migrated);
-    return {
-      publicKeyRawB64Url: migrated.publicKeyRawB64Url,
-      privateKey: migrated.privateKey,
-      enrolledByScope: migrated.enrolledByScope,
-    };
+    return updateRecord(scopedKey, current => current ?? migrated);
   }
-  return generateAndStoreScopedKey(scopeKey);
+  const key = await generateKeyPair();
+  return updateRecord(scopedKey, current => current ?? { ...key, id: scopedKey, enrolledByScope: {} });
 }
 
-export async function rotateDeviceKeyForScope(scopeKey = 'default'): Promise<{
-  publicKeyRawB64Url: string;
-  privateKey: CryptoKey;
-  enrolledByScope: Record<string, string>;
-}> {
-  if (!isDeviceKeySupported()) {
-    throw new Error('WebCrypto or IndexedDB is unavailable in this browser');
-  }
-  await deleteRecordByKey(recordKeyForScope(scopeKey));
-  return generateAndStoreScopedKey(scopeKey);
+type RotationDevice = { id: string; status: string; public_key_raw: string };
+
+export async function enrollReplacementKey<T extends RotationDevice>(
+  scopeKey: string, enroll: (raw: string) => Promise<T>,
+): Promise<T> {
+  const key = await getOrCreateDeviceKey(scopeKey);
+  const current = await readRecordByKey(recordKeyForScope(scopeKey));
+  const candidate = current?.replacement ?? await generateKeyPair();
+  const saved = await updateRecord(recordKeyForScope(scopeKey), latest => {
+    if (!latest?.enrolledByScope?.[scopeKey] || latest.publicKeyRawB64Url !== key.publicKeyRawB64Url) {
+      throw new Error('Device enrollment changed');
+    }
+    return { ...latest, replacement: latest.replacement ?? candidate };
+  });
+  return enroll((saved.replacement ?? candidate).publicKeyRawB64Url);
+}
+
+export async function resolveRotation(
+  scopeKey: string, listDevices: () => Promise<RotationDevice[]>,
+): Promise<string | null> {
+  const current = await readStoredRecord(scopeKey);
+  const candidate = current?.replacement;
+  const currentId = current?.enrolledByScope?.[scopeKey] ?? null;
+  if (!candidate) return currentId;
+  const devices = await listDevices();
+  const match = devices.find(d => d.public_key_raw === candidate.publicKeyRawB64Url);
+  if (!match || match.status === 'pending') return currentId;
+  const saved = await updateRecord(recordKeyForScope(scopeKey), latest => {
+    if (!latest) throw new Error('Device enrollment changed');
+    if (latest.replacement?.publicKeyRawB64Url !== candidate.publicKeyRawB64Url) return latest;
+    if (match.status === 'approved') {
+      return { ...candidate, id: latest.id, enrolledByScope: { [scopeKey]: match.id } };
+    }
+    return { ...latest, replacement: undefined };
+  });
+  return saved.enrolledByScope[scopeKey] ?? null;
 }
 
 export function deviceScopeKey(companyId?: string | null, employeeId?: string | null): string {
@@ -190,35 +215,25 @@ export async function getEnrolledDeviceId(scopeKey = 'default'): Promise<string 
   }
 }
 
-export async function setEnrolledDeviceId(deviceId: string, scopeKey = 'default'): Promise<void> {
-  const existing = (await readRecordByKey(recordKeyForScope(scopeKey))) ?? (await readStoredRecord(scopeKey));
-  if (!existing) return;
-  await writeStoredRecord({
-    ...existing,
-    id: recordKeyForScope(scopeKey),
-    enrolledByScope: {
-      ...(existing.enrolledByScope ?? {}),
-      [scopeKey]: deviceId,
-    },
+export async function setEnrolledDeviceId(deviceId: string, scopeKey = 'default', publicKeyRaw?: string): Promise<void> {
+  await getOrCreateDeviceKey(scopeKey);
+  await updateRecord(recordKeyForScope(scopeKey), current => {
+    if (!current || (publicKeyRaw && current.publicKeyRawB64Url !== publicKeyRaw)) {
+      throw new Error('Device enrollment changed');
+    }
+    return { ...current, enrolledByScope: { ...current.enrolledByScope, [scopeKey]: deviceId } };
   });
 }
 
 export async function clearEnrolledDeviceId(scopeKey = 'default'): Promise<void> {
-  try {
-    const scoped = await readRecordByKey(recordKeyForScope(scopeKey));
-    if (scoped) {
-      const next = { ...(scoped.enrolledByScope ?? {}) };
-      delete next[scopeKey];
-      await writeStoredRecord({ ...scoped, enrolledByScope: next });
-    }
-    const legacy = await readRecordByKey(LEGACY_RECORD_KEY);
-    if (legacy?.enrolledByScope?.[scopeKey]) {
-      const next = { ...legacy.enrolledByScope };
-      delete next[scopeKey];
-      await writeStoredRecord({ ...legacy, enrolledByScope: next });
-    }
-  } catch {
-    // Ignore storage cleanup errors
+  for (const id of [recordKeyForScope(scopeKey), LEGACY_RECORD_KEY]) {
+    if (!(await readRecordByKey(id))?.enrolledByScope?.[scopeKey]) continue;
+    await updateRecord(id, latest => {
+      if (!latest) throw new Error('Device enrollment changed');
+      const enrolledByScope = { ...latest.enrolledByScope };
+      delete enrolledByScope[scopeKey];
+      return { ...latest, enrolledByScope, replacement: undefined };
+    }).catch(() => undefined);
   }
 }
 
@@ -230,12 +245,13 @@ export async function signDeviceChallenge(
   challenge: DeviceChallengeResponse,
   purpose: DeviceChallengePurpose,
   scopeKey = 'default',
-  overrideDeviceId?: string | null,
 ): Promise<DeviceProofRequest | null> {
   if (!isDeviceKeySupported()) return null;
+  // A failed status refresh can still use the existing approved key.
+  await resolveRotation(scopeKey, getMyAttendanceDevices).catch(() => undefined);
   const record = await readStoredRecord(scopeKey);
   if (!record?.privateKey) return null;
-  const deviceId = overrideDeviceId ?? record.enrolledByScope?.[scopeKey];
+  const deviceId = record.enrolledByScope?.[scopeKey];
   if (!deviceId) return null;
 
   const payload = new TextEncoder().encode(`payroll-att-device:v1:${purpose}:${challenge.nonce}`);

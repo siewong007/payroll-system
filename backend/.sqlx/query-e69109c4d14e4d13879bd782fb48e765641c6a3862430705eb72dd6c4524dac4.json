@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "UPDATE employee_attendance_devices\n           SET status = 'revoked',\n               revoked_by = $3,\n               revoked_at = NOW(),\n               revoke_reason = $4\n           WHERE id = $1 AND company_id = $2 AND status <> 'revoked'\n           RETURNING id, company_id, employee_id, user_id, public_key_raw, public_key_fingerprint,\n                     device_label, user_agent, cookie_device_id, status, approved_by, approved_at,\n                     revoked_by, revoked_at, revoke_reason, last_used_at, created_at",
+  "query": "UPDATE employee_attendance_devices\n           SET status = 'approved',\n               approved_by = $3,\n               approved_at = NOW(),\n               revoked_by = NULL,\n               revoked_at = NULL,\n               revoke_reason = NULL\n           WHERE id = $1 AND company_id = $2 AND status <> 'revoked'\n           RETURNING id, company_id, employee_id, user_id, key_algorithm, public_key_raw, public_key_fingerprint,\n                     device_label, user_agent, cookie_device_id, status, approved_by, approved_at,\n                     revoked_by, revoked_at, revoke_reason, last_used_at, created_at",
   "describe": {
     "columns": [
       {
@@ -49,6 +49,17 @@
       },
       {
         "ordinal": 4,
+        "name": "key_algorithm",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "employee_attendance_devices",
+            "name": "key_algorithm"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
         "name": "public_key_raw",
         "type_info": "Text",
         "origin": {
@@ -59,7 +70,7 @@
         }
       },
       {
-        "ordinal": 5,
+        "ordinal": 6,
         "name": "public_key_fingerprint",
         "type_info": "Varchar",
         "origin": {
@@ -70,7 +81,7 @@
         }
       },
       {
-        "ordinal": 6,
+        "ordinal": 7,
         "name": "device_label",
         "type_info": "Varchar",
         "origin": {
@@ -81,7 +92,7 @@
         }
       },
       {
-        "ordinal": 7,
+        "ordinal": 8,
         "name": "user_agent",
         "type_info": "Varchar",
         "origin": {
@@ -92,7 +103,7 @@
         }
       },
       {
-        "ordinal": 8,
+        "ordinal": 9,
         "name": "cookie_device_id",
         "type_info": "Uuid",
         "origin": {
@@ -103,7 +114,7 @@
         }
       },
       {
-        "ordinal": 9,
+        "ordinal": 10,
         "name": "status",
         "type_info": "Varchar",
         "origin": {
@@ -114,7 +125,7 @@
         }
       },
       {
-        "ordinal": 10,
+        "ordinal": 11,
         "name": "approved_by",
         "type_info": "Uuid",
         "origin": {
@@ -125,7 +136,7 @@
         }
       },
       {
-        "ordinal": 11,
+        "ordinal": 12,
         "name": "approved_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -136,7 +147,7 @@
         }
       },
       {
-        "ordinal": 12,
+        "ordinal": 13,
         "name": "revoked_by",
         "type_info": "Uuid",
         "origin": {
@@ -147,7 +158,7 @@
         }
       },
       {
-        "ordinal": 13,
+        "ordinal": 14,
         "name": "revoked_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -158,7 +169,7 @@
         }
       },
       {
-        "ordinal": 14,
+        "ordinal": 15,
         "name": "revoke_reason",
         "type_info": "Varchar",
         "origin": {
@@ -169,7 +180,7 @@
         }
       },
       {
-        "ordinal": 15,
+        "ordinal": 16,
         "name": "last_used_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -180,7 +191,7 @@
         }
       },
       {
-        "ordinal": 16,
+        "ordinal": 17,
         "name": "created_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -195,11 +206,11 @@
       "Left": [
         "Uuid",
         "Uuid",
-        "Uuid",
-        "Varchar"
+        "Uuid"
       ]
     },
     "nullable": [
+      false,
       false,
       false,
       false,
@@ -219,5 +230,5 @@
       false
     ]
   },
-  "hash": "3a71bf9a569a70dd3ca951668bc30956d1d91e3faab4df711f318d36c78d7e3c"
+  "hash": "e69109c4d14e4d13879bd782fb48e765641c6a3862430705eb72dd6c4524dac4"
 }

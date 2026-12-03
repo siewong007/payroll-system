@@ -218,6 +218,11 @@ pub async fn enroll_device(
     user_agent: Option<&str>,
     audit_meta: Option<&AuditRequestMeta>,
 ) -> AppResult<EmployeeAttendanceDevice> {
+    if req.key_algorithm.as_deref().unwrap_or("ES256") != "ES256" {
+        return Err(AppError::BadRequest(
+            "Unsupported device key algorithm".into(),
+        ));
+    }
     let (_, fingerprint) = parse_p256_public_key(&req.public_key_raw)?;
     let normalized_key = req.public_key_raw.trim();
 
@@ -555,6 +560,7 @@ pub async fn verify_device_for_action(
             purpose,
         )
         .await?
+        && device.key_algorithm == "ES256"
         && verify_p256_signature(&device.public_key_raw, purpose, &nonce, &p.signature)
     {
         if device.status == "approved" {

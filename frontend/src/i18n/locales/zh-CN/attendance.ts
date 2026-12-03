@@ -553,6 +553,7 @@ export const zhCNAttendance: typeof enAttendance = {
       trustedBadge: '已绑定设备：{{label}}',
       pendingBadge: '此设备正在等待 HR 审批',
       revokedBadge: '此设备已被 HR 撤销',
+      rotateKey: '申请更换设备密钥',
       reEnrollButton: '绑定新设备',
       unboundEnforced: '请先绑定此设备再打卡',
       unboundWarn: '未绑定浏览器（建议绑定）',

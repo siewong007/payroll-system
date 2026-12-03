@@ -587,6 +587,7 @@ export const msAttendance: typeof enAttendance = {
       trustedBadge: 'Peranti terikat: {{label}}',
       pendingBadge: 'Peranti ini menunggu kelulusan HR',
       revokedBadge: 'Peranti ini telah dibatalkan oleh HR',
+      rotateKey: 'Mohon penggantian kunci',
       reEnrollButton: 'Ikat peranti gantian',
       unboundEnforced: 'Ikat peranti ini untuk daftar masuk',
       unboundWarn: 'Pelayar tidak terikat (ikatan disyorkan)',

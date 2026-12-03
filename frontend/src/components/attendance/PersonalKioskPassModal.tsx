@@ -47,7 +47,7 @@ export function PersonalKioskPassModal({
         if (enrolledId) {
           try {
             const challenge = await issueDeviceChallenge('personal_qr');
-            const proof = await signDeviceChallenge(challenge, 'personal_qr', scopeKey, enrolledId);
+            const proof = await signDeviceChallenge(challenge, 'personal_qr', scopeKey);
             if (proof) deviceProof = proof;
           } catch {
             if (deviceMode === 'enforce') {

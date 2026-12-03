@@ -173,6 +173,7 @@ export const SERVER_ERROR_KEYS: Record<string, string> = {
   'Invalid attendance photo encoding': 'serverErrors.invalidAttendancePhotoEncoding',
   'Invalid authentication code': 'serverErrors.invalidAuthenticationCode',
   'Invalid authorization format': 'serverErrors.invalidAuthorizationFormat',
+  'Unsupported device key algorithm': 'serverErrors.unsupportedDeviceKeyAlgorithm',
   'Invalid device public key': 'serverErrors.invalidDevicePublicKey',
   'Invalid device public key encoding': 'serverErrors.invalidDevicePublicKeyEncoding',
   'Invalid device public key format': 'serverErrors.invalidDevicePublicKeyFormat',

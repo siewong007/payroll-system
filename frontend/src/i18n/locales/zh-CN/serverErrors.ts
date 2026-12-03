@@ -633,6 +633,7 @@ export const zhCNServerErrors: typeof enServerErrors = {
     "invalidJpegImageData": '无效的 JPEG 图像数据',
     "invalidPngImageData": '无效的 PNG 图像数据',
     "invalidWebpImageData": '无效的 WebP 图像数据',
+    "unsupportedDeviceKeyAlgorithm": '不支持此设备密钥算法',
     "invalidDevicePublicKey": '无效的设备公钥',
     "invalidEmailOrCode": '邮箱或验证码无效',
     "invalidOrExpiredRefreshToken": '刷新令牌无效或已过期',

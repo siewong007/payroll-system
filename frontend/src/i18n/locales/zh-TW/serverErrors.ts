@@ -633,6 +633,7 @@ export const zhTWServerErrors: typeof enServerErrors = {
     "invalidJpegImageData": '無效的 JPEG 影像資料',
     "invalidPngImageData": '無效的 PNG 影像資料',
     "invalidWebpImageData": '無效的 WebP 影像資料',
+    "unsupportedDeviceKeyAlgorithm": '不支援此裝置金鑰演算法',
     "invalidDevicePublicKey": '無效的裝置公開金鑰',
     "invalidEmailOrCode": '電子郵件或驗證碼無效',
     "invalidOrExpiredRefreshToken": '更新權杖無效或已過期',

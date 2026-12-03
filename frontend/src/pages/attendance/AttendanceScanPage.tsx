@@ -8,7 +8,7 @@ import { useAuth } from '@/context/AuthContext';
 import { BrandLogo } from '@/components/ui/BrandLogo';
 import { LivePhotoCaptureModal } from '@/components/attendance/LivePhotoCaptureModal';
 import { classifyCheckInError, getGeolocationResult } from '@/lib/attendance';
-import { detectDefaultDeviceLabel, deviceScopeKey, getEnrolledDeviceId, getOrCreateDeviceKey, isDeviceKeySupported, rotateDeviceKeyForScope, setEnrolledDeviceId, signDeviceChallenge } from '@/lib/deviceKey';
+import { detectDefaultDeviceLabel, deviceScopeKey, getEnrolledDeviceId, getOrCreateDeviceKey, isDeviceKeySupported, resolveRotation, enrollReplacementKey, setEnrolledDeviceId, signDeviceChallenge } from '@/lib/deviceKey';
 import { getErrorMessage, translateServerMessage } from '@/lib/utils';
 import { hasOnlyEmployeeRole } from '@/lib/roles';
 import { getPasskeyCredential, type AuthenticationResponseJSON } from '@/lib/webauthn';
@@ -73,7 +73,7 @@ export function AttendanceScanPage() {
                 public_key_raw: publicKeyRawB64Url,
                 device_label: detectDefaultDeviceLabel(),
               });
-              await setEnrolledDeviceId(enrolled.id, scopeKey);
+              await setEnrolledDeviceId(enrolled.id, scopeKey, enrolled.public_key_raw);
               deviceId = enrolled.id;
             }
           } catch {
@@ -83,7 +83,7 @@ export function AttendanceScanPage() {
         if (deviceId) {
           try {
             const challenge = await issueDeviceChallenge('check_in');
-            const proof = await signDeviceChallenge(challenge, 'check_in', scopeKey, deviceId);
+            const proof = await signDeviceChallenge(challenge, 'check_in', scopeKey);
             if (proof) deviceProof = proof;
           } catch {
             // Server handles missing proof according to device_mode
@@ -352,16 +352,16 @@ export function AttendanceScanPage() {
   const handleEnrollThisDevice = async () => {
     setEnrollingDevice(true);
     try {
-      const existing = await getMyAttendanceDevices().catch(() => []);
-      const hasRevoked = existing.some((d) => d.status === 'revoked');
-      const { publicKeyRawB64Url } = hasRevoked
-        ? await rotateDeviceKeyForScope(scopeKey)
-        : await getOrCreateDeviceKey(scopeKey);
-      const enrolled = await enrollAttendanceDevice({
-        public_key_raw: publicKeyRawB64Url,
-        device_label: detectDefaultDeviceLabel(),
+      const existing = await getMyAttendanceDevices();
+      const localId = await resolveRotation(scopeKey, async () => existing);
+      const replace = existing.some(d => d.id === localId && d.status === 'revoked');
+      const enroll = (raw: string) => enrollAttendanceDevice({
+        public_key_raw: raw, device_label: detectDefaultDeviceLabel(),
       });
-      await setEnrolledDeviceId(enrolled.id, scopeKey);
+      const enrolled = replace
+        ? await enrollReplacementKey(scopeKey, enroll)
+        : await enroll((await getOrCreateDeviceKey(scopeKey)).publicKeyRawB64Url);
+      if (!replace) await setEnrolledDeviceId(enrolled.id, scopeKey, enrolled.public_key_raw);
       if (enrolled.status === 'approved') {
         setAttempt((n) => n + 1);
       } else {

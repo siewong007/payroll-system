@@ -24,11 +24,11 @@ pub async fn insert(
     let row = sqlx::query_as!(
         EmployeeAttendanceDevice,
         r#"INSERT INTO employee_attendance_devices
-           (company_id, employee_id, user_id, public_key_raw, public_key_fingerprint,
+           (company_id, employee_id, user_id, key_algorithm, public_key_raw, public_key_fingerprint,
             device_label, user_agent, cookie_device_id, status, approved_by, approved_at)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
+           VALUES ($1, $2, $3, 'ES256', $4, $5, $6, $7, $8, $9, $10,
                    CASE WHEN $11 THEN NOW() ELSE NULL END)
-           RETURNING id, company_id, employee_id, user_id, public_key_raw, public_key_fingerprint,
+           RETURNING id, company_id, employee_id, user_id, key_algorithm, public_key_raw, public_key_fingerprint,
                      device_label, user_agent, cookie_device_id, status, approved_by, approved_at,
                      revoked_by, revoked_at, revoke_reason, last_used_at, created_at"#,
         company_id,
@@ -55,7 +55,7 @@ pub async fn list_for_employee(
 ) -> AppResult<Vec<EmployeeAttendanceDevice>> {
     let rows = sqlx::query_as!(
         EmployeeAttendanceDevice,
-        r#"SELECT id, company_id, employee_id, user_id, public_key_raw, public_key_fingerprint,
+        r#"SELECT id, company_id, employee_id, user_id, key_algorithm, public_key_raw, public_key_fingerprint,
                   device_label, user_agent, cookie_device_id, status, approved_by, approved_at,
                   revoked_by, revoked_at, revoke_reason, last_used_at, created_at
            FROM employee_attendance_devices
@@ -76,7 +76,7 @@ pub async fn get_by_id_in_company(
 ) -> AppResult<Option<EmployeeAttendanceDevice>> {
     let row = sqlx::query_as!(
         EmployeeAttendanceDevice,
-        r#"SELECT id, company_id, employee_id, user_id, public_key_raw, public_key_fingerprint,
+        r#"SELECT id, company_id, employee_id, user_id, key_algorithm, public_key_raw, public_key_fingerprint,
                   device_label, user_agent, cookie_device_id, status, approved_by, approved_at,
                   revoked_by, revoked_at, revoke_reason, last_used_at, created_at
            FROM employee_attendance_devices
@@ -96,7 +96,7 @@ pub async fn get_by_id_in_company_for_update(
 ) -> AppResult<Option<EmployeeAttendanceDevice>> {
     let row = sqlx::query_as!(
         EmployeeAttendanceDevice,
-        r#"SELECT id, company_id, employee_id, user_id, public_key_raw, public_key_fingerprint,
+        r#"SELECT id, company_id, employee_id, user_id, key_algorithm, public_key_raw, public_key_fingerprint,
                   device_label, user_agent, cookie_device_id, status, approved_by, approved_at,
                   revoked_by, revoked_at, revoke_reason, last_used_at, created_at
            FROM employee_attendance_devices
@@ -118,7 +118,7 @@ pub async fn find_for_employee_by_id(
 ) -> AppResult<Option<EmployeeAttendanceDevice>> {
     let row = sqlx::query_as!(
         EmployeeAttendanceDevice,
-        r#"SELECT id, company_id, employee_id, user_id, public_key_raw, public_key_fingerprint,
+        r#"SELECT id, company_id, employee_id, user_id, key_algorithm, public_key_raw, public_key_fingerprint,
                   device_label, user_agent, cookie_device_id, status, approved_by, approved_at,
                   revoked_by, revoked_at, revoke_reason, last_used_at, created_at
            FROM employee_attendance_devices
@@ -139,7 +139,7 @@ pub async fn find_approved_for_employee(
 ) -> AppResult<Option<EmployeeAttendanceDevice>> {
     let row = sqlx::query_as!(
         EmployeeAttendanceDevice,
-        r#"SELECT id, company_id, employee_id, user_id, public_key_raw, public_key_fingerprint,
+        r#"SELECT id, company_id, employee_id, user_id, key_algorithm, public_key_raw, public_key_fingerprint,
                   device_label, user_agent, cookie_device_id, status, approved_by, approved_at,
                   revoked_by, revoked_at, revoke_reason, last_used_at, created_at
            FROM employee_attendance_devices
@@ -179,7 +179,7 @@ pub async fn find_non_revoked_by_fingerprint(
 ) -> AppResult<Option<EmployeeAttendanceDevice>> {
     let row = sqlx::query_as!(
         EmployeeAttendanceDevice,
-        r#"SELECT id, company_id, employee_id, user_id, public_key_raw, public_key_fingerprint,
+        r#"SELECT id, company_id, employee_id, user_id, key_algorithm, public_key_raw, public_key_fingerprint,
                   device_label, user_agent, cookie_device_id, status, approved_by, approved_at,
                   revoked_by, revoked_at, revoke_reason, last_used_at, created_at
            FROM employee_attendance_devices
@@ -266,7 +266,7 @@ pub async fn mark_approved(
                revoked_at = NULL,
                revoke_reason = NULL
            WHERE id = $1 AND company_id = $2 AND status <> 'revoked'
-           RETURNING id, company_id, employee_id, user_id, public_key_raw, public_key_fingerprint,
+           RETURNING id, company_id, employee_id, user_id, key_algorithm, public_key_raw, public_key_fingerprint,
                      device_label, user_agent, cookie_device_id, status, approved_by, approved_at,
                      revoked_by, revoked_at, revoke_reason, last_used_at, created_at"#,
         device_id,
@@ -293,7 +293,7 @@ pub async fn revoke(
                revoked_at = NOW(),
                revoke_reason = $4
            WHERE id = $1 AND company_id = $2 AND status <> 'revoked'
-           RETURNING id, company_id, employee_id, user_id, public_key_raw, public_key_fingerprint,
+           RETURNING id, company_id, employee_id, user_id, key_algorithm, public_key_raw, public_key_fingerprint,
                      device_label, user_agent, cookie_device_id, status, approved_by, approved_at,
                      revoked_by, revoked_at, revoke_reason, last_used_at, created_at"#,
         device_id,

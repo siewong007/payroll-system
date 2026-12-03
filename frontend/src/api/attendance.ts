@@ -357,6 +357,7 @@ export interface EmployeeAttendanceDevice {
   company_id: string;
   employee_id: string;
   user_id: string;
+  key_algorithm?: 'ES256';
   public_key_raw: string;
   public_key_fingerprint: string;
   device_label: string;
@@ -456,7 +457,7 @@ export function enrollAttendanceDevice(data: {
   public_key_raw: string;
   device_label?: string;
 }): Promise<EmployeeAttendanceDevice> {
-  return api.post('/attendance/devices/enroll', data).then(r => r.data);
+  return api.post('/attendance/devices/enroll', { ...data, key_algorithm: 'ES256' }).then(r => r.data);
 }
 
 export function getMyAttendanceDevices(): Promise<EmployeeAttendanceDevice[]> {
