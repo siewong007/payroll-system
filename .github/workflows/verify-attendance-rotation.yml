@@ -1,6 +1,12 @@
 name: Verify attendance key rotation
 
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      policy_recipient:
+        description: Optional age public key for encrypted company-policy evidence
+        type: string
+        required: false
 
 permissions:
   contents: read
@@ -12,21 +18,26 @@ jobs:
     timeout-minutes: 3
     environment: production
     steps:
+      - name: Install age for private policy results
+        if: inputs.policy_recipient != ''
+        run: sudo apt-get install -y age
       - name: Observe attendance since the key-algorithm migration
         shell: bash
         env:
+          POLICY_RECIPIENT: ${{ inputs.policy_recipient }}
           VPS_SSH_PRIVATE_KEY: ${{ secrets.VPS_SSH_PRIVATE_KEY }}
         run: |
           set -euo pipefail
           umask 077
           key="$RUNNER_TEMP/attendance-observer-key"
           hosts="$RUNNER_TEMP/attendance-known-hosts"
-          trap 'rm -f -- "$key" "$hosts"' EXIT
+          result="$RUNNER_TEMP/attendance-observation"
+          trap 'rm -f -- "$key" "$hosts" "$result"' EXIT
           printf '%s\n' "$VPS_SSH_PRIVATE_KEY" > "$key"
           printf '%s\n' '[162.19.81.122]:20049 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIxenH95jfg3hxfkumJpZJyV7phwCNDrXrAL0wUXnta9' > "$hosts"
           ssh -i "$key" -p 20049 -o BatchMode=yes -o ConnectTimeout=15 -o IdentitiesOnly=yes \
             -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$hosts" root@162.19.81.122 \
-            'docker exec -i -e PGOPTIONS="-c default_transaction_read_only=on -c statement_timeout=10000" payroll-db sh -c '\''exec psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"'\''' <<'SQL'
+            'docker exec -i -e PGOPTIONS="-c default_transaction_read_only=on -c statement_timeout=10000" payroll-db sh -c '\''exec psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"'\''' > "$result" <<'SQL'
           WITH rollout AS (
             SELECT installed_on FROM _sqlx_migrations WHERE version = 1051 AND success
           ), checkins AS (
@@ -67,4 +78,37 @@ jobs:
                       ) THEN 'yes' ELSE 'no recorded replacement' END AS replaced_older_key
           FROM first_checkin c LEFT JOIN employee_attendance_devices d
             ON d.id = c.check_in_device_id AND d.company_id = c.company_id AND d.employee_id = c.employee_id;
+          \echo PRIVATE_POLICY
+          \pset format unaligned
+          \pset tuples_only on
+          WITH first_checkin AS (
+            SELECT a.company_id, a.created_at, a.method, a.is_untrusted_device
+            FROM attendance_records a JOIN _sqlx_migrations m ON m.version = 1051 AND m.success
+            WHERE a.check_in_at > m.installed_on AND a.created_at > m.installed_on
+              AND a.created_at <= TIMESTAMPTZ '2026-12-03 14:29:57.902+00'
+              AND a.method IN ('qr_code', 'face_id', 'qr_and_face_id', 'kiosk_photo')
+              AND a.status <> 'absent'
+            ORDER BY a.created_at, a.id
+            LIMIT 1
+          )
+          SELECT json_build_object(
+            'method', c.method, 'untrusted_flag', c.is_untrusted_device,
+            'current_mode', co.attendance_device_mode,
+            'last_recorded_mode_before', (
+              SELECT l.new_values->>'device_mode' FROM audit_logs l
+              WHERE l.company_id = c.company_id AND l.entity_type = 'attendance_security_settings'
+                AND l.action = 'update' AND l.created_at <= c.created_at
+              ORDER BY l.created_at DESC, l.id DESC LIMIT 1),
+            'first_recorded_mode_after', (
+              SELECT l.old_values->>'device_mode' FROM audit_logs l
+              WHERE l.company_id = c.company_id AND l.entity_type = 'attendance_security_settings'
+                AND l.action = 'update' AND l.created_at > c.created_at
+              ORDER BY l.created_at, l.id LIMIT 1))
+          FROM first_checkin c JOIN companies co ON co.id = c.company_id;
           SQL
+          sed '/^PRIVATE_POLICY$/,$d' "$result"
+          if [[ -n "$POLICY_RECIPIENT" ]]; then
+            grep -q '^PRIVATE_POLICY$' "$result"
+            sed '1,/^PRIVATE_POLICY$/d' "$result" | age -r "$POLICY_RECIPIENT" | base64 -w0
+            echo
+          fi
