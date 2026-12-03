@@ -42,4 +42,29 @@ jobs:
                  EXISTS (SELECT FROM checkins) AS successful_checkin_after_rollout,
                  EXISTS (SELECT FROM checkins c JOIN employee_attendance_devices d ON d.id = c.check_in_device_id,
                                 rollout r WHERE d.created_at < r.installed_on) AS existing_key_used_after_rollout;
+
+          -- The first monitor hit was reported at 14:29:57.902 UTC on Dec 3.
+          -- Keep the original eligibility filters and never fall through to a later event.
+          WITH first_checkin AS (
+            SELECT a.company_id, a.employee_id, a.check_in_device_id
+            FROM attendance_records a JOIN _sqlx_migrations m ON m.version = 1051 AND m.success
+            WHERE a.check_in_at > m.installed_on AND a.created_at > m.installed_on
+              AND a.created_at <= TIMESTAMPTZ '2026-12-03 14:29:57.902+00'
+              AND a.method IN ('qr_code', 'face_id', 'qr_and_face_id', 'kiosk_photo')
+              AND a.status <> 'absent'
+            ORDER BY a.created_at, a.id
+            LIMIT 1
+          )
+          SELECT c.check_in_device_id IS NOT NULL AS approved_key_used,
+                 CASE WHEN c.check_in_device_id IS NULL THEN 'not applicable'
+                      WHEN d.id IS NULL THEN 'unknown'
+                      WHEN EXISTS (
+                        SELECT FROM employee_attendance_devices old
+                        WHERE old.company_id = d.company_id AND old.employee_id = d.employee_id
+                          AND old.public_key_fingerprint <> d.public_key_fingerprint
+                          AND old.revoked_at = d.approved_at AND old.revoked_by = d.approved_by
+                          AND old.revoke_reason = 'Replaced by newly approved device'
+                      ) THEN 'yes' ELSE 'no recorded replacement' END AS replaced_older_key
+          FROM first_checkin c LEFT JOIN employee_attendance_devices d
+            ON d.id = c.check_in_device_id AND d.company_id = c.company_id AND d.employee_id = c.employee_id;
           SQL
