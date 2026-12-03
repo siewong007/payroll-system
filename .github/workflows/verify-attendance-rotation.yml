@@ -1,0 +1,45 @@
+name: Verify attendance key rotation
+
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+jobs:
+  observe:
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    environment: production
+    steps:
+      - name: Observe attendance since the key-algorithm migration
+        shell: bash
+        env:
+          VPS_SSH_PRIVATE_KEY: ${{ secrets.VPS_SSH_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          key="$RUNNER_TEMP/attendance-observer-key"
+          hosts="$RUNNER_TEMP/attendance-known-hosts"
+          trap 'rm -f -- "$key" "$hosts"' EXIT
+          printf '%s\n' "$VPS_SSH_PRIVATE_KEY" > "$key"
+          printf '%s\n' '[162.19.81.122]:20049 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIxenH95jfg3hxfkumJpZJyV7phwCNDrXrAL0wUXnta9' > "$hosts"
+          ssh -i "$key" -p 20049 -o BatchMode=yes -o ConnectTimeout=15 -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$hosts" root@162.19.81.122 \
+            'docker exec -i -e PGOPTIONS="-c default_transaction_read_only=on -c statement_timeout=10000" payroll-db sh -c '\''exec psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"'\''' <<'SQL'
+          WITH rollout AS (
+            SELECT installed_on FROM _sqlx_migrations WHERE version = 1051 AND success
+          ), checkins AS (
+            SELECT a.check_in_device_id FROM attendance_records a, rollout r
+            WHERE a.check_in_at > r.installed_on AND a.created_at > r.installed_on
+              AND a.method IN ('qr_code', 'face_id', 'qr_and_face_id', 'kiosk_photo')
+              AND a.status <> 'absent'
+          )
+          SELECT EXISTS (SELECT FROM rollout) AS migration_applied,
+                 EXISTS (SELECT FROM employee_attendance_devices d, rollout r
+                         WHERE d.created_at < r.installed_on AND d.key_algorithm = 'ES256'
+                           AND d.status = 'approved') AS existing_approved_key,
+                 EXISTS (SELECT FROM checkins) AS successful_checkin_after_rollout,
+                 EXISTS (SELECT FROM checkins c JOIN employee_attendance_devices d ON d.id = c.check_in_device_id,
+                                rollout r WHERE d.created_at < r.installed_on) AS existing_key_used_after_rollout;
+          SQL
