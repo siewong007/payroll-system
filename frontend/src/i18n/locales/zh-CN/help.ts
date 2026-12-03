@@ -76,6 +76,18 @@ export const help = {
       "step3": "保存更正并在记录中核对时间。",
       "recovery": "若无法编辑，请联系有考勤管理权限的人员。"
     },
+    "import-roster": {
+      "title": "导入 Excel 排班表",
+      "summary": "用工作簿为一周设置员工班次，或开始每周重复的班次。",
+      "keywords": "excel, 排班, 班次, 导入, flexi, 模板",
+      "step1": "打开“$t(attendance.page.title)”，然后打开“$t(attendance.page.tabs.shifts)”。选择“$t(attendance.shifts.rosterImport.title)”。选择“$t(attendance.shifts.rosterImport.week_only)”或“$t(attendance.shifts.rosterImport.repeat_weekly)”。将“$t(attendance.shifts.rosterImport.weekOf)”或“$t(attendance.shifts.editor.effectiveFrom)”设为今天或以后，然后选择“$t(attendance.shifts.rosterImport.template)”。",
+      "step2": "在 Employee roster 工作表上，为每个员工编号保留一行。在日期单元格中输入 Flexi、Off、Company、Shift settings 工作表中的班次名称，或 22:00-07:00 grace 10 这样的时间。单元格留空则保留该日当前班次。如果省略 grace，则为 15 分钟，且开始时间必须不同于结束时间。",
+      "step3": "在 Shift settings 工作表上，添加一行以创建模板，或编辑已有模板 ID 的行。模式为 work 时，填写开始时间、不同的结束时间，以及 0 到 120 的宽限分钟。grace 留空则使用 15。模式为 open 时，时间和 grace 都留空。不要更改内置的 Flexi、Off 和 Company 行。使用这些词作为新名称时，必须以“Shift: ”开头。",
+      "step4": "上传 .xlsx 文件并选择“$t(attendance.shifts.bulk.review)”。核对每个人的拟定日期，以及任何“$t(attendance.shifts.rosterImport.settings)”。",
+      "step5": "如果检查结果显示“$t(attendance.shifts.bulk.conflict)”，为该员工选择“$t(attendance.shifts.bulk.replace)”或“$t(attendance.shifts.bulk.exclude)”。然后选择“$t(attendance.shifts.rosterImport.confirm)”和“$t(attendance.shifts.rosterImport.publishChanges)”。",
+      "step6": "打开导入的那一周并核对班次。选择“$t(attendance.shifts.rosterImport.week_only)”会应用该工作簿中从今天起的日期。选择“$t(attendance.shifts.rosterImport.repeat_weekly)”从你选择的日期开始，更早的周保持不变。",
+      "recovery": "文件必须是下载的 .xlsx 模板，而且该周不能全部位于过去。无法识别的员工编号或班次名称会阻止检查。如果检查期间排班发生变化，请选择“$t(attendance.shifts.bulk.refresh)”，并在发布前再次预览工作簿。"
+    },
     "review-leave": {
       "title": "审核请假申请",
       "summary": "检查详情并记录审批决定。",

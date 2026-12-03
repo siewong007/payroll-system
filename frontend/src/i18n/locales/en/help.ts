@@ -76,6 +76,18 @@ export const help = {
       "step3": "Save the change and check the updated times in Records.",
       "recovery": "If Edit is unavailable, ask someone with permission to manage attendance."
     },
+    "import-roster": {
+      "title": "Import an Excel roster",
+      "summary": "Set staff shifts for one week, or start a weekly pattern, from a workbook.",
+      "keywords": "excel, roster, shift, import, flexi, template",
+      "step1": "Open $t(attendance.page.title), then $t(attendance.page.tabs.shifts). Select $t(attendance.shifts.rosterImport.title). Choose $t(attendance.shifts.rosterImport.week_only) or $t(attendance.shifts.rosterImport.repeat_weekly). Set $t(attendance.shifts.rosterImport.weekOf) or $t(attendance.shifts.editor.effectiveFrom) to today or later, then select $t(attendance.shifts.rosterImport.template).",
+      "step2": "On the Employee roster sheet, keep one row for each employee number. In a day cell, enter Flexi, Off, Company, a shift name from the Shift settings sheet, or hours such as 22:00-07:00 grace 10. Leave a cell blank to keep that day's current shift. If grace is omitted, it is 15 minutes, and the start time must differ from the end time.",
+      "step3": "On the Shift settings sheet, add a row to create a template, or edit a row that already has a template ID. For mode work, enter a start time, a different end time, and grace minutes from 0 to 120. Leave grace blank to use 15. For mode open, leave the times and grace blank. Leave the built-in Flexi, Off, and Company rows unchanged. A new name that uses one of those words must start with “Shift: ”.",
+      "step4": "Upload the .xlsx file and select $t(attendance.shifts.bulk.review). Check each person's proposed days and any $t(attendance.shifts.rosterImport.settings).",
+      "step5": "When the review shows $t(attendance.shifts.bulk.conflict), choose $t(attendance.shifts.bulk.replace) or $t(attendance.shifts.bulk.exclude) for that person. Then select $t(attendance.shifts.rosterImport.confirm) and $t(attendance.shifts.rosterImport.publishChanges).",
+      "step6": "Open the imported week and confirm the shifts. Choosing $t(attendance.shifts.rosterImport.week_only) applies the dates in that workbook from today onward. Choosing $t(attendance.shifts.rosterImport.repeat_weekly) starts on the date you chose and leaves earlier weeks unchanged.",
+      "recovery": "The file must be the downloaded .xlsx template, and the week cannot be entirely in the past. An unknown employee number or shift name stops the review. If the roster changes while you are reviewing, select $t(attendance.shifts.bulk.refresh) and preview the workbook again before publishing."
+    },
     "review-leave": {
       "title": "Review a leave request",
       "summary": "Check request details and record a decision.",

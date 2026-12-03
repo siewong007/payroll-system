@@ -67,8 +67,24 @@ describe('Help centre', () => {
     };
     render(page('/app/help', 'staff'));
     expect(screen.getByRole('link', { name: 'Correct an attendance record' })).toBeVisible();
+    expect(screen.queryByRole('link', { name: 'Import an Excel roster' })).toBeNull();
     expect(screen.queryByRole('link', { name: 'Review a leave request' })).toBeNull();
     expect(screen.queryByRole('link', { name: 'Preview a payroll run' })).toBeNull();
+  });
+
+  it('shows the Excel roster manual to schedule managers', () => {
+    session.user = { company_id: 'first', permissions: ['manage_work_schedules'] };
+    render(page('/app/help/import-roster', 'staff'));
+    expect(screen.getByRole('heading', { name: 'Import an Excel roster' })).toBeVisible();
+    expect(screen.getByText(/Employee roster/)).toBeVisible();
+    expect(screen.getAllByText(/Shift settings/).length).toBeGreaterThan(0);
+    expect(screen.getByText(/22:00-07:00 grace 10/)).toBeVisible();
+    expect(screen.getByText(/Download Excel template/)).toBeVisible();
+    expect(screen.getByText(/Publish changes/)).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Shifts' })).toHaveAttribute(
+      'href',
+      '/attendance?tab=shifts',
+    );
   });
 
   it('searches without spaces in Chinese and clears an unmatched query', async () => {

@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ShiftsTab } from '@/components/attendance/ShiftsTab';
 import * as shifts from '@/api/shifts';
@@ -60,7 +61,9 @@ function renderPlanner() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
-      <ShiftsTab />
+      <MemoryRouter>
+        <ShiftsTab />
+      </MemoryRouter>
     </QueryClientProvider>,
   );
 }
@@ -106,6 +109,10 @@ describe('shift planner', () => {
   it('opens the weekly Excel roster import', async () => {
     const user = userEvent.setup();
     renderPlanner();
+    expect(screen.getByRole('link', { name: /Import an Excel roster/ })).toHaveAttribute(
+      'href',
+      '/app/help/import-roster',
+    );
     await user.click(await screen.findByRole('button', { name: 'Import Excel roster' }));
     const dialog = within(await screen.findByRole('dialog'));
     expect(dialog.getByLabelText('Excel workbook')).toHaveAttribute('accept', '.xlsx');

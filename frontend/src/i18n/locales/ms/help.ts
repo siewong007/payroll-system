@@ -76,6 +76,18 @@ export const help = {
       "step3": "Simpan perubahan dan semak waktu baharu dalam Rekod.",
       "recovery": "Jika pilihan Edit tiada, minta bantuan pengguna yang mempunyai kebenaran mengurus kehadiran."
     },
+    "import-roster": {
+      "title": "Import jadual syif Excel",
+      "summary": "Tetapkan syif kakitangan untuk satu minggu, atau mulakan corak mingguan, daripada buku kerja.",
+      "keywords": "excel, jadual, syif, import, flexi, templat",
+      "step1": "Buka $t(attendance.page.title), kemudian $t(attendance.page.tabs.shifts). Pilih $t(attendance.shifts.rosterImport.title). Pilih $t(attendance.shifts.rosterImport.week_only) atau $t(attendance.shifts.rosterImport.repeat_weekly). Tetapkan $t(attendance.shifts.rosterImport.weekOf) atau $t(attendance.shifts.editor.effectiveFrom) kepada hari ini atau kemudian, kemudian pilih $t(attendance.shifts.rosterImport.template).",
+      "step2": "Pada helaian Employee roster, kekalkan satu baris bagi setiap nombor pekerja. Dalam sel hari, masukkan Flexi, Off, Company, nama syif daripada helaian Shift settings, atau waktu seperti 22:00-07:00 grace 10. Biarkan sel kosong untuk mengekalkan syif semasa hari itu. Jika grace ditinggalkan, nilainya 15 minit, dan waktu mula mesti berbeza daripada waktu tamat.",
+      "step3": "Pada helaian Shift settings, tambah baris untuk mencipta templat, atau edit baris yang sudah mempunyai ID templat. Untuk mod work, masukkan waktu mula, waktu tamat yang berbeza, dan minit grace dari 0 hingga 120. Biarkan grace kosong untuk menggunakan 15. Untuk mod open, biarkan waktu dan grace kosong. Jangan ubah baris terbina dalam Flexi, Off, dan Company. Nama baharu yang menggunakan salah satu perkataan itu mesti bermula dengan “Shift: ”.",
+      "step4": "Muat naik fail .xlsx dan pilih $t(attendance.shifts.bulk.review). Semak hari yang dicadangkan bagi setiap orang dan sebarang $t(attendance.shifts.rosterImport.settings).",
+      "step5": "Apabila semakan menunjukkan $t(attendance.shifts.bulk.conflict), pilih $t(attendance.shifts.bulk.replace) atau $t(attendance.shifts.bulk.exclude) untuk orang itu. Kemudian pilih $t(attendance.shifts.rosterImport.confirm) dan $t(attendance.shifts.rosterImport.publishChanges).",
+      "step6": "Buka minggu yang diimport dan sahkan syif. Memilih $t(attendance.shifts.rosterImport.week_only) menggunakan tarikh dalam buku kerja itu bermula hari ini. Memilih $t(attendance.shifts.rosterImport.repeat_weekly) bermula pada tarikh yang anda pilih dan tidak mengubah minggu sebelumnya.",
+      "recovery": "Fail mestilah templat .xlsx yang dimuat turun, dan minggu itu tidak boleh sepenuhnya pada masa lalu. Nombor pekerja atau nama syif yang tidak dikenali menghentikan semakan. Jika jadual berubah semasa anda menyemak, pilih $t(attendance.shifts.bulk.refresh) dan pratonton buku kerja sekali lagi sebelum menerbitkan."
+    },
     "review-leave": {
       "title": "Semak permohonan cuti",
       "summary": "Semak butiran permohonan dan rekodkan keputusan.",

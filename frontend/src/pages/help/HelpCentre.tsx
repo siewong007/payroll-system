@@ -63,9 +63,11 @@ export function HelpCentre({ audience }: { audience: HelpAudience }) {
         <article className="card space-y-4">
           <p>{t(`help.articles.${selected}.summary`)}</p>
           <ol className="list-decimal space-y-3 ps-6">
-            {(['step1', 'step2', 'step3'] as const).map((step) => (
-              <li key={step}>{t(`help.articles.${selected}.${step}`)}</li>
-            ))}
+            {(['step1', 'step2', 'step3', 'step4', 'step5', 'step6'] as const)
+              .filter((step) => i18n.exists(`help.articles.${selected}.${step}`))
+              .map((step) => (
+                <li key={step}>{t(`help.articles.${selected}.${step}`)}</li>
+              ))}
           </ol>
           <p className="text-[var(--muted-foreground)]">
             {t(`help.articles.${selected}.recovery`)}

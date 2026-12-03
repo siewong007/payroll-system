@@ -50,6 +50,12 @@ export const articles: Record<HelpSlug, HelpArticle> = {
     requires: ['view_attendance', 'manage_attendance'],
     action: { to: ROUTES.ATTENDANCE, labelKey: 'attendance.page.title' },
   },
+  'import-roster': {
+    audience: 'staff',
+    topic: 'attendance',
+    requires: ['manage_work_schedules'],
+    action: { to: `${ROUTES.ATTENDANCE}?tab=shifts`, labelKey: 'attendance.page.tabs.shifts' },
+  },
   'review-leave': {
     audience: 'staff',
     topic: 'approvals',

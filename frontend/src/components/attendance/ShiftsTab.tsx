@@ -41,6 +41,7 @@ import {
   type ScheduleVersion,
 } from '@/api/shifts';
 import { Modal } from '@/components/ui/Modal';
+import { HelpArticleLink } from '@/pages/help/HelpArticleLink';
 import { FormField } from '@/components/ui/FormField';
 import { useToast } from '@/lib/toast';
 import { useConfirm } from '@/lib/confirm';
@@ -1281,14 +1282,17 @@ export function ShiftsTab() {
             >
               {t('attendance.shifts.bulk.title')}
             </button>
-            <button
-              type="button"
-              className="btn-secondary min-h-11"
-              disabled={!companyToday.data}
-              onClick={() => setImportOpen(true)}
-            >
-              {t('attendance.shifts.rosterImport.title')}
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                className="btn-secondary min-h-11"
+                disabled={!companyToday.data}
+                onClick={() => setImportOpen(true)}
+              >
+                {t('attendance.shifts.rosterImport.title')}
+              </button>
+              <HelpArticleLink slug="import-roster" />
+            </div>
             {desktop && (
               <div className="flex gap-2">
                 <button
