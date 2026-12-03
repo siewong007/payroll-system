@@ -772,6 +772,7 @@ export const zhCNServerErrors: typeof enServerErrors = {
     "bulkShiftDate": '批量排班变更须在一年内生效',
     "bulkShiftEmployeeUnavailable": '有员工无法在该日期排班',
     "bulkShiftUnresolved": '请先解决所有排班冲突再发布',
+    "rosterStale": '排班或班次设置已更改。请重新预览工作簿。',
     "bulkShiftStale": '排班在预览后已更改。请重新查看批次。',
     "shiftTemplateNotFound": '未找到班次模板',
   },

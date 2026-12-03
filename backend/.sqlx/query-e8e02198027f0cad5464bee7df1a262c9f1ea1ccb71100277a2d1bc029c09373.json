@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "UPDATE shift_templates\n         SET name = $3, start_time = $4, end_time = $5, grace_minutes = $6, updated_at = NOW()\n         WHERE company_id = $1 AND id = $2\n         RETURNING id, company_id, name, start_time, end_time, grace_minutes, created_at, updated_at",
+  "query": "UPDATE shift_templates SET name=$3,start_time=$4,end_time=$5,grace_minutes=$6,is_open=$7,updated_at=now()\n         WHERE company_id=$1 AND id=$2\n         RETURNING id, company_id, name, start_time, end_time, grace_minutes, is_open, created_at, updated_at",
   "describe": {
     "columns": [
       {
@@ -71,6 +71,17 @@
       },
       {
         "ordinal": 6,
+        "name": "is_open",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "shift_templates",
+            "name": "is_open"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
         "name": "created_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -81,7 +92,7 @@
         }
       },
       {
-        "ordinal": 7,
+        "ordinal": 8,
         "name": "updated_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -99,7 +110,8 @@
         "Varchar",
         "Time",
         "Time",
-        "Int4"
+        "Int4",
+        "Bool"
       ]
     },
     "nullable": [
@@ -110,8 +122,9 @@
       false,
       false,
       false,
+      false,
       false
     ]
   },
-  "hash": "bc250e00891299df249420423401500f56457bc0f159cf37349a58940d182556"
+  "hash": "e8e02198027f0cad5464bee7df1a262c9f1ea1ccb71100277a2d1bc029c09373"
 }

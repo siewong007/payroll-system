@@ -29,17 +29,11 @@ pub async fn find_effective_for_dates(
     dates: &[NaiveDate],
 ) -> AppResult<Vec<EffectiveDayRow>> {
     let rows = sqlx::query!(
-        r#"SELECT d.day AS "date!", s.is_active, s.is_day_off, s.is_open, s.start_time, s.end_time, s.grace_minutes
+        r#"SELECT d.day AS "date!", s.is_active AS "is_active!", s.is_day_off AS "is_day_off!",
+                  s.is_open AS "is_open!", s.start_time AS "start_time!", s.end_time AS "end_time!",
+                  s.grace_minutes AS "grace_minutes!"
            FROM unnest($2::date[]) AS d(day)
-           CROSS JOIN LATERAL (
-               SELECT ews.is_active, ews.is_day_off, ews.is_open, ews.start_time, ews.end_time, ews.grace_minutes
-               FROM employee_work_schedules ews
-               WHERE ews.employee_id = $1
-                 AND ews.day_of_week = EXTRACT(DOW FROM d.day)::int2
-                 AND ews.effective_from <= d.day
-               ORDER BY ews.effective_from DESC
-               LIMIT 1
-           ) s"#,
+           CROSS JOIN LATERAL effective_employee_shift($1, d.day) s"#,
         employee_id,
         dates,
     )
@@ -139,6 +133,47 @@ pub async fn insert_row(
         row.is_open,
     )
     .execute(executor)
+    .await?;
+    Ok(())
+}
+
+/// The caller holds the employee lock and transaction covering the roster publication.
+pub async fn upsert_date(
+    conn: &mut sqlx::PgConnection,
+    company_id: Uuid,
+    employee_id: Uuid,
+    work_date: NaiveDate,
+    actor: Uuid,
+    row: &NewScheduleRow,
+) -> AppResult<()> {
+    if row.is_day_off {
+        super::shift_off_days::insert_many(conn, company_id, &[employee_id], work_date, actor)
+            .await?;
+        return Ok(());
+    }
+    super::shift_off_days::delete_many(&mut *conn, company_id, &[employee_id], work_date).await?;
+    sqlx::query!(
+        "INSERT INTO employee_dated_shifts
+             (company_id, employee_id, work_date, is_active, is_open, start_time, end_time,
+              grace_minutes, shift_template_id, created_by)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+         ON CONFLICT (employee_id, work_date) DO UPDATE
+         SET is_active = EXCLUDED.is_active, is_open = EXCLUDED.is_open,
+             start_time = EXCLUDED.start_time, end_time = EXCLUDED.end_time,
+             grace_minutes = EXCLUDED.grace_minutes, shift_template_id = EXCLUDED.shift_template_id,
+             created_by = EXCLUDED.created_by",
+        company_id,
+        employee_id,
+        work_date,
+        row.is_active,
+        row.is_open,
+        row.start_time,
+        row.end_time,
+        row.grace_minutes,
+        row.shift_template_id,
+        actor,
+    )
+    .execute(conn)
     .await?;
     Ok(())
 }

@@ -772,6 +772,7 @@ export const msServerErrors: typeof enServerErrors = {
     "bulkShiftDate": 'Perubahan syif pukal mesti bermula dalam tempoh setahun',
     "bulkShiftEmployeeUnavailable": 'Seorang pekerja tidak tersedia untuk dijadualkan',
     "bulkShiftUnresolved": 'Selesaikan semua konflik jadual sebelum menerbitkan',
+    "rosterStale": 'Jadual atau tetapan syif telah berubah. Pratonton buku kerja sekali lagi.',
     "bulkShiftStale": 'Jadual telah berubah sejak pratonton ini. Semak kelompok semula.',
     "shiftTemplateNotFound": 'Templat syif tidak ditemui',
   },

@@ -14,6 +14,8 @@ vi.mock('@/api/shifts', async (importOriginal) => {
     getEmployeeShifts: vi.fn(),
     saveEmployeeShifts: vi.fn(),
     setShiftOffDays: vi.fn(),
+    previewRosterImport: vi.fn(),
+    publishRosterImport: vi.fn(),
   };
 });
 
@@ -85,6 +87,7 @@ beforeEach(() => {
   vi.mocked(shifts.setShiftOffDays).mockResolvedValue({ date: chosenDate, updated: 1 });
   vi.mocked(shifts.listShiftTemplates).mockResolvedValue([
     {
+      is_open: false,
       id: 'late',
       company_id: 'company',
       name: 'Late',
@@ -107,6 +110,52 @@ describe('shift planner', () => {
     const dialog = within(await screen.findByRole('dialog'));
     expect(dialog.getByLabelText('Excel workbook')).toHaveAttribute('accept', '.xlsx');
     expect(dialog.getByRole('button', { name: 'Review changes' })).toBeDisabled();
+  });
+
+  it.each([
+    ['week_only', 'This week only'],
+    ['repeat_weekly', 'Repeat weekly'],
+  ] as const)('publishes a settings-only import with scope %s', async (scope, label) => {
+    const user = userEvent.setup();
+    const batch = { effective_from: chosenDate, scope, rows: [], settings: [] };
+    vi.mocked(shifts.previewRosterImport).mockResolvedValue({
+      batch,
+      staff: [],
+      preview: { token: 'reviewed', employees: [], company_default: null },
+      setting_changes: [
+        {
+          name: 'Relief',
+          mode: 'open',
+          created: true,
+          start_time: null,
+          end_time: null,
+          grace_minutes: null,
+        },
+      ],
+    });
+    vi.mocked(shifts.publishRosterImport).mockResolvedValue({ published: 0 });
+    renderPlanner();
+    await user.click(await screen.findByRole('button', { name: 'Import Excel roster' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.getByLabelText('This week only')).toBeChecked();
+    await user.click(dialog.getByLabelText(label));
+    fireEvent.change(dialog.getByLabelText(scope === 'week_only' ? 'Week of' : 'Starts from'), {
+      target: { value: chosenDate },
+    });
+    const file = new File(['workbook'], 'settings.xlsx');
+    await user.upload(dialog.getByLabelText('Excel workbook'), file);
+    await user.click(dialog.getByRole('button', { name: 'Review changes' }));
+    expect(await dialog.findByText(/Relief/)).toBeVisible();
+    expect(shifts.previewRosterImport).toHaveBeenCalledWith(file, chosenDate, scope);
+    await user.click(dialog.getByRole('button', { name: 'Review publication' }));
+    await user.click(dialog.getByRole('button', { name: 'Publish changes' }));
+    expect(shifts.publishRosterImport).toHaveBeenCalledWith({
+      batch,
+      token: 'reviewed',
+      exclude_ids: [],
+      replace_ids: [],
+    });
+    expect(await dialog.findByRole('status')).toHaveTextContent('1');
   });
 
   it('reviews and saves open attendance for the entire week', async () => {

@@ -72,11 +72,21 @@ export const enAttendance = {
         file: 'Excel workbook',
         template: 'Download Excel template',
         templateFailed: 'Could not download the Excel template.',
-        instructions:
-          'Each row is one employee, with the name beside the employee number. Date columns are already filled with the current shift. Choose a shift name, Flexi, Off, or Company. Clear a cell to keep its shift. Dates before today are shown for reference and are not imported. An older Mon–Sun workbook starts on {{date}}.',
+        instructions: "Choose a shift name, Flexi, Off or Company for each employee and day. Leave a cell blank to keep its shift. Edit the Shift settings sheet to create or update shift templates.",
+        weekOf: "Week of",
+        weekHint: "A dated workbook applies only to the dates in its headers, starting today or later. For a Mon–Sun workbook, choose the first date to apply.",
+        repeatHint: "Choose the first date the weekly pattern should apply.",
+        week_only: "This week only",
+        repeat_weekly: "Repeat weekly",
+        dateRange: "These roster changes apply from {{start}} through {{end}} only.",
+        settings: "Company shift template changes",
+        createSetting: "Create {{name}}",
+        updateSetting: "Update {{name}}",
+        publishChanges: "Publish changes",
+        atomic: "Publish roster changes for {{employees}} employees and {{settings}} company shift template changes together?",
+        result: "Published roster changes for {{employees}} employees and saved {{settings}} company shift template changes.",
         flexi: 'Flexi · Open attendance',
         keep: 'Keep',
-        atomic: 'The roster changes for {{count}} employees will publish together.',
       },
       cell: {
         title: '{{name}} · {{date}}',
@@ -674,7 +684,7 @@ export const enAttendance = {
       'A displayed QR code lasts <b>5 minutes</b>. Everyone present can scan the same code during that window; generating a new one retires the previous code on that screen.',
     note4:
       'Face ID requires employees to register a passkey first. Each check-in runs a fresh passkey challenge that the server verifies.',
-    confirmSaveTitle: 'Confirm Attendance Settings Change',
+    confirmSaveTitle: 'Confirm Attendance Shift settings Change',
     confirmSaveDescription: 'Confirm your password to update the global attendance settings.',
   },
   calendar: {
@@ -715,7 +725,7 @@ export const enAttendance = {
     clickToSelect: 'Click to select an',
     orDragDrop: 'or drag and drop',
     icsExportHint:
-      'Export your Google Calendar as .ics: Google Calendar → Settings → Import & Export → Export',
+      'Export your Google Calendar as .ics: Google Calendar → Shift settings → Import & Export → Export',
     icsUrl: 'ICS Calendar URL',
     icsHowTo: 'How to get the ICS URL:',
     icsStep1: 'Open Google Calendar → Settings',

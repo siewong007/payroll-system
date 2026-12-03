@@ -770,6 +770,7 @@ export const enServerErrors = {
     "bulkShiftDate": 'A bulk shift change must start within the next year',
     "bulkShiftEmployeeUnavailable": 'An employee is unavailable for scheduling',
     "bulkShiftUnresolved": 'Resolve every schedule conflict before publishing',
+    "rosterStale": 'Schedules or shift settings changed. Preview the workbook again.',
     "bulkShiftStale": 'Schedules changed since this preview. Review the batch again.',
     "shiftTemplateNotFound": 'Shift template not found',
   },

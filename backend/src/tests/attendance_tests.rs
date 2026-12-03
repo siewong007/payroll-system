@@ -3419,6 +3419,7 @@ async fn bulk_shift_publish_rejects_stale_conflicts_and_rolls_back_failed_writes
         &pool,
         company_id,
         &ShiftTemplateRequest {
+            is_open: false,
             name: "Night".into(),
             start_time: "22:00".into(),
             end_time: "07:00".into(),
@@ -3489,6 +3490,7 @@ async fn bulk_shift_publish_rejects_stale_conflicts_and_rolls_back_failed_writes
         &pool,
         company_id,
         &ShiftTemplateRequest {
+            is_open: false,
             name: "Early".into(),
             start_time: "07:00".into(),
             end_time: "15:00".into(),
@@ -3563,5 +3565,214 @@ async fn bulk_shift_publish_rejects_stale_conflicts_and_rolls_back_failed_writes
     assert_eq!(
         detail.versions[0].days[6].mode,
         crate::models::shift::ShiftDayMode::Default
+    );
+}
+
+#[tokio::test]
+async fn date_assignment_overrides_a_day_off_and_leaves_the_following_week_intact() {
+    use crate::repositories::{employee_work_schedules, reads::shifts, shift_off_days};
+    use crate::services::{
+        shift_rules::{DayPlan, ShiftTiming},
+        shift_schedule_service,
+    };
+    use chrono::NaiveTime;
+    let _absent_guard = GLOBAL_ABSENT_TEST_LOCK.lock().await;
+    let Some(pool) = skip_if_no_db().await else {
+        return;
+    };
+    let (company, employee) = seed_company_and_employee(&pool).await;
+    let actor = seed_user(&pool, company, "admin").await;
+    let wed = d(2026, 6, 3);
+    insert_shift_row(
+        &pool, company, employee, 3, wed, true, true, "00:00", "00:00",
+    )
+    .await;
+    shift_off_days::insert_many(&pool, company, &[employee], wed, actor)
+        .await
+        .unwrap();
+    let night = employee_work_schedules::NewScheduleRow {
+        day_of_week: 3,
+        is_active: true,
+        is_day_off: false,
+        is_open: false,
+        start_time: NaiveTime::from_hms_opt(22, 0, 0).unwrap(),
+        end_time: NaiveTime::from_hms_opt(6, 0, 0).unwrap(),
+        grace_minutes: 5,
+        shift_template_id: None,
+    };
+    let mut tx = pool.begin().await.unwrap();
+    employee_work_schedules::upsert_date(&mut tx, company, employee, wed, actor, &night)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let plans = shift_schedule_service::resolve_day_plans(
+        &pool,
+        employee,
+        company,
+        &[wed, wed + Duration::weeks(1)],
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        plans,
+        vec![
+            DayPlan::Work(ShiftTiming::new(night.start_time, night.end_time, 5)),
+            DayPlan::Off
+        ]
+    );
+    let rows = shifts::overview_for_date(&pool, company, wed)
+        .await
+        .unwrap();
+    let row = rows.iter().find(|e| e.employee_id == employee).unwrap();
+    assert!(row.has_date_override && !row.off_once);
+    assert_eq!(row.row_start_time, Some(night.start_time));
+    let tz = "Asia/Kuala_Lumpur";
+    assert!(
+        crate::repositories::attendance_records::mark_absent_returning(
+            &pool,
+            tz,
+            wed,
+            Some(company)
+        )
+        .await
+        .unwrap()
+        .is_empty()
+    );
+    assert_eq!(
+        crate::repositories::attendance_records::mark_absent_late_shift_returning(
+            &pool,
+            tz,
+            wed,
+            Some(company)
+        )
+        .await
+        .unwrap(),
+        vec![(company, employee)]
+    );
+}
+
+#[tokio::test]
+async fn roster_import_publishes_settings_and_applies_only_the_selected_scope() {
+    use crate::models::shift::{
+        PublishRosterImport, RosterImportBatch, RosterImportRow, RosterScope, RosterSetting,
+        ShiftDayMode,
+    };
+    use crate::services::shift_schedule_service::{self as shifts, import};
+    use chrono::Datelike;
+    let Some(pool) = skip_if_no_db().await else {
+        return;
+    };
+    let (company, employee) = seed_company_and_employee(&pool).await;
+    let actor = seed_user(&pool, company, "admin").await;
+    let (today, _) = local_now(&pool, KL).await;
+    let monday = today + Duration::days(7 - i64::from(today.weekday().num_days_from_monday()));
+    let number: String = sqlx::query_scalar("SELECT employee_number FROM employees WHERE id=$1")
+        .bind(employee)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let settings = vec![
+        RosterSetting {
+            row: 5,
+            template_id: None,
+            name: "Night".into(),
+            mode: "work".into(),
+            start_time: Some("22:00".into()),
+            end_time: Some("07:00".into()),
+            grace_minutes: Some(10),
+        },
+        RosterSetting {
+            row: 6,
+            template_id: None,
+            name: "Flexible hours".into(),
+            mode: "open".into(),
+            start_time: None,
+            end_time: None,
+            grace_minutes: None,
+        },
+    ];
+    let row = || RosterImportRow {
+        row: 2,
+        employee_number: number.clone(),
+        weekdays: ["Night", "Flexible hours", "Off", "", "", "", ""].map(str::to_owned),
+    };
+    let batch = RosterImportBatch {
+        effective_from: monday,
+        scope: RosterScope::WeekOnly,
+        rows: vec![row()],
+        settings,
+    };
+    let preview = import::preview_import(&pool, company, batch).await.unwrap();
+    assert_eq!(preview.setting_changes.len(), 2);
+    assert!(
+        shifts::list_templates(&pool, company)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    let request = PublishRosterImport {
+        batch: preview.batch,
+        token: preview.preview.token,
+        replace_ids: vec![],
+        exclude_ids: vec![],
+    };
+    assert!(
+        import::publish_import(&pool, company, &request, Uuid::nil(), None)
+            .await
+            .is_err()
+    );
+    assert!(
+        shifts::list_templates(&pool, company)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        import::publish_import(&pool, company, &request, actor, None)
+            .await
+            .unwrap()
+            .published,
+        1
+    );
+    for (days, mode) in [
+        (0, ShiftDayMode::Work),
+        (1, ShiftDayMode::Open),
+        (2, ShiftDayMode::Off),
+        (7, ShiftDayMode::Default),
+    ] {
+        let overview = shifts::overview(&pool, company, Some(monday + Duration::days(days)))
+            .await
+            .unwrap();
+        let person = &overview.employees[0];
+        assert_eq!(person.mode, mode);
+        if days == 0 {
+            assert_eq!(person.grace_minutes, Some(10));
+        }
+        if days == 1 {
+            assert_eq!(person.template_name.as_deref(), Some("Flexible hours"));
+        }
+    }
+    let batch = RosterImportBatch {
+        scope: RosterScope::RepeatWeekly,
+        effective_from: monday + Duration::days(3),
+        settings: vec![],
+        rows: vec![row()],
+    };
+    let preview = import::preview_import(&pool, company, batch).await.unwrap();
+    let request = PublishRosterImport {
+        batch: preview.batch,
+        token: preview.preview.token,
+        replace_ids: vec![],
+        exclude_ids: vec![],
+    };
+    import::publish_import(&pool, company, &request, actor, None)
+        .await
+        .unwrap();
+    let following = shifts::overview(&pool, company, Some(monday + Duration::weeks(1)))
+        .await
+        .unwrap();
+    assert_eq!(
+        following.employees[0].template_name.as_deref(),
+        Some("Night")
     );
 }

@@ -5,9 +5,10 @@ export type ShiftDayMode = 'default' | 'work' | 'off' | 'open';
 
 /** A cell on the roster: a named shift, flexi attendance, a rest day, or the company schedule. */
 export type CellChoice =
-  { mode: 'open' | 'off' | 'default' } | { mode: 'work'; template: ShiftTemplate };
+  { mode: 'open' | 'off' | 'default' } | { mode: 'template'; template: ShiftTemplate };
 
 export interface ShiftTemplate {
+  is_open: boolean;
   id: string;
   company_id: string;
   name: string;
@@ -19,6 +20,7 @@ export interface ShiftTemplate {
 }
 
 export interface ShiftTemplateInput {
+  is_open?: boolean;
   name: string;
   start_time: string; // "HH:MM"
   end_time: string;
@@ -182,8 +184,28 @@ export async function publishBulkShift(request: {
   return response.data;
 }
 
+export type RosterImportScope = 'week_only' | 'repeat_weekly';
+
 export interface RosterImportPreview {
+  setting_changes: {
+    name: string;
+    mode: 'work' | 'open';
+    start_time: string | null;
+    end_time: string | null;
+    grace_minutes: number | null;
+    created: boolean;
+  }[];
   batch: {
+    scope: RosterImportScope;
+    settings: {
+      row: number;
+      template_id: string | null;
+      name: string;
+      mode: string;
+      start_time: string | null;
+      end_time: string | null;
+      grace_minutes: number | null;
+    }[];
     effective_from: string;
     rows: { row: number; employee_number: string; weekdays: string[] }[];
   };
@@ -199,9 +221,13 @@ export async function downloadRosterTemplate(weekOf: string): Promise<Blob> {
   return data;
 }
 
-export async function previewRosterImport(file: File, date: string): Promise<RosterImportPreview> {
+export async function previewRosterImport(
+  file: File,
+  date: string,
+  scope: RosterImportScope,
+): Promise<RosterImportPreview> {
   const { data } = await api.post<RosterImportPreview>('/employee-shifts/import/preview', file, {
-    params: { effective_from: date },
+    params: { effective_from: date, scope },
     headers: {
       'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     },

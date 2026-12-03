@@ -72,7 +72,7 @@ export function BulkShiftModal({ staff, templates, today, date, onClose, onPubli
     .some((value) => value?.toLocaleLowerCase().includes(search)));
 
   function describe(day: ShiftDay) {
-    if (day.mode === 'open') return t('attendance.shifts.modeOpen');
+    if (day.mode === 'open') return day.template_name || t('attendance.shifts.modeOpen');
     if (day.mode === 'off') return t('attendance.shifts.modeOff');
     const timing = day.mode === 'default' ? review?.preview.company_default : day;
     const label = day.mode === 'default' ? t('attendance.shifts.modeDefault') : day.template_name ?? t('attendance.shifts.modeWork');
@@ -124,7 +124,7 @@ export function BulkShiftModal({ staff, templates, today, date, onClose, onPubli
               {t('attendance.shifts.bulk.template')}
               <select className="form-input mt-1" required value={templateId} onChange={(event) => setTemplateId(event.target.value)}>
                 <option value="">{t('attendance.shifts.editor.pickTemplate')}</option>
-                {templates.map((template) => <option key={template.id} value={template.id}>{template.name} · {hhmm(template.start_time)}–{hhmm(template.end_time)}</option>)}
+                {templates.map((template) => <option key={template.id} value={template.id}>{template.name} · {template.is_open ? t('attendance.shifts.modeOpen') : `${hhmm(template.start_time)}–${hhmm(template.end_time)}`}</option>)}
               </select>
             </label>
             {!templates.length && <p>{t('attendance.shifts.bulk.noTemplates')}</p>}

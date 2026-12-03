@@ -8,8 +8,10 @@ import {
   previewRosterImport,
   publishRosterImport,
   type RosterImportPreview,
+  type RosterImportScope,
   type ShiftDay,
 } from '@/api/shifts';
+import { addDays, mondayOf } from './shiftDraft';
 import { Modal } from '@/components/ui/Modal';
 import { triggerBlobDownload } from '@/lib/download';
 import { formatDateMedium, weekdayName } from '@/lib/format';
@@ -34,7 +36,8 @@ export function RosterImportModal({
   const heading = useRef<HTMLHeadingElement>(null);
   const [stage, setStage] = useState<'upload' | 'review' | 'confirm' | 'published'>('upload');
   const [file, setFile] = useState<File>();
-  const effectiveFrom = date >= today ? date : today;
+  const [effectiveFrom, setEffectiveFrom] = useState(date >= today ? date : today);
+  const [scope, setScope] = useState<RosterImportScope>('week_only');
   const [review, setReview] = useState<RosterImportPreview>();
   const [decisions, setDecisions] = useState<Record<string, Decision>>({});
   useEffect(() => {
@@ -46,7 +49,7 @@ export function RosterImportModal({
     onSuccess: (blob) => triggerBlobDownload(blob, 'weekly-roster.xlsx'),
   });
   const preview = useMutation({
-    mutationFn: ({ file, date }: { file: File; date: string }) => previewRosterImport(file, date),
+    mutationFn: (workbook: File) => previewRosterImport(workbook, effectiveFrom, scope),
     onSuccess: (result) => {
       setReview(result);
       setDecisions({});
@@ -64,6 +67,7 @@ export function RosterImportModal({
     onSuccess: (_, snapshot) => {
       void queryClient.invalidateQueries({ queryKey: ['shift-overview'] });
       void queryClient.invalidateQueries({ queryKey: ['employee-shifts'] });
+      void queryClient.invalidateQueries({ queryKey: ['shift-templates'] });
       onPublished(snapshot.batch.effective_from);
       setStage('published');
     },
@@ -78,10 +82,24 @@ export function RosterImportModal({
   );
   const names = new Map(review?.staff.map((person) => [person.employee_id, person]));
   const dateText = review ? formatDateMedium(review.batch.effective_from) : '';
+  const settings = review?.setting_changes ?? [];
+  const scopeText =
+    review?.batch.scope === 'week_only'
+      ? t('attendance.shifts.rosterImport.dateRange', {
+          start: dateText,
+          end: formatDateMedium(addDays(mondayOf(review.batch.effective_from), 6)),
+        })
+      : t('attendance.shifts.editor.repeats', { date: dateText });
   const changedDays = changed.reduce((total, person) => total + person.changes.length, 0);
 
+  function dayHeading(day: number) {
+    if (review?.batch.scope !== 'week_only') return weekdayName(day, 'short');
+    const columnDate = addDays(mondayOf(review.batch.effective_from), (day + 6) % 7);
+    return `${weekdayName(day, 'short')} · ${formatDateMedium(columnDate)}`;
+  }
+
   function label(day: ShiftDay) {
-    if (day.mode === 'open') return t('attendance.shifts.rosterImport.flexi');
+    if (day.mode === 'open') return day.template_name || t('attendance.shifts.rosterImport.flexi');
     if (day.mode === 'off') return t('attendance.shifts.modeOff');
     if (day.mode === 'default') return t('attendance.shifts.modeDefault');
     const name = day.template_name ?? t('attendance.shifts.modeWork');
@@ -94,7 +112,7 @@ export function RosterImportModal({
   function validate() {
     if (file && effectiveFrom) {
       publish.reset();
-      preview.mutate({ file, date: effectiveFrom });
+      preview.mutate(file);
     }
   }
 
@@ -119,16 +137,49 @@ export function RosterImportModal({
               validate();
             }}
           >
+            <p className="text-sm">{t('attendance.shifts.rosterImport.instructions')}</p>
+            <label className="block">
+              {t(
+                scope === 'week_only'
+                  ? 'attendance.shifts.rosterImport.weekOf'
+                  : 'attendance.shifts.editor.effectiveFrom',
+              )}
+              <input
+                type="date"
+                className="form-input mt-1"
+                min={today}
+                required
+                value={effectiveFrom}
+                disabled={busy}
+                onChange={(event) => setEffectiveFrom(event.target.value)}
+              />
+            </label>
+            <fieldset disabled={busy}>
+              <legend>{t('attendance.shifts.cell.applyTo')}</legend>
+              {(['week_only', 'repeat_weekly'] as const).map((option) => (
+                <label key={option} className="flex min-h-11 items-center gap-2">
+                  <input
+                    type="radio"
+                    name="import-scope"
+                    checked={scope === option}
+                    onChange={() => setScope(option)}
+                  />
+                  {t(`attendance.shifts.rosterImport.${option}`)}
+                </label>
+              ))}
+            </fieldset>
             <p className="text-sm">
-              {t('attendance.shifts.rosterImport.instructions', {
-                date: formatDateMedium(effectiveFrom),
-              })}
+              {t(
+                scope === 'week_only'
+                  ? 'attendance.shifts.rosterImport.weekHint'
+                  : 'attendance.shifts.rosterImport.repeatHint',
+              )}
             </p>
             <button
               type="button"
               className="btn-secondary min-h-11"
-              disabled={download.isPending}
-              onClick={() => download.mutate(date)}
+              disabled={download.isPending || !effectiveFrom || effectiveFrom < today}
+              onClick={() => download.mutate(effectiveFrom)}
             >
               {t('attendance.shifts.rosterImport.template')}
             </button>
@@ -165,7 +216,28 @@ export function RosterImportModal({
         )}
         {stage === 'review' && (
           <>
-            <p>{t('attendance.shifts.editor.repeats', { date: dateText })}</p>
+            <p>{scopeText}</p>
+            {settings.length > 0 && (
+              <section>
+                <h4 className="font-medium">{t('attendance.shifts.rosterImport.settings')}</h4>
+                <ul className="space-y-1">
+                  {settings.map((setting) => (
+                    <li key={setting.name}>
+                      {t(
+                        setting.created
+                          ? 'attendance.shifts.rosterImport.createSetting'
+                          : 'attendance.shifts.rosterImport.updateSetting',
+                        { name: setting.name },
+                      )}
+                      {' · '}
+                      {setting.mode === 'open'
+                        ? t('attendance.shifts.rosterImport.flexi')
+                        : `${hhmm(setting.start_time)}–${hhmm(setting.end_time)}${isOvernight(setting.start_time, setting.end_time) ? ` (${t('attendance.shifts.nextDay')})` : ''} · ${t('attendance.shifts.graceShort', { minutes: setting.grace_minutes })}`}
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
             {changed.length ? (
               <p>
                 {t('attendance.shifts.rosterImport.summary', {
@@ -176,61 +248,65 @@ export function RosterImportModal({
             ) : (
               <p>{t('attendance.shifts.bulk.noChanges')}</p>
             )}
-            <div className="hidden overflow-x-auto md:block">
-              <table className="w-full min-w-[44rem] border-collapse text-sm">
-                <caption className="sr-only">{t('attendance.shifts.rosterImport.review')}</caption>
-                <thead>
-                  <tr>
-                    <th scope="col" className="p-2 text-start">
-                      {t('attendance.shifts.employee')}
-                    </th>
-                    {week.map((day) => (
-                      <th key={day} scope="col" className="p-2 text-start">
-                        {weekdayName(day, 'short')}
+            {changed.length > 0 && (
+              <div className="hidden overflow-x-auto md:block">
+                <table className="w-full min-w-[44rem] border-collapse text-sm">
+                  <caption className="sr-only">
+                    {t('attendance.shifts.rosterImport.review')}
+                  </caption>
+                  <thead>
+                    <tr>
+                      <th scope="col" className="p-2 text-start">
+                        {t('attendance.shifts.employee')}
                       </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody className="divide-y dark:divide-slate-800">
-                  {changed.map((person) => (
-                    <tr
-                      key={person.employee_id}
-                      className={
-                        decisions[person.employee_id] === 'exclude'
-                          ? 'align-top opacity-60'
-                          : 'align-top'
-                      }
-                    >
-                      <th scope="row" className="p-2 text-start">
-                        {names.get(person.employee_id)?.full_name}
-                        <small className="block font-normal">
-                          {names.get(person.employee_id)?.employee_number}
-                        </small>
-                      </th>
-                      {week.map((day) => {
-                        const change = person.changes.find(
-                          ({ after }) => after.day_of_week === day,
-                        );
-                        return (
-                          <td key={day} className="p-2">
-                            {change ? (
-                              <>
-                                <span className="block text-gray-600 dark:text-slate-300">
-                                  {label(change.before)} →
-                                </span>
-                                <strong>{label(change.after)}</strong>
-                              </>
-                            ) : (
-                              t('attendance.shifts.rosterImport.keep')
-                            )}
-                          </td>
-                        );
-                      })}
+                      {week.map((day) => (
+                        <th key={day} scope="col" className="p-2 text-start">
+                          {dayHeading(day)}
+                        </th>
+                      ))}
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody className="divide-y dark:divide-slate-800">
+                    {changed.map((person) => (
+                      <tr
+                        key={person.employee_id}
+                        className={
+                          decisions[person.employee_id] === 'exclude'
+                            ? 'align-top opacity-60'
+                            : 'align-top'
+                        }
+                      >
+                        <th scope="row" className="p-2 text-start">
+                          {names.get(person.employee_id)?.full_name}
+                          <small className="block font-normal">
+                            {names.get(person.employee_id)?.employee_number}
+                          </small>
+                        </th>
+                        {week.map((day) => {
+                          const change = person.changes.find(
+                            ({ after }) => after.day_of_week === day,
+                          );
+                          return (
+                            <td key={day} className="p-2">
+                              {change ? (
+                                <>
+                                  <span className="block text-gray-600 dark:text-slate-300">
+                                    {label(change.before)} →
+                                  </span>
+                                  <strong>{label(change.after)}</strong>
+                                </>
+                              ) : (
+                                t('attendance.shifts.rosterImport.keep')
+                              )}
+                            </td>
+                          );
+                        })}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
             <div className="divide-y dark:divide-slate-800">
               {changed.map((person) => {
                 const name = names.get(person.employee_id)?.full_name;
@@ -239,10 +315,7 @@ export function RosterImportModal({
                   const change = person.changes.find(({ after }) => after.day_of_week === day);
                   if (!change) return;
                   const transition = `${label(change.before)} → ${label(change.after)}`;
-                  groups.set(transition, [
-                    ...(groups.get(transition) ?? []),
-                    weekdayName(day, 'short'),
-                  ]);
+                  groups.set(transition, [...(groups.get(transition) ?? []), dayHeading(day)]);
                 });
                 return (
                   <section key={person.employee_id} className="space-y-2 py-2">
@@ -278,14 +351,16 @@ export function RosterImportModal({
                         </select>
                       </label>
                     )}
-                    {person.next_effective_from && decisions[person.employee_id] !== 'exclude' && (
-                      <p className="text-sm">
-                        {name} ·{' '}
-                        {t('attendance.shifts.editor.until', {
-                          date: formatDateMedium(person.next_effective_from),
-                        })}
-                      </p>
-                    )}
+                    {review?.batch.scope === 'repeat_weekly' &&
+                      person.next_effective_from &&
+                      decisions[person.employee_id] !== 'exclude' && (
+                        <p className="text-sm">
+                          {name} ·{' '}
+                          {t('attendance.shifts.editor.until', {
+                            date: formatDateMedium(person.next_effective_from),
+                          })}
+                        </p>
+                      )}
                   </section>
                 );
               })}
@@ -301,7 +376,7 @@ export function RosterImportModal({
               <button
                 type="button"
                 className="btn-primary min-h-11"
-                disabled={!included.length || unresolved}
+                disabled={(!included.length && !settings.length) || unresolved}
                 onClick={() => {
                   publish.reset();
                   setStage('confirm');
@@ -314,8 +389,13 @@ export function RosterImportModal({
         )}
         {stage === 'confirm' && review && (
           <>
-            <p>{t('attendance.shifts.editor.repeats', { date: dateText })}</p>
-            <p>{t('attendance.shifts.rosterImport.atomic', { count: included.length })}</p>
+            <p>{scopeText}</p>
+            <p>
+              {t('attendance.shifts.rosterImport.atomic', {
+                employees: included.length,
+                settings: settings.length,
+              })}
+            </p>
             {publish.isError && (
               <p role="alert">
                 {getErrorMessage(publish.error, t('attendance.shifts.editor.saveFailed'))}
@@ -346,7 +426,7 @@ export function RosterImportModal({
                   disabled={busy}
                   onClick={() => publish.mutate(review)}
                 >
-                  {t('attendance.shifts.bulk.publish', { count: included.length })}
+                  {t('attendance.shifts.rosterImport.publishChanges')}
                 </button>
               )}
             </div>
@@ -355,7 +435,10 @@ export function RosterImportModal({
         {stage === 'published' && (
           <>
             <p role="status">
-              {t('attendance.shifts.bulk.result', { count: publish.data?.published ?? 0 })}
+              {t('attendance.shifts.rosterImport.result', {
+                employees: publish.data?.published ?? 0,
+                settings: settings.length,
+              })}
             </p>
             <button type="button" className="btn-primary min-h-11" onClick={onClose}>
               {t('common.done')}

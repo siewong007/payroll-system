@@ -6,23 +6,6 @@ use uuid::Uuid;
 
 use crate::core::error::AppResult;
 
-pub async fn dates_for_employee(
-    executor: impl Executor<'_, Database = Postgres>,
-    employee_id: Uuid,
-    dates: &[NaiveDate],
-) -> AppResult<Vec<NaiveDate>> {
-    let rows = sqlx::query_scalar!(
-        r#"SELECT work_date AS "work_date!"
-           FROM employee_shift_off_days
-           WHERE employee_id = $1 AND work_date = ANY($2)"#,
-        employee_id,
-        dates,
-    )
-    .fetch_all(executor)
-    .await?;
-    Ok(rows)
-}
-
 /// Active employees in this company among `employee_ids`, in id order.
 pub async fn matching_employees(
     executor: impl Executor<'_, Database = Postgres>,

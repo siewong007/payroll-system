@@ -39,6 +39,8 @@ function versionOn(detail: EmployeeShiftDetail, date: string) {
 
 function keptDay(dayOfWeek: number, detail: EmployeeShiftDetail, date: string): ShiftDayInput {
   const day = versionOn(detail, date)?.days.find((item) => item.day_of_week === dayOfWeek);
+  if (day?.mode === 'open' && day.shift_template_id)
+    return { day_of_week: dayOfWeek, mode: 'open', shift_template_id: day.shift_template_id };
   if (!day || day.mode !== 'work') return { day_of_week: dayOfWeek, mode: day?.mode ?? 'default' };
   return {
     day_of_week: dayOfWeek,
@@ -61,7 +63,9 @@ export function saveBody(
     effective_from: effectiveFrom,
     days: Array.from({ length: 7 }, (_, dayOfWeek) => {
       if (!weekdays.includes(dayOfWeek)) return keptDay(dayOfWeek, detail, effectiveFrom);
-      if (choice.mode !== 'work') return { day_of_week: dayOfWeek, mode: choice.mode };
+      if (choice.mode !== 'template') return { day_of_week: dayOfWeek, mode: choice.mode };
+      if (choice.template.is_open)
+        return { day_of_week: dayOfWeek, mode: 'open', shift_template_id: choice.template.id };
       return {
         day_of_week: dayOfWeek,
         mode: 'work' as const,

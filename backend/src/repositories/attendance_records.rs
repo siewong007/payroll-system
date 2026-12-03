@@ -871,15 +871,7 @@ pub async fn mark_absent_returning(
                    LEFT JOIN working_day_config wdc
                        ON wdc.company_id = e.company_id
                        AND wdc.day_of_week = EXTRACT(DOW FROM $2::date)::int
-                   LEFT JOIN LATERAL (
-                       SELECT s.is_active, s.is_day_off, s.is_open, s.start_time
-                       FROM employee_work_schedules s
-                       WHERE s.employee_id = e.id
-                         AND s.day_of_week = EXTRACT(DOW FROM $2::date)::int2
-                         AND s.effective_from <= $2::date
-                       ORDER BY s.effective_from DESC
-                       LIMIT 1
-                   ) ews ON TRUE
+                   LEFT JOIN LATERAL effective_employee_shift(e.id, $2::date) ews ON TRUE
                    WHERE e.company_id = $3
                      AND e.is_active = TRUE
                      AND e.deleted_at IS NULL
@@ -915,11 +907,6 @@ pub async fn mark_absent_returning(
                          WHERE lr.employee_id = e.id
                            AND lr.status = 'approved'
                            AND $2::date BETWEEN lr.start_date AND lr.end_date
-                     )
-                     AND NOT EXISTS (
-                         SELECT 1 FROM employee_shift_off_days offday
-                         WHERE offday.employee_id = e.id
-                           AND offday.work_date = $2::date
                      )
                      AND NOT EXISTS (
                          SELECT 1 FROM attendance_records open_ar
@@ -973,15 +960,7 @@ pub async fn mark_absent_returning(
                    LEFT JOIN working_day_config wdc
                        ON wdc.company_id = e.company_id
                        AND wdc.day_of_week = EXTRACT(DOW FROM $2::date)::int
-                   LEFT JOIN LATERAL (
-                       SELECT s.is_active, s.is_day_off, s.is_open, s.start_time
-                       FROM employee_work_schedules s
-                       WHERE s.employee_id = e.id
-                         AND s.day_of_week = EXTRACT(DOW FROM $2::date)::int2
-                         AND s.effective_from <= $2::date
-                       ORDER BY s.effective_from DESC
-                       LIMIT 1
-                   ) ews ON TRUE
+                   LEFT JOIN LATERAL effective_employee_shift(e.id, $2::date) ews ON TRUE
                    WHERE e.is_active = TRUE
                      AND e.deleted_at IS NULL
                      AND e.date_joined <= $2::date
@@ -1016,11 +995,6 @@ pub async fn mark_absent_returning(
                          WHERE lr.employee_id = e.id
                            AND lr.status = 'approved'
                            AND $2::date BETWEEN lr.start_date AND lr.end_date
-                     )
-                     AND NOT EXISTS (
-                         SELECT 1 FROM employee_shift_off_days offday
-                         WHERE offday.employee_id = e.id
-                           AND offday.work_date = $2::date
                      )
                      AND NOT EXISTS (
                          SELECT 1 FROM attendance_records open_ar
@@ -1086,15 +1060,7 @@ pub async fn mark_absent_late_shift_returning(
                'absent',
                $4::text
            FROM employees e
-           CROSS JOIN LATERAL (
-               SELECT s.is_active, s.is_day_off, s.is_open, s.start_time, s.end_time
-               FROM employee_work_schedules s
-               WHERE s.employee_id = e.id
-                 AND s.day_of_week = EXTRACT(DOW FROM $2::date)::int2
-                 AND s.effective_from <= $2::date
-               ORDER BY s.effective_from DESC
-               LIMIT 1
-           ) ews
+           CROSS JOIN LATERAL effective_employee_shift(e.id, $2::date) ews
            WHERE ($3::uuid IS NULL OR e.company_id = $3)
              AND ews.is_active = TRUE
              AND ews.is_day_off = FALSE
@@ -1122,11 +1088,6 @@ pub async fn mark_absent_late_shift_returning(
                  WHERE lr.employee_id = e.id
                    AND lr.status = 'approved'
                    AND $2::date BETWEEN lr.start_date AND lr.end_date
-             )
-             AND NOT EXISTS (
-                 SELECT 1 FROM employee_shift_off_days offday
-                 WHERE offday.employee_id = e.id
-                   AND offday.work_date = $2::date
              )
              AND NOT EXISTS (
                  SELECT 1 FROM attendance_records open_ar

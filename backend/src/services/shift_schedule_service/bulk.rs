@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use chrono::{DateTime, Datelike, NaiveDate, Utc};
 use serde::Serialize;
@@ -9,11 +9,12 @@ use crate::core::crypto::sha256_hex;
 use crate::core::error::{AppError, AppResult};
 use crate::models::shift::{
     BulkShiftDayChange, BulkShiftEmployee, BulkShiftPreview, BulkShiftPublished, BulkShiftRequest,
-    CompanyDefaultTiming, PublishBulkShiftRequest, ShiftDay, ShiftDayMode,
+    CompanyDefaultTiming, EmployeeShiftOverviewRow, PublishBulkShiftRequest, RosterScope, ShiftDay,
+    ShiftDayMode, ShiftTemplate,
 };
 use crate::repositories::employee_work_schedules::{self, NewScheduleRow};
 use crate::repositories::reads::shifts as shift_reads;
-use crate::repositories::{attendance_records, clock, employees, shift_templates};
+use crate::repositories::{clock, employees, shift_templates};
 use crate::services::attendance_service::get_company_timezone;
 use crate::services::audit_service::{self, AuditRequestMeta};
 
@@ -43,8 +44,8 @@ struct PlannedEmployee {
     days: Vec<ShiftDay>,
 }
 
-struct BatchPlan {
-    token: String,
+pub(super) struct BatchPlan {
+    pub(super) token: String,
     employees: Vec<PlannedEmployee>,
     default_timing: Option<CompanyDefaultTiming>,
 }
@@ -87,19 +88,66 @@ fn bulk_patterns(batch: &BulkShiftRequest) -> Vec<EmployeePattern> {
     batch.employee_ids.iter().map(|&id| (id, days)).collect()
 }
 
-async fn plan(
+fn dated_baseline(row: &EmployeeShiftOverviewRow, index: usize) -> ShiftDay {
+    let mode = if row.off_once || row.row_is_day_off == Some(true) {
+        ShiftDayMode::Off
+    } else if row.row_is_open == Some(true) {
+        ShiftDayMode::Open
+    } else if row.row_is_active == Some(true) {
+        ShiftDayMode::Work
+    } else {
+        ShiftDayMode::Default
+    };
+    let work = mode == ShiftDayMode::Work;
+    let named = work || mode == ShiftDayMode::Open;
+    ShiftDay {
+        day_of_week: index as i16,
+        mode,
+        start_time: row.row_start_time.filter(|_| work),
+        end_time: row.row_end_time.filter(|_| work),
+        grace_minutes: row.row_grace_minutes.filter(|_| work),
+        shift_template_id: row.row_template_id.filter(|_| named),
+        template_name: row.row_template_name.clone().filter(|_| named),
+    }
+}
+
+fn roster_date(start: NaiveDate, sunday_index: usize) -> NaiveDate {
+    let offset = (sunday_index + 6) % 7;
+    start
+        + chrono::Duration::days(offset as i64 - i64::from(start.weekday().num_days_from_monday()))
+}
+
+pub(super) async fn plan(
     conn: &mut PgConnection,
     company: Uuid,
     effective_from: NaiveDate,
     patterns: &[EmployeePattern],
-    default_timing: Option<CompanyDefaultTiming>,
+    scope: RosterScope,
+    templates: &[ShiftTemplate],
 ) -> AppResult<BatchPlan> {
     let active: HashSet<_> = shift_reads::overview_for_date(&mut *conn, company, effective_from)
         .await?
         .into_iter()
         .map(|row| row.employee_id)
         .collect();
-    let templates = shift_templates::list(&mut *conn, company).await?;
+    let default_timing = company_default(&mut *conn, company).await?;
+    let mut dated = HashMap::new();
+    if scope == RosterScope::WeekOnly {
+        for index in 0..7 {
+            let date = roster_date(effective_from, index);
+            if date >= effective_from && patterns.iter().any(|(_, days)| days[index].is_some()) {
+                for row in shift_reads::overview_for_date(&mut *conn, company, date).await? {
+                    dated.insert(
+                        (row.employee_id, index),
+                        (
+                            dated_baseline(&row, index),
+                            row.has_date_override || row.off_once,
+                        ),
+                    );
+                }
+            }
+        }
+    }
     let mut planned = Vec::with_capacity(patterns.len());
 
     for (employee_id, pattern) in patterns {
@@ -109,12 +157,16 @@ async fn plan(
                 "An employee is unavailable for scheduling".into(),
             ));
         }
-        let rows =
-            employee_work_schedules::list_for_employee(&mut *conn, company, employee_id).await?;
+        let rows = if scope == RosterScope::RepeatWeekly {
+            employee_work_schedules::list_for_employee(&mut *conn, company, employee_id).await?
+        } else {
+            Vec::new()
+        };
         let versions = group_versions(&rows);
         let baseline = versions
             .iter()
             .find(|version| version.effective_from <= effective_from);
+        let mut replaces_date = false;
         let mut changes = Vec::new();
         let mut days = Vec::with_capacity(7);
         for (index, assignment) in pattern.iter().enumerate() {
@@ -127,8 +179,22 @@ async fn plan(
                 shift_template_id: None,
                 template_name: None,
             };
-            let before =
-                baseline.map_or_else(|| empty.clone(), |version| version.days[index].clone());
+            if scope == RosterScope::WeekOnly
+                && assignment.is_some()
+                && roster_date(effective_from, index) < effective_from
+            {
+                return Err(invalid("This assignment is before the start of the roster"));
+            }
+            let dated_day = dated.get(&(employee_id, index));
+            if scope == RosterScope::WeekOnly && assignment.is_some() && dated_day.is_none() {
+                return Err(invalid("An employee is unavailable on this roster date"));
+            }
+            let before = match dated_day {
+                Some((day, _)) => day.clone(),
+                None => {
+                    baseline.map_or_else(|| empty.clone(), |version| version.days[index].clone())
+                }
+            };
             let after = match assignment {
                 None => before.clone(),
                 Some(Assignment::Open) => ShiftDay {
@@ -153,10 +219,14 @@ async fn plan(
                         .find(|item| item.id == *id)
                         .ok_or_else(|| invalid("Shift template not found"))?;
                     ShiftDay {
-                        mode: ShiftDayMode::Work,
-                        start_time: Some(template.start_time),
-                        end_time: Some(template.end_time),
-                        grace_minutes: Some(template.grace_minutes),
+                        mode: if template.is_open {
+                            ShiftDayMode::Open
+                        } else {
+                            ShiftDayMode::Work
+                        },
+                        start_time: (!template.is_open).then_some(template.start_time),
+                        end_time: (!template.is_open).then_some(template.end_time),
+                        grace_minutes: (!template.is_open).then_some(template.grace_minutes),
                         shift_template_id: Some(template.id),
                         template_name: Some(template.name.clone()),
                         ..empty
@@ -164,6 +234,7 @@ async fn plan(
                 }
             };
             if before != after {
+                replaces_date |= dated_day.is_some_and(|(_, explicit)| *explicit);
                 changes.push(BulkShiftDayChange {
                     before,
                     after: after.clone(),
@@ -175,8 +246,8 @@ async fn plan(
             review: BulkShiftEmployee {
                 employee_id,
                 changes,
-                replaces_existing: baseline
-                    .is_some_and(|version| version.effective_from == effective_from),
+                replaces_existing: replaces_date
+                    || baseline.is_some_and(|version| version.effective_from == effective_from),
                 next_effective_from: versions
                     .iter()
                     .rev()
@@ -188,7 +259,7 @@ async fn plan(
         });
     }
     // Include the reviewed timing, saved version revision and scope in the fingerprint.
-    let bytes = serde_json::to_vec(&(company, effective_from, &default_timing, &planned))
+    let bytes = serde_json::to_vec(&(company, effective_from, scope, &default_timing, &planned))
         .map_err(|error| AppError::Internal(error.to_string()))?;
     Ok(BatchPlan {
         token: sha256_hex(&bytes),
@@ -212,18 +283,33 @@ pub(super) async fn preview_patterns(
     effective_from: NaiveDate,
     patterns: &[EmployeePattern],
 ) -> AppResult<BulkShiftPreview> {
-    let default_timing = company_default(pool, company).await?;
     let mut conn = pool.acquire().await?;
-    let plan = plan(&mut conn, company, effective_from, patterns, default_timing).await?;
-    Ok(BulkShiftPreview {
-        token: plan.token,
-        company_default: plan.default_timing,
-        employees: plan
-            .employees
-            .into_iter()
-            .map(|employee| employee.review)
-            .collect(),
-    })
+    let templates = shift_templates::list(&mut *conn, company).await?;
+    Ok(plan(
+        &mut conn,
+        company,
+        effective_from,
+        patterns,
+        RosterScope::RepeatWeekly,
+        &templates,
+    )
+    .await?
+    .into_preview())
+}
+
+impl BatchPlan {
+    pub(super) fn into_preview(self) -> BulkShiftPreview {
+        let plan = self;
+        BulkShiftPreview {
+            token: plan.token,
+            company_default: plan.default_timing,
+            employees: plan
+                .employees
+                .into_iter()
+                .map(|employee| employee.review)
+                .collect(),
+        }
+    }
 }
 
 pub async fn publish_bulk(
@@ -272,12 +358,49 @@ pub(super) async fn publish_patterns(
     actor: Uuid,
     audit_meta: Option<&AuditRequestMeta>,
 ) -> AppResult<BulkShiftPublished> {
-    let default_timing = company_default(pool, company).await?;
     let tz = get_company_timezone(pool, company).await;
     let mut tx = pool.begin().await?;
     let ids: Vec<_> = patterns.iter().map(|(id, _)| *id).collect();
     employees::lock_many_for_update(&mut *tx, &ids, company).await?;
-    let plan = plan(&mut tx, company, effective_from, patterns, default_timing).await?;
+    let templates = shift_templates::list(&mut *tx, company).await?;
+    let scope = RosterScope::RepeatWeekly;
+    let plan = plan(
+        &mut tx,
+        company,
+        effective_from,
+        patterns,
+        scope,
+        &templates,
+    )
+    .await?;
+    let result = apply_plan(
+        &mut tx,
+        company,
+        effective_from,
+        scope,
+        plan,
+        request,
+        actor,
+        audit_meta,
+        &tz,
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(result)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) async fn apply_plan(
+    tx: &mut PgConnection,
+    company: Uuid,
+    effective_from: NaiveDate,
+    scope: RosterScope,
+    plan: BatchPlan,
+    request: Publication<'_>,
+    actor: Uuid,
+    audit_meta: Option<&AuditRequestMeta>,
+    tz: &str,
+) -> AppResult<BulkShiftPublished> {
     if plan.token != request.token {
         return Err(AppError::Conflict(
             "Schedules changed since this preview. Review the batch again.".into(),
@@ -303,7 +426,7 @@ pub(super) async fn publish_patterns(
         ));
     }
 
-    let (today, _) = clock::date_and_time_in_tz(&mut *tx, &tz).await?;
+    let (today, _) = clock::date_and_time_in_tz(&mut *tx, tz).await?;
     if effective_from < today {
         return Err(invalid(
             "A bulk shift change must start within the next year",
@@ -315,20 +438,14 @@ pub(super) async fn publish_patterns(
         if review.changes.is_empty() || request.exclude_ids.contains(&review.employee_id) {
             continue;
         }
-        employee_work_schedules::delete_version(
-            &mut *tx,
-            company,
-            review.employee_id,
-            effective_from,
-        )
-        .await?;
-        if effective_from == today
-            && matches!(
-                employee.days[today.weekday().num_days_from_sunday() as usize].mode,
-                ShiftDayMode::Open | ShiftDayMode::Off
+        if scope == RosterScope::RepeatWeekly {
+            employee_work_schedules::delete_version(
+                &mut *tx,
+                company,
+                review.employee_id,
+                effective_from,
             )
-        {
-            attendance_records::delete_auto_absent_today(&mut *tx, review.employee_id, &tz).await?;
+            .await?;
         }
         for day in employee.days {
             let row = NewScheduleRow {
@@ -341,6 +458,25 @@ pub(super) async fn publish_patterns(
                 grace_minutes: day.grace_minutes.unwrap_or_default(),
                 shift_template_id: day.shift_template_id,
             };
+            if scope == RosterScope::WeekOnly {
+                if review
+                    .changes
+                    .iter()
+                    .any(|change| change.after.day_of_week == day.day_of_week)
+                {
+                    let date = roster_date(effective_from, day.day_of_week as usize);
+                    employee_work_schedules::upsert_date(
+                        &mut *tx,
+                        company,
+                        review.employee_id,
+                        date,
+                        actor,
+                        &row,
+                    )
+                    .await?;
+                }
+                continue;
+            }
             employee_work_schedules::insert_row(
                 &mut *tx,
                 company,
@@ -351,15 +487,17 @@ pub(super) async fn publish_patterns(
             )
             .await?;
         }
+        if effective_from == today {
+            super::clear_absence_for_rest_day(&mut *tx, review.employee_id, today, tz).await?;
+        }
         audit_service::log_action_with_metadata(
             &mut *tx, Some(company), Some(actor),
             if review.replaces_existing { "update" } else { "create" },
             "employee_shift_schedule", Some(review.employee_id), None,
-            Some(serde_json::json!({ "effective_from": effective_from, "review_token": request.token, "changes": review.changes })),
+            Some(serde_json::json!({ "effective_from": effective_from, "scope": scope, "review_token": request.token, "changes": review.changes })),
             Some("Published as part of a bulk shift batch"), audit_meta,
         ).await?;
         published += 1;
     }
-    tx.commit().await?;
     Ok(BulkShiftPublished { published })
 }

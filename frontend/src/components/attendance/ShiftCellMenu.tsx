@@ -90,11 +90,19 @@ export function ShiftCellMenu({
 
   const choices: { choice: CellChoice; label: string }[] = [
     ...templates.map((template) => {
+      if (template.is_open)
+        return {
+          choice: { mode: 'template' as const, template },
+          label: `${template.name} · ${t('attendance.shifts.modeOpen')}`,
+        };
       const range = `${hhmm(template.start_time)}–${hhmm(template.end_time)}`;
       const hours = isOvernight(template.start_time, template.end_time)
         ? `${range} (${t('attendance.shifts.nextDay')})`
         : range;
-      return { choice: { mode: 'work' as const, template }, label: `${template.name} · ${hours}` };
+      return {
+        choice: { mode: 'template' as const, template },
+        label: `${template.name} · ${hours}`,
+      };
     }),
     { choice: { mode: 'open' }, label: t('attendance.shifts.rosterImport.flexi') },
     { choice: { mode: 'off' }, label: t('attendance.shifts.modeOff') },
@@ -194,7 +202,7 @@ export function ShiftCellMenu({
         <div className="grid gap-2">
           {choices.map((item) => (
             <button
-              key={item.choice.mode === 'work' ? item.choice.template.id : item.choice.mode}
+              key={item.choice.mode === 'template' ? item.choice.template.id : item.choice.mode}
               type="button"
               className="btn-secondary min-h-11 justify-start text-start"
               disabled={save.isPending || saveOff.isPending}

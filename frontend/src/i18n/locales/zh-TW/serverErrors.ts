@@ -772,6 +772,7 @@ export const zhTWServerErrors: typeof enServerErrors = {
     "bulkShiftDate": '批次排班變更須在一年內生效',
     "bulkShiftEmployeeUnavailable": '有員工無法在該日期排班',
     "bulkShiftUnresolved": '請先解決所有排班衝突再發布',
+    "rosterStale": '排班或班別設定已變更。請重新預覽活頁簿。',
     "bulkShiftStale": '排班在預覽後已變更。請重新檢視批次。',
     "shiftTemplateNotFound": '找不到班次範本',
   },

@@ -512,6 +512,8 @@ export const SERVER_ERROR_KEYS: Record<string, string> = {
   'A bulk shift change must start within the next year': 'serverErrors.bulkShiftDate',
   'An employee is unavailable for scheduling': 'serverErrors.bulkShiftEmployeeUnavailable',
   'Resolve every schedule conflict before publishing': 'serverErrors.bulkShiftUnresolved',
+  'Schedules or shift settings changed. Preview the workbook again.': 'serverErrors.rosterStale',
+  'Shift settings changed. Preview the workbook again.': 'serverErrors.rosterStale',
   'Schedules changed since this preview. Review the batch again.': 'serverErrors.bulkShiftStale',
   'Shift template not found': 'serverErrors.shiftTemplateNotFound',
 };

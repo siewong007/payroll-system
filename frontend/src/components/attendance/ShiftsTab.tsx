@@ -86,6 +86,7 @@ function useShiftLabels() {
 // ─── Templates ────────────────────────────────────────────────────────────────
 
 interface TemplateDraft {
+  is_open: boolean;
   id?: string;
   name: string;
   start_time: string;
@@ -94,6 +95,7 @@ interface TemplateDraft {
 }
 
 const EMPTY_TEMPLATE: TemplateDraft = {
+  is_open: false,
   name: '',
   start_time: '09:00',
   end_time: '18:00',
@@ -122,6 +124,7 @@ function TemplatesCard({
     mutationFn: (d: TemplateDraft) => {
       const body = {
         name: d.name,
+        is_open: d.is_open,
         start_time: d.start_time,
         end_time: d.end_time,
         grace_minutes: d.grace_minutes,
@@ -201,53 +204,65 @@ function TemplatesCard({
                   )}
                 </FormField>
               </div>
-              <FormField label={t('attendance.shifts.editor.start')}>
-                {(aria) => (
-                  <input
-                    {...aria}
-                    type="time"
-                    required
-                    value={draft.start_time}
-                    onChange={(e) => setDraft({ ...draft, start_time: e.target.value })}
-                    className="form-input"
-                  />
-                )}
-              </FormField>
-              <FormField label={t('attendance.shifts.editor.end')}>
-                {(aria) => (
-                  <input
-                    {...aria}
-                    type="time"
-                    required
-                    value={draft.end_time}
-                    onChange={(e) => setDraft({ ...draft, end_time: e.target.value })}
-                    className="form-input"
-                  />
-                )}
-              </FormField>
-              <FormField label={t('attendance.shifts.editor.grace')}>
-                {(aria) => (
-                  <input
-                    {...aria}
-                    type="number"
-                    min={0}
-                    max={120}
-                    value={draft.grace_minutes}
-                    onChange={(e) =>
-                      setDraft({
-                        ...draft,
-                        grace_minutes: Math.max(
-                          0,
-                          Math.min(120, parseInt(e.target.value, 10) || 0),
-                        ),
-                      })
-                    }
-                    className="form-input"
-                  />
-                )}
-              </FormField>
+              <label className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={draft.is_open}
+                  onChange={(e) => setDraft({ ...draft, is_open: e.target.checked })}
+                />
+                {t('attendance.shifts.modeOpen')}
+              </label>
+              {!draft.is_open && (
+                <>
+                  <FormField label={t('attendance.shifts.editor.start')}>
+                    {(aria) => (
+                      <input
+                        {...aria}
+                        type="time"
+                        required
+                        value={draft.start_time}
+                        onChange={(e) => setDraft({ ...draft, start_time: e.target.value })}
+                        className="form-input"
+                      />
+                    )}
+                  </FormField>
+                  <FormField label={t('attendance.shifts.editor.end')}>
+                    {(aria) => (
+                      <input
+                        {...aria}
+                        type="time"
+                        required
+                        value={draft.end_time}
+                        onChange={(e) => setDraft({ ...draft, end_time: e.target.value })}
+                        className="form-input"
+                      />
+                    )}
+                  </FormField>
+                  <FormField label={t('attendance.shifts.editor.grace')}>
+                    {(aria) => (
+                      <input
+                        {...aria}
+                        type="number"
+                        min={0}
+                        max={120}
+                        value={draft.grace_minutes}
+                        onChange={(e) =>
+                          setDraft({
+                            ...draft,
+                            grace_minutes: Math.max(
+                              0,
+                              Math.min(120, parseInt(e.target.value, 10) || 0),
+                            ),
+                          })
+                        }
+                        className="form-input"
+                      />
+                    )}
+                  </FormField>
+                </>
+              )}
             </div>
-            {isOvernight(draft.start_time, draft.end_time) && (
+            {!draft.is_open && isOvernight(draft.start_time, draft.end_time) && (
               <p className="text-xs text-indigo-700 dark:text-indigo-300 flex items-center gap-1.5">
                 <Moon className="w-3.5 h-3.5" aria-hidden="true" />
                 {t('attendance.shifts.editor.overnightHint')}
@@ -298,13 +313,16 @@ function TemplatesCard({
               >
                 <span className="font-medium text-gray-900 dark:text-slate-100">{tpl.name}</span>
                 <span className="text-gray-500 dark:text-slate-400 whitespace-nowrap">
-                  {timeRange(tpl.start_time, tpl.end_time)}
+                  {tpl.is_open
+                    ? t('attendance.shifts.modeOpen')
+                    : timeRange(tpl.start_time, tpl.end_time)}
                 </span>
                 <button
                   type="button"
                   onClick={() =>
                     setDraft({
                       id: tpl.id,
+                      is_open: tpl.is_open,
                       name: tpl.name,
                       start_time: hhmm(tpl.start_time),
                       end_time: hhmm(tpl.end_time),
@@ -435,7 +453,7 @@ function ShiftEditorModal({
       return;
     }
     updateDay(dow, {
-      mode: 'work',
+      mode: tpl.is_open ? 'open' : 'work',
       shift_template_id: tpl.id,
       start_time: hhmm(tpl.start_time),
       end_time: hhmm(tpl.end_time),
@@ -452,7 +470,7 @@ function ShiftEditorModal({
           dow,
           {
             day_of_week: dow,
-            mode: 'work' as const,
+            mode: tpl.is_open ? ('open' as const) : ('work' as const),
             shift_template_id: tpl.id,
             start_time: hhmm(tpl.start_time),
             end_time: hhmm(tpl.end_time),
@@ -483,7 +501,13 @@ function ShiftEditorModal({
                 grace_minutes: d.grace_minutes,
                 shift_template_id: d.shift_template_id || null,
               }
-            : { day_of_week: d.day_of_week, mode: d.mode },
+            : {
+                day_of_week: d.day_of_week,
+                mode: d.mode,
+                ...(d.mode === 'open' && d.shift_template_id
+                  ? { shift_template_id: d.shift_template_id }
+                  : {}),
+              },
         ),
       });
     },
@@ -649,7 +673,10 @@ function ShiftEditorModal({
                           <option value="">{t('attendance.shifts.editor.pickTemplate')}</option>
                           {templates.map((tpl) => (
                             <option key={tpl.id} value={tpl.id}>
-                              {tpl.name} · {timeRange(tpl.start_time, tpl.end_time)}
+                              {tpl.name} ·{' '}
+                              {tpl.is_open
+                                ? t('attendance.shifts.modeOpen')
+                                : timeRange(tpl.start_time, tpl.end_time)}
                             </option>
                           ))}
                         </select>
@@ -706,7 +733,10 @@ function ShiftEditorModal({
                 onClick={() =>
                   setDayEdits(
                     Object.fromEntries(
-                      draft.days.map((day) => [day.day_of_week, { ...day, mode: 'open' }]),
+                      draft.days.map((day) => [
+                        day.day_of_week,
+                        { ...day, mode: 'open', shift_template_id: '' },
+                      ]),
                     ),
                   )
                 }
@@ -738,7 +768,12 @@ function ShiftEditorModal({
                         </span>
                         <select
                           value={day.mode}
-                          onChange={(e) => updateDay(dow, { mode: e.target.value as ShiftDayMode })}
+                          onChange={(e) =>
+                            updateDay(dow, {
+                              mode: e.target.value as ShiftDayMode,
+                              shift_template_id: '',
+                            })
+                          }
                           aria-label={t('attendance.shifts.editor.modeFor', {
                             day: weekdayName(dow, 'long'),
                           })}
@@ -750,7 +785,7 @@ function ShiftEditorModal({
                           <option value="default">{modeLabel('default')}</option>
                         </select>
                       </div>
-                      {day.mode === 'work' && (
+                      {(day.mode === 'work' || day.mode === 'open') && (
                         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                           {templates.length > 0 && (
                             <select
@@ -761,7 +796,11 @@ function ShiftEditorModal({
                               })}
                               className="form-input col-span-2 sm:col-span-1 min-h-11 sm:min-h-9 !py-1.5 text-sm"
                             >
-                              <option value="">{t('attendance.shifts.editor.custom')}</option>
+                              <option value="">
+                                {day.mode === 'work'
+                                  ? t('attendance.shifts.editor.custom')
+                                  : modeLabel('open')}
+                              </option>
                               {templates.map((tpl) => (
                                 <option key={tpl.id} value={tpl.id}>
                                   {tpl.name}
@@ -769,52 +808,59 @@ function ShiftEditorModal({
                               ))}
                             </select>
                           )}
-                          <label className="flex flex-col gap-1 text-xs text-gray-500 dark:text-slate-400">
-                            {t('attendance.shifts.editor.start')}
-                            <input
-                              type="time"
-                              required
-                              value={day.start_time}
-                              onChange={(e) =>
-                                updateDay(dow, {
-                                  start_time: e.target.value,
-                                  shift_template_id: '',
-                                })
-                              }
-                              className="form-input min-h-11 sm:min-h-9 !py-1.5 text-sm"
-                            />
-                          </label>
-                          <label className="flex flex-col gap-1 text-xs text-gray-500 dark:text-slate-400">
-                            {t('attendance.shifts.editor.end')}
-                            <input
-                              type="time"
-                              required
-                              value={day.end_time}
-                              onChange={(e) =>
-                                updateDay(dow, { end_time: e.target.value, shift_template_id: '' })
-                              }
-                              className="form-input min-h-11 sm:min-h-9 !py-1.5 text-sm"
-                            />
-                          </label>
-                          <label className="flex flex-col gap-1 text-xs text-gray-500 dark:text-slate-400">
-                            {t('attendance.shifts.editor.grace')}
-                            <input
-                              type="number"
-                              min={0}
-                              max={120}
-                              value={day.grace_minutes}
-                              onChange={(e) =>
-                                updateDay(dow, {
-                                  grace_minutes: Math.max(
-                                    0,
-                                    Math.min(120, parseInt(e.target.value, 10) || 0),
-                                  ),
-                                  shift_template_id: '',
-                                })
-                              }
-                              className="form-input min-h-11 sm:min-h-9 !py-1.5 text-sm"
-                            />
-                          </label>
+                          {day.mode === 'work' && (
+                            <>
+                              <label className="flex flex-col gap-1 text-xs text-gray-500 dark:text-slate-400">
+                                {t('attendance.shifts.editor.start')}
+                                <input
+                                  type="time"
+                                  required
+                                  value={day.start_time}
+                                  onChange={(e) =>
+                                    updateDay(dow, {
+                                      start_time: e.target.value,
+                                      shift_template_id: '',
+                                    })
+                                  }
+                                  className="form-input min-h-11 sm:min-h-9 !py-1.5 text-sm"
+                                />
+                              </label>
+                              <label className="flex flex-col gap-1 text-xs text-gray-500 dark:text-slate-400">
+                                {t('attendance.shifts.editor.end')}
+                                <input
+                                  type="time"
+                                  required
+                                  value={day.end_time}
+                                  onChange={(e) =>
+                                    updateDay(dow, {
+                                      end_time: e.target.value,
+                                      shift_template_id: '',
+                                    })
+                                  }
+                                  className="form-input min-h-11 sm:min-h-9 !py-1.5 text-sm"
+                                />
+                              </label>
+                              <label className="flex flex-col gap-1 text-xs text-gray-500 dark:text-slate-400">
+                                {t('attendance.shifts.editor.grace')}
+                                <input
+                                  type="number"
+                                  min={0}
+                                  max={120}
+                                  value={day.grace_minutes}
+                                  onChange={(e) =>
+                                    updateDay(dow, {
+                                      grace_minutes: Math.max(
+                                        0,
+                                        Math.min(120, parseInt(e.target.value, 10) || 0),
+                                      ),
+                                      shift_template_id: '',
+                                    })
+                                  }
+                                  className="form-input min-h-11 sm:min-h-9 !py-1.5 text-sm"
+                                />
+                              </label>
+                            </>
+                          )}
                         </div>
                       )}
                       {overnight && (
@@ -885,7 +931,7 @@ function ShiftEditorModal({
                               <span>
                                 {d.mode === 'work'
                                   ? `${d.template_name ? `${d.template_name} · ` : ''}${timeRange(d.start_time, d.end_time)}`
-                                  : modeLabel(d.mode)}
+                                  : d.template_name || modeLabel(d.mode)}
                               </span>
                             </li>
                           );
@@ -979,7 +1025,7 @@ function ShiftChangeReview({
           {WEEK_ORDER.map((dow) => {
             const proposed = draft.days[dow];
             const template =
-              proposed.mode === 'work'
+              proposed.mode === 'work' || proposed.mode === 'open'
                 ? templates.find((item) => item.id === proposed.shift_template_id)
                 : undefined;
             return (
@@ -1024,7 +1070,7 @@ function StaffShiftRow({ row, onEdit }: { row: EmployeeShiftOverview; onEdit: ()
           <span
             className={`inline-flex items-center rounded-full px-2 py-0.5 font-medium ${row.off_once ? OFF_ONCE_BADGE : MODE_BADGE[row.mode]}`}
           >
-            {row.mode === 'work' && row.template_name ? row.template_name : modeLabel(row.mode)}
+            {row.template_name || modeLabel(row.mode)}
           </span>
           {range && (
             <span className="text-gray-700 dark:text-slate-300 whitespace-nowrap">{range}</span>

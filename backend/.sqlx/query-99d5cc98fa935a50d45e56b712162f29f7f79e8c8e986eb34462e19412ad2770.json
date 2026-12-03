@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO employee_dated_shifts\n             (company_id, employee_id, work_date, is_active, is_open, start_time, end_time,\n              grace_minutes, shift_template_id, created_by)\n         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)\n         ON CONFLICT (employee_id, work_date) DO UPDATE\n         SET is_active = EXCLUDED.is_active, is_open = EXCLUDED.is_open,\n             start_time = EXCLUDED.start_time, end_time = EXCLUDED.end_time,\n             grace_minutes = EXCLUDED.grace_minutes, shift_template_id = EXCLUDED.shift_template_id,\n             created_by = EXCLUDED.created_by",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Date",
+        "Bool",
+        "Bool",
+        "Time",
+        "Time",
+        "Int4",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "99d5cc98fa935a50d45e56b712162f29f7f79e8c8e986eb34462e19412ad2770"
+}

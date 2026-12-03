@@ -259,7 +259,12 @@ pub async fn preview_roster_import(
     let company = auth.company_id()?;
     let today = shift_schedule_service::company_today(&state.pool, company).await?;
     let batch = tokio::task::spawn_blocking(move || {
-        shift_schedule_service::import::parse_roster_workbook(&bytes, date.effective_from, today)
+        shift_schedule_service::import::parse_roster_workbook(
+            &bytes,
+            date.effective_from,
+            today,
+            date.scope,
+        )
     })
     .await
     .map_err(|error| crate::core::error::AppError::Internal(error.to_string()))??;
@@ -270,6 +275,8 @@ pub async fn preview_roster_import(
 
 #[derive(serde::Deserialize)]
 pub struct RosterImportDate {
+    #[serde(default)]
+    scope: crate::models::shift::RosterScope,
     effective_from: NaiveDate,
 }
 

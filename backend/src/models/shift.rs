@@ -6,6 +6,7 @@ use uuid::Uuid;
 
 #[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
 pub struct ShiftTemplate {
+    pub is_open: bool,
     pub id: Uuid,
     pub company_id: Uuid,
     pub name: String,
@@ -18,10 +19,14 @@ pub struct ShiftTemplate {
 
 #[derive(Debug, Deserialize)]
 pub struct ShiftTemplateRequest {
+    #[serde(default)]
+    pub is_open: bool,
     pub name: String,
     /// "HH:MM"
+    #[serde(default)]
     pub start_time: String,
     /// "HH:MM"; earlier than or equal to start means the shift ends next day.
+    #[serde(default)]
     pub end_time: String,
     pub grace_minutes: Option<i32>,
 }
@@ -143,6 +148,8 @@ pub struct EmployeeShiftOverviewRow {
     pub row_start_time: Option<NaiveTime>,
     pub row_end_time: Option<NaiveTime>,
     pub row_grace_minutes: Option<i32>,
+    pub has_date_override: bool,
+    pub row_template_id: Option<Uuid>,
     pub row_template_name: Option<String>,
     /// True when this date has a one-date off, independent of the weekly pattern.
     pub off_once: bool,
@@ -241,14 +248,38 @@ pub struct RosterImportRow {
     pub weekdays: [String; 7],
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RosterSetting {
+    pub row: usize,
+    pub template_id: Option<Uuid>,
+    pub name: String,
+    pub mode: String,
+    pub start_time: Option<String>,
+    pub end_time: Option<String>,
+    pub grace_minutes: Option<i32>,
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RosterScope {
+    #[default]
+    WeekOnly,
+    RepeatWeekly,
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 pub struct RosterImportBatch {
+    #[serde(default)]
+    pub scope: RosterScope,
+    #[serde(default)]
+    pub settings: Vec<RosterSetting>,
     pub effective_from: NaiveDate,
     pub rows: Vec<RosterImportRow>,
 }
 
 #[derive(Serialize)]
 pub struct RosterImportPreview {
+    pub setting_changes: Vec<RosterSettingChange>,
     pub batch: RosterImportBatch,
     pub preview: BulkShiftPreview,
     pub staff: Vec<RosterImportEmployee>,
@@ -267,4 +298,14 @@ pub struct PublishRosterImport {
     pub token: String,
     pub replace_ids: Vec<Uuid>,
     pub exclude_ids: Vec<Uuid>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct RosterSettingChange {
+    pub name: String,
+    pub mode: ShiftDayMode,
+    pub start_time: Option<NaiveTime>,
+    pub end_time: Option<NaiveTime>,
+    pub grace_minutes: Option<i32>,
+    pub created: bool,
 }

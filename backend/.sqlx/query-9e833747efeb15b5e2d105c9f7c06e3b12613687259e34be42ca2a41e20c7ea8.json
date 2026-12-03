@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "INSERT INTO shift_templates (company_id, name, start_time, end_time, grace_minutes)\n         VALUES ($1, $2, $3, $4, $5)\n         RETURNING id, company_id, name, start_time, end_time, grace_minutes, created_at, updated_at",
+  "query": "SELECT id, company_id, name, start_time, end_time, grace_minutes, is_open, created_at, updated_at\n         FROM shift_templates WHERE company_id = $1 ORDER BY start_time, lower(name)",
   "describe": {
     "columns": [
       {
@@ -71,6 +71,17 @@
       },
       {
         "ordinal": 6,
+        "name": "is_open",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "shift_templates",
+            "name": "is_open"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
         "name": "created_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -81,7 +92,7 @@
         }
       },
       {
-        "ordinal": 7,
+        "ordinal": 8,
         "name": "updated_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -94,11 +105,7 @@
     ],
     "parameters": {
       "Left": [
-        "Uuid",
-        "Varchar",
-        "Time",
-        "Time",
-        "Int4"
+        "Uuid"
       ]
     },
     "nullable": [
@@ -109,8 +116,9 @@
       false,
       false,
       false,
+      false,
       false
     ]
   },
-  "hash": "8b3a20830b827fa143684cec6140324e4c7c576e845d947bb5a28566f7ebc367"
+  "hash": "9e833747efeb15b5e2d105c9f7c06e3b12613687259e34be42ca2a41e20c7ea8"
 }
