@@ -82,7 +82,7 @@ export const help = {
       "keywords": "excel, 排班, 班次, 匯入, flexi, 範本",
       "step1": "開啟「$t(attendance.page.title)」，然後開啟「$t(attendance.page.tabs.shifts)」。選擇「$t(attendance.shifts.rosterImport.title)」。選擇「$t(attendance.shifts.rosterImport.week_only)」或「$t(attendance.shifts.rosterImport.repeat_weekly)」。將「$t(attendance.shifts.rosterImport.weekOf)」或「$t(attendance.shifts.editor.effectiveFrom)」設為今天或以後，然後選擇「$t(attendance.shifts.rosterImport.template)」。",
       "step2": "在 Employee roster 工作表上，為每個員工編號保留一列。在日期儲存格中輸入 Flexi、Off、Company、Shift settings 工作表中的班次名稱，或 22:00-07:00 grace 10 這樣的時間。儲存格留空則保留該日目前班次。如果省略 grace，則為 15 分鐘，且開始時間必須不同於結束時間。",
-      "step3": "在 Shift settings 工作表上，新增一列以建立範本，或編輯已有範本 ID 的列。模式為 work 時，填寫開始時間、不同的結束時間，以及 0 到 120 的寬限分鐘。grace 留空則使用 15。模式為 open 時，時間和 grace 都留空。不要更改內建的 Flexi、Off 和 Company 列。使用這些詞作為新名稱時，必須以「Shift: 」開頭。",
+      "step3": "在 Shift settings 工作表上，複製 Example Night 並改名，或編輯已有範本 ID 的列。開始和結束小時從 1 到 24 中選擇，24 表示午夜。Example Night 這一列不會被匯入。模式為 work 時，寬限分鐘為 0 到 120，grace 留空則使用 15。模式為 open 時，時間和 grace 都留空。不要更改內建的 Flexi、Off 和 Company 列。使用這些詞作為新名稱時，必須以「Shift: 」開頭。",
       "step4": "上傳 .xlsx 檔案並選擇「$t(attendance.shifts.bulk.review)」。核對每個人的擬定日期，以及任何「$t(attendance.shifts.rosterImport.settings)」。",
       "step5": "如果檢查結果顯示「$t(attendance.shifts.bulk.conflict)」，為該員工選擇「$t(attendance.shifts.bulk.replace)」或「$t(attendance.shifts.bulk.exclude)」。然後選擇「$t(attendance.shifts.rosterImport.confirm)」和「$t(attendance.shifts.rosterImport.publishChanges)」。",
       "step6": "開啟匯入的那一週並核對班次。選擇「$t(attendance.shifts.rosterImport.week_only)」會套用該工作簿中從今天起的日期。選擇「$t(attendance.shifts.rosterImport.repeat_weekly)」從你選擇的日期開始，更早的週保持不變。",

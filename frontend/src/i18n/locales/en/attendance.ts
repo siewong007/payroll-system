@@ -72,7 +72,7 @@ export const enAttendance = {
         file: 'Excel workbook',
         template: 'Download Excel template',
         templateFailed: 'Could not download the Excel template.',
-        instructions: "Choose a shift name, Flexi, Off or Company for each employee and day. Leave a cell blank to keep its shift. Edit the Shift settings sheet to create or update shift templates.",
+        instructions: "Choose a shift name, Flexi, Off or Company for each employee and day. Leave a cell blank to keep its shift. On Shift settings, copy Example Night and rename it. Choose a start and end hour from 1 to 24, where 24 is midnight. Example Night is not imported.",
         weekOf: "Week of",
         weekHint: "A dated workbook applies only to the dates in its headers, starting today or later. For a Mon–Sun workbook, choose the first date to apply.",
         repeatHint: "Choose the first date the weekly pattern should apply.",

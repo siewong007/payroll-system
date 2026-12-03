@@ -73,7 +73,7 @@ export const zhTWAttendance: typeof enAttendance = {
         file: 'Excel 活頁簿',
         template: '下載 Excel 範本',
         templateFailed: '無法下載 Excel 範本。',
-        instructions: "為每位員工選擇每天的班別名稱、Flexi、Off 或 Company。留白可保留原班別。在 Shift settings 工作表中可以新增或更新班別範本。",
+        instructions: "為每位員工選擇每天的班別名稱、Flexi、Off 或 Company。留白可保留原班別。在 Shift settings 工作表中複製 Example Night 並改名。開始和結束小時從 1 到 24 中選擇，24 表示午夜。Example Night 不會被匯入。",
         weekOf: "選擇週內日期",
         weekHint: "含日期的活頁簿依欄位標題中的日期匯入，僅影響今天及以後的日期。若舊表僅有星期欄，請選擇開始日期。",
         repeatHint: "選擇每週排班的生效日期。",

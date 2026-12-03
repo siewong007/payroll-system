@@ -74,7 +74,7 @@ export const msAttendance: typeof enAttendance = {
         file: 'Fail Excel',
         template: 'Muat turun templat Excel',
         templateFailed: 'Templat Excel gagal dimuat turun.',
-        instructions: "Pilih nama syif, Flexi, Off atau Company bagi setiap pekerja dan hari. Biarkan sel kosong untuk mengekalkan syif. Edit helaian Shift settings untuk mencipta atau mengemas kini templat syif.",
+        instructions: "Pilih nama syif, Flexi, Off atau Company bagi setiap pekerja dan hari. Biarkan sel kosong untuk mengekalkan syif. Pada helaian Shift settings, salin Example Night dan namakan semula. Pilih jam mula dan jam tamat dari 1 hingga 24; 24 ialah tengah malam. Example Night tidak diimport.",
         weekOf: "Minggu bagi tarikh",
         weekHint: "Buku kerja bertarikh hanya digunakan pada tarikh dalam tajuk lajur, mulai hari ini atau selepasnya. Untuk buku kerja Isnin–Ahad, pilih tarikh pertama untuk digunakan.",
         repeatHint: "Pilih tarikh corak mingguan mula digunakan.",

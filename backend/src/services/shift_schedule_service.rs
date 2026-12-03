@@ -50,8 +50,9 @@ pub(crate) fn ensure_editable_date(date: NaiveDate, today: NaiveDate) -> AppResu
 }
 
 fn parse_time(s: &str) -> AppResult<NaiveTime> {
-    NaiveTime::parse_from_str(s.trim(), "%H:%M")
-        .or_else(|_| NaiveTime::parse_from_str(s.trim(), "%H:%M:%S"))
+    let trimmed = s.trim();
+    NaiveTime::parse_from_str(trimmed, "%H:%M")
+        .or_else(|_| NaiveTime::parse_from_str(trimmed, "%H:%M:%S"))
         .map_err(|_| AppError::BadRequest(format!("Invalid time format '{}'. Use HH:MM", s)))
 }
 

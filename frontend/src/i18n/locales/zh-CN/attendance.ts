@@ -73,7 +73,7 @@ export const zhCNAttendance: typeof enAttendance = {
         file: 'Excel 工作簿',
         template: '下载 Excel 模板',
         templateFailed: '无法下载 Excel 模板。',
-        instructions: "为每位员工选择每天的班次名称、Flexi、Off 或 Company。留空可保留原班次。在 Shift settings 工作表中可以新增或更新班次模板。",
+        instructions: "为每位员工选择每天的班次名称、Flexi、Off 或 Company。留空可保留原班次。在 Shift settings 工作表中复制 Example Night 并改名。开始和结束小时从 1 到 24 中选择，24 表示午夜。Example Night 不会被导入。",
         weekOf: "选择周内日期",
         weekHint: "带日期的工作簿按列标题中的日期导入，仅影响今天及以后的日期。若旧表仅有星期列，请选择开始日期。",
         repeatHint: "选择每周排班的生效日期。",

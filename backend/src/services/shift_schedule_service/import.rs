@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, HashSet};
 use std::io::Cursor;
 
 use calamine::{DataRef, Reader, Xlsx, open_workbook_from_rs};
-use chrono::{Datelike, Duration, NaiveDate, NaiveTime, Timelike, Weekday};
+use chrono::{Datelike, Duration, NaiveDate, NaiveTime, Weekday};
 use rust_xlsxwriter::{DataValidation, DataValidationErrorStyle, Format, Workbook, XlsxError};
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -32,6 +32,8 @@ const SETTINGS_HEADERS: [&str; 6] = [
     "Template ID",
 ];
 const BUILTINS: [&str; 3] = ["Flexi", "Off", "Company"];
+/// Shown on every downloaded template. Kept out of import until the name is changed.
+const SAMPLE_SHIFT: &str = "Example Night";
 const MAX_SETTINGS: usize = 1000;
 const MAX_COLUMNS: usize = 9;
 const MAX_ROWS: usize = 1000;
@@ -122,14 +124,17 @@ fn read_rows(
             DataRef::Empty => continue,
             DataRef::String(value) => value.trim().to_owned(),
             DataRef::SharedString(value) => value.trim().to_owned(),
-            DataRef::Float(value) if settings && matches!(column, 2 | 3) => excel_time(value, row)?,
+            DataRef::Float(value) if settings && matches!(column, 2 | 3) => {
+                hour_or_excel_time(value, row)?
+            }
             DataRef::Int(value) if settings && matches!(column, 2 | 3) => {
-                excel_time(value as f64, row)?
+                hour_or_excel_time(value as f64, row)?
             }
             DataRef::DateTime(value)
                 if settings && matches!(column, 2 | 3) && value.is_datetime() =>
             {
-                excel_time(value.as_f64(), row)?
+                // A time format makes calamine report the raw serial, including a whole hour 1–24.
+                hour_or_excel_time(value.as_f64(), row)?
             }
             DataRef::Int(value) if column == 0 || (settings && column == 4) => value.to_string(),
             DataRef::Float(value)
@@ -150,7 +155,8 @@ fn read_rows(
             continue;
         }
         let outside = if settings {
-            row > MAX_SETTINGS + BUILTINS.len() + 1 || column >= SETTINGS_HEADERS.len()
+            // Header, the sample row, the built-ins, then up to 1000 settings.
+            row > MAX_SETTINGS + BUILTINS.len() + 2 || column >= SETTINGS_HEADERS.len()
         } else {
             row > MAX_SHEET_ROWS || column >= MAX_COLUMNS
         };
@@ -163,6 +169,15 @@ fn read_rows(
         rows.entry(row).or_default()[column] = value;
     }
     Ok(rows)
+}
+
+/// Dropdown hours are whole numbers 1–24. 24 is midnight. Other numbers stay Excel times.
+fn hour_or_excel_time(value: f64, row: usize) -> AppResult<String> {
+    if value.fract() == 0.0 && (1.0..=24.0).contains(&value) {
+        let hour = if value == 24.0 { 0 } else { value as u32 };
+        return Ok(format!("{hour:02}:00"));
+    }
+    excel_time(value, row)
 }
 
 // Excel represents a time of day as a fraction of 24 hours.
@@ -183,6 +198,32 @@ fn excel_time(value: f64, row: usize) -> AppResult<String> {
 fn format_time(time: NaiveTime) -> String {
     let display = time.format("%H:%M:%S").to_string();
     display.strip_suffix(":00").unwrap_or(&display).to_owned()
+}
+
+fn normalize_clock(value: &str) -> String {
+    let trimmed = value.trim();
+    if let Ok(hour) = trimmed.parse::<u32>()
+        && (1..=24).contains(&hour)
+    {
+        let hour = if hour == 24 { 0 } else { hour };
+        return format!("{hour:02}:00");
+    }
+    super::parse_time(trimmed)
+        .map(format_time)
+        .unwrap_or_else(|_| trimmed.to_owned())
+}
+
+fn is_sample_name(token: &str) -> bool {
+    let name = token.trim().strip_prefix("Shift: ").unwrap_or(token.trim());
+    name.eq_ignore_ascii_case(SAMPLE_SHIFT)
+}
+
+fn shift_cell_problem(cell: &str) -> &'static str {
+    if is_sample_name(cell) {
+        "uses Example Night. Copy it onto a blank Shift settings row and rename it before using it"
+    } else {
+        "has an unknown shift"
+    }
 }
 
 fn parse_settings(
@@ -220,6 +261,10 @@ fn parse_settings(
                     invalid(format!("Shift settings row {row}: invalid template ID"))
                 })?)
             };
+        // An empty ID marks the instructional row. A saved template keeps its ID.
+        if template_id.is_none() && is_sample_name(&token) {
+            continue;
+        }
         let grace_minutes = if grace.is_empty() {
             None
         } else {
@@ -234,8 +279,8 @@ fn parse_settings(
             name: token.strip_prefix("Shift: ").unwrap_or(&token).to_owned(),
             mode,
             template_id,
-            start_time: (!start.is_empty()).then_some(start),
-            end_time: (!end.is_empty()).then_some(end),
+            start_time: (!start.is_empty()).then(|| normalize_clock(&start)),
+            end_time: (!end.is_empty()).then(|| normalize_clock(&end)),
             grace_minutes,
         });
     }
@@ -499,12 +544,13 @@ fn build_roster_workbook(
         .set_background_color("#244E60");
     // A workbook name keeps cross-sheet validation valid in desktop Excel.
     // Include empty rows so a newly typed setting immediately becomes a roster choice.
-    let last_choice = 1 + BUILTINS.len() + MAX_SETTINGS;
+    // Excel accepts only one contiguous list, so the sample stays on the row above it.
+    let last_choice = 2 + BUILTINS.len() + MAX_SETTINGS;
+    let sample_row = 1u32;
+    let first_builtin_row = sample_row + 1;
+    let first_template_row = first_builtin_row + BUILTINS.len() as u32;
     workbook
-        .define_name(
-            "RosterChoices",
-            &format!("='{SETTINGS_SHEET}'!$A$2:$A${last_choice}"),
-        )
+        .define_name("RosterChoices", &roster_choices())
         .map_err(excel_error)?;
     let roster = workbook
         .add_worksheet()
@@ -566,14 +612,12 @@ fn build_roster_workbook(
     settings.set_freeze_panes(1, 1).map_err(excel_error)?;
     settings.set_column_hidden(5).map_err(excel_error)?;
     for (index, name) in BUILTINS.iter().enumerate() {
+        let row = first_builtin_row + index as u32;
+        settings.write_string(row, 0, *name).map_err(excel_error)?;
         settings
-            .write_string(index as u32 + 1, 0, *name)
-            .map_err(excel_error)?;
-        settings
-            .write_string(index as u32 + 1, 1, "built-in")
+            .write_string(row, 1, "built-in")
             .map_err(excel_error)?;
     }
-    let first_template_row = 1 + BUILTINS.len() as u32;
     let modes = DataValidation::new()
         .allow_list_strings(&["work", "open"])
         .map_err(excel_error)?
@@ -584,7 +628,27 @@ fn build_roster_workbook(
     settings
         .add_data_validation(first_template_row, 1, last_choice as u32 - 1, 1, &modes)
         .map_err(excel_error)?;
-    let time_format = Format::new().set_num_format("hh:mm:ss");
+    let hours: Vec<String> = (1..=24).map(|hour| hour.to_string()).collect();
+    let hour_list: Vec<&str> = hours.iter().map(String::as_str).collect();
+    let hours_validation = DataValidation::new()
+        .allow_list_strings(&hour_list)
+        .map_err(excel_error)?
+        .set_error_style(DataValidationErrorStyle::Warning)
+        .set_input_title("Hour")
+        .map_err(excel_error)?
+        .set_input_message(
+            "Choose 1 to 24. 24 is midnight. Copy Example Night onto a blank row and rename it.",
+        )
+        .map_err(excel_error)?;
+    settings
+        .add_data_validation(
+            first_template_row,
+            2,
+            last_choice as u32 - 1,
+            3,
+            &hours_validation,
+        )
+        .map_err(excel_error)?;
     for (index, item) in templates.iter().enumerate() {
         let row = first_template_row + index as u32;
         settings
@@ -594,12 +658,13 @@ fn build_roster_workbook(
             .write_string(row, 1, if item.is_open { "open" } else { "work" })
             .map_err(excel_error)?;
         if !item.is_open {
-            for (column, time) in [(2, item.start_time), (3, item.end_time)] {
-                let serial = f64::from(time.num_seconds_from_midnight()) / 86400.0;
-                settings
-                    .write_number_with_format(row, column, serial, &time_format)
-                    .map_err(excel_error)?;
-            }
+            // Text keeps a chosen hour visible. A time format would show 1–24 as midnight.
+            settings
+                .write_string(row, 2, format_time(item.start_time))
+                .map_err(excel_error)?;
+            settings
+                .write_string(row, 3, format_time(item.end_time))
+                .map_err(excel_error)?;
             settings
                 .write_number(row, 4, item.grace_minutes)
                 .map_err(excel_error)?;
@@ -608,7 +673,25 @@ fn build_roster_workbook(
             .write_string(row, 5, item.id.to_string())
             .map_err(excel_error)?;
     }
+    let sample_format = Format::new().set_italic().set_font_color("#666666");
+    for (column, value) in [
+        (0, SAMPLE_SHIFT),
+        (1, "work"),
+        (2, "22"),
+        (3, "7"),
+        (4, "10"),
+    ] {
+        settings
+            .write_string_with_format(sample_row, column, value, &sample_format)
+            .map_err(excel_error)?;
+    }
     workbook.save_to_buffer().map_err(excel_error)
+}
+
+/// Built-ins and shift rows in one column. Excel row 2 is the sample and stays outside.
+fn roster_choices() -> String {
+    let last = 2 + BUILTINS.len() + MAX_SETTINGS;
+    format!("='{SETTINGS_SHEET}'!$A$3:$A${last}")
 }
 
 fn classify_cell(
@@ -700,8 +783,10 @@ async fn resolve_batch(
             match classify_cell(cell, templates) {
                 Ok(assignment) => pattern[(index + 1) % 7] = assignment,
                 Err(()) => problems.push(format!(
-                    "Employee roster row {} · {} has an unknown shift",
-                    row.row, WEEKDAYS[index]
+                    "Employee roster row {} · {} {}",
+                    row.row,
+                    WEEKDAYS[index],
+                    shift_cell_problem(cell)
                 )),
             }
         }
@@ -1058,6 +1143,148 @@ mod tests {
         )
         .unwrap_err();
         assert!(matches!(error, AppError::BadRequest(message) if message.contains("past")));
+    }
+
+    #[test]
+    fn every_template_includes_an_example_shift_that_is_not_imported() {
+        let monday = NaiveDate::from_ymd_opt(2026, 12, 7).unwrap();
+        let bytes = build_roster_workbook(monday, &[], &[morning()]).unwrap();
+        let mut workbook: Xlsx<_> = open_workbook_from_rs(Cursor::new(bytes.as_slice())).unwrap();
+        let sheet = workbook.worksheet_range(SETTINGS_SHEET).unwrap();
+        assert_eq!(cell(&sheet, 1, 0).as_deref(), Some(SAMPLE_SHIFT));
+        assert_eq!(cell(&sheet, 1, 1).as_deref(), Some("work"));
+        assert_eq!(cell(&sheet, 1, 2).as_deref(), Some("22"));
+        assert_eq!(cell(&sheet, 1, 3).as_deref(), Some("7"));
+        assert_eq!(cell(&sheet, 1, 4).as_deref(), Some("10"));
+        assert_eq!(cell(&sheet, 2, 0).as_deref(), Some("Flexi"));
+        assert_eq!(cell(&sheet, 5, 0).as_deref(), Some("Morning"));
+        let batch = parse_roster_workbook(&bytes, monday, monday, RosterScope::WeekOnly).unwrap();
+        assert_eq!(batch.settings.len(), 1);
+        assert_eq!(batch.settings[0].name, "Morning");
+        assert_eq!(batch.settings[0].start_time.as_deref(), Some("09:00"));
+        let choices = workbook
+            .defined_names()
+            .iter()
+            .find(|(name, _)| name == "RosterChoices")
+            .map(|(_, formula)| formula.as_str())
+            .unwrap_or("");
+        assert_eq!(choices, roster_choices().trim_start_matches('='));
+        assert!(!choices.contains(','));
+        assert!(!choices.contains("$A$2"));
+        assert!(classify_cell(SAMPLE_SHIFT, &[]).is_err());
+        assert_eq!(
+            shift_cell_problem(SAMPLE_SHIFT),
+            "uses Example Night. Copy it onto a blank Shift settings row and rename it before using it"
+        );
+        let mut named = morning();
+        named.name = SAMPLE_SHIFT.into();
+        assert!(matches!(
+            classify_cell(SAMPLE_SHIFT, &[named]),
+            Ok(Some(Assignment::Template(_)))
+        ));
+    }
+
+    #[test]
+    fn hour_numbers_from_1_to_24_configure_a_new_shift() {
+        let monday = NaiveDate::from_ymd_opt(2026, 12, 7).unwrap();
+        let bytes = settings_workbook(|settings| {
+            settings.write_string(1, 0, "Night").unwrap();
+            settings.write_string(1, 1, "work").unwrap();
+            settings.write_number(1, 2, 24).unwrap();
+            settings.write_number(1, 3, 8).unwrap();
+            settings.write_number(1, 4, 10).unwrap();
+        });
+        let batch =
+            parse_roster_workbook(&bytes, monday, monday, RosterScope::RepeatWeekly).unwrap();
+        assert_eq!(batch.settings[0].name, "Night");
+        assert_eq!(batch.settings[0].start_time.as_deref(), Some("00:00"));
+        assert_eq!(batch.settings[0].end_time.as_deref(), Some("08:00"));
+        assert_eq!(batch.settings[0].grace_minutes, Some(10));
+
+        let text_hours = settings_workbook(|settings| {
+            settings.write_string(1, 0, "Split").unwrap();
+            settings.write_string(1, 1, "work").unwrap();
+            settings.write_string(1, 2, "1").unwrap();
+            settings.write_string(1, 3, "24").unwrap();
+        });
+        let batch =
+            parse_roster_workbook(&text_hours, monday, monday, RosterScope::RepeatWeekly).unwrap();
+        assert_eq!(batch.settings[0].start_time.as_deref(), Some("01:00"));
+        assert_eq!(batch.settings[0].end_time.as_deref(), Some("00:00"));
+
+        let invalid = settings_workbook(|settings| {
+            settings.write_string(1, 0, "Bad").unwrap();
+            settings.write_string(1, 1, "work").unwrap();
+            settings.write_number(1, 2, 25).unwrap();
+            settings.write_number(1, 3, 8).unwrap();
+        });
+        let error =
+            parse_roster_workbook(&invalid, monday, monday, RosterScope::RepeatWeekly).unwrap_err();
+        assert!(matches!(error, AppError::BadRequest(message) if message.contains("time of day")));
+
+        let formatted = settings_workbook(|settings| {
+            let time_format = Format::new().set_num_format("hh:mm:ss");
+            settings.write_string(1, 0, "Clock").unwrap();
+            settings.write_string(1, 1, "work").unwrap();
+            settings
+                .write_number_with_format(1, 2, 22.0, &time_format)
+                .unwrap();
+            settings
+                .write_number_with_format(1, 3, 24.0, &time_format)
+                .unwrap();
+        });
+        let batch =
+            parse_roster_workbook(&formatted, monday, monday, RosterScope::RepeatWeekly).unwrap();
+        assert_eq!(batch.settings[0].start_time.as_deref(), Some("22:00"));
+        assert_eq!(batch.settings[0].end_time.as_deref(), Some("00:00"));
+    }
+
+    #[test]
+    fn a_saved_example_night_template_still_round_trips() {
+        let monday = NaiveDate::from_ymd_opt(2026, 12, 7).unwrap();
+        let kept = settings_workbook(|settings| {
+            settings.write_string(1, 0, SAMPLE_SHIFT).unwrap();
+            settings.write_string(1, 1, "work").unwrap();
+            settings.write_string(1, 2, "22").unwrap();
+            settings.write_string(1, 3, "6").unwrap();
+            settings
+                .write_string(1, 5, Uuid::nil().to_string())
+                .unwrap();
+        });
+        let batch =
+            parse_roster_workbook(&kept, monday, monday, RosterScope::RepeatWeekly).unwrap();
+        assert_eq!(batch.settings[0].name, SAMPLE_SHIFT);
+        assert_eq!(batch.settings[0].template_id, Some(Uuid::nil()));
+        assert_eq!(batch.settings[0].start_time.as_deref(), Some("22:00"));
+        assert_eq!(batch.settings[0].end_time.as_deref(), Some("06:00"));
+
+        let sample_only = settings_workbook(|settings| {
+            settings.write_string(1, 0, SAMPLE_SHIFT).unwrap();
+            settings.write_string(1, 1, "work").unwrap();
+            settings.write_string(1, 2, "1").unwrap();
+            settings.write_string(1, 3, "2").unwrap();
+        });
+        let batch =
+            parse_roster_workbook(&sample_only, monday, monday, RosterScope::RepeatWeekly).unwrap();
+        assert!(batch.settings.is_empty());
+    }
+
+    fn cell(sheet: &calamine::Range<calamine::Data>, row: usize, column: usize) -> Option<String> {
+        sheet.get((row, column)).map(ToString::to_string)
+    }
+
+    fn settings_workbook(fill: impl FnOnce(&mut rust_xlsxwriter::Worksheet)) -> Vec<u8> {
+        let mut workbook = Workbook::new();
+        let settings = workbook.add_worksheet().set_name(SETTINGS_SHEET).unwrap();
+        for (column, title) in SETTINGS_HEADERS.iter().enumerate() {
+            settings.write_string(0, column as u16, *title).unwrap();
+        }
+        fill(settings);
+        let roster = workbook.add_worksheet().set_name(ROSTER_SHEET).unwrap();
+        for (column, title) in std::iter::once(EMPLOYEE_HEADER).chain(WEEKDAYS).enumerate() {
+            roster.write_string(0, column as u16, title).unwrap();
+        }
+        workbook.save_to_buffer().unwrap()
     }
 
     #[test]
