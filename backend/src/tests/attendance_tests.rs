@@ -3068,6 +3068,27 @@ async fn shift_resolution_follows_effective_dates_day_offs_and_the_default() {
         .await
         .expect("resolve plans");
     assert_eq!(plans[0], DayPlan::Work(ShiftTiming::new(t(9), t(18), 15)));
+
+    // A one-date off overrides the company default for that date only.
+    sqlx::query(
+        "INSERT INTO employee_shift_off_days (company_id, employee_id, work_date) VALUES ($1, $2, $3)",
+    )
+    .bind(company_id)
+    .bind(other)
+    .bind(d(2026, 12, 15))
+    .execute(&pool)
+    .await
+    .expect("one-date off");
+    let plans = shift_schedule_service::resolve_day_plans(
+        &pool,
+        other,
+        company_id,
+        &[change, d(2026, 12, 15)],
+    )
+    .await
+    .expect("resolve one-date off");
+    assert_eq!(plans[0], DayPlan::Work(ShiftTiming::new(t(9), t(18), 15)));
+    assert_eq!(plans[1], DayPlan::Off);
 }
 
 #[tokio::test]
@@ -3082,6 +3103,8 @@ async fn auto_absent_respects_day_offs_weekend_shifts_and_defers_night_shifts() 
     let emp_night = seed_employee(&pool, company_id, None, 300_000).await;
     let emp_night_came = seed_employee(&pool, company_id, None, 300_000).await;
     let emp_weekend = seed_employee(&pool, company_id, None, 300_000).await;
+    let emp_date_off = seed_employee(&pool, company_id, None, 300_000).await;
+    let emp_night_off = seed_employee(&pool, company_id, None, 300_000).await;
     let epoch = d(1970, 1, 1);
     let wed = d(2026, 6, 3);
     let sat = d(2026, 6, 6);
@@ -3090,11 +3113,22 @@ async fn auto_absent_respects_day_offs_weekend_shifts_and_defers_night_shifts() 
         &pool, company_id, emp_off, 3, epoch, true, true, "00:00", "00:00",
     )
     .await;
-    for emp in [emp_night, emp_night_came] {
+    for emp in [emp_night, emp_night_came, emp_night_off] {
         insert_shift_row(
             &pool, company_id, emp, 3, epoch, true, false, "22:00", "07:00",
         )
         .await;
+    }
+    for emp in [emp_date_off, emp_night_off] {
+        sqlx::query(
+            "INSERT INTO employee_shift_off_days (company_id, employee_id, work_date) VALUES ($1, $2, $3)",
+        )
+        .bind(company_id)
+        .bind(emp)
+        .bind(wed)
+        .execute(&pool)
+        .await
+        .expect("one-date off");
     }
     insert_shift_row(
         &pool,

@@ -79,6 +79,8 @@ export interface EmployeeShiftOverview {
   has_own_schedule: boolean;
   current_effective_from: string | null;
   next_effective_from: string | null;
+  /** This date only. Later weeks keep the usual weekday. */
+  off_once: boolean;
 }
 
 export interface ShiftOverviewResponse {
@@ -109,6 +111,14 @@ export function getShiftOverview(date?: string): Promise<ShiftOverviewResponse> 
 
 export function getEmployeeShifts(employeeId: string): Promise<EmployeeShiftDetail> {
   return api.get(`/employee-shifts/${employeeId}`).then((r) => r.data);
+}
+
+export function setShiftOffDays(data: {
+  date: string;
+  employee_ids: string[];
+  off: boolean;
+}): Promise<{ date: string; updated: number }> {
+  return api.put('/employee-shifts/off-days', data).then((r) => r.data);
 }
 
 export function saveEmployeeShifts(

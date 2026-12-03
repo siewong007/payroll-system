@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id AS \"id!\"\n           FROM employees\n           WHERE company_id = $1\n             AND id = ANY($2)\n             AND is_active = TRUE\n             AND deleted_at IS NULL\n             AND archived_at IS NULL\n           ORDER BY id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "3240d9d0d066464b3aaca356c7e671d83de708461e57b13f965662c88724c305"
+}

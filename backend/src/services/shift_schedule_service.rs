@@ -18,13 +18,13 @@ use uuid::Uuid;
 use crate::core::error::{AppError, AppResult};
 use crate::models::shift::{
     CompanyDefaultTiming, EmployeeScheduleRow, EmployeeShiftDetail, EmployeeShiftOverview,
-    SaveEmployeeShiftsRequest, ScheduleVersion, ShiftDay, ShiftDayMode, ShiftOverviewResponse,
-    ShiftTemplate, ShiftTemplateRequest,
+    SaveEmployeeShiftsRequest, ScheduleVersion, SetShiftOffDaysRequest, SetShiftOffDaysResult,
+    ShiftDay, ShiftDayMode, ShiftOverviewResponse, ShiftTemplate, ShiftTemplateRequest,
 };
 use crate::repositories::employee_work_schedules::{self, NewScheduleRow};
 use crate::repositories::reads::shifts as shift_reads;
 use crate::repositories::{
-    attendance_records, clock, company_work_schedules, employees, shift_templates,
+    attendance_records, clock, company_work_schedules, employees, shift_off_days, shift_templates,
 };
 use crate::services::attendance_service::get_company_timezone;
 use crate::services::audit_service::{self, AuditRequestMeta};
@@ -32,6 +32,21 @@ use crate::services::shift_rules::{DayPlan, ShiftTiming};
 
 /// How far ahead a shift change may be scheduled.
 const MAX_FUTURE_DAYS: i64 = 366;
+
+/// A shift edit, including a one-date off, can start today or within a year.
+pub(crate) fn ensure_editable_date(date: NaiveDate, today: NaiveDate) -> AppResult<()> {
+    if date < today {
+        return Err(AppError::BadRequest(
+            "A shift change can start today or later, not in the past".into(),
+        ));
+    }
+    if (date - today).num_days() > MAX_FUTURE_DAYS {
+        return Err(AppError::BadRequest(
+            "A shift change can be scheduled at most one year ahead".into(),
+        ));
+    }
+    Ok(())
+}
 
 fn parse_time(s: &str) -> AppResult<NaiveTime> {
     NaiveTime::parse_from_str(s.trim(), "%H:%M")
@@ -65,9 +80,10 @@ pub async fn resolve_day_plans(
     dates: &[NaiveDate],
 ) -> AppResult<Vec<DayPlan>> {
     let rows = employee_work_schedules::find_effective_for_dates(pool, employee_id, dates).await?;
+    let off_dates = shift_off_days::dates_for_employee(pool, employee_id, dates).await?;
     let needs_default = dates
         .iter()
-        .any(|d| !rows.iter().any(|r| r.date == *d && r.is_active));
+        .any(|d| !off_dates.contains(d) && !rows.iter().any(|r| r.date == *d && r.is_active));
     let default_plan = if needs_default {
         match company_work_schedules::find_default_timing(pool, company_id).await? {
             Some((start, end, grace)) => DayPlan::Work(ShiftTiming::new(start, end, grace)),
@@ -78,13 +94,18 @@ pub async fn resolve_day_plans(
     };
     Ok(dates
         .iter()
-        .map(|d| match rows.iter().find(|r| r.date == *d) {
-            Some(r) if r.is_open => DayPlan::Open,
-            Some(r) if r.is_active && r.is_day_off => DayPlan::Off,
-            Some(r) if r.is_active => {
-                DayPlan::Work(ShiftTiming::new(r.start_time, r.end_time, r.grace_minutes))
+        .map(|d| {
+            if off_dates.contains(d) {
+                return DayPlan::Off;
             }
-            _ => default_plan,
+            match rows.iter().find(|r| r.date == *d) {
+                Some(r) if r.is_open => DayPlan::Open,
+                Some(r) if r.is_active && r.is_day_off => DayPlan::Off,
+                Some(r) if r.is_active => {
+                    DayPlan::Work(ShiftTiming::new(r.start_time, r.end_time, r.grace_minutes))
+                }
+                _ => default_plan,
+            }
         })
         .collect())
 }
@@ -435,16 +456,7 @@ pub async fn save_employee_shifts(
     }
     let tz = get_company_timezone(pool, company_id).await;
     let (today, _) = clock::date_and_time_in_tz(pool, &tz).await?;
-    if req.effective_from < today {
-        return Err(AppError::BadRequest(
-            "A shift change can start today or later, not in the past".into(),
-        ));
-    }
-    if (req.effective_from - today).num_days() > MAX_FUTURE_DAYS {
-        return Err(AppError::BadRequest(
-            "A shift change can be scheduled at most one year ahead".into(),
-        ));
-    }
+    ensure_editable_date(req.effective_from, today)?;
     let templates = shift_templates::list(pool, company_id).await?;
     let rows = build_week_rows(req, &templates)?;
 
@@ -469,8 +481,8 @@ pub async fn save_employee_shifts(
         )
         .await?;
     }
-    if req.effective_from == today && rows[today.weekday().num_days_from_sunday() as usize].is_open
-    {
+    let today_row = &rows[today.weekday().num_days_from_sunday() as usize];
+    if req.effective_from == today && (today_row.is_open || today_row.is_day_off) {
         attendance_records::delete_auto_absent_today(&mut *tx, employee_id, &tz).await?;
     }
     tx.commit().await?;
@@ -549,6 +561,72 @@ pub async fn delete_employee_shift_version(
     get_employee_shifts(pool, company_id, employee_id).await
 }
 
+/// Save or clear a day off for one date. The weekly pattern is left as it is,
+/// so the following week shows the usual shift again.
+pub async fn set_off_days(
+    pool: &PgPool,
+    company_id: Uuid,
+    req: &SetShiftOffDaysRequest,
+    actor_id: Uuid,
+    audit_meta: Option<&AuditRequestMeta>,
+) -> AppResult<SetShiftOffDaysResult> {
+    let mut ids = req.employee_ids.clone();
+    ids.sort();
+    ids.dedup();
+    if ids.is_empty() || ids.len() > 200 {
+        return Err(AppError::BadRequest(
+            "Select between 1 and 200 distinct employees".into(),
+        ));
+    }
+    let tz = get_company_timezone(pool, company_id).await;
+    let (today, _) = clock::date_and_time_in_tz(pool, &tz).await?;
+    ensure_editable_date(req.date, today)?;
+
+    let mut tx = pool.begin().await?;
+    let matched = shift_off_days::matching_employees(&mut *tx, company_id, &ids).await?;
+    if matched.is_empty() {
+        return Err(AppError::NotFound("Employee not found".into()));
+    }
+    employees::lock_many_for_update(&mut *tx, &matched, company_id).await?;
+    let updated = if req.off {
+        shift_off_days::insert_many(&mut *tx, company_id, &matched, req.date, actor_id).await?
+    } else {
+        shift_off_days::delete_many(&mut *tx, company_id, &matched, req.date).await?
+    };
+    if req.off && req.date == today {
+        for id in &matched {
+            attendance_records::delete_auto_absent_today(&mut *tx, *id, &tz).await?;
+        }
+    }
+    tx.commit().await?;
+
+    let _ = audit_service::log_action_with_metadata(
+        pool,
+        Some(company_id),
+        Some(actor_id),
+        if req.off { "create" } else { "delete" },
+        "employee_shift_off_day",
+        None,
+        None,
+        Some(serde_json::json!({
+            "date": req.date,
+            "employee_ids": matched,
+            "updated": updated,
+        })),
+        Some(if req.off {
+            "Day off saved for one date"
+        } else {
+            "One-date day off removed"
+        }),
+        audit_meta,
+    )
+    .await;
+    Ok(SetShiftOffDaysResult {
+        date: req.date,
+        updated: i64::try_from(updated).unwrap_or(i64::MAX),
+    })
+}
+
 pub async fn overview(
     pool: &PgPool,
     company_id: Uuid,
@@ -564,10 +642,12 @@ pub async fn overview(
         .into_iter()
         .map(|r| {
             let own = r.row_is_active == Some(true);
-            let (mode, start, end, grace, template) = if r.row_is_open == Some(true) {
-                (ShiftDayMode::Open, None, None, None, None)
-            } else if own && r.row_is_day_off == Some(true) {
+            let weekly_off = own && r.row_is_day_off == Some(true);
+            let off_once = r.off_once && !weekly_off;
+            let (mode, start, end, grace, template) = if off_once || weekly_off {
                 (ShiftDayMode::Off, None, None, None, None)
+            } else if r.row_is_open == Some(true) {
+                (ShiftDayMode::Open, None, None, None, None)
             } else if own {
                 (
                     ShiftDayMode::Work,
@@ -598,6 +678,7 @@ pub async fn overview(
                 has_own_schedule: r.current_effective_from.is_some(),
                 current_effective_from: r.current_effective_from,
                 next_effective_from: r.next_effective_from,
+                off_once,
             }
         })
         .collect();
@@ -641,6 +722,15 @@ mod tests {
                 }
             })
             .collect()
+    }
+
+    #[test]
+    fn a_day_off_can_start_today_and_not_before_or_past_a_year() {
+        let today = NaiveDate::from_ymd_opt(2026, 12, 3).unwrap();
+        assert!(ensure_editable_date(today, today).is_ok());
+        assert!(ensure_editable_date(today + chrono::Duration::days(366), today).is_ok());
+        assert!(ensure_editable_date(today - chrono::Duration::days(1), today).is_err());
+        assert!(ensure_editable_date(today + chrono::Duration::days(367), today).is_err());
     }
 
     #[test]

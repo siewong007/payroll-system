@@ -18,7 +18,7 @@ PostgreSQL 19 Beta 2 is a pre-release build: upstream advises against unattended
 
 1. `0001_schema.sql` — canonical fresh schema baseline generated from PostgreSQL 19 Beta 2 (`uuidv7()`, `pg_trgm`, `btree_gist`, tenant composite FKs, immutable `company_id` triggers, statutory/payroll constraints, and opening-balance/anti-buddy-punching tables).
 2. `0002_seed.sql` — idempotent system/reference defaults (`platform_settings`) and explicitly unverified academic statutory fixtures (`legacy-prototype-*-2024`). Contains **no** demo company, personal data, known password, or privileged account.
-3. **Immutable forward migrations (`1043_*.sql` onward)** — versions 3, 4, and 1000–1042 belong to the retired chain, including any restored dump, so a new file must use a version above 1044. `1043_merit_demerit.sql` adds merit scoring, `1044_archive_people.sql` adds `archived_at`, and the next file is `1045_*.sql`. `0003_*.sql` would collide with retired version 3 and would not create its tables.
+3. **Immutable forward migrations (`1043_*.sql` onward)** — versions 3, 4, and 1000–1042 belong to the retired chain, including any restored dump, so a new file must use a version above 1048. `1043` through `1048` are already used (`1048_shift_off_days.sql` adds one-date shift offs). `0003_*.sql` would collide with retired version 3 and would not create its tables.
 
 All migrations are embedded via `sqlx::migrate!("./migrations")` and recorded in `public._sqlx_migrations`. `core::db::run_migrations` rejects divergent mid-chain gaps while warning without aborting on strictly newer ahead-of-binary versions during rollback. Once deployed, every migration file is **strictly immutable** (enforced in CI by `backend-migrations`; returning to two files requires an explicit, tested rebaseline with `[migration-override]`).
 
@@ -51,7 +51,7 @@ For local development after a schema reset or clean rebuild, run `bun run db:res
 
 - `attendance_records`, `attendance_qr_tokens`, `attendance_kiosk_credentials`, `attendance_personal_qr_tokens`, `attendance_device_challenges` — attendance history plus multi-use TTL tokens, kiosk scoping, and anti-buddy-punching challenges (`used` on a QR token means administratively revoked).
 - `employee_attendance_devices`, `attendance_network_observations`, `attendance_network_dismissals`, `company_networks`, `company_locations` — WebCrypto device binding, server-observed network learning/approval, and geofence locations.
-- `company_work_schedules`, `employee_work_schedules`, `working_day_config`, `holidays` — company-timezone schedules, working-day rules, and public holidays.
+- `company_work_schedules`, `employee_work_schedules`, `employee_shift_off_days`, `working_day_config`, `holidays` — company-timezone schedules, weekly shift patterns, a one-date off that leaves later weeks unchanged, working-day rules, and public holidays.
 - `leave_types`, `leave_balances`, `leave_requests`, `claims`, `overtime_applications` — self-service requests and maker-checker approval state.
 - `teams`, `team_members`, `documents`, `document_categories`, `email_templates`, `email_logs` — collaboration, documents, and transactional email.
 - `users`, `user_companies`, `user_groups`, `user_group_members`, `user_group_permissions`, `user_sessions`, `refresh_tokens`, `mfa_challenges`, `passkey_credentials`, `user_totp`, `user_totp_backup_codes`, `oauth2_accounts`, `oauth2_states` — identity, tenancy, sessions, MFA, and OAuth2 state.

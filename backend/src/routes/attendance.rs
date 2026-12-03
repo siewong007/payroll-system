@@ -146,6 +146,7 @@ pub(super) fn routes() -> Router<AppState> {
             put(shift::update_template).delete(shift::delete_template),
         )
         .route("/employee-shifts", get(shift::overview))
+        .route("/employee-shifts/off-days", put(shift::set_off_days))
         .route("/employee-shifts/bulk/preview", post(shift::preview_bulk))
         .route("/employee-shifts/bulk/publish", post(shift::publish_bulk))
         .route(

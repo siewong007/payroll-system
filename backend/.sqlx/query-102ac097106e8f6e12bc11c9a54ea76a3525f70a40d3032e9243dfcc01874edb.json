@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO employee_shift_off_days (company_id, employee_id, work_date, created_by)\n           SELECT $1, e.id, $3, $4\n           FROM employees e\n           WHERE e.company_id = $1\n             AND e.id = ANY($2)\n             AND e.is_active = TRUE\n             AND e.deleted_at IS NULL\n             AND e.archived_at IS NULL\n           ON CONFLICT (employee_id, work_date) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "UuidArray",
+        "Date",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "102ac097106e8f6e12bc11c9a54ea76a3525f70a40d3032e9243dfcc01874edb"
+}

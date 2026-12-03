@@ -18,6 +18,10 @@ pub async fn overview_for_date(
                   cur.is_active AS "row_is_active?", cur.is_day_off AS "row_is_day_off?",
                   cur.is_open AS "row_is_open?", cur.start_time AS "row_start_time?", cur.end_time AS "row_end_time?",
                   cur.grace_minutes AS "row_grace_minutes?", cur.template_name AS "row_template_name?",
+                  EXISTS (
+                      SELECT 1 FROM employee_shift_off_days offday
+                      WHERE offday.employee_id = e.id AND offday.work_date = $2
+                  ) AS "off_once!",
                   (SELECT MAX(v.effective_from) FROM employee_work_schedules v
                     WHERE v.employee_id = e.id AND v.effective_from <= $2) AS current_effective_from,
                   (SELECT MIN(v.effective_from) FROM employee_work_schedules v

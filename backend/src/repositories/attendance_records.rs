@@ -917,6 +917,11 @@ pub async fn mark_absent_returning(
                            AND $2::date BETWEEN lr.start_date AND lr.end_date
                      )
                      AND NOT EXISTS (
+                         SELECT 1 FROM employee_shift_off_days offday
+                         WHERE offday.employee_id = e.id
+                           AND offday.work_date = $2::date
+                     )
+                     AND NOT EXISTS (
                          SELECT 1 FROM attendance_records open_ar
                          WHERE open_ar.employee_id = e.id
                            AND open_ar.check_out_at IS NULL
@@ -1011,6 +1016,11 @@ pub async fn mark_absent_returning(
                          WHERE lr.employee_id = e.id
                            AND lr.status = 'approved'
                            AND $2::date BETWEEN lr.start_date AND lr.end_date
+                     )
+                     AND NOT EXISTS (
+                         SELECT 1 FROM employee_shift_off_days offday
+                         WHERE offday.employee_id = e.id
+                           AND offday.work_date = $2::date
                      )
                      AND NOT EXISTS (
                          SELECT 1 FROM attendance_records open_ar
@@ -1112,6 +1122,11 @@ pub async fn mark_absent_late_shift_returning(
                  WHERE lr.employee_id = e.id
                    AND lr.status = 'approved'
                    AND $2::date BETWEEN lr.start_date AND lr.end_date
+             )
+             AND NOT EXISTS (
+                 SELECT 1 FROM employee_shift_off_days offday
+                 WHERE offday.employee_id = e.id
+                   AND offday.work_date = $2::date
              )
              AND NOT EXISTS (
                  SELECT 1 FROM attendance_records open_ar

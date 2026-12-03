@@ -13,8 +13,9 @@ use crate::core::auth::{AuthUser, Permission};
 use crate::core::error::AppResult;
 use crate::models::shift::{
     BulkShiftPreview, BulkShiftPublished, BulkShiftRequest, EmployeeShiftDetail,
-    PublishBulkShiftRequest, SaveEmployeeShiftsRequest, ShiftOverviewQuery, ShiftOverviewResponse,
-    ShiftTemplate, ShiftTemplateRequest,
+    PublishBulkShiftRequest, SaveEmployeeShiftsRequest, SetShiftOffDaysRequest,
+    SetShiftOffDaysResult, ShiftOverviewQuery, ShiftOverviewResponse, ShiftTemplate,
+    ShiftTemplateRequest,
 };
 use crate::services::{audit_service::AuditRequestMeta, shift_schedule_service};
 
@@ -157,6 +158,27 @@ pub async fn delete_employee_version(
             company_id,
             employee_id,
             effective_from,
+            auth.0.sub,
+            Some(&audit_meta),
+        )
+        .await?,
+    ))
+}
+
+/// PUT /employee-shifts/off-days — one date off, or back on the usual shift.
+pub async fn set_off_days(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    audit_meta: AuditRequestMeta,
+    Json(req): Json<SetShiftOffDaysRequest>,
+) -> AppResult<Json<SetShiftOffDaysResult>> {
+    let company_id = auth.company_id()?;
+    auth.require_permission(Permission::ManageWorkSchedules)?;
+    Ok(Json(
+        shift_schedule_service::set_off_days(
+            &state.pool,
+            company_id,
+            &req,
             auth.0.sub,
             Some(&audit_meta),
         )

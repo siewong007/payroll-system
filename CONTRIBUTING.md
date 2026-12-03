@@ -53,7 +53,7 @@ bun run dev
 - Place SQL/data access in `backend/src/repositories/` or `backend/src/repositories/reads/`.
 - Use `AppResult<T>` and existing `AppError` variants for fallible paths.
 - Use integer `sen` (`i64`) and `rust_decimal::Decimal` for money. Never introduce `f64` payroll math.
-- The clean schema baseline is `backend/migrations/0001_schema.sql` plus `0002_seed.sql`. Forward migrations continue at `1045_*.sql` because versions 3, 4, and 1000–1042 are reserved for the retired chain and `1043` (merit) / `1044` (archive) are already used. Do not add `0003_*.sql`. Use `bun run db:reset` to reset and re-seed a local database cleanly.
+- The clean schema baseline is `backend/migrations/0001_schema.sql` plus `0002_seed.sql`. Forward migrations continue above `1048_*.sql` because versions 3, 4, and 1000–1042 are reserved for the retired chain and `1043` through `1048` are already used. Do not add `0003_*.sql`. Use `bun run db:reset` to reset and re-seed a local database cleanly.
 - Treat every deployed migration as strictly immutable (CI enforces forward-only immutability). Later changes must use the next numbered migration file; squashing history requires an explicit rebaseline and fresh/upgrade verification.
 - Keep statutory rules effective-dated and table-driven (`statutory_rule_sets`); see [docs/legal.md](docs/legal.md#part-iii-malaysian-statutory-compliance-guide-2026) and [docs/payroll.md](docs/payroll.md).
 

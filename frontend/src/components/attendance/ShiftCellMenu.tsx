@@ -7,11 +7,13 @@ import {
   hhmm,
   isOvernight,
   saveEmployeeShifts,
+  setShiftOffDays,
   type CellChoice,
+  type ShiftDayMode,
   type ShiftTemplate,
 } from '@/api/shifts';
 import { useToast } from '@/lib/toast';
-import { formatDateWeekday } from '@/lib/format';
+import { formatDateMedium, formatDateWeekday } from '@/lib/format';
 import { getErrorMessage } from '@/lib/utils';
 import { datesThroughSunday, saveBody } from './shiftDraft';
 
@@ -21,6 +23,8 @@ export function ShiftCellMenu({
   employeeId,
   employeeName,
   date,
+  mode,
+  offOnce,
   staff,
   templates,
   onClose,
@@ -29,6 +33,8 @@ export function ShiftCellMenu({
   employeeId: string;
   employeeName: string;
   date: string;
+  mode: ShiftDayMode;
+  offOnce: boolean;
   staff: { employee_id: string; full_name: string }[];
   templates: ShiftTemplate[];
   onClose: () => void;
@@ -38,6 +44,27 @@ export function ShiftCellMenu({
   const toast = useToast();
   const queryClient = useQueryClient();
   const [scope, setScope] = useState<Scope>('day');
+  const [everyoneOff, setEveryoneOff] = useState(false);
+  const saveOff = useMutation({
+    mutationFn: (off: boolean) => {
+      const shown = staff.map((person) => person.employee_id);
+      const employee_ids =
+        everyoneOff && shown.length > 1 ? [...new Set([employeeId, ...shown])] : [employeeId];
+      return setShiftOffDays({ date, employee_ids, off });
+    },
+    onSuccess: (_result, off) => {
+      toast.success(
+        t(off ? 'attendance.shifts.cell.offOnceSaved' : 'attendance.shifts.cell.offOnceCleared'),
+      );
+      onClose();
+    },
+    onSettled: async () => {
+      await queryClient.invalidateQueries({ queryKey: ['shift-overview'] });
+      await queryClient.invalidateQueries({ queryKey: ['employee-shifts'] });
+    },
+    onError: (error) =>
+      toast.error(getErrorMessage(error, t('attendance.shifts.cell.offOnceFailed'))),
+  });
   const save = useMutation({
     mutationFn: async (choice: CellChoice) => {
       const dates = scope === 'week' ? datesThroughSunday(date) : [date];
@@ -83,7 +110,7 @@ export function ShiftCellMenu({
     <Modal
       open
       onClose={() => {
-        if (!save.isPending) onClose();
+        if (!save.isPending && !saveOff.isPending) onClose();
       }}
       title={t('attendance.shifts.cell.title', {
         name: employeeName,
@@ -91,7 +118,63 @@ export function ShiftCellMenu({
       })}
       maxWidth="max-w-md"
     >
-      <div className="space-y-4" aria-busy={save.isPending}>
+      <div className="space-y-4" aria-busy={save.isPending || saveOff.isPending}>
+        {offOnce ? (
+          <div className="space-y-2 rounded-lg border border-amber-200 bg-amber-50 p-3 dark:border-amber-500/30 dark:bg-amber-500/10">
+            <p className="text-sm">{t('attendance.shifts.cell.offOnceCurrent')}</p>
+            {staff.length > 1 && (
+              <label className="flex min-h-11 items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={everyoneOff}
+                  disabled={saveOff.isPending}
+                  onChange={(event) => setEveryoneOff(event.target.checked)}
+                />
+                {t('attendance.shifts.cell.offOnceEveryone', { count: staff.length })}
+              </label>
+            )}
+            <button
+              type="button"
+              className="btn-primary min-h-11 w-full"
+              disabled={save.isPending || saveOff.isPending}
+              onClick={() => saveOff.mutate(false)}
+            >
+              {t('attendance.shifts.cell.backOnShift')}
+            </button>
+          </div>
+        ) : (
+          mode !== 'off' && (
+            <div className="space-y-2 rounded-lg border border-gray-200 p-3 dark:border-slate-700">
+              <p className="text-sm text-gray-600 dark:text-slate-300">
+                {t('attendance.shifts.cell.offOnceHint')}
+              </p>
+              {staff.length > 1 && (
+                <label className="flex min-h-11 items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={everyoneOff}
+                    disabled={saveOff.isPending}
+                    onChange={(event) => setEveryoneOff(event.target.checked)}
+                  />
+                  {t('attendance.shifts.cell.offOnceEveryone', { count: staff.length })}
+                </label>
+              )}
+              <button
+                type="button"
+                className="btn-primary min-h-11 w-full"
+                disabled={save.isPending || saveOff.isPending}
+                onClick={() => saveOff.mutate(true)}
+              >
+                {t('attendance.shifts.cell.offOnceAction', { date: formatDateMedium(date) })}
+              </button>
+            </div>
+          )
+        )}
+        {saveOff.isError && (
+          <p role="alert" className="text-sm text-red-700 dark:text-red-300">
+            {getErrorMessage(saveOff.error, t('attendance.shifts.cell.offOnceFailed'))}
+          </p>
+        )}
         <p className="text-sm">{t('attendance.shifts.cell.repeats')}</p>
         <fieldset className="space-y-2">
           <legend className="text-sm font-medium">{t('attendance.shifts.cell.applyTo')}</legend>
@@ -101,7 +184,7 @@ export function ShiftCellMenu({
                 type="radio"
                 name="shift-cell-scope"
                 checked={scope === item.id}
-                disabled={save.isPending}
+                disabled={save.isPending || saveOff.isPending}
                 onChange={() => setScope(item.id)}
               />
               {item.label}
@@ -114,7 +197,7 @@ export function ShiftCellMenu({
               key={item.choice.mode === 'work' ? item.choice.template.id : item.choice.mode}
               type="button"
               className="btn-secondary min-h-11 justify-start text-start"
-              disabled={save.isPending}
+              disabled={save.isPending || saveOff.isPending}
               onClick={() => save.mutate(item.choice)}
             >
               {item.label}
@@ -129,7 +212,7 @@ export function ShiftCellMenu({
         <button
           type="button"
           className="btn-secondary min-h-11"
-          disabled={save.isPending}
+          disabled={save.isPending || saveOff.isPending}
           onClick={onEditWeek}
         >
           {t('attendance.shifts.cell.editWeek')}

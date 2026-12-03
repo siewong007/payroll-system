@@ -144,6 +144,8 @@ pub struct EmployeeShiftOverviewRow {
     pub row_end_time: Option<NaiveTime>,
     pub row_grace_minutes: Option<i32>,
     pub row_template_name: Option<String>,
+    /// True when this date has a one-date off, independent of the weekly pattern.
+    pub off_once: bool,
     pub current_effective_from: Option<NaiveDate>,
     pub next_effective_from: Option<NaiveDate>,
 }
@@ -164,6 +166,22 @@ pub struct EmployeeShiftOverview {
     pub current_effective_from: Option<NaiveDate>,
     /// A saved change that starts after `date`, if any.
     pub next_effective_from: Option<NaiveDate>,
+    /// This date is off on its own. Later weeks keep the usual weekday.
+    pub off_once: bool,
+}
+
+/// Mark or clear a day off that applies to one date, not every later week.
+#[derive(Debug, Deserialize)]
+pub struct SetShiftOffDaysRequest {
+    pub date: NaiveDate,
+    pub employee_ids: Vec<Uuid>,
+    pub off: bool,
+}
+
+#[derive(Debug, Serialize)]
+pub struct SetShiftOffDaysResult {
+    pub date: NaiveDate,
+    pub updated: i64,
 }
 
 #[derive(Debug, Clone, Serialize)]

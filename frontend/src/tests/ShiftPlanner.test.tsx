@@ -13,6 +13,7 @@ vi.mock('@/api/shifts', async (importOriginal) => {
     listShiftTemplates: vi.fn(),
     getEmployeeShifts: vi.fn(),
     saveEmployeeShifts: vi.fn(),
+    setShiftOffDays: vi.fn(),
   };
 });
 
@@ -31,6 +32,7 @@ const employee = {
   has_own_schedule: true,
   current_effective_from: null,
   next_effective_from: null,
+  off_once: false,
 };
 const version = (effective_from: string, fridayOff: boolean): shifts.ScheduleVersion => ({
   effective_from,
@@ -80,6 +82,7 @@ beforeEach(() => {
   }));
   vi.mocked(shifts.getEmployeeShifts).mockResolvedValue(detail);
   vi.mocked(shifts.saveEmployeeShifts).mockResolvedValue(detail);
+  vi.mocked(shifts.setShiftOffDays).mockResolvedValue({ date: chosenDate, updated: 1 });
   vi.mocked(shifts.listShiftTemplates).mockResolvedValue([
     {
       id: 'late',
@@ -289,5 +292,63 @@ describe('shift planner', () => {
     expect(await dialog.findByRole('columnheader', { name: 'Existing schedule' })).toBeVisible();
     expect(dialog.queryByRole('button', { name: 'Review change' })).toBeNull();
     expect(shifts.saveEmployeeShifts).not.toHaveBeenCalled();
+  });
+
+  it('sets a day off for the clicked date without changing later weeks', async () => {
+    const user = userEvent.setup();
+    renderPlanner();
+    await user.click(screen.getByRole('button', { name: 'Next week' }));
+    const cells = await screen.findAllByRole('button', { name: /Aina.*22:00–07:00/ });
+    await user.click(cells[1]);
+    const dialog = within(await screen.findByRole('dialog'));
+    await user.click(dialog.getByRole('button', { name: /Off on .+ only/ }));
+    await waitFor(() =>
+      expect(shifts.setShiftOffDays).toHaveBeenCalledWith({
+        date: chosenDate,
+        employee_ids: ['aina'],
+        off: true,
+      }),
+    );
+    expect(shifts.saveEmployeeShifts).not.toHaveBeenCalled();
+  });
+
+  it('puts a one-date off back on the usual shift', async () => {
+    vi.mocked(shifts.getShiftOverview).mockImplementation(async (date = today) => ({
+      date,
+      company_default: detail.company_default,
+      employees: [
+        date === chosenDate
+          ? {
+              ...employee,
+              mode: 'off',
+              off_once: true,
+              start_time: null,
+              end_time: null,
+              grace_minutes: null,
+            }
+          : date >= '2026-12-07'
+            ? {
+                ...employee,
+                mode: 'work',
+                start_time: '22:00',
+                end_time: '07:00',
+                template_name: 'Night',
+              }
+            : employee,
+      ],
+    }));
+    const user = userEvent.setup();
+    renderPlanner();
+    await user.click(screen.getByRole('button', { name: 'Next week' }));
+    await user.click(await screen.findByRole('button', { name: /Aina.*This date/ }));
+    const dialog = within(await screen.findByRole('dialog'));
+    await user.click(dialog.getByRole('button', { name: 'Back on usual shift' }));
+    await waitFor(() =>
+      expect(shifts.setShiftOffDays).toHaveBeenCalledWith({
+        date: chosenDate,
+        employee_ids: ['aina'],
+        off: false,
+      }),
+    );
   });
 });

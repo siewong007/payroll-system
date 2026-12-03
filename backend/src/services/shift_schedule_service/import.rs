@@ -731,6 +731,7 @@ mod tests {
             row_end_time: None,
             row_grace_minutes: None,
             row_template_name: None,
+            off_once: false,
             current_effective_from: None,
             next_effective_from: None,
         };

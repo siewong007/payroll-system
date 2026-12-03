@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT e.id AS employee_id, e.full_name, e.employee_number, e.department,\n                  cur.is_active AS \"row_is_active?\", cur.is_day_off AS \"row_is_day_off?\",\n                  cur.is_open AS \"row_is_open?\", cur.start_time AS \"row_start_time?\", cur.end_time AS \"row_end_time?\",\n                  cur.grace_minutes AS \"row_grace_minutes?\", cur.template_name AS \"row_template_name?\",\n                  (SELECT MAX(v.effective_from) FROM employee_work_schedules v\n                    WHERE v.employee_id = e.id AND v.effective_from <= $2) AS current_effective_from,\n                  (SELECT MIN(v.effective_from) FROM employee_work_schedules v\n                    WHERE v.employee_id = e.id AND v.effective_from > $2) AS next_effective_from\n           FROM employees e\n           LEFT JOIN LATERAL (\n               SELECT ews.is_active, ews.is_day_off, ews.is_open, ews.start_time, ews.end_time,\n                      ews.grace_minutes, st.name AS template_name\n               FROM employee_work_schedules ews\n               LEFT JOIN shift_templates st ON st.id = ews.shift_template_id\n               WHERE ews.employee_id = e.id\n                 AND ews.day_of_week = EXTRACT(DOW FROM $2::date)::int2\n                 AND ews.effective_from <= $2\n               ORDER BY ews.effective_from DESC\n               LIMIT 1\n           ) cur ON TRUE\n           WHERE e.company_id = $1\n             AND e.is_active = TRUE\n             AND e.deleted_at IS NULL\n             AND (e.date_resigned IS NULL OR e.date_resigned >= $2)\n           ORDER BY e.full_name, e.employee_number",
+  "query": "SELECT e.id AS employee_id, e.full_name, e.employee_number, e.department,\n                  cur.is_active AS \"row_is_active?\", cur.is_day_off AS \"row_is_day_off?\",\n                  cur.is_open AS \"row_is_open?\", cur.start_time AS \"row_start_time?\", cur.end_time AS \"row_end_time?\",\n                  cur.grace_minutes AS \"row_grace_minutes?\", cur.template_name AS \"row_template_name?\",\n                  EXISTS (\n                      SELECT 1 FROM employee_shift_off_days offday\n                      WHERE offday.employee_id = e.id AND offday.work_date = $2\n                  ) AS \"off_once!\",\n                  (SELECT MAX(v.effective_from) FROM employee_work_schedules v\n                    WHERE v.employee_id = e.id AND v.effective_from <= $2) AS current_effective_from,\n                  (SELECT MIN(v.effective_from) FROM employee_work_schedules v\n                    WHERE v.employee_id = e.id AND v.effective_from > $2) AS next_effective_from\n           FROM employees e\n           LEFT JOIN LATERAL (\n               SELECT ews.is_active, ews.is_day_off, ews.is_open, ews.start_time, ews.end_time,\n                      ews.grace_minutes, st.name AS template_name\n               FROM employee_work_schedules ews\n               LEFT JOIN shift_templates st ON st.id = ews.shift_template_id\n               WHERE ews.employee_id = e.id\n                 AND ews.day_of_week = EXTRACT(DOW FROM $2::date)::int2\n                 AND ews.effective_from <= $2\n               ORDER BY ews.effective_from DESC\n               LIMIT 1\n           ) cur ON TRUE\n           WHERE e.company_id = $1\n             AND e.is_active = TRUE\n             AND e.deleted_at IS NULL\n             AND (e.date_resigned IS NULL OR e.date_resigned >= $2)\n           ORDER BY e.full_name, e.employee_number",
   "describe": {
     "columns": [
       {
@@ -126,12 +126,18 @@
       },
       {
         "ordinal": 11,
+        "name": "off_once!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 12,
         "name": "current_effective_from",
         "type_info": "Date",
         "origin": "Expression"
       },
       {
-        "ordinal": 12,
+        "ordinal": 13,
         "name": "next_effective_from",
         "type_info": "Date",
         "origin": "Expression"
@@ -156,8 +162,9 @@
       false,
       false,
       null,
+      null,
       null
     ]
   },
-  "hash": "d04b2db5918c38ca83deb67d8c9bf9558163cc3b9887fe140012e598e25c8560"
+  "hash": "1dd6dfac5cf258738e883b9c2ee97167dc3c0aad78ff8c6bc8913949ace6daad"
 }

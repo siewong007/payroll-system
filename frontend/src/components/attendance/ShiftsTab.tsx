@@ -54,6 +54,9 @@ const WEEK_ORDER = [1, 2, 3, 4, 5, 6, 0];
 /** Rows saved before shift versioning carry this effective date (migration 1046). */
 const LEGACY_EFFECTIVE_FROM = '1970-01-01';
 
+const OFF_ONCE_BADGE =
+  'bg-amber-50 text-amber-900 border border-amber-200 dark:bg-amber-500/15 dark:text-amber-200 dark:border-amber-500/30';
+
 const MODE_BADGE: Record<ShiftDayMode, string> = {
   work: 'bg-indigo-50 text-indigo-800 border border-indigo-200 dark:bg-indigo-500/12 dark:text-indigo-300 dark:border-indigo-500/25',
   open: 'bg-teal-50 text-teal-800 border border-teal-200 dark:bg-teal-900 dark:text-teal-200',
@@ -1004,7 +1007,11 @@ function ShiftChangeReview({
 function StaffShiftRow({ row, onEdit }: { row: EmployeeShiftOverview; onEdit: () => void }) {
   const { t } = useTranslation();
   const { timeRange, modeLabel } = useShiftLabels();
-  const range = row.mode === 'off' ? '' : timeRange(row.start_time, row.end_time);
+  const range = row.off_once
+    ? t('attendance.shifts.cell.thisDate')
+    : row.mode === 'off'
+      ? ''
+      : timeRange(row.start_time, row.end_time);
   return (
     <li className="flex items-center gap-3 p-3 sm:px-5">
       <div className="min-w-0 flex-1">
@@ -1015,7 +1022,7 @@ function StaffShiftRow({ row, onEdit }: { row: EmployeeShiftOverview; onEdit: ()
         </p>
         <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs">
           <span
-            className={`inline-flex items-center rounded-full px-2 py-0.5 font-medium ${MODE_BADGE[row.mode]}`}
+            className={`inline-flex items-center rounded-full px-2 py-0.5 font-medium ${row.off_once ? OFF_ONCE_BADGE : MODE_BADGE[row.mode]}`}
           >
             {row.mode === 'work' && row.template_name ? row.template_name : modeLabel(row.mode)}
           </span>
@@ -1107,7 +1114,9 @@ function WeeklyRoster({
                     </td>
                   );
                 const label = row.template_name || modeLabel(row.mode);
-                const timing = timeRange(row.start_time, row.end_time);
+                const timing = row.off_once
+                  ? t('attendance.shifts.cell.thisDate')
+                  : timeRange(row.start_time, row.end_time);
                 return (
                   <td key={date} className="p-1 align-top">
                     <button
@@ -1115,7 +1124,7 @@ function WeeklyRoster({
                       aria-label={[row.full_name, formatDateWeekday(date), label, timing]
                         .filter(Boolean)
                         .join(', ')}
-                      className={`w-full min-h-11 rounded-md px-2 py-1 text-start text-xs focus-visible:ring-2 ${MODE_BADGE[row.mode]}`}
+                      className={`w-full min-h-11 rounded-md px-2 py-1 text-start text-xs focus-visible:ring-2 ${row.off_once ? OFF_ONCE_BADGE : MODE_BADGE[row.mode]}`}
                       onClick={() => open(row, date)}
                     >
                       <span className="block font-medium">{label}</span>
@@ -1146,7 +1155,13 @@ export function ShiftsTab() {
   const [bulkOpen, setBulkOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [editing, setEditing] = useState<{ id: string; name: string; date: string } | null>(null);
-  const [cell, setCell] = useState<{ id: string; name: string; date: string } | null>(null);
+  const [cell, setCell] = useState<{
+    id: string;
+    name: string;
+    date: string;
+    mode: ShiftDayMode;
+    offOnce: boolean;
+  } | null>(null);
   const companyToday = useQuery({
     queryKey: ['shift-overview', ''],
     queryFn: () => getShiftOverview(),
@@ -1193,7 +1208,13 @@ export function ShiftsTab() {
   const loading = !failed && (!selectedDate || days.length < dates.length);
   const today = companyToday.data?.date ?? '';
   const open: OpenShift = (row, viewedDate) => {
-    const target = { id: row.employee_id, name: row.full_name, date: viewedDate };
+    const target = {
+      id: row.employee_id,
+      name: row.full_name,
+      date: viewedDate,
+      mode: row.mode,
+      offOnce: row.off_once,
+    };
     if (today && viewedDate < today) setEditing(target);
     else setCell(target);
   };
@@ -1392,6 +1413,8 @@ export function ShiftsTab() {
           employeeId={cell.id}
           employeeName={cell.name}
           date={cell.date}
+          mode={cell.mode}
+          offOnce={cell.offOnce}
           staff={rows}
           templates={templates}
           onClose={() => setCell(null)}
