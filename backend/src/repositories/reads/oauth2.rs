@@ -21,7 +21,8 @@ pub async fn find_user_by_oauth2(
             u.step_up_failed_attempts, u.step_up_locked_until
         FROM users u
         JOIN oauth2_accounts oa ON u.id = oa.user_id
-        WHERE oa.provider = $1 AND oa.provider_user_id = $2 AND u.is_active = TRUE AND u.deleted_at IS NULL"#,
+        WHERE oa.provider = $1 AND oa.provider_user_id = $2
+          AND u.is_active = TRUE AND u.deleted_at IS NULL AND u.archived_at IS NULL"#,
         provider,
         provider_user_id,
     )

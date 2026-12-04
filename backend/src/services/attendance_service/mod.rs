@@ -54,6 +54,7 @@ pub(super) const QR_TOKEN_MAX_LIFETIME_SECONDS: i64 = 45;
 pub(super) const QR_TOKEN_CLAIM_TTL_SECONDS: i64 = 30;
 pub(super) const PERSONAL_QR_TOKEN_TTL_SECONDS: i64 = 60;
 pub const ATTENDANCE_PHOTO_MAX_BYTES: usize = 512 * 1024;
+pub(super) const MAX_ATTENDANCE_PHOTOS_PER_EMPLOYEE_PER_DAY: i64 = 6;
 pub(super) const MAX_ANOMALY_RANGE_DAYS: i64 = 90;
 
 #[derive(Debug, Default, Clone)]

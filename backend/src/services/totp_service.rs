@@ -1,3 +1,4 @@
+use aws_lc_rs::hmac;
 use sha2::{Digest, Sha256};
 use sqlx::PgPool;
 use std::fmt::Write as _;
@@ -65,7 +66,26 @@ async fn hash_backup_codes(codes: Vec<String>) -> AppResult<Vec<String>> {
     .map_err(|_| AppError::Internal("Failed to hash backup codes".into()))
 }
 
-fn backup_code_lookup_hash(encryption_key: &str, user_id: Uuid, normalized_code: &str) -> String {
+pub fn backup_code_lookup_hash(
+    encryption_key: &str,
+    user_id: Uuid,
+    normalized_code: &str,
+) -> String {
+    let key = hmac::Key::new(hmac::HMAC_SHA256, encryption_key.as_bytes());
+    let mut msg = Vec::with_capacity(64 + normalized_code.len());
+    msg.extend_from_slice(b"totp-backup-lookup:v2:");
+    msg.extend_from_slice(user_id.as_bytes());
+    msg.push(b':');
+    msg.extend_from_slice(normalized_code.as_bytes());
+    let tag = hmac::sign(&key, &msg);
+    crypto::hex_encode(tag.as_ref())
+}
+
+fn backup_code_lookup_hash_v1(
+    encryption_key: &str,
+    user_id: Uuid,
+    normalized_code: &str,
+) -> String {
     let mut hasher = Sha256::new();
     hasher.update(b"totp-backup-lookup-v1:");
     hasher.update(encryption_key.as_bytes());
@@ -365,6 +385,10 @@ async fn verify_code_mode(
         row.locked_until
     };
     if locked_until.is_some_and(|until| until > chrono::Utc::now()) {
+        drop(tx);
+        if mode == TotpVerificationMode::CodeLogin && !six_digits {
+            equalize_backup_code_timing(trimmed).await;
+        }
         return Err(AppError::TooManyRequests(
             "Too many failed 2FA attempts. Please try again later.".into(),
         ));
@@ -423,16 +447,18 @@ async fn verify_code_mode(
     }
 
     let normalized = trimmed.to_ascii_uppercase();
-    let lookup_hash = backup_code_lookup_hash(encryption_key, user_id, &normalized);
+    let lookup_v2 = backup_code_lookup_hash(encryption_key, user_id, &normalized);
+    let lookup_v1 = backup_code_lookup_hash_v1(encryption_key, user_id, &normalized);
 
     let lookup_candidate =
-        user_totp_backup_codes::find_unused_by_lookup(&mut *tx, user_id, &lookup_hash).await?;
+        user_totp_backup_codes::find_unused_by_lookups(&mut *tx, user_id, &lookup_v2, &lookup_v1)
+            .await?;
     let candidates: Vec<(Uuid, String)> = if let Some(candidate) = lookup_candidate {
         vec![(candidate.id, candidate.code_hash)]
     } else if trimmed.len() >= 8 {
-        // Fallback scans unused codes (<= 10 rows) so pre-lookup legacy rows and
-        // rows indexed under an older rotated TOTP_ENCRYPTION_KEY remain usable.
-        user_totp_backup_codes::find_all_unused_for_user(&mut *tx, user_id)
+        // Fallback scans only pre-lookup legacy rows (`code_lookup_hash IS NULL`),
+        // avoiding a 10x bcrypt scan timing side-channel on ordinary misses.
+        user_totp_backup_codes::find_unused_legacy(&mut *tx, user_id)
             .await?
             .into_iter()
             .map(|c| (c.id, c.code_hash))
@@ -806,7 +832,7 @@ pub async fn reencrypt_all(
     let mut unreadable = 0usize;
 
     for row in rows {
-        if row.secret_encrypted.starts_with("v3:")
+        if row.secret_encrypted.starts_with("v4:")
             && crypto::decrypt_secret_for_user(&row.secret_encrypted, encryption_key, row.user_id)
                 .is_ok()
         {
@@ -814,9 +840,14 @@ pub async fn reencrypt_all(
         }
 
         let plaintext =
-            crypto::decrypt_secret(&row.secret_encrypted, encryption_key).or_else(|_| {
-                crypto::decrypt_with_legacy_jwt_derivation(&row.secret_encrypted, legacy_jwt_secret)
-            });
+            crypto::decrypt_secret_for_user(&row.secret_encrypted, encryption_key, row.user_id)
+                .or_else(|_| crypto::decrypt_secret(&row.secret_encrypted, encryption_key))
+                .or_else(|_| {
+                    crypto::decrypt_with_legacy_jwt_derivation(
+                        &row.secret_encrypted,
+                        legacy_jwt_secret,
+                    )
+                });
 
         match plaintext {
             Ok(plaintext) => {

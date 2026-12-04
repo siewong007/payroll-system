@@ -130,7 +130,7 @@ export function BulkShiftModal({ staff, templates, today, date, onClose, onPubli
             {!templates.length && <p>{t('attendance.shifts.bulk.noTemplates')}</p>}
             <label className="block">
               {t('attendance.shifts.editor.effectiveFrom')}
-              <input className="form-input mt-1" type="date" min={today} required value={effectiveFrom} onChange={(event) => setEffectiveFrom(event.target.value)} />
+              <input className="form-input mt-1 w-full min-w-0 max-w-full" type="date" min={today} required value={effectiveFrom} onChange={(event) => setEffectiveFrom(event.target.value)} />
             </label>
             <fieldset>
               <legend>{t('attendance.shifts.bulk.days')}</legend>
@@ -143,8 +143,8 @@ export function BulkShiftModal({ staff, templates, today, date, onClose, onPubli
             </fieldset>
             {previewMutation.isError && <p role="alert" className="text-red-700 dark:text-red-300">{getErrorMessage(previewMutation.error, t('attendance.shifts.loadFailed'))}</p>}
             <div className="flex flex-wrap justify-between gap-2">
-              <button type="button" className="btn-secondary min-h-11" disabled={busy} onClick={() => setStage('staff')}>{t('common.back')}</button>
-              <button type="submit" className="btn-primary min-h-11" disabled={busy || !weekdays.length || !templateId}>{t('attendance.shifts.bulk.review')}</button>
+              <button type="button" className="btn-secondary min-h-11 flex-1 sm:flex-none" disabled={busy} onClick={() => setStage('staff')}>{t('common.back')}</button>
+              <button type="submit" className="btn-primary min-h-11 flex-1 sm:flex-none" disabled={busy || !weekdays.length || !templateId}>{t('attendance.shifts.bulk.review')}</button>
             </div>
           </form>
         )}
@@ -196,9 +196,9 @@ export function BulkShiftModal({ staff, templates, today, date, onClose, onPubli
             {publishMutation.isError && <p role="alert" className="text-red-700 dark:text-red-300">{getErrorMessage(publishMutation.error, t('attendance.shifts.editor.saveFailed'))}</p>}
             {previewMutation.isError && <p role="alert">{getErrorMessage(previewMutation.error, t('attendance.shifts.loadFailed'))}</p>}
             <div className="flex flex-wrap justify-between gap-2">
-              <button type="button" className="btn-secondary min-h-11" disabled={busy} onClick={() => setStage('pattern')}>{t('common.back')}</button>
-              {publishMutation.isError && <button type="button" className="btn-secondary min-h-11" disabled={busy} onClick={requestPreview}>{t('attendance.shifts.bulk.refresh')}</button>}
-              <button type="button" className="btn-primary min-h-11" disabled={busy || unresolved || !remaining || publishMutation.isError || previewMutation.isError} onClick={() => publishMutation.mutate(review)}>
+              <button type="button" className="btn-secondary min-h-11 flex-1 sm:flex-none" disabled={busy} onClick={() => setStage('pattern')}>{t('common.back')}</button>
+              {publishMutation.isError && <button type="button" className="btn-secondary min-h-11 flex-1 sm:flex-none" disabled={busy} onClick={requestPreview}>{t('attendance.shifts.bulk.refresh')}</button>}
+              <button type="button" className="btn-primary min-h-11 flex-1 sm:flex-none" disabled={busy || unresolved || !remaining || publishMutation.isError || previewMutation.isError} onClick={() => publishMutation.mutate(review)}>
                 {t('attendance.shifts.bulk.publish', { count: remaining })}
               </button>
             </div>

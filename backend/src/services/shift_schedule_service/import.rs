@@ -442,7 +442,7 @@ pub async fn download_template(
         .unwrap_or(start);
     let templates = shift_templates::list(pool, company).await?;
     let mut people = BTreeMap::<Uuid, RosterSheetRow>::new();
-    for person in shifts::overview_for_date(pool, company, anchor).await? {
+    for person in shifts::overview_for_date(pool, company, anchor, true).await? {
         people.insert(
             person.employee_id,
             RosterSheetRow {
@@ -453,7 +453,7 @@ pub async fn download_template(
         );
     }
     for (index, date) in dates.iter().enumerate() {
-        for person in shifts::overview_for_date(pool, company, *date).await? {
+        for person in shifts::overview_for_date(pool, company, *date, true).await? {
             if let Some(row) = people.get_mut(&person.employee_id) {
                 let template = templates
                     .iter()
@@ -747,7 +747,7 @@ async fn resolve_batch(
     if batch.rows.len() > MAX_ROWS {
         return Err(invalid("Maximum 1000 employee rows per workbook"));
     }
-    let staff = shifts::overview_for_date(&mut *conn, company, batch.effective_from).await?;
+    let staff = shifts::overview_for_date(&mut *conn, company, batch.effective_from, true).await?;
 
     let mut seen = HashSet::new();
     let mut problems = Vec::new();

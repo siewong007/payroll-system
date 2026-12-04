@@ -12,10 +12,15 @@ use crate::models::document::{
     DocumentListQuery, ExpiringQuery, UpdateDocumentRequest,
 };
 use crate::models::pagination::PaginatedResponse;
+use crate::services::audit_service::AuditRequestMeta;
 use crate::services::document_service;
 
 fn can_view_confidential(auth: &AuthUser) -> bool {
     auth.can(Permission::ManageEmployees) || auth.is_payroll_privileged()
+}
+
+fn hide_archived(auth: &AuthUser) -> bool {
+    crate::services::user_service::hides_privileged_users(auth)
 }
 
 pub async fn list(
@@ -42,6 +47,7 @@ pub async fn list(
         query.status.as_deref(),
         query.search.as_deref(),
         can_view_confidential(&auth),
+        hide_archived(&auth),
         per_page,
         offset,
     )
@@ -66,15 +72,21 @@ pub async fn get(
         .company_id
         .ok_or_else(|| AppError::Forbidden("No company assigned".into()))?;
 
-    let doc =
-        document_service::get_document(&state.pool, id, company_id, can_view_confidential(&auth))
-            .await?;
+    let doc = document_service::get_document(
+        &state.pool,
+        id,
+        company_id,
+        can_view_confidential(&auth),
+        hide_archived(&auth),
+    )
+    .await?;
     Ok(Json(doc))
 }
 
 pub async fn create(
     State(state): State<AppState>,
     auth: AuthUser,
+    audit_meta: AuditRequestMeta,
     Json(req): Json<CreateDocumentRequest>,
 ) -> AppResult<Json<Document>> {
     auth.require_permission(Permission::ManageDocuments)?;
@@ -84,14 +96,22 @@ pub async fn create(
         .ok_or_else(|| AppError::Forbidden("No company assigned".into()))?;
 
     let access = crate::services::upload_service::access_from_auth(&auth, company_id);
-    let doc = document_service::create_document(&state.pool, company_id, req, auth.0.sub, &access)
-        .await?;
+    let doc = document_service::create_document(
+        &state.pool,
+        company_id,
+        req,
+        auth.0.sub,
+        &access,
+        Some(&audit_meta),
+    )
+    .await?;
     Ok(Json(doc))
 }
 
 pub async fn update(
     State(state): State<AppState>,
     auth: AuthUser,
+    audit_meta: AuditRequestMeta,
     Path(id): Path<Uuid>,
     Json(req): Json<UpdateDocumentRequest>,
 ) -> AppResult<Json<Document>> {
@@ -108,6 +128,8 @@ pub async fn update(
         req,
         auth.0.sub,
         can_view_confidential(&auth),
+        hide_archived(&auth),
+        Some(&audit_meta),
     )
     .await?;
     Ok(Json(doc))
@@ -116,6 +138,7 @@ pub async fn update(
 pub async fn delete(
     State(state): State<AppState>,
     auth: AuthUser,
+    audit_meta: AuditRequestMeta,
     Path(id): Path<Uuid>,
 ) -> AppResult<Json<serde_json::Value>> {
     auth.require_permission(Permission::ManageDocuments)?;
@@ -129,6 +152,9 @@ pub async fn delete(
         id,
         company_id,
         can_view_confidential(&auth),
+        hide_archived(&auth),
+        auth.0.sub,
+        Some(&audit_meta),
     )
     .await?;
     Ok(Json(serde_json::json!({"message": "Document deleted"})))
@@ -151,6 +177,7 @@ pub async fn list_categories(
 pub async fn create_category(
     State(state): State<AppState>,
     auth: AuthUser,
+    audit_meta: AuditRequestMeta,
     Json(req): Json<CreateDocumentCategoryRequest>,
 ) -> AppResult<Json<DocumentCategory>> {
     auth.require_permission(Permission::ManageDocuments)?;
@@ -159,7 +186,14 @@ pub async fn create_category(
         .company_id
         .ok_or_else(|| AppError::Forbidden("No company assigned".into()))?;
 
-    let cat = document_service::create_category(&state.pool, company_id, req).await?;
+    let cat = document_service::create_category(
+        &state.pool,
+        company_id,
+        req,
+        auth.0.sub,
+        Some(&audit_meta),
+    )
+    .await?;
     Ok(Json(cat))
 }
 
@@ -180,6 +214,7 @@ pub async fn expiring(
         company_id,
         days,
         can_view_confidential(&auth),
+        hide_archived(&auth),
     )
     .await?;
     Ok(Json(docs))

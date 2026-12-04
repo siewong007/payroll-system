@@ -43,6 +43,7 @@ pub(super) fn oauth2_routes() -> Router<AppState> {
 pub(super) fn session_auth_routes() -> Router<AppState> {
     Router::new()
         .route("/auth/refresh", post(auth::refresh_token))
+        .route("/auth/logout", post(auth::logout))
         .route("/auth/switch-company", put(auth::switch_company))
         .route("/auth/change-password", put(auth::change_password))
         .route("/auth/2fa/setup/begin", post(totp::setup_begin))
@@ -74,7 +75,6 @@ pub(super) fn session_auth_routes() -> Router<AppState> {
 pub(super) fn unthrottled_routes() -> Router<AppState> {
     Router::new()
         .route("/auth/me", get(auth::me))
-        .route("/auth/logout", post(auth::logout))
         .route("/auth/sessions", get(auth::list_sessions))
         .route("/auth/sessions/others", delete(auth::revoke_other_sessions))
         .route("/auth/sessions/{session_id}", delete(auth::revoke_session))

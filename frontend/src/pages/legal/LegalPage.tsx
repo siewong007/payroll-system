@@ -115,7 +115,7 @@ export function LegalPage() {
           </p>
         </div>
 
-        <nav className="flex flex-wrap gap-2 mb-8 border-b border-[var(--border)] pb-4">
+        <nav className="flex flex-nowrap overflow-x-auto scrollbar-thin -mx-4 px-4 sm:mx-0 sm:px-0 sm:flex-wrap gap-2 mb-8 border-b border-[var(--border)] pb-4">
           {tabs.map((tab) => {
             const Icon = tab.icon;
             const selected = activeTab === tab.id;
@@ -124,13 +124,13 @@ export function LegalPage() {
                 key={tab.id}
                 to={tab.href}
                 aria-current={selected ? 'page' : undefined}
-                className={`inline-flex items-center gap-2 min-h-10 rounded-lg px-3.5 py-2 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] transition-colors ${
+                className={`inline-flex shrink-0 whitespace-nowrap items-center gap-2 min-h-11 sm:min-h-10 rounded-lg px-3.5 py-2 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] transition-colors ${
                   selected
-                    ? 'bg-[var(--accent-1)] text-white border border-[var(--accent-1)]'
+                    ? 'bg-[var(--accent-1)] text-[var(--accent-fg)] border border-[var(--accent-1)]'
                     : 'bg-[var(--card)] text-[var(--muted-foreground)] border border-[var(--border)] hover:text-[var(--foreground)] hover:border-[var(--foreground)]/30'
                 }`}
               >
-                <Icon className="w-4 h-4" aria-hidden="true" />
+                <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
                 <span>{t(tab.labelKey)}</span>
               </Link>
             );

@@ -98,7 +98,7 @@ export function PayslipBreakdownDrawer({
         aria-modal="true"
         aria-labelledby={titleId}
       >
-        <div className="sticky top-0 z-10 flex items-center justify-between border-b border-[var(--border)] bg-[var(--card)] px-5 py-3.5">
+        <div className="sticky top-0 z-10 flex items-center justify-between border-b border-[var(--border)] bg-[var(--card)] px-5 pt-[max(0.875rem,env(safe-area-inset-top))] pb-3.5">
           <div className="min-w-0 pr-2">
             <h2 id={titleId} className="font-semibold text-[var(--foreground)] truncate">
               {data?.employee_name ?? t('payroll.breakdown.title')}
@@ -141,7 +141,18 @@ export function PayslipBreakdownDrawer({
         )}
 
         {data && (
-          <div className="space-y-6 px-6 py-5 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
+          <div className="space-y-6 px-5 sm:px-6 py-5 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
+            <div className="space-y-2 rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] p-4">
+              <TotalRow label={t('payroll.breakdown.grossSalary')} value={data.item.gross_salary} />
+              <TotalRow label={t('payroll.breakdown.totalDeductions')} value={data.item.total_deductions} negative />
+              {totalClaims > 0 && (
+                <TotalRow label={t('payroll.breakdown.reimbursements')} value={totalClaims} />
+              )}
+              <div className="border-t border-gray-200 dark:border-slate-800 pt-2">
+                <TotalRow label={t('payroll.breakdown.netSalary')} value={data.item.net_salary} emphasis />
+              </div>
+            </div>
+
             {data.lines.length === 0 ? (
               <p className="rounded-xl border border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10 px-4 py-3 text-sm text-amber-800 dark:text-amber-200">
                 {t('payroll.breakdown.noStored')}
@@ -159,17 +170,6 @@ export function PayslipBreakdownDrawer({
                 <LineSection title={t('payroll.breakdown.deductions')} lines={deductions} tone="text-red-600 dark:text-red-400" />
               </>
             )}
-
-            <div className="space-y-2 rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] p-4">
-              <TotalRow label={t('payroll.breakdown.grossSalary')} value={data.item.gross_salary} />
-              <TotalRow label={t('payroll.breakdown.totalDeductions')} value={data.item.total_deductions} negative />
-              {totalClaims > 0 && (
-                <TotalRow label={t('payroll.breakdown.reimbursements')} value={totalClaims} />
-              )}
-              <div className="border-t border-gray-200 dark:border-slate-800 pt-2">
-                <TotalRow label={t('payroll.breakdown.netSalary')} value={data.item.net_salary} emphasis />
-              </div>
-            </div>
           </div>
         )}
       </div>

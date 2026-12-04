@@ -78,13 +78,21 @@ pub async fn set_platform_attendance_method(
 
 /// Get the effective attendance method for a company (company override > platform default)
 pub async fn get_effective_method(pool: &PgPool, company_id: Uuid) -> AppResult<EffectiveMethod> {
+    let mut conn = pool.acquire().await?;
+    get_effective_method_on(&mut conn, company_id).await
+}
+
+pub async fn get_effective_method_on(
+    conn: &mut sqlx::PgConnection,
+    company_id: Uuid,
+) -> AppResult<EffectiveMethod> {
     let (platform_method, allow_override_raw) =
-        platform_settings::get_attendance_settings(pool).await?;
+        platform_settings::get_attendance_settings(&mut *conn).await?;
     let platform_method = platform_method.unwrap_or_else(|| "qr_code".to_string());
     let allow_override = allow_override_raw.map(|v| v == "true").unwrap_or(false);
 
     // Check if company has an override
-    let company_method = companies::get_attendance_method(pool, company_id).await?;
+    let company_method = companies::get_attendance_method(&mut *conn, company_id).await?;
 
     let (method, is_override) = if allow_override {
         if let Some(m) = company_method {

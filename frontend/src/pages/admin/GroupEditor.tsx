@@ -129,13 +129,13 @@ export function GroupEditor({
       maxWidth="max-w-2xl"
       footer={
         <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-          <button type="button" disabled={save.isPending} className="btn-secondary" onClick={onClose}>
+          <button type="button" disabled={save.isPending} className="btn-secondary w-full sm:w-auto" onClick={onClose}>
             {t('common.cancel')}
           </button>
           <button
             type="submit"
             form="group-editor-form"
-            className="btn-primary inline-flex items-center justify-center gap-2"
+            className="btn-primary w-full sm:w-auto inline-flex items-center justify-center gap-2"
             disabled={
               !name.trim() ||
               !actorPassword ||
@@ -188,7 +188,7 @@ export function GroupEditor({
         </FormField>
 
         {group && (
-          <label className="flex items-center gap-2 text-sm text-gray-700 dark:text-slate-200 cursor-pointer">
+          <label className="min-h-11 sm:min-h-9 flex items-center gap-2 text-sm text-gray-700 dark:text-slate-200 cursor-pointer">
             <input
               type="checkbox"
               checked={isActive}
@@ -220,7 +220,7 @@ export function GroupEditor({
                       type="button"
                       onClick={() => selectGroup(permissions)}
                       aria-label={`${t('common.selectAll')} — ${localizedGroup}`}
-                      className="min-h-8 px-2 py-1 text-xs font-medium text-[var(--accent-1)] hover:bg-[var(--accent-soft)] rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] transition-colors"
+                      className="min-h-11 sm:min-h-8 px-2.5 sm:px-2 py-1 text-xs font-medium text-[var(--accent-1)] hover:bg-[var(--accent-soft)] rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] transition-colors"
                     >
                       {t('common.selectAll')}
                     </button>
@@ -229,7 +229,7 @@ export function GroupEditor({
                         type="button"
                         onClick={() => clearGroup(permissions)}
                         aria-label={`${t('common.clear')} — ${localizedGroup}`}
-                        className="min-h-8 px-2 py-1 text-xs font-medium text-gray-600 dark:text-slate-300 hover:bg-gray-100 dark:hover:bg-slate-800 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] transition-colors"
+                        className="min-h-11 sm:min-h-8 px-2.5 sm:px-2 py-1 text-xs font-medium text-gray-600 dark:text-slate-300 hover:bg-gray-100 dark:hover:bg-slate-800 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] transition-colors"
                       >
                         {t('common.clear')}
                       </button>
@@ -242,7 +242,7 @@ export function GroupEditor({
                     return (
                       <label
                         key={permission.key}
-                        className={`flex items-center gap-2 min-h-10 sm:min-h-9 rounded-lg px-2 py-1.5 text-sm text-gray-800 dark:text-slate-200 hover:bg-gray-50 dark:hover:bg-slate-800/60 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-[var(--ring)] transition-colors ${disabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}`}
+                        className={`flex items-center gap-2 min-h-11 sm:min-h-9 rounded-lg px-2 py-1.5 text-sm text-gray-800 dark:text-slate-200 hover:bg-gray-50 dark:hover:bg-slate-800/60 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-[var(--ring)] transition-colors ${disabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}`}
                       >
                         <input
                           type="checkbox"

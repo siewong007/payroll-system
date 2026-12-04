@@ -18,6 +18,8 @@ export function EmployeeStatutorySections({
   handlePtptnChange,
   sectionClass,
   sectionTitleClass,
+  employmentSectionId,
+  statutorySectionId,
 }: {
   mode: 'create' | 'edit';
   form: EmployeeFormState;
@@ -33,12 +35,14 @@ export function EmployeeStatutorySections({
   handlePtptnChange: (value: string) => void;
   sectionClass: string;
   sectionTitleClass: string;
+  employmentSectionId?: string;
+  statutorySectionId?: string;
 }) {
   const { t } = useTranslation();
   return (
     <>
         {/* Employment Details */}
-        <section className={sectionClass}>
+        <section id={employmentSectionId} className={sectionClass}>
           <h3 className={sectionTitleClass}>{t('employees.form.employmentDetails')}</h3>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-4">
             <FormField label={t('employees.fields.department')}>
@@ -92,7 +96,7 @@ export function EmployeeStatutorySections({
                   value={form.date_joined}
                   onChange={(e) => updateField('date_joined', e.target.value)}
                   disabled={mode === 'edit'}
-                  className="form-input disabled:opacity-60 disabled:cursor-not-allowed"
+                  className="form-input min-w-0 max-w-full tabular-nums disabled:opacity-60 disabled:cursor-not-allowed"
                   required={mode === 'create'}
                 />
               )}
@@ -106,7 +110,7 @@ export function EmployeeStatutorySections({
                     value={form.confirmation_date || ''}
                     min={form.date_joined}
                     onChange={(e) => updateField('confirmation_date', e.target.value || undefined)}
-                    className="form-input"
+                    className="form-input min-w-0 max-w-full tabular-nums"
                   />
                 )}
               </FormField>
@@ -209,21 +213,23 @@ export function EmployeeStatutorySections({
                       value={form.date_resigned || ''}
                       min={form.date_joined}
                       onChange={(e) => updateField('date_resigned', e.target.value || undefined)}
-                      className="form-input"
+                      className="form-input min-w-0 max-w-full tabular-nums"
                     />
                   )}
                 </FormField>
-                <FormField label={t('employees.fields.resignationReason')}>
-                  {(aria) => (
-                    <input
-                      {...aria}
-                      type="text"
-                      value={form.resignation_reason || ''}
-                      onChange={(e) => updateField('resignation_reason', e.target.value || undefined)}
-                      className="form-input"
-                    />
-                  )}
-                </FormField>
+                {(Boolean(form.date_resigned) || Boolean(form.resignation_reason)) && (
+                  <FormField label={t('employees.fields.resignationReason')}>
+                    {(aria) => (
+                      <input
+                        {...aria}
+                        type="text"
+                        value={form.resignation_reason || ''}
+                        onChange={(e) => updateField('resignation_reason', e.target.value || undefined)}
+                        className="form-input"
+                      />
+                    )}
+                  </FormField>
+                )}
               </>
             )}
           </div>
@@ -258,9 +264,10 @@ export function EmployeeStatutorySections({
                   <input
                     {...aria}
                     type="text"
+                    inputMode="numeric"
                     value={form.bank_account_number || ''}
                     onChange={(e) => updateField('bank_account_number', e.target.value || undefined)}
-                    className="form-input"
+                    className="form-input tabular-nums"
                   />
                 )}
               </FormField>
@@ -269,7 +276,7 @@ export function EmployeeStatutorySections({
         )}
 
         {canViewPayroll && (
-          <section className={sectionClass}>
+          <section id={statutorySectionId} className={sectionClass}>
             <h3 className={sectionTitleClass}>{t('employees.form.statutoryTax')}</h3>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-4">
               <FormField label={t('employees.fields.tin')}>
@@ -288,9 +295,10 @@ export function EmployeeStatutorySections({
                   <input
                     {...aria}
                     type="text"
+                    inputMode="numeric"
                     value={form.epf_number || ''}
                     onChange={(e) => updateField('epf_number', e.target.value || undefined)}
-                    className="form-input"
+                    className="form-input tabular-nums"
                   />
                 )}
               </FormField>
@@ -299,9 +307,10 @@ export function EmployeeStatutorySections({
                   <input
                     {...aria}
                     type="text"
+                    inputMode="numeric"
                     value={form.socso_number || ''}
                     onChange={(e) => updateField('socso_number', e.target.value || undefined)}
-                    className="form-input"
+                    className="form-input tabular-nums"
                   />
                 )}
               </FormField>

@@ -149,7 +149,7 @@ export function KioskCredentialsModal({ onClose }: { onClose: () => void }) {
                     value={created.public_url}
                     aria-label={t('attendance.kioskModal.copyNow')}
                     onFocus={(e) => e.currentTarget.select()}
-                    className="flex-1 min-w-0 px-3 py-2 bg-white dark:bg-slate-900 border border-emerald-300 dark:border-emerald-500/40 rounded-lg text-xs font-mono text-gray-800 dark:text-slate-100 outline-none truncate"
+                    className="flex-1 min-w-0 px-3 py-2 bg-white dark:bg-slate-900 border border-emerald-300 dark:border-emerald-500/40 rounded-lg text-base sm:text-xs font-mono text-gray-800 dark:text-slate-100 outline-none truncate"
                   />
                   <button
                     type="button"
@@ -313,7 +313,7 @@ export function KioskCredentialsModal({ onClose }: { onClose: () => void }) {
                           </span>
                           <span className="tabular-nums">{formatDateTime(c.last_used_at)}</span>
                           {c.last_used_ip && (
-                            <span className="block font-mono text-gray-500 dark:text-slate-400">{c.last_used_ip}</span>
+                            <span className="block font-mono break-all text-gray-500 dark:text-slate-400">{c.last_used_ip}</span>
                           )}
                         </div>
                       </div>

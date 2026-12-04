@@ -1,7 +1,8 @@
-import type { Dispatch, SetStateAction } from 'react';
+import { useState, type Dispatch, type SetStateAction } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Loader2, Lock, Pencil, Plus, Trash2, X } from 'lucide-react';
+import { ChevronDown, Loader2, Lock, Pencil, Plus, Trash2, X } from 'lucide-react';
 import { EmployeePicker } from '@/components/employees/EmployeePicker';
+import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { formatMYR } from '@/lib/utils';
 import { formatPeriod } from '@/lib/format';
 import { FormField } from '@/components/ui/FormField';
@@ -68,26 +69,64 @@ export function StagedEntriesCard({
 }) {
   const { t } = useTranslation();
   const confirmDialog = useConfirm();
+  const isDesktop = useMediaQuery('(min-width: 768px)', true);
+  const [mobileExpanded, setMobileExpanded] = useState(false);
+  const showBody = isDesktop || mobileExpanded || entries.length > 0 || Boolean(editingEntry) || adjustmentsLocked;
   return (
       <div className="card overflow-hidden !p-0">
-        <div className="flex flex-col gap-2 border-b border-gray-100 dark:border-slate-800 px-6 py-4 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <h2 className="font-semibold text-gray-900 dark:text-slate-100">{t('payroll.process.adjustmentsTitle')}</h2>
-            <p className="text-sm text-gray-500 dark:text-slate-400">
-              {t('payroll.process.adjustmentsBody')}
-            </p>
+        <div className="flex flex-col gap-2 border-b border-gray-100 dark:border-slate-800 px-4 sm:px-6 py-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <h2 className="font-semibold text-gray-900 dark:text-slate-100">
+                {t('payroll.process.adjustmentsTitle')}
+                {entries.length > 0 && (
+                  <span className="ml-2 text-xs font-medium text-[var(--muted-foreground)] tabular-nums">
+                    ({entries.length})
+                  </span>
+                )}
+              </h2>
+              <p className="text-sm text-gray-500 dark:text-slate-400">
+                {t('payroll.process.adjustmentsBody')}
+              </p>
+            </div>
+            {!isDesktop && !showBody && (
+              <button
+                type="button"
+                onClick={() => setMobileExpanded(true)}
+                aria-expanded={false}
+                aria-label={t('payroll.process.adjustmentsTitle')}
+                className="btn-secondary min-h-11 shrink-0 text-xs"
+              >
+                <Plus className="w-4 h-4" aria-hidden="true" />
+                {t('common.add')}
+              </button>
+            )}
+            {!isDesktop && showBody && entries.length === 0 && !editingEntry && !adjustmentsLocked && (
+              <button
+                type="button"
+                onClick={() => setMobileExpanded(false)}
+                aria-expanded={true}
+                aria-label={t('payroll.process.adjustmentsTitle')}
+                className="min-h-11 min-w-11 inline-flex items-center justify-center rounded-lg text-[var(--muted-foreground)]"
+              >
+                <ChevronDown className="w-4 h-4 rotate-180" aria-hidden="true" />
+              </button>
+            )}
           </div>
           {editingEntry && (
             <button
               type="button"
               onClick={onResetEntryForm}
               disabled={adjustmentsLocked}
-              className="btn-secondary min-h-10 text-sm"
+              className="btn-secondary text-sm"
             >
               <X className="w-4 h-4" aria-hidden="true" /> {t('payroll.process.cancelEdit')}
             </button>
           )}
         </div>
+
+        {showBody && (
+        <>
 
         {adjustmentsLocked && (
           <div className="flex items-center gap-2 border-b border-amber-100 dark:border-amber-900/50 bg-amber-50/80 dark:bg-amber-950/30 px-6 py-3 text-xs text-amber-800 dark:text-amber-200">
@@ -102,7 +141,7 @@ export function StagedEntriesCard({
 
         <fieldset
           disabled={adjustmentsLocked}
-          className="grid grid-cols-1 gap-4 border-b border-gray-100 dark:border-slate-800 p-6 md:grid-cols-2 xl:grid-cols-6 disabled:opacity-60"
+          className="grid grid-cols-1 gap-4 border-b border-gray-100 dark:border-slate-800 p-4 sm:p-6 md:grid-cols-2 xl:grid-cols-6 disabled:opacity-60"
         >
           <div className="md:col-span-2 xl:col-span-2">
             <FormField label={t('employees.columns.employee')} required>
@@ -181,7 +220,7 @@ export function StagedEntriesCard({
               )}
             </FormField>
           </div>
-          <div className="flex items-end">
+          <div className="flex items-end order-last md:col-span-2 xl:order-none xl:col-span-1">
             <button
               type="button"
               onClick={onSaveEntry}
@@ -448,6 +487,8 @@ export function StagedEntriesCard({
               </table>
             </div>
           </>
+        )}
+        </>
         )}
       </div>
   );

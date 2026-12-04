@@ -2,12 +2,18 @@ import { createContext, useContext } from 'react';
 
 export type ToastTone = 'success' | 'error' | 'warning' | 'info';
 
+export interface ToastAction {
+  label: string;
+  onClick: () => void;
+}
+
 export interface ToastItem {
   id: string;
   tone: ToastTone;
   title?: string;
   message: string;
   durationMs?: number;
+  action?: ToastAction;
 }
 
 export interface PushToastInput {
@@ -15,6 +21,7 @@ export interface PushToastInput {
   title?: string;
   message: string;
   durationMs?: number;
+  action?: ToastAction;
 }
 
 export interface ToastContextValue {
@@ -49,6 +56,7 @@ function emitImperativeToast(input: PushToastInput): string {
     title: input.title,
     message: input.message,
     durationMs: input.durationMs ?? (input.tone === 'error' ? 6000 : 4200),
+    action: input.action,
   };
   listeners.forEach((fn) => fn(item));
   return id;

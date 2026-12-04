@@ -45,7 +45,7 @@ export function StatsBar({ today, onShowOpen }: { today: string; onShowOpen: () 
         role="status"
         aria-busy="true"
         aria-label={t('common.loading')}
-        className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4 mb-6"
+        className="grid grid-cols-3 gap-2 sm:gap-4 mb-5 sm:mb-6"
       >
         {[0, 1, 2].map((i) => (
           <Skeleton key={i} className="h-20 w-full rounded-xl" />
@@ -95,16 +95,16 @@ export function StatsBar({ today, onShowOpen }: { today: string; onShowOpen: () 
   ];
 
   return (
-    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4 mb-6">
+    <div className="grid grid-cols-3 gap-2 sm:gap-4 mb-5 sm:mb-6">
       {tiles.map((s) => {
         const body = (
           <>
-            <div className={`${s.bg} ${s.color} p-2.5 sm:p-3 rounded-xl shrink-0 w-fit`}>
+            <div className={`${s.bg} ${s.color} p-2 sm:p-3 rounded-xl shrink-0 w-fit`}>
               <s.icon className="w-4 h-4 sm:w-5 sm:h-5" aria-hidden="true" />
             </div>
             <div className="min-w-0">
-              <p className="text-xl sm:text-2xl font-bold tabular-nums text-gray-900 dark:text-slate-100 leading-tight">{s.value}</p>
-              <p className="text-xs text-gray-500 dark:text-slate-400 leading-tight">
+              <p className="text-lg sm:text-2xl font-bold tabular-nums text-gray-900 dark:text-slate-100 leading-tight">{s.value}</p>
+              <p className="text-[11px] sm:text-xs text-gray-500 dark:text-slate-400 leading-tight">
                 <span className="sm:hidden">{s.short}</span>
                 <span className="hidden sm:inline">{s.label}</span>
                 {s.action && s.value > 0 && (
@@ -117,7 +117,7 @@ export function StatsBar({ today, onShowOpen }: { today: string; onShowOpen: () 
           </>
         );
         const shell =
-          'card !p-4 sm:!p-5 flex items-center gap-3 sm:gap-4 min-w-0';
+          'card !p-3 sm:!p-5 flex flex-col sm:flex-row items-start sm:items-center gap-1.5 sm:gap-4 min-w-0';
 
         return s.action ? (
           <button
@@ -222,28 +222,30 @@ export function SummaryTab({
         <div className="flex w-full sm:w-auto items-center gap-2 self-center text-sm text-gray-600 dark:text-slate-300">
           <Calendar className="w-4 h-4" aria-hidden="true" /> {t('attendance.summary.period')}
         </div>
-        <label className="flex flex-col gap-1 min-w-[8.5rem] flex-1 sm:flex-none">
-          <span className="text-xs font-medium text-gray-500 dark:text-slate-400">{t('attendance.page.from')}</span>
-          <input
-            type="date"
-            value={range.date_from}
-            max={range.date_to || undefined}
-            onChange={(e) => setRange((p) => ({ ...p, date_from: e.target.value }))}
-            aria-label={t('attendance.page.from')}
-            className="form-input !w-full min-h-11 sm:min-h-9 !py-1.5 sm:text-xs"
-          />
-        </label>
-        <label className="flex flex-col gap-1 min-w-[8.5rem] flex-1 sm:flex-none">
-          <span className="text-xs font-medium text-gray-500 dark:text-slate-400">{t('attendance.page.to')}</span>
-          <input
-            type="date"
-            value={range.date_to}
-            min={range.date_from || undefined}
-            onChange={(e) => setRange((p) => ({ ...p, date_to: e.target.value }))}
-            aria-label={t('attendance.page.to')}
-            className="form-input !w-full min-h-11 sm:min-h-9 !py-1.5 sm:text-xs"
-          />
-        </label>
+        <div className="grid grid-cols-2 w-full sm:w-auto sm:flex gap-2.5 sm:gap-3">
+          <label className="flex flex-col gap-1 min-w-0">
+            <span className="text-xs font-medium text-gray-500 dark:text-slate-400">{t('attendance.page.from')}</span>
+            <input
+              type="date"
+              value={range.date_from}
+              max={range.date_to || undefined}
+              onChange={(e) => setRange((p) => ({ ...p, date_from: e.target.value }))}
+              aria-label={t('attendance.page.from')}
+              className="form-input w-full min-w-0 max-w-full min-h-11 sm:min-h-9 !py-1.5 sm:text-xs"
+            />
+          </label>
+          <label className="flex flex-col gap-1 min-w-0">
+            <span className="text-xs font-medium text-gray-500 dark:text-slate-400">{t('attendance.page.to')}</span>
+            <input
+              type="date"
+              value={range.date_to}
+              min={range.date_from || undefined}
+              onChange={(e) => setRange((p) => ({ ...p, date_to: e.target.value }))}
+              aria-label={t('attendance.page.to')}
+              className="form-input w-full min-w-0 max-w-full min-h-11 sm:min-h-9 !py-1.5 sm:text-xs"
+            />
+          </label>
+        </div>
         {canExport && (
           <button
             type="button"

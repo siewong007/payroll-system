@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT COUNT(*) FILTER (WHERE check_in_photo_url IS NOT NULL)::bigint\n                + COUNT(*) FILTER (WHERE check_out_photo_url IS NOT NULL)::bigint AS \"count!\"\n           FROM attendance_records\n           WHERE company_id = $1\n             AND employee_id = $2\n             AND check_in_at >= ((NOW() AT TIME ZONE $3)::date::timestamp AT TIME ZONE $3)\n             AND check_in_at < (((NOW() AT TIME ZONE $3)::date + 1)::timestamp AT TIME ZONE $3)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "count!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "0b95c86384e74d26ad52386e3bc6ec96e8362ab0c6495b664411cd990bfa2cbe"
+}

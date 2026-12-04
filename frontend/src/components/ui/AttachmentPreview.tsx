@@ -20,7 +20,7 @@ import { isImageUrl } from '@/lib/utils';
 /** A file the uploader never successfully stored, recorded as a `blob:` URL. */
 function UnavailableAttachment({ displayName, detail }: { displayName: string; detail: string }) {
   return (
-    <div className="mt-1 inline-flex items-center gap-2 px-4 py-3 bg-red-50 dark:bg-red-500/10 border border-red-200 dark:border-red-500/30 rounded-lg">
+    <div className="mt-1 flex w-full sm:inline-flex max-w-full min-w-0 items-center gap-2 px-4 py-3 bg-red-50 dark:bg-red-500/10 border border-red-200 dark:border-red-500/30 rounded-lg">
       <div className="w-10 h-10 rounded-lg bg-red-100 dark:bg-red-500/20 flex items-center justify-center shrink-0">
         <FileText className="w-5 h-5 text-red-500 dark:text-red-400" aria-hidden="true" />
       </div>
@@ -61,14 +61,14 @@ export function AttachmentPreview({ url, name }: { url: string; name: string | n
     return (
       <div
         role="status"
-        className="mt-1 inline-flex items-center gap-2 px-4 py-3 bg-gray-50 dark:bg-slate-800/80 border border-gray-200 dark:border-slate-700 rounded-lg"
+        className="mt-1 flex w-full sm:inline-flex max-w-full min-w-0 items-center gap-2 px-4 py-3 bg-[var(--surface-subtle)] border border-[var(--border)] rounded-lg"
       >
-        <div className="w-10 h-10 rounded-lg bg-gray-100 dark:bg-slate-700 flex items-center justify-center shrink-0">
-          <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-gray-500 dark:border-slate-300" />
+        <div className="w-10 h-10 rounded-lg bg-[var(--card)] border border-[var(--border)] flex items-center justify-center shrink-0">
+          <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-[var(--muted-foreground)]" />
         </div>
         <div className="min-w-0 flex-1">
-          <div className="text-sm font-medium text-gray-600 dark:text-slate-200 truncate">{displayName}</div>
-          <div className="text-xs text-gray-500 dark:text-slate-400">{t('common.loading')}</div>
+          <div className="text-sm font-medium text-[var(--foreground)] truncate">{displayName}</div>
+          <div className="text-xs text-[var(--muted-foreground)]">{t('common.loading')}</div>
         </div>
       </div>
     );
@@ -91,14 +91,14 @@ export function AttachmentPreview({ url, name }: { url: string; name: string | n
               alt={displayName}
               loading="lazy"
               decoding="async"
-              className="max-w-full max-h-64 rounded-lg border border-gray-200 dark:border-slate-700 object-contain bg-gray-50 dark:bg-slate-800/60"
+              className="max-w-full max-h-64 rounded-lg border border-[var(--border)] object-contain bg-[var(--surface-subtle)]"
             />
           </a>
           <a
             href={safeHref}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex min-h-10 sm:min-h-0 items-center gap-1.5 text-sm font-medium text-gray-800 dark:text-slate-200 hover:text-black dark:hover:text-white transition-colors"
+            className="inline-flex min-h-11 sm:min-h-0 items-center gap-1.5 text-sm font-medium text-[var(--foreground)] hover:opacity-80 transition-opacity"
           >
             <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
             {t('common.openFullSize')}
@@ -110,16 +110,16 @@ export function AttachmentPreview({ url, name }: { url: string; name: string | n
           target="_blank"
           rel="noopener noreferrer"
           download={isManagedUploadUrl(url) ? displayName : undefined}
-          className="inline-flex items-center gap-2 px-4 py-3 bg-gray-50 dark:bg-slate-800/80 border border-gray-200 dark:border-slate-700 rounded-lg hover:bg-gray-100 dark:hover:bg-slate-800 hover:border-gray-300 dark:hover:border-slate-600 transition-colors group"
+          className="flex w-full sm:inline-flex max-w-full min-w-0 items-center gap-2 px-4 py-3 bg-[var(--surface-subtle)] border border-[var(--border)] rounded-lg hover:border-[var(--border-strong)] transition-colors group"
         >
-          <div className="w-10 h-10 rounded-lg bg-gray-100 dark:bg-slate-700 flex items-center justify-center shrink-0">
-            <FileText className="w-5 h-5 text-gray-700 dark:text-slate-200" aria-hidden="true" />
+          <div className="w-10 h-10 rounded-lg bg-[var(--card)] border border-[var(--border)] flex items-center justify-center shrink-0">
+            <FileText className="w-5 h-5 text-[var(--foreground)]" aria-hidden="true" />
           </div>
           <div className="min-w-0 flex-1">
-            <div className="text-sm font-medium text-gray-700 dark:text-slate-200 group-hover:text-gray-900 dark:group-hover:text-white truncate">{displayName}</div>
-            <div className="text-xs text-gray-500 dark:text-slate-400">{t('common.clickToOpen')}</div>
+            <div className="text-sm font-medium text-[var(--foreground)] truncate">{displayName}</div>
+            <div className="text-xs text-[var(--muted-foreground)]">{t('common.clickToOpen')}</div>
           </div>
-          <ExternalLink className="w-4 h-4 text-gray-500 dark:text-slate-400 group-hover:text-gray-700 dark:group-hover:text-slate-200 shrink-0" aria-hidden="true" />
+          <ExternalLink className="w-4 h-4 text-[var(--muted-foreground)] group-hover:text-[var(--foreground)] shrink-0" aria-hidden="true" />
         </a>
       )}
     </div>

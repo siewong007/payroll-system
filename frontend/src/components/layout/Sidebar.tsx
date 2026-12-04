@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -39,6 +39,7 @@ import { userCan, userCanAny } from '@/hooks/usePermissions';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { prefetchRoute } from '@/lib/routePrefetch';
 import { ROUTES } from '@/lib/routes';
+import { subscribeSidebarToggle } from '@/lib/shortcuts';
 import type { PermissionKey } from '@/api/permissions';
 
 const SIDEBAR_COLLAPSED_KEY = 'payroll-sidebar-collapsed';
@@ -113,6 +114,12 @@ function SidebarContent({
   const location = useLocation();
   const { user, logout } = useAuth();
   const { t } = useTranslation();
+  const [hoveredItem, setHoveredItem] = useState<{
+    label: string;
+    badge?: string;
+    top: number;
+    left: number;
+  } | null>(null);
 
   const visibleNav = navigation.filter((item) => {
     if (item.hideFor && hasAnyRole(user, item.hideFor)) return false;
@@ -124,6 +131,7 @@ function SidebarContent({
   });
 
   return (
+    <div className="relative flex h-full">
     <aside
       className={`relative flex flex-col h-full overflow-hidden bg-[var(--sidebar)] text-[var(--foreground)] border-r border-[var(--border)] transition-[width] duration-150 ${
         collapsed ? 'w-16' : 'w-56'
@@ -131,7 +139,9 @@ function SidebarContent({
     >
       {/* Logo + collapse / close aligned with top header height */}
       <div
-        className={`relative h-12 border-b border-[var(--border)] flex items-center shrink-0 ${
+        className={`relative border-b border-[var(--border)] flex items-center shrink-0 ${
+          onClose ? 'safe-area-top min-h-12' : 'h-12'
+        } ${
           collapsed ? 'px-2 justify-center' : 'px-3.5 justify-between'
         }`}
       >
@@ -164,7 +174,7 @@ function SidebarContent({
       </div>
 
       {/* Company Switcher */}
-      {!collapsed && <CompanySwitcher variant="sidebar" />}
+      <CompanySwitcher variant={collapsed ? 'compact' : 'sidebar'} />
 
       {/* Navigation */}
       <nav className="relative flex-1 py-2.5 px-2.5 overflow-y-auto scrollbar-thin">
@@ -188,17 +198,40 @@ function SidebarContent({
                       !item.href.startsWith('/portal') &&
                       location.pathname.startsWith(`${item.href}/`));
                   const label = t(item.nameKey);
+                  const pendingBadge =
+                    item.href === '/approvals' && pendingApprovals > 0
+                      ? pendingApprovals > 99
+                        ? '99+'
+                        : String(pendingApprovals)
+                      : undefined;
+                  const showTooltip = (el: HTMLElement) => {
+                    if (!collapsed || onClose) return;
+                    const rect = el.getBoundingClientRect();
+                    setHoveredItem({
+                      label,
+                      badge: pendingBadge,
+                      top: rect.top + rect.height / 2,
+                      left: rect.right + 8,
+                    });
+                  };
                   return (
                     <Link
                       key={item.nameKey}
                       to={item.href}
                       onClick={onClose}
-                      onMouseEnter={() => prefetchRoute(item.href)}
-                      onFocus={() => prefetchRoute(item.href)}
-                      title={collapsed ? label : undefined}
+                      onMouseEnter={(e) => {
+                        prefetchRoute(item.href);
+                        showTooltip(e.currentTarget);
+                      }}
+                      onFocus={(e) => {
+                        prefetchRoute(item.href);
+                        showTooltip(e.currentTarget);
+                      }}
+                      onMouseLeave={() => setHoveredItem(null)}
+                      onBlur={() => setHoveredItem(null)}
                       aria-current={isActive ? 'page' : undefined}
                       className={`group relative flex items-center ${
-                        collapsed ? 'justify-center px-2 py-2' : 'gap-2.5 px-2.5 py-1.5'
+                        collapsed ? 'justify-center px-2 py-2' : onClose ? 'gap-2.5 px-3 py-2.5 min-h-11' : 'gap-2.5 px-2.5 py-1.5'
                       } rounded-md text-[13px] transition-all-fast ${
                         isActive
                           ? 'bg-[var(--card)] text-[var(--foreground)] font-medium border border-[var(--border)] shadow-[0_1px_2px_rgba(0,0,0,0.03)]'
@@ -268,13 +301,28 @@ function SidebarContent({
             onClick={() => void logout()}
             title={t('nav.signOut')}
             aria-label={t('nav.signOut')}
-            className="p-1.5 text-[var(--muted-foreground)] hover:text-red-600 dark:hover:text-red-400 hover:bg-red-500/10 rounded-md transition-all-fast shrink-0"
+            className="min-h-11 min-w-11 md:min-h-8 md:min-w-8 inline-flex items-center justify-center p-1.5 text-[var(--muted-foreground)] hover:text-red-600 dark:hover:text-red-400 hover:bg-red-500/10 rounded-md transition-all-fast shrink-0"
           >
             <LogOut className="w-4 h-4" />
           </button>
         </div>
       </div>
     </aside>
+    {hoveredItem && collapsed && !onClose && (
+      <div
+        role="tooltip"
+        style={{ top: hoveredItem.top, left: hoveredItem.left }}
+        className="pointer-events-none fixed z-[70] -translate-y-1/2 flex items-center gap-2 rounded-md border border-[var(--border)] bg-[var(--card)] px-2.5 py-1 text-xs font-medium text-[var(--foreground)] shadow-md whitespace-nowrap"
+      >
+        <span>{hoveredItem.label}</span>
+        {hoveredItem.badge && (
+          <span className="inline-flex min-w-[18px] h-4 items-center justify-center rounded-full bg-amber-500/15 border border-amber-500/25 px-1 text-[10px] font-semibold text-amber-700 dark:text-amber-300 tabular-nums">
+            {hoveredItem.badge}
+          </span>
+        )}
+      </div>
+    )}
+    </div>
   );
 }
 
@@ -300,7 +348,23 @@ export function Sidebar({ open, onClose }: SidebarProps) {
 
   const pendingApprovals = approvalCounts?.total ?? 0;
 
-  const toggleCollapse = () => {
+  useEffect(() => {
+    if (!open) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onClose?.();
+      }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [open, onClose]);
+
+  const toggleCollapse = useCallback(() => {
     setCollapsed((prev) => {
       const next = !prev;
       try {
@@ -310,7 +374,9 @@ export function Sidebar({ open, onClose }: SidebarProps) {
       }
       return next;
     });
-  };
+  }, []);
+
+  useEffect(() => subscribeSidebarToggle(toggleCollapse), [toggleCollapse]);
 
   return (
     <>

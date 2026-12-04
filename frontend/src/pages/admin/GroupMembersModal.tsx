@@ -8,7 +8,6 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { Modal } from '@/components/ui/Modal';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { StepUpConfirmModal } from '@/components/ui/StepUpConfirmModal';
-import { useConfirm } from '@/lib/confirm';
 import { useToast } from '@/lib/toast';
 import { getErrorMessage } from '@/lib/utils';
 import type { StepUpCredentials } from '@/types';
@@ -25,13 +24,14 @@ export function GroupMembersModal({
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const toast = useToast();
-  const confirmDialog = useConfirm();
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [addingUserId, setAddingUserId] = useState<string | null>(null);
   const [removingUserId, setRemovingUserId] = useState<string | null>(null);
   const [pendingAddUser, setPendingAddUser] = useState<{ id: string; full_name: string } | null>(null);
   const [addStepUpError, setAddStepUpError] = useState('');
+  const [pendingRemoveMember, setPendingRemoveMember] = useState<UserGroupMember | null>(null);
+  const [removeStepUpError, setRemoveStepUpError] = useState('');
 
   useEffect(() => {
     const timer = window.setTimeout(() => setDebouncedSearch(search.trim()), 250);
@@ -69,16 +69,21 @@ export function GroupMembersModal({
   });
 
   const removeMutation = useMutation({
-    mutationFn: (userId: string) => userGroupsApi.removeMember(group.id, userId),
-    onMutate: (userId) => setRemovingUserId(userId),
+    mutationFn: ({ userId, stepUp }: { userId: string; stepUp: StepUpCredentials }) =>
+      userGroupsApi.removeMember(group.id, userId, stepUp),
+    onMutate: ({ userId }) => setRemovingUserId(userId),
     onSettled: () => setRemovingUserId(null),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['user-group-members', group.id] });
       queryClient.invalidateQueries({ queryKey: ['user-groups'] });
       toast.success(t('userGroups.memberRemoved'));
+      setPendingRemoveMember(null);
+      setRemoveStepUpError('');
     },
     onError: (err: unknown) => {
-      toast.error(getErrorMessage(err, t('userGroups.removeMemberFailed')));
+      const msg = getErrorMessage(err, t('userGroups.removeMemberFailed'));
+      setRemoveStepUpError(msg);
+      toast.error(msg);
     },
   });
 
@@ -94,16 +99,9 @@ export function GroupMembersModal({
     });
   }, [usersQuery.data, memberIds, search]);
 
-  const handleRemove = async (member: UserGroupMember) => {
-    const ok = await confirmDialog({
-      title: t('userGroups.removeMember'),
-      description: t('userGroups.removeMemberConfirm', { name: member.full_name }),
-      confirmLabel: t('common.remove'),
-      variant: 'danger',
-    });
-    if (ok) {
-      removeMutation.mutate(member.user_id);
-    }
+  const handleRemove = (member: UserGroupMember) => {
+    setRemoveStepUpError('');
+    setPendingRemoveMember(member);
   };
 
   return (
@@ -114,7 +112,7 @@ export function GroupMembersModal({
       maxWidth="max-w-lg"
       footer={
         <div className="flex justify-end">
-          <button type="button" onClick={onClose} className="btn-secondary">
+          <button type="button" onClick={onClose} className="btn-secondary w-full sm:w-auto">
             {t('common.close')}
           </button>
         </div>
@@ -145,7 +143,7 @@ export function GroupMembersModal({
           ) : members.length === 0 ? (
             <p className="text-sm text-gray-600 dark:text-slate-400 py-2">{t('userGroups.noMembers')}</p>
           ) : (
-            <ul className="divide-y divide-gray-100 dark:divide-slate-800 max-h-56 overflow-y-auto border border-gray-100 dark:border-slate-800 rounded-xl">
+            <ul className="divide-y divide-gray-100 dark:divide-slate-800 sm:max-h-56 sm:overflow-y-auto border border-gray-100 dark:border-slate-800 rounded-xl">
               {members.map((m) => (
                 <li key={m.user_id} className="flex items-center justify-between gap-3 px-3 py-2.5">
                   <div className="min-w-0">
@@ -212,7 +210,7 @@ export function GroupMembersModal({
                 {search.trim() ? t('common.noResults') : t('userGroups.allUsersAdded')}
               </p>
             ) : (
-              <ul className="divide-y divide-gray-100 dark:divide-slate-800 max-h-48 overflow-y-auto border border-gray-100 dark:border-slate-800 rounded-xl">
+              <ul className="divide-y divide-gray-100 dark:divide-slate-800 sm:max-h-48 sm:overflow-y-auto border border-gray-100 dark:border-slate-800 rounded-xl">
                 {candidates.map((u) => (
                   <li key={u.id} className="flex items-center justify-between gap-3 px-3 py-2">
                     <div className="min-w-0">
@@ -266,6 +264,32 @@ export function GroupMembersModal({
           if (pendingAddUser) {
             setAddStepUpError('');
             addMutation.mutate({ userId: pendingAddUser.id, stepUp });
+          }
+        }}
+      />
+
+      <StepUpConfirmModal
+        open={pendingRemoveMember !== null}
+        onClose={() => {
+          if (!removeMutation.isPending) {
+            setPendingRemoveMember(null);
+            setRemoveStepUpError('');
+          }
+        }}
+        title={t('userGroups.removeMember')}
+        description={
+          pendingRemoveMember
+            ? t('userGroups.removeMemberConfirm', { name: pendingRemoveMember.full_name })
+            : undefined
+        }
+        confirmLabel={t('common.remove')}
+        pendingLabel={t('common.remove')}
+        pending={removeMutation.isPending}
+        error={removeStepUpError}
+        onConfirm={(stepUp) => {
+          if (pendingRemoveMember) {
+            setRemoveStepUpError('');
+            removeMutation.mutate({ userId: pendingRemoveMember.user_id, stepUp });
           }
         }}
       />

@@ -11,6 +11,7 @@ pub async fn overview_for_date(
     executor: impl Executor<'_, Database = Postgres>,
     company_id: Uuid,
     date: NaiveDate,
+    hide_archived: bool,
 ) -> AppResult<Vec<EmployeeShiftOverviewRow>> {
     let rows = sqlx::query_as!(
         EmployeeShiftOverviewRow,
@@ -31,10 +32,12 @@ pub async fn overview_for_date(
            WHERE e.company_id = $1
              AND e.is_active = TRUE
              AND e.deleted_at IS NULL
+             AND ($3::bool IS NOT TRUE OR e.archived_at IS NULL)
              AND (e.date_resigned IS NULL OR e.date_resigned >= $2)
            ORDER BY e.full_name, e.employee_number"#,
         company_id,
         date,
+        hide_archived,
     )
     .fetch_all(executor)
     .await?;

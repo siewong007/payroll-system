@@ -125,18 +125,19 @@ pub(super) async fn plan(
     scope: RosterScope,
     templates: &[ShiftTemplate],
 ) -> AppResult<BatchPlan> {
-    let active: HashSet<_> = shift_reads::overview_for_date(&mut *conn, company, effective_from)
-        .await?
-        .into_iter()
-        .map(|row| row.employee_id)
-        .collect();
+    let active: HashSet<_> =
+        shift_reads::overview_for_date(&mut *conn, company, effective_from, true)
+            .await?
+            .into_iter()
+            .map(|row| row.employee_id)
+            .collect();
     let default_timing = company_default(&mut *conn, company).await?;
     let mut dated = HashMap::new();
     if scope == RosterScope::WeekOnly {
         for index in 0..7 {
             let date = roster_date(effective_from, index);
             if date >= effective_from && patterns.iter().any(|(_, days)| days[index].is_some()) {
-                for row in shift_reads::overview_for_date(&mut *conn, company, date).await? {
+                for row in shift_reads::overview_for_date(&mut *conn, company, date, true).await? {
                     dated.insert(
                         (row.employee_id, index),
                         (

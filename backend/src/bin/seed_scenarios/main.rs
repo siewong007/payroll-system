@@ -25,7 +25,7 @@ use std::env;
 use std::process;
 
 use chrono::{Duration as ChronoDuration, NaiveDate, NaiveTime, TimeZone, Utc};
-use payroll_system::core::crypto::{encrypt_secret, sha256_hex};
+use payroll_system::core::crypto::{encrypt_secret_for_user, sha256_hex};
 use payroll_system::core::db::{create_pool, run_migrations};
 use rust_decimal_macros::dec;
 use serde_json::json;
@@ -1724,9 +1724,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     // 10. Auth & MFA State (TOTP, Backup Codes, Passkeys, OAuth2, Challenges, Sessions, Tokens)
-    let totp_active_secret = encrypt_secret("JBSWY3DPEHPK3PXP", &totp_key)?;
-    let totp_locked_secret = encrypt_secret("KRSXG5CTMVRXEZLU", &totp_key)?;
-    let totp_pending_secret = encrypt_secret("MFRGGZDFMZTWQ2LK", &totp_key)?;
+    let totp_active_secret =
+        encrypt_secret_for_user("JBSWY3DPEHPK3PXP", &totp_key, super_admin_id)?;
+    let totp_locked_secret = encrypt_secret_for_user("KRSXG5CTMVRXEZLU", &totp_key, kl_finance_id)?;
+    let totp_pending_secret =
+        encrypt_secret_for_user("MFRGGZDFMZTWQ2LK", &totp_key, kl_employee_user_id)?;
 
     for (ukey, uid, sec, enabled, confirmed, failed, locked_until) in [
         (

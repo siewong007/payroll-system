@@ -14,8 +14,9 @@ pub(super) fn importable_employee_email(
     email: Option<&str>,
     is_active: Option<bool>,
     is_deleted: bool,
+    is_archived: bool,
 ) -> Option<&str> {
-    if is_deleted || is_active == Some(false) {
+    if is_deleted || is_archived || is_active == Some(false) {
         return None;
     }
 
@@ -125,6 +126,15 @@ pub(super) fn restored_attachment_url(
     }
 }
 
+/// Strictly managed local upload URLs only (used for claims and leave requests,
+/// matching `validate_managed_upload_url` at live write time).
+pub(super) fn restored_managed_upload_url(
+    plan: &files::RestorePlan,
+    stored_url: &str,
+) -> Option<String> {
+    plan.rewritten_url(stored_url).map(str::to_owned)
+}
+
 /// Why a link was cleared, in terms the admin reading `ImportResult` can act on.
 pub(super) fn dropped_link_reason(plan: &files::RestorePlan, stored_url: &str) -> &'static str {
     if plan.is_dropped(stored_url) {
@@ -173,7 +183,7 @@ pub(super) fn rewrite_attachment_urls(
         let Some(stored_url) = leave_request.attachment_url.clone() else {
             continue;
         };
-        match restored_attachment_url(plan, &stored_url) {
+        match restored_managed_upload_url(plan, &stored_url) {
             Some(url) => leave_request.attachment_url = Some(url),
             None => {
                 leave_request.attachment_url = None;
@@ -190,7 +200,7 @@ pub(super) fn rewrite_attachment_urls(
         let Some(stored_url) = claim.receipt_url.clone() else {
             continue;
         };
-        match restored_attachment_url(plan, &stored_url) {
+        match restored_managed_upload_url(plan, &stored_url) {
             Some(url) => claim.receipt_url = Some(url),
             None => {
                 claim.receipt_url = None;

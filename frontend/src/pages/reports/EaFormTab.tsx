@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AlertTriangle, Download, FileText, Loader2 } from 'lucide-react';
+import { AlertTriangle, ChevronLeft, ChevronRight, Download, FileText, Loader2, X } from 'lucide-react';
 import { downloadEaForm } from '@/api/reports';
 import { formatMYR, formatNumber } from '@/lib/format';
 import { getErrorMessage } from '@/lib/utils';
@@ -29,6 +29,8 @@ export function EaFormTab({
   const { t } = useTranslation();
   const toast = useToast();
   const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
+  const perPage = 15;
   const [downloadingIds, setDownloadingIds] = useState<Set<string>>(() => new Set());
 
   const filtered = useMemo(() => {
@@ -42,6 +44,13 @@ export function EaFormTab({
         (emp.ic_number || '').toLowerCase().includes(q),
     );
   }, [data, search]);
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / perPage));
+  const safePage = Math.min(page, totalPages);
+  const paged = useMemo(
+    () => filtered.slice((safePage - 1) * perPage, safePage * perPage),
+    [filtered, safePage],
+  );
 
   const handleDownload = async (employeeId: string) => {
     setDownloadingIds((prev) => {
@@ -96,16 +105,35 @@ export function EaFormTab({
   return (
     <div className="space-y-4">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <h2 className="font-semibold text-gray-900 dark:text-slate-100">{t('reports.eaTitle', { year })}</h2>
+        <div className="flex items-baseline gap-2 flex-wrap">
+          <h2 className="font-semibold text-gray-900 dark:text-slate-100">{t('reports.eaTitle', { year })}</h2>
+          {hasRawData && (
+            <span className="text-xs text-gray-500 dark:text-slate-400 tabular-nums">
+              ({formatNumber(filtered.length)})
+            </span>
+          )}
+        </div>
         {hasRawData && (
-          <input
-            type="text"
-            placeholder={t('reports.searchEmployee')}
-            aria-label={t('reports.searchEmployee')}
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="no-print form-input min-h-11 sm:min-h-10 sm:w-56 sm:text-sm"
-          />
+          <div className="no-print relative w-full sm:w-56">
+            <input
+              type="text"
+              placeholder={t('reports.searchEmployee')}
+              aria-label={t('reports.searchEmployee')}
+              value={search}
+              onChange={(e) => { setSearch(e.target.value); setPage(1); }}
+              className="form-input min-h-11 sm:min-h-10 pr-10 sm:text-sm"
+            />
+            {search && (
+              <button
+                type="button"
+                onClick={() => { setSearch(''); setPage(1); }}
+                aria-label={t('common.clear')}
+                className="absolute right-0.5 top-1/2 -translate-y-1/2 min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 inline-flex items-center justify-center rounded-md text-gray-500 dark:text-slate-400 hover:text-gray-700 dark:hover:text-slate-200"
+              >
+                <X className="w-4 h-4" aria-hidden="true" />
+              </button>
+            )}
+          </div>
         )}
       </div>
       {filtered.length === 0 ? (
@@ -119,7 +147,7 @@ export function EaFormTab({
             }
             action={
               hasRawData && search.trim() ? (
-                <button type="button" onClick={() => setSearch('')} className="btn-secondary min-h-11 sm:min-h-9">
+                <button type="button" onClick={() => { setSearch(''); setPage(1); }} className="btn-secondary min-h-11 sm:min-h-9">
                   {t('reports.clearSearch')}
                 </button>
               ) : undefined
@@ -129,7 +157,7 @@ export function EaFormTab({
       ) : (
         <>
           <div className="space-y-3 md:hidden">
-            {filtered.map((emp) => {
+            {paged.map((emp) => {
               const isDownloading = downloadingIds.has(emp.employee_id);
               const downloadLabel = `${t('reports.downloadPdf')} \u2014 ${emp.employee_name}`;
               return (
@@ -190,7 +218,7 @@ export function EaFormTab({
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100 dark:divide-slate-800">
-                {filtered.map((emp) => {
+                {paged.map((emp) => {
                   const isDownloading = downloadingIds.has(emp.employee_id);
                   const downloadLabel = `${t('reports.downloadPdf')} \u2014 ${emp.employee_name}`;
                   return (
@@ -230,6 +258,41 @@ export function EaFormTab({
               </tbody>
             </table>
           </div>
+
+          {totalPages > 1 && (
+            <div className="no-print flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between card !py-3 !px-4 text-xs text-gray-500 dark:text-slate-400">
+              <span className="tabular-nums">
+                {t('common.showing', {
+                  from: (safePage - 1) * perPage + 1,
+                  to: Math.min(safePage * perPage, filtered.length),
+                  total: filtered.length,
+                })}
+              </span>
+              <div className="flex items-center gap-1 self-end sm:self-auto">
+                <button
+                  type="button"
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  disabled={safePage <= 1}
+                  aria-label={t('common.previousPage')}
+                  className="min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 flex items-center justify-center rounded-lg hover:bg-gray-100 dark:hover:bg-slate-800 disabled:opacity-30"
+                >
+                  <ChevronLeft className="w-4 h-4" aria-hidden="true" />
+                </button>
+                <span className="px-2 tabular-nums font-medium text-gray-700 dark:text-slate-200">
+                  {safePage} / {totalPages}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                  disabled={safePage >= totalPages}
+                  aria-label={t('common.nextPage')}
+                  className="min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 flex items-center justify-center rounded-lg hover:bg-gray-100 dark:hover:bg-slate-800 disabled:opacity-30"
+                >
+                  <ChevronRight className="w-4 h-4" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+          )}
         </>
       )}
     </div>

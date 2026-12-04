@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertCircle, Eye, EyeOff, Link2, QrCode, RefreshCw } from 'lucide-react';
 import QRCode from 'qrcode';
 import { generateQrToken } from '@/api/attendance';
+import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { KioskCredentialsModal } from './KioskCredentialsModal';
 
 export function QrPanel({ canGenerate, canManageKiosks = true }: { canGenerate: boolean; canManageKiosks?: boolean }) {
@@ -15,6 +16,7 @@ export function QrPanel({ canGenerate, canManageKiosks = true }: { canGenerate: 
   // Opt-in display. The panel used to mint a token every 5 minutes for as long
   // as any admin tab sat open — even one only viewing records.
   const [showQr, setShowQr] = useState(false);
+  const isDesktop = useMediaQuery('(min-width: 768px)', true);
   const queryClient = useQueryClient();
 
   const { data: token, dataUpdatedAt, refetch: generateNew, isLoading, isFetching, isError } = useQuery({
@@ -96,8 +98,50 @@ export function QrPanel({ canGenerate, canManageKiosks = true }: { canGenerate: 
   const pct = token ? Math.max(0, (timeLeft / ttl) * 100) : 0;
   const ttlMinutes = Math.round(ttl / 60);
 
+  if (!isDesktop && !showQr) {
+    return (
+      <div className="card !p-3.5 flex flex-col gap-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <div className="w-9 h-9 rounded-lg bg-[var(--accent-soft)] flex items-center justify-center shrink-0">
+              <QrCode className="w-5 h-5 text-[var(--accent-1)]" aria-hidden="true" />
+            </div>
+            <h2 className="font-semibold text-sm text-[var(--foreground)] truncate">{t('attendance.qrPanel.title')}</h2>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {canGenerate && (
+              <button
+                type="button"
+                onClick={() => setShowQr(true)}
+                className="btn-primary min-h-11 !py-1.5 !px-3 text-sm rounded-lg"
+              >
+                <Eye className="w-4 h-4" aria-hidden="true" />
+                {t('attendance.qrPanel.showButton')}
+              </button>
+            )}
+            {canManageKiosks && (
+              <button
+                type="button"
+                onClick={() => setShowKiosks(true)}
+                aria-label={t('attendance.kioskModal.title')}
+                title={t('attendance.kioskModal.title')}
+                className="btn-secondary min-h-11 min-w-11 !p-2.5 rounded-lg"
+              >
+                <Link2 className="w-4 h-4" aria-hidden="true" />
+              </button>
+            )}
+          </div>
+        </div>
+        {!canGenerate && (
+          <p className="text-xs text-[var(--muted-foreground)]">{t('attendance.qrPanel.noPermission')}</p>
+        )}
+        {showKiosks && <KioskCredentialsModal onClose={() => setShowKiosks(false)} />}
+      </div>
+    );
+  }
+
   return (
-    <div className="card p-5 sm:p-6 flex flex-col items-center gap-4">
+    <div className="card p-4 sm:p-6 flex flex-col items-center gap-4">
       <div className="flex items-center justify-between w-full gap-2">
         <div className="flex items-center gap-2 min-w-0">
           <QrCode className="w-5 h-5 text-[var(--accent-1)] shrink-0" aria-hidden="true" />

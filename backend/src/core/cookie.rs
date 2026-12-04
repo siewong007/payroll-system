@@ -5,11 +5,13 @@ use uuid::Uuid;
 use crate::core::error::{AppError, AppResult};
 
 const REFRESH_COOKIE_NAME: &str = "refresh_token";
-const SECURE_REFRESH_COOKIE_NAME: &str = "__Secure-refresh_token";
+const LEGACY_SECURE_REFRESH_COOKIE_NAME: &str = "__Secure-refresh_token";
+const HOST_REFRESH_COOKIE_NAME: &str = "__Host-refresh_token";
 const REFRESH_COOKIE_MAX_AGE: i64 = 30 * 24 * 60 * 60; // 30 days in seconds
 
 const ATT_DEVICE_COOKIE_NAME: &str = "att_device";
-const SECURE_ATT_DEVICE_COOKIE_NAME: &str = "__Secure-att_device";
+const LEGACY_SECURE_ATT_DEVICE_COOKIE_NAME: &str = "__Secure-att_device";
+const HOST_ATT_DEVICE_COOKIE_NAME: &str = "__Host-att_device";
 const ATT_DEVICE_COOKIE_MAX_AGE: i64 = 365 * 24 * 60 * 60; // 1 year
 const ATT_DEVICE_COOKIE_PATH: &str = "/api/attendance";
 const ATT_DEVICE_HMAC_DOMAIN: &[u8] = b"attendance-device-cookie:";
@@ -17,11 +19,12 @@ const ATT_DEVICE_HMAC_DOMAIN: &[u8] = b"attendance-device-cookie:";
 /// Browser-held secret that binds an OAuth2 `state` to the tab that started the
 /// flow. Only its sha256 travels in the authorization URL.
 const OAUTH_STATE_COOKIE_NAME: &str = "oauth2_binder";
-const SECURE_OAUTH_STATE_COOKIE_NAME: &str = "__Secure-oauth2_binder";
+const LEGACY_SECURE_OAUTH_STATE_COOKIE_NAME: &str = "__Secure-oauth2_binder";
+const HOST_OAUTH_STATE_COOKIE_NAME: &str = "__Host-oauth2_binder";
 /// Matches `oauth2_service::STATE_EXPIRY_MINUTES` — the cookie and the stored
 /// state row must die together, or one outlives the other's protection.
 const OAUTH_STATE_MAX_AGE: i64 = 10 * 60;
-/// Narrow enough that the binder is never attached to any other request.
+/// Narrow enough that the binder is never attached to any other request in dev.
 const OAUTH_STATE_PATH: &str = "/api/auth/oauth2";
 
 fn is_https_frontend(frontend_url: &str) -> bool {
@@ -38,44 +41,68 @@ fn secure_flag(frontend_url: &str) -> &'static str {
 
 fn refresh_cookie_name(frontend_url: &str) -> &'static str {
     if is_https_frontend(frontend_url) {
-        SECURE_REFRESH_COOKIE_NAME
+        HOST_REFRESH_COOKIE_NAME
     } else {
         REFRESH_COOKIE_NAME
     }
 }
 
+fn refresh_cookie_path(frontend_url: &str) -> &'static str {
+    if is_https_frontend(frontend_url) {
+        "/"
+    } else {
+        "/api/auth"
+    }
+}
+
 fn oauth_state_cookie_name(frontend_url: &str) -> &'static str {
     if is_https_frontend(frontend_url) {
-        SECURE_OAUTH_STATE_COOKIE_NAME
+        HOST_OAUTH_STATE_COOKIE_NAME
     } else {
         OAUTH_STATE_COOKIE_NAME
     }
 }
 
+fn oauth_state_cookie_path(frontend_url: &str) -> &'static str {
+    if is_https_frontend(frontend_url) {
+        "/"
+    } else {
+        OAUTH_STATE_PATH
+    }
+}
+
 /// Read one cookie by name from a `Cookie` header, treating an empty value as
-/// absent (a cleared cookie is still sent by some clients until it expires).
+/// absent and failing closed (`None`) if duplicate cookies of the same name are
+/// present (which blocks sibling-subdomain cookie tossing).
 fn cookie_value(headers: &HeaderMap, name: &str) -> Option<String> {
     let prefix = format!("{name}=");
-    headers
+    let matches: Vec<String> = headers
         .get_all(header::COOKIE)
         .iter()
         .filter_map(|v| v.to_str().ok())
         .flat_map(|header_str| header_str.split(';'))
-        .find_map(|cookie| {
+        .filter_map(|cookie| {
             let cookie = cookie.trim();
             cookie
                 .strip_prefix(&prefix)
                 .filter(|value| !value.is_empty())
                 .map(str::to_string)
         })
+        .collect();
+    if matches.len() == 1 {
+        matches.into_iter().next()
+    } else {
+        None
+    }
 }
 
-/// Build a Set-Cookie header for the refresh token (httpOnly, Secure + `__Secure-` prefix on HTTPS, SameSite=Strict).
+/// Build a Set-Cookie header for the refresh token (httpOnly, Secure + `__Host-` + `Path=/` on HTTPS, SameSite=Strict).
 pub fn set_refresh_cookie(token: &str, frontend_url: &str) -> (header::HeaderName, String) {
     let value = format!(
-        "{}={}; HttpOnly; SameSite=Strict; Path=/api/auth; Max-Age={}{}",
+        "{}={}; HttpOnly; SameSite=Strict; Path={}; Max-Age={}{}",
         refresh_cookie_name(frontend_url),
         token,
+        refresh_cookie_path(frontend_url),
         REFRESH_COOKIE_MAX_AGE,
         secure_flag(frontend_url),
     );
@@ -86,8 +113,9 @@ pub fn set_refresh_cookie(token: &str, frontend_url: &str) -> (header::HeaderNam
 /// Build a Set-Cookie header that clears the refresh token cookie.
 pub fn clear_refresh_cookie(frontend_url: &str) -> (header::HeaderName, String) {
     let value = format!(
-        "{}=; HttpOnly; SameSite=Strict; Path=/api/auth; Max-Age=0{}",
+        "{}=; HttpOnly; SameSite=Strict; Path={}; Max-Age=0{}",
         refresh_cookie_name(frontend_url),
+        refresh_cookie_path(frontend_url),
         secure_flag(frontend_url),
     );
 
@@ -95,10 +123,16 @@ pub fn clear_refresh_cookie(frontend_url: &str) -> (header::HeaderName, String) 
 }
 
 /// Build Set-Cookie header(s) clearing the active refresh cookie and, on HTTPS
-/// deployments, also flushing any legacy/tossed unprefixed cookie of the same name.
+/// deployments, also flushing any legacy `__Secure-` or unprefixed cookie.
 pub fn clear_refresh_cookie_headers(frontend_url: &str) -> Vec<(header::HeaderName, String)> {
     let mut out = vec![clear_refresh_cookie(frontend_url)];
     if is_https_frontend(frontend_url) {
+        out.push((
+            header::SET_COOKIE,
+            format!(
+                "{LEGACY_SECURE_REFRESH_COOKIE_NAME}=; HttpOnly; SameSite=Strict; Path=/api/auth; Max-Age=0; Secure"
+            ),
+        ));
         out.push((
             header::SET_COOKIE,
             format!("{REFRESH_COOKIE_NAME}=; HttpOnly; SameSite=Strict; Path=/api/auth; Max-Age=0"),
@@ -108,13 +142,14 @@ pub fn clear_refresh_cookie_headers(frontend_url: &str) -> Vec<(header::HeaderNa
 }
 
 /// Extract the refresh token from the Cookie header. When served over HTTPS, only
-/// `__Secure-refresh_token` is trusted — never falling back to an unprefixed
-/// `refresh_token` that an HTTP MitM could have tossed.
+/// `__Host-refresh_token` is trusted — never falling back to `__Secure-` or
+/// unprefixed cookies that a sibling subdomain or HTTP MitM could have tossed.
 pub fn extract_refresh_token(headers: &HeaderMap, frontend_url: &str) -> Option<String> {
     if is_https_frontend(frontend_url) {
-        cookie_value(headers, SECURE_REFRESH_COOKIE_NAME)
+        cookie_value(headers, HOST_REFRESH_COOKIE_NAME)
     } else {
-        cookie_value(headers, SECURE_REFRESH_COOKIE_NAME)
+        cookie_value(headers, HOST_REFRESH_COOKIE_NAME)
+            .or_else(|| cookie_value(headers, LEGACY_SECURE_REFRESH_COOKIE_NAME))
             .or_else(|| cookie_value(headers, REFRESH_COOKIE_NAME))
     }
 }
@@ -130,7 +165,7 @@ pub fn set_oauth_state_cookie(binder: &str, frontend_url: &str) -> (header::Head
         "{}={}; HttpOnly; SameSite=Lax; Path={}; Max-Age={}{}",
         oauth_state_cookie_name(frontend_url),
         binder,
-        OAUTH_STATE_PATH,
+        oauth_state_cookie_path(frontend_url),
         OAUTH_STATE_MAX_AGE,
         secure_flag(frontend_url),
     );
@@ -145,7 +180,7 @@ pub fn clear_oauth_state_cookie(frontend_url: &str) -> (header::HeaderName, Stri
     let value = format!(
         "{}=; HttpOnly; SameSite=Lax; Path={}; Max-Age=0{}",
         oauth_state_cookie_name(frontend_url),
-        OAUTH_STATE_PATH,
+        oauth_state_cookie_path(frontend_url),
         secure_flag(frontend_url),
     );
 
@@ -153,10 +188,16 @@ pub fn clear_oauth_state_cookie(frontend_url: &str) -> (header::HeaderName, Stri
 }
 
 /// Build Set-Cookie header(s) clearing the OAuth2 state binder cookie and, on HTTPS
-/// deployments, also flushing any unprefixed `oauth2_binder` cookie.
+/// deployments, also flushing any legacy `__Secure-` or unprefixed cookie.
 pub fn clear_oauth_state_cookie_headers(frontend_url: &str) -> Vec<(header::HeaderName, String)> {
     let mut out = vec![clear_oauth_state_cookie(frontend_url)];
     if is_https_frontend(frontend_url) {
+        out.push((
+            header::SET_COOKIE,
+            format!(
+                "{LEGACY_SECURE_OAUTH_STATE_COOKIE_NAME}=; HttpOnly; SameSite=Lax; Path={OAUTH_STATE_PATH}; Max-Age=0; Secure"
+            ),
+        ));
         out.push((
             header::SET_COOKIE,
             format!(
@@ -168,12 +209,13 @@ pub fn clear_oauth_state_cookie_headers(frontend_url: &str) -> Vec<(header::Head
 }
 
 /// Extract the OAuth2 state binder from the Cookie header. Over HTTPS, only
-/// `__Secure-oauth2_binder` is trusted.
+/// `__Host-oauth2_binder` is trusted.
 pub fn extract_oauth_state_binder(headers: &HeaderMap, frontend_url: &str) -> Option<String> {
     if is_https_frontend(frontend_url) {
-        cookie_value(headers, SECURE_OAUTH_STATE_COOKIE_NAME)
+        cookie_value(headers, HOST_OAUTH_STATE_COOKIE_NAME)
     } else {
-        cookie_value(headers, SECURE_OAUTH_STATE_COOKIE_NAME)
+        cookie_value(headers, HOST_OAUTH_STATE_COOKIE_NAME)
+            .or_else(|| cookie_value(headers, LEGACY_SECURE_OAUTH_STATE_COOKIE_NAME))
             .or_else(|| cookie_value(headers, OAUTH_STATE_COOKIE_NAME))
     }
 }
@@ -259,9 +301,17 @@ use crate::core::crypto::hex_encode;
 
 fn att_device_cookie_name(frontend_url: &str) -> &'static str {
     if is_https_frontend(frontend_url) {
-        SECURE_ATT_DEVICE_COOKIE_NAME
+        HOST_ATT_DEVICE_COOKIE_NAME
     } else {
         ATT_DEVICE_COOKIE_NAME
+    }
+}
+
+fn att_device_cookie_path(frontend_url: &str) -> &'static str {
+    if is_https_frontend(frontend_url) {
+        "/"
+    } else {
+        ATT_DEVICE_COOKIE_PATH
     }
 }
 
@@ -315,9 +365,10 @@ pub fn extract_or_mint_attendance_device_cookie(
     frontend_url: &str,
 ) -> (Uuid, Option<(header::HeaderName, String)>) {
     let existing = if is_https_frontend(frontend_url) {
-        cookie_value(headers, SECURE_ATT_DEVICE_COOKIE_NAME)
+        cookie_value(headers, HOST_ATT_DEVICE_COOKIE_NAME)
     } else {
-        cookie_value(headers, SECURE_ATT_DEVICE_COOKIE_NAME)
+        cookie_value(headers, HOST_ATT_DEVICE_COOKIE_NAME)
+            .or_else(|| cookie_value(headers, LEGACY_SECURE_ATT_DEVICE_COOKIE_NAME))
             .or_else(|| cookie_value(headers, ATT_DEVICE_COOKIE_NAME))
     };
 
@@ -333,7 +384,7 @@ pub fn extract_or_mint_attendance_device_cookie(
         "{}={}; HttpOnly; SameSite=Lax; Path={}; Max-Age={}{}",
         att_device_cookie_name(frontend_url),
         signed,
-        ATT_DEVICE_COOKIE_PATH,
+        att_device_cookie_path(frontend_url),
         ATT_DEVICE_COOKIE_MAX_AGE,
         secure_flag(frontend_url),
     );
@@ -380,13 +431,14 @@ mod tests {
     }
 
     #[test]
-    fn attendance_device_cookie_uses_secure_prefix_on_https() {
+    fn attendance_device_cookie_uses_host_prefix_on_https() {
         let secret = "test-secret-key-for-attendance-cookie";
         let headers = HeaderMap::new();
         let (minted_id, set_cookie) =
             extract_or_mint_attendance_device_cookie(&headers, secret, "https://app.example.com");
-        let (_, hdr_val) = set_cookie.expect("secure cookie should be minted");
-        assert!(hdr_val.starts_with("__Secure-att_device="));
+        let (_, hdr_val) = set_cookie.expect("host cookie should be minted");
+        assert!(hdr_val.starts_with("__Host-att_device="));
+        assert!(hdr_val.contains("; Path=/;"));
         assert!(hdr_val.contains("; Secure"));
 
         // Unprefixed att_device must be ignored on HTTPS

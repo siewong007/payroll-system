@@ -4,7 +4,8 @@
 use std::collections::{HashMap, HashSet};
 
 use rust_decimal::Decimal;
-use sqlx::PgPool;
+use serde::{Deserialize, Serialize};
+use sqlx::{PgPool, Postgres};
 use uuid::Uuid;
 
 use crate::core::crypto::sha256_hex;
@@ -13,13 +14,39 @@ use crate::models::employee::CreateTp3Request;
 use crate::models::opening_balance::{
     Cp38DirectiveRecord, CreateCp38DirectiveRequest, CreateTp1ClaimRequest,
     ImportOpeningBalanceBatchRequest, OpeningBalanceBatch, OpeningBalanceBatchDetail,
-    OpeningControlTotals, ReconcileOpeningBalanceRequest, Tp1ClaimRecord,
+    OpeningControlTotals, OpeningCp38Input, OpeningLeaveBalanceInput, OpeningTp3Input,
+    ReconcileOpeningBalanceRequest, Tp1ClaimRecord,
 };
+use crate::models::payroll::MAX_MONEY_SEN;
 use crate::models::portal::LeaveType;
 use crate::repositories::{
-    employees, leave_balances, leave_types, opening_balances, payroll_runs, tp3_records,
+    employees, leave_balances, leave_types, opening_balances, payroll_runs, tp3_records, users,
 };
 use crate::services::audit_service::{self, AuditRequestMeta};
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct StagedRowSideEffects {
+    tp3: Option<OpeningTp3Input>,
+    cp38_directives: Option<Vec<OpeningCp38Input>>,
+    leave_balances: Option<Vec<OpeningLeaveBalanceInput>>,
+}
+
+async fn ensure_not_self_targeted_unless_super_admin(
+    tx: &mut sqlx::Transaction<'_, Postgres>,
+    actor_user_id: Uuid,
+    employee_id: Uuid,
+    company_id: Uuid,
+    message: &str,
+) -> AppResult<()> {
+    if let Some(actor) = users::get_by_id(&mut **tx, actor_user_id).await?
+        && !actor.roles.iter().any(|r| r == "super_admin")
+        && users::is_employee_owned_by_user(&mut **tx, actor_user_id, employee_id, company_id)
+            .await?
+    {
+        return Err(AppError::Forbidden(message.into()));
+    }
+    Ok(())
+}
 
 fn validate_or_compute_sha256(provided: Option<&str>, canonical_bytes: &[u8]) -> AppResult<String> {
     match provided.map(str::trim).filter(|s| !s.is_empty()) {
@@ -122,6 +149,19 @@ pub async fn import_batch(
 
     let mut tx = pool.begin().await?;
     payroll_runs::acquire_tax_year_lock(&mut *tx, company_id, req.tax_year).await?;
+    if opening_balances::has_committed_run_for_tax_year(
+        &mut *tx,
+        company_id,
+        req.tax_year,
+        req.as_of_month,
+    )
+    .await?
+    {
+        return Err(AppError::Conflict(format!(
+            "Cannot import opening balances for tax year {}: committed payroll runs already exist after month {}",
+            req.tax_year, req.as_of_month
+        )));
+    }
 
     let roster = employees::list_company_import_refs(&mut *tx, company_id).await?;
     let mut id_to_number: HashMap<Uuid, String> = HashMap::with_capacity(roster.len());
@@ -232,25 +272,41 @@ pub async fn import_batch(
             ("tp1_relief_ytd", row.tp1_relief_ytd),
         ];
         for (field, val) in amounts {
-            if val < 0 {
+            if !(0..=MAX_MONEY_SEN).contains(&val) {
                 return Err(AppError::BadRequest(format!(
-                    "Row {}: {} cannot be negative",
+                    "Row {}: {} must be between 0 and {} sen",
                     idx + 1,
-                    field
+                    field,
+                    MAX_MONEY_SEN
                 )));
             }
         }
 
+        ensure_not_self_targeted_unless_super_admin(
+            &mut tx,
+            actor_user_id,
+            emp_id,
+            company_id,
+            "You cannot import opening balances for your own employee record",
+        )
+        .await?;
+
         if let Some(ref tp3) = row.tp3
             && (tp3.previous_income_ytd < 0
+                || tp3.previous_income_ytd > MAX_MONEY_SEN
                 || tp3.previous_epf_ytd < 0
+                || tp3.previous_epf_ytd > MAX_MONEY_SEN
                 || tp3.previous_pcb_ytd < 0
+                || tp3.previous_pcb_ytd > MAX_MONEY_SEN
                 || tp3.previous_socso_ytd < 0
-                || tp3.previous_zakat_ytd.unwrap_or(0) < 0)
+                || tp3.previous_socso_ytd > MAX_MONEY_SEN
+                || tp3.previous_zakat_ytd.unwrap_or(0) < 0
+                || tp3.previous_zakat_ytd.unwrap_or(0) > MAX_MONEY_SEN)
         {
             return Err(AppError::BadRequest(format!(
-                "Row {}: TP3 prior-employer figures cannot be negative",
-                idx + 1
+                "Row {}: TP3 prior-employer figures must be between 0 and {} sen",
+                idx + 1,
+                MAX_MONEY_SEN
             )));
         }
 
@@ -262,10 +318,11 @@ pub async fn import_batch(
                         idx + 1
                     )));
                 }
-                if d.monthly_amount <= 0 {
+                if d.monthly_amount <= 0 || d.monthly_amount > MAX_MONEY_SEN {
                     return Err(AppError::BadRequest(format!(
-                        "Row {}: CP38 monthly_amount must be positive",
-                        idx + 1
+                        "Row {}: CP38 monthly_amount must be between 1 and {} sen",
+                        idx + 1,
+                        MAX_MONEY_SEN
                     )));
                 }
                 if !(1..=12).contains(&d.start_month)
@@ -283,13 +340,17 @@ pub async fn import_batch(
         }
 
         if let Some(ref lbs) = row.leave_balances {
+            let max_days = Decimal::new(366, 0);
             for lb in lbs {
                 if lb.entitled_days < Decimal::ZERO
                     || lb.taken_days < Decimal::ZERO
                     || lb.carried_forward < Decimal::ZERO
+                    || lb.entitled_days > max_days
+                    || lb.taken_days > max_days
+                    || lb.carried_forward > max_days
                 {
                     return Err(AppError::BadRequest(format!(
-                        "Row {}: leave balance days cannot be negative",
+                        "Row {}: leave balance days must be between 0 and 366",
                         idx + 1
                     )));
                 }
@@ -392,6 +453,21 @@ pub async fn import_batch(
             Some(v) => v.clone(),
             None => serde_json::to_value(row).unwrap_or_else(|_| serde_json::json!({})),
         };
+        let staged_val =
+            if row.tp3.is_some() || row.cp38_directives.is_some() || row.leave_balances.is_some() {
+                Some(
+                    serde_json::to_value(StagedRowSideEffects {
+                        tp3: row.tp3.clone(),
+                        cp38_directives: row.cp38_directives.clone(),
+                        leave_balances: row.leave_balances.clone(),
+                    })
+                    .map_err(|e| {
+                        AppError::Internal(format!("Serialize opening side effects error: {e}"))
+                    })?,
+                )
+            } else {
+                None
+            };
         opening_balances::insert_employee_row(
             &mut *tx,
             Uuid::now_v7(),
@@ -424,65 +500,9 @@ pub async fn import_batch(
             row.tp1_relief_ytd,
             row.source_reference.as_deref(),
             &raw_json,
+            staged_val.as_ref(),
         )
         .await?;
-
-        if let Some(ref tp3) = row.tp3 {
-            let tp3_req = CreateTp3Request {
-                tax_year: req.tax_year,
-                previous_employer_name: tp3.previous_employer_name.clone(),
-                previous_income_ytd: tp3.previous_income_ytd,
-                previous_epf_ytd: tp3.previous_epf_ytd,
-                previous_pcb_ytd: tp3.previous_pcb_ytd,
-                previous_socso_ytd: tp3.previous_socso_ytd,
-                previous_zakat_ytd: tp3.previous_zakat_ytd,
-            };
-            tp3_records::upsert(
-                &mut *tx,
-                Uuid::now_v7(),
-                emp_id,
-                company_id,
-                &tp3_req,
-                actor_user_id,
-            )
-            .await?;
-        }
-
-        if let Some(ref directives) = row.cp38_directives {
-            for d in directives {
-                opening_balances::insert_cp38_directive(
-                    &mut *tx,
-                    Uuid::now_v7(),
-                    company_id,
-                    emp_id,
-                    req.tax_year,
-                    d.directive_reference.trim(),
-                    d.monthly_amount,
-                    d.start_month,
-                    d.end_month,
-                    d.notes.as_deref(),
-                    actor_user_id,
-                )
-                .await?;
-            }
-        }
-
-        if let Some(ref lbs) = row.leave_balances {
-            for lb in lbs {
-                let lt = resolve_leave_type(&company_leave_types, &lb.leave_type_code)
-                    .expect("validated above");
-                leave_balances::upsert_opening_balance(
-                    &mut *tx,
-                    emp_id,
-                    lt.id,
-                    req.tax_year,
-                    lb.entitled_days,
-                    lb.taken_days,
-                    lb.carried_forward,
-                )
-                .await?;
-            }
-        }
     }
 
     audit_service::log_action_with_metadata(
@@ -602,6 +622,159 @@ pub async fn reconcile_batch(
                 AppError::BadRequest("Opening balance batch could not be reconciled".into())
             })?;
 
+    let staged_rows =
+        opening_balances::list_staged_side_effects_for_batch(&mut *tx, batch_id, company_id)
+            .await?;
+    let mut staged_effects: Vec<(Uuid, StagedRowSideEffects)> = Vec::new();
+    for (emp_id, val_opt) in staged_rows {
+        let Some(val) = val_opt else {
+            continue;
+        };
+        let eff: StagedRowSideEffects = serde_json::from_value(val).map_err(|e| {
+            AppError::Internal(format!(
+                "Deserialize staged opening side effects error: {e}"
+            ))
+        })?;
+        ensure_not_self_targeted_unless_super_admin(
+            &mut tx,
+            actor_user_id,
+            emp_id,
+            company_id,
+            "You cannot reconcile opening balances affecting your own employee record",
+        )
+        .await?;
+        staged_effects.push((emp_id, eff));
+    }
+    let needs_leave_types = staged_effects
+        .iter()
+        .any(|(_, eff)| eff.leave_balances.is_some());
+    let company_leave_types = if needs_leave_types {
+        leave_types::list_active(&mut *tx, company_id).await?
+    } else {
+        Vec::new()
+    };
+
+    for (emp_id, eff) in staged_effects {
+        if let Some(tp3) = eff.tp3 {
+            let tp3_req = CreateTp3Request {
+                tax_year: reconciled.tax_year,
+                previous_employer_name: tp3.previous_employer_name,
+                previous_income_ytd: tp3.previous_income_ytd,
+                previous_epf_ytd: tp3.previous_epf_ytd,
+                previous_pcb_ytd: tp3.previous_pcb_ytd,
+                previous_socso_ytd: tp3.previous_socso_ytd,
+                previous_zakat_ytd: tp3.previous_zakat_ytd,
+            };
+            let tp3_record = tp3_records::upsert(
+                &mut *tx,
+                Uuid::now_v7(),
+                emp_id,
+                company_id,
+                &tp3_req,
+                actor_user_id,
+            )
+            .await?;
+            audit_service::log_action_with_metadata(
+                &mut *tx,
+                Some(company_id),
+                Some(actor_user_id),
+                "apply_opening_tp3",
+                "employee_tp3_record",
+                Some(tp3_record.id),
+                None,
+                Some(serde_json::to_value(&tp3_record).unwrap_or_default()),
+                Some(&format!(
+                    "Applied staged TP3 record for tax year {} from opening balance batch {}",
+                    reconciled.tax_year, batch_id
+                )),
+                audit_meta,
+            )
+            .await?;
+        }
+
+        if let Some(directives) = eff.cp38_directives {
+            for d in directives {
+                let record = opening_balances::insert_cp38_directive(
+                    &mut *tx,
+                    Uuid::now_v7(),
+                    company_id,
+                    emp_id,
+                    reconciled.tax_year,
+                    d.directive_reference.trim(),
+                    d.monthly_amount,
+                    d.start_month,
+                    d.end_month,
+                    d.notes.as_deref(),
+                    actor_user_id,
+                )
+                .await?;
+                audit_service::log_action_with_metadata(
+                    &mut *tx,
+                    Some(company_id),
+                    Some(actor_user_id),
+                    "apply_opening_cp38",
+                    "employee_cp38_directive",
+                    Some(record.id),
+                    None,
+                    Some(serde_json::to_value(&record).unwrap_or_default()),
+                    Some(&format!(
+                        "Applied staged CP38 directive '{}' from opening balance batch {}",
+                        record.directive_reference, batch_id
+                    )),
+                    audit_meta,
+                )
+                .await?;
+            }
+        }
+
+        if let Some(lbs) = eff.leave_balances {
+            for lb in lbs {
+                let lt = resolve_leave_type(&company_leave_types, &lb.leave_type_code).ok_or_else(
+                    || {
+                        AppError::BadRequest(format!(
+                            "Staged leave type '{}' is no longer active",
+                            lb.leave_type_code
+                        ))
+                    },
+                )?;
+                leave_balances::upsert_opening_balance(
+                    &mut *tx,
+                    emp_id,
+                    lt.id,
+                    reconciled.tax_year,
+                    lb.entitled_days,
+                    lb.taken_days,
+                    lb.carried_forward,
+                )
+                .await?;
+                audit_service::log_action_with_metadata(
+                    &mut *tx,
+                    Some(company_id),
+                    Some(actor_user_id),
+                    "apply_opening_leave_balance",
+                    "leave_balance",
+                    Some(emp_id),
+                    None,
+                    Some(serde_json::json!({
+                        "batch_id": batch_id,
+                        "employee_id": emp_id,
+                        "leave_type_id": lt.id,
+                        "tax_year": reconciled.tax_year,
+                        "entitled_days": lb.entitled_days,
+                        "taken_days": lb.taken_days,
+                        "carried_forward": lb.carried_forward,
+                    })),
+                    Some(&format!(
+                        "Applied staged leave balance '{}' ({}) from opening balance batch {}",
+                        lt.name, reconciled.tax_year, batch_id
+                    )),
+                    audit_meta,
+                )
+                .await?;
+            }
+        }
+    }
+
     audit_service::log_action_with_metadata(
         &mut *tx,
         Some(company_id),
@@ -645,13 +818,36 @@ pub async fn create_tp1_claim(
     if code.is_empty() {
         return Err(AppError::BadRequest("relief_code is required".into()));
     }
-    if req.amount_sen < 0 {
-        return Err(AppError::BadRequest(
-            "TP1 relief amount_sen cannot be negative".into(),
-        ));
+    if req.amount_sen <= 0 || req.amount_sen > MAX_MONEY_SEN {
+        return Err(AppError::BadRequest(format!(
+            "TP1 relief amount_sen must be between 1 and {} sen",
+            MAX_MONEY_SEN
+        )));
     }
 
     let mut tx = pool.begin().await?;
+    ensure_not_self_targeted_unless_super_admin(
+        &mut tx,
+        actor_user_id,
+        employee_id,
+        company_id,
+        "You cannot record a TP1 tax relief claim on your own employee record",
+    )
+    .await?;
+    payroll_runs::acquire_tax_year_lock(&mut *tx, company_id, req.tax_year).await?;
+    if opening_balances::has_committed_run_for_tax_year(
+        &mut *tx,
+        company_id,
+        req.tax_year,
+        req.claim_month - 1,
+    )
+    .await?
+    {
+        return Err(AppError::Conflict(format!(
+            "Cannot record TP1 claim for {:02}/{}: committed payroll runs already exist for this period or later",
+            req.claim_month, req.tax_year
+        )));
+    }
     let (full_name, emp_no) = employees::name_and_number(&mut *tx, employee_id, company_id)
         .await?
         .ok_or_else(|| AppError::NotFound("Employee not found".into()))?;
@@ -732,10 +928,11 @@ pub async fn create_cp38_directive(
             "directive_reference is required".into(),
         ));
     }
-    if req.monthly_amount <= 0 {
-        return Err(AppError::BadRequest(
-            "CP38 monthly_amount must be greater than zero".into(),
-        ));
+    if req.monthly_amount <= 0 || req.monthly_amount > MAX_MONEY_SEN {
+        return Err(AppError::BadRequest(format!(
+            "CP38 monthly_amount must be between 1 and {} sen",
+            MAX_MONEY_SEN
+        )));
     }
     if !(1..=12).contains(&req.start_month)
         || !(1..=12).contains(&req.end_month)
@@ -748,6 +945,28 @@ pub async fn create_cp38_directive(
     }
 
     let mut tx = pool.begin().await?;
+    ensure_not_self_targeted_unless_super_admin(
+        &mut tx,
+        actor_user_id,
+        employee_id,
+        company_id,
+        "You cannot record a CP38 directive on your own employee record",
+    )
+    .await?;
+    payroll_runs::acquire_tax_year_lock(&mut *tx, company_id, req.tax_year).await?;
+    if opening_balances::has_committed_run_for_tax_year(
+        &mut *tx,
+        company_id,
+        req.tax_year,
+        req.start_month - 1,
+    )
+    .await?
+    {
+        return Err(AppError::Conflict(format!(
+            "Cannot create CP38 directive starting {:02}/{}: committed payroll runs already exist for this period or later",
+            req.start_month, req.tax_year
+        )));
+    }
     let (full_name, emp_no) = employees::name_and_number(&mut *tx, employee_id, company_id)
         .await?
         .ok_or_else(|| AppError::NotFound("Employee not found".into()))?;
@@ -821,6 +1040,14 @@ pub async fn deactivate_cp38_directive(
     audit_meta: Option<&AuditRequestMeta>,
 ) -> AppResult<Cp38DirectiveRecord> {
     let mut tx = pool.begin().await?;
+    ensure_not_self_targeted_unless_super_admin(
+        &mut tx,
+        actor_user_id,
+        employee_id,
+        company_id,
+        "You cannot deactivate a CP38 directive on your own employee record",
+    )
+    .await?;
     let updated = opening_balances::deactivate_cp38_directive(
         &mut *tx,
         directive_id,
@@ -829,6 +1056,20 @@ pub async fn deactivate_cp38_directive(
     )
     .await?
     .ok_or_else(|| AppError::NotFound("Active CP38 directive not found for employee".into()))?;
+    payroll_runs::acquire_tax_year_lock(&mut *tx, company_id, updated.tax_year).await?;
+    if opening_balances::has_committed_run_for_tax_year(
+        &mut *tx,
+        company_id,
+        updated.tax_year,
+        updated.end_month - 1,
+    )
+    .await?
+    {
+        return Err(AppError::Conflict(format!(
+            "Cannot deactivate CP38 directive '{}': committed payroll runs already cover through {:02}/{}",
+            updated.directive_reference, updated.end_month, updated.tax_year
+        )));
+    }
 
     audit_service::log_action_with_metadata(
         &mut *tx,

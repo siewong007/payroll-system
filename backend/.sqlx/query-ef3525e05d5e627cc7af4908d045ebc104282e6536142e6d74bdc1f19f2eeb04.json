@@ -1,0 +1,56 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM attendance_device_challenges\n           WHERE id = $1\n             AND company_id = $2\n             AND user_id = $3\n             AND employee_id = $5\n             AND purpose = $4\n             AND expires_at >= NOW()\n           RETURNING nonce, session_id, cookie_device_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "nonce",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "attendance_device_challenges",
+            "name": "nonce"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "session_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "attendance_device_challenges",
+            "name": "session_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "cookie_device_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "attendance_device_challenges",
+            "name": "cookie_device_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "ef3525e05d5e627cc7af4908d045ebc104282e6536142e6d74bdc1f19f2eeb04"
+}

@@ -8,6 +8,7 @@ use webauthn_rs::prelude::{PasskeyAuthentication, PublicKeyCredential};
 
 use super::CheckInContext;
 use super::FaceIdVerification;
+use super::MAX_ATTENDANCE_PHOTOS_PER_EMPLOYEE_PER_DAY;
 use super::photo::{cleanup_stored_photo, store_attendance_photo};
 use super::qr_kiosk::{
     classify_qr_checkin_reject_reason, log_qr_rejection, mark_qr_token_consumed, qr_token_prefix,
@@ -209,13 +210,14 @@ pub(super) async fn record_checkin_with_security(
     };
 
     let device_outcome = if let Some(user_id) = ctx.user_id {
-        attendance_device_service::verify_device_for_action(
+        attendance_device_service::verify_device_for_action_with_session(
             pool,
             company_id,
             employee_id,
             user_id,
             "check_in",
             ctx.device_proof.as_ref(),
+            ctx.session_id,
             ctx.cookie_device_id,
             true,
         )
@@ -228,6 +230,7 @@ pub(super) async fn record_checkin_with_security(
             } else {
                 Some(true)
             },
+            cookie_changed: false,
         }
     };
 
@@ -236,6 +239,9 @@ pub(super) async fn record_checkin_with_security(
     let mut anomaly_flags = Vec::new();
     if device_outcome.is_untrusted == Some(true) {
         push_unique_flag(&mut anomaly_flags, "untrusted_device");
+    }
+    if device_outcome.cookie_changed {
+        push_unique_flag(&mut anomaly_flags, "device_cookie_changed");
     }
     if ctx.passkey_is_synced {
         push_unique_flag(&mut anomaly_flags, "synced_passkey");
@@ -249,7 +255,22 @@ pub(super) async fn record_checkin_with_security(
     }
 
     let saved_photo = match raw_photo {
-        Some(raw) => Some(store_attendance_photo(pool, company_id, ctx.user_id, raw).await?),
+        Some(raw) => {
+            if attendance_records::count_photos_for_employee_today(
+                pool,
+                company_id,
+                employee_id,
+                &tz,
+            )
+            .await?
+                >= MAX_ATTENDANCE_PHOTOS_PER_EMPLOYEE_PER_DAY
+            {
+                return Err(AppError::BadRequest(
+                    "Daily attendance photo limit reached.".into(),
+                ));
+            }
+            Some(store_attendance_photo(pool, company_id, ctx.user_id, raw).await?)
+        }
         None => None,
     };
     let photo_url = saved_photo.as_ref().map(|(_, url)| url.as_str());
@@ -574,13 +595,14 @@ pub async fn check_out_with_context(
 
     let open_row = attendance_records::find_latest_open_24h(pool, employee_id, company_id).await?;
     let device_outcome = if let Some(user_id) = ctx.user_id {
-        attendance_device_service::verify_device_for_action(
+        attendance_device_service::verify_device_for_action_with_session(
             pool,
             company_id,
             employee_id,
             user_id,
             "check_out",
             ctx.device_proof.as_ref(),
+            ctx.session_id,
             ctx.cookie_device_id,
             false,
         )
@@ -589,12 +611,16 @@ pub async fn check_out_with_context(
         DeviceVerificationOutcome {
             verified_device_id: None,
             is_untrusted: None,
+            cookie_changed: false,
         }
     };
 
     let mut checkout_flags = Vec::new();
     if device_outcome.is_untrusted == Some(true) {
         push_unique_flag(&mut checkout_flags, "untrusted_device");
+    }
+    if device_outcome.cookie_changed {
+        push_unique_flag(&mut checkout_flags, "device_cookie_changed");
     }
     if let Some(ref open) = open_row {
         if let Some(in_dev) = open.check_in_device_id {
@@ -619,7 +645,23 @@ pub async fn check_out_with_context(
             .filter(|s| !s.is_empty())
     };
     let saved_photo = match raw_photo {
-        Some(raw) => Some(store_attendance_photo(pool, company_id, ctx.user_id, raw).await?),
+        Some(raw) => {
+            let tz = get_company_timezone(pool, company_id).await;
+            if attendance_records::count_photos_for_employee_today(
+                pool,
+                company_id,
+                employee_id,
+                &tz,
+            )
+            .await?
+                >= MAX_ATTENDANCE_PHOTOS_PER_EMPLOYEE_PER_DAY
+            {
+                return Err(AppError::BadRequest(
+                    "Daily attendance photo limit reached.".into(),
+                ));
+            }
+            Some(store_attendance_photo(pool, company_id, ctx.user_id, raw).await?)
+        }
         None => None,
     };
     let photo_url = saved_photo.as_ref().map(|(_, url)| url.as_str());

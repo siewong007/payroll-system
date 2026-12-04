@@ -214,7 +214,11 @@ async fn main() -> anyhow::Result<()> {
         // BREACH compression side-channels (L-10).
         .layer(routes::compression_layer());
 
-    if config.frontend_url.starts_with("https://") {
+    if config
+        .frontend_url
+        .to_ascii_lowercase()
+        .starts_with("https://")
+    {
         app = app.layer(SetResponseHeaderLayer::if_not_present(
             HeaderName::from_static("strict-transport-security"),
             HeaderValue::from_static("max-age=31536000; includeSubDomains"),

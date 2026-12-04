@@ -361,7 +361,7 @@ export function ApprovalsPage() {
         request.attachment_url ? (
           <AttachmentLink
             url={request.attachment_url}
-            className="inline-flex items-center gap-1 text-gray-900 dark:text-slate-100 hover:underline text-sm"
+            className="min-h-11 sm:min-h-0 inline-flex items-center gap-1 text-gray-900 dark:text-slate-100 hover:underline text-sm"
           >
             <Paperclip className="w-3 h-3 shrink-0" aria-hidden="true" />
             <span className="truncate max-w-[80px]">{request.attachment_name || t('approvals.file')}</span>
@@ -407,7 +407,7 @@ export function ApprovalsPage() {
         claim.receipt_url ? (
           <AttachmentLink
             url={claim.receipt_url}
-            className="inline-flex items-center gap-1 text-gray-900 dark:text-slate-100 hover:text-black dark:hover:text-white text-sm"
+            className="min-h-11 sm:min-h-0 inline-flex items-center gap-1 text-gray-900 dark:text-slate-100 hover:text-black dark:hover:text-white text-sm"
           >
             {isImageUrl(claim.receipt_url) ? (
               <Image className="w-3 h-3 shrink-0" aria-hidden="true" />
@@ -557,7 +557,7 @@ export function ApprovalsPage() {
               }}
               className={`shrink-0 min-h-11 sm:min-h-0 px-3.5 py-2 sm:py-1.5 text-xs font-medium rounded-full transition-all-fast focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] ${
                 statusFilter === status
-                  ? 'bg-[var(--accent-1)] text-white shadow-sm'
+                  ? 'bg-[var(--accent-1)] text-[var(--accent-fg)] shadow-sm'
                   : 'bg-white dark:bg-slate-900 text-gray-600 dark:text-slate-300 border border-gray-200 dark:border-slate-700 hover:border-gray-300 dark:hover:border-slate-600'
               }`}
             >
@@ -599,7 +599,7 @@ export function ApprovalsPage() {
                     }
                   }}
                   disabled={selectedCancelableIds.length === 0 || bulkPending}
-                  className="btn-secondary !py-2 text-sm disabled:opacity-50"
+                  className="btn-secondary flex-1 sm:flex-none !py-2 text-sm disabled:opacity-50"
                 >
                   {bulkCancelM.isPending ? (
                     <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
@@ -621,7 +621,7 @@ export function ApprovalsPage() {
                     }
                   }}
                   disabled={selectedDeletableIds.length === 0 || bulkPending}
-                  className="btn-secondary !py-2 text-sm text-red-600 dark:text-red-400 border-red-200 dark:border-red-500/30 hover:!bg-red-50 dark:hover:!bg-red-500/15 disabled:opacity-50"
+                  className="btn-secondary flex-1 sm:flex-none !py-2 text-sm text-red-600 dark:text-red-400 border-red-200 dark:border-red-500/30 hover:!bg-red-50 dark:hover:!bg-red-500/15 disabled:opacity-50"
                 >
                   {bulkDeleteM.isPending ? (
                     <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
@@ -665,6 +665,7 @@ export function ApprovalsPage() {
                 page={page}
                 onPageChange={setPage}
                 isLoading={leaveQuery.isLoading}
+                isFetching={leaveQuery.isFetching && !leaveQuery.isLoading}
                 resetFilterAction={resetFilterAction}
                 canManageApprovals={canManageApprovals}
                 selectedApprovalIds={selectedApprovalIds}
@@ -689,6 +690,7 @@ export function ApprovalsPage() {
                 page={page}
                 onPageChange={setPage}
                 isLoading={claimsQuery.isLoading}
+                isFetching={claimsQuery.isFetching && !claimsQuery.isLoading}
                 resetFilterAction={resetFilterAction}
                 canManageApprovals={canManageApprovals}
                 selectedApprovalIds={selectedApprovalIds}
@@ -713,6 +715,7 @@ export function ApprovalsPage() {
                 page={page}
                 onPageChange={setPage}
                 isLoading={overtimeQuery.isLoading}
+                isFetching={overtimeQuery.isFetching && !overtimeQuery.isLoading}
                 resetFilterAction={resetFilterAction}
                 canManageApprovals={canManageApprovals}
                 selectedApprovalIds={selectedApprovalIds}

@@ -194,7 +194,7 @@ export function Login() {
 
   return (
     <AuthLayout variant="subtle">
-      <div className="bg-[var(--card)] border border-[var(--border)] rounded-xl p-6 sm:p-7 text-[var(--foreground)] shadow-sm">
+      <div className="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 sm:p-7 text-[var(--foreground)] shadow-sm">
         {/* Logo */}
         <div className="text-center mb-6">
           <BrandLogo variant="lockup-auto" priority className="h-10 w-auto mx-auto mb-3 rounded-lg" />
@@ -249,6 +249,7 @@ export function Login() {
                   <input
                     id="code-email"
                     type="email"
+                    autoComplete="email"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     className="form-input"
@@ -318,27 +319,43 @@ export function Login() {
                       {googleLoading ? t('auth.verifying') : t('auth.continueGoogle')}
                     </button>
                     {isIos && isStandalone && (
-                      <p className="text-xs text-center text-gray-600 dark:text-slate-300">
+                      <p className="text-xs text-center text-[var(--muted-foreground)]">
                         {t('auth.iosStandaloneGoogleNote')}
                       </p>
                     )}
                   </div>
                 ) : null}
 
-                <div className={`flex items-center gap-3 ${providersPending || googleProvider ? 'my-6' : 'mb-4 justify-center'}`}>
-                  {(providersPending || googleProvider) && (
+                {webauthnSupported && (
+                  <button
+                    type="button"
+                    onClick={handlePasskeyLogin}
+                    disabled={anySubmitting}
+                    className={`${googleProvider || providersPending ? 'mt-2.5 ' : ''}w-full min-h-11 flex items-center justify-center gap-2.5 py-2.5 px-4 bg-[var(--card)] border border-[var(--border)] rounded-lg text-sm font-medium text-[var(--foreground)] hover:bg-[var(--surface-subtle)] disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] transition-colors`}
+                  >
+                    {passkeyLoading ? (
+                      <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                    ) : (
+                      <Fingerprint className="w-4 h-4" aria-hidden="true" />
+                    )}
+                    {passkeyLoading ? t('auth.verifying') : t('auth.passkeySignIn')}
+                  </button>
+                )}
+
+                <div className={`flex items-center gap-3 ${providersPending || googleProvider || webauthnSupported ? 'my-5' : 'mb-4 justify-center'}`}>
+                  {(providersPending || googleProvider || webauthnSupported) && (
                     <div className="h-px flex-1 bg-[var(--border)]" />
                   )}
                   <span
                     className={`text-xs ${
-                      providersPending || googleProvider
+                      providersPending || googleProvider || webauthnSupported
                         ? 'text-[var(--muted-foreground)]'
                         : 'font-medium text-[var(--muted-foreground)]'
                     }`}
                   >
                     {t('auth.otherWays')}
                   </span>
-                  {(providersPending || googleProvider) && (
+                  {(providersPending || googleProvider || webauthnSupported) && (
                     <div className="h-px flex-1 bg-[var(--border)]" />
                   )}
                 </div>
@@ -388,7 +405,7 @@ export function Login() {
                         onClick={() => setShowPassword((v) => !v)}
                         aria-label={showPassword ? t('a11y.hidePassword') : t('a11y.showPassword')}
                         aria-pressed={showPassword}
-                        className="absolute inset-y-0 right-0 flex items-center px-3 min-w-11 justify-center text-gray-500 dark:text-slate-400 hover:text-gray-700 dark:hover:text-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] rounded-r-xl transition-colors"
+                        className="absolute inset-y-0 right-0 flex items-center px-3 min-w-11 justify-center text-[var(--muted-foreground)] hover:text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] rounded-r-md transition-colors"
                       >
                         {showPassword ? (
                           <EyeOff className="w-4 h-4" aria-hidden="true" />
@@ -419,16 +436,16 @@ export function Login() {
                   <div className="flex flex-wrap items-center justify-center gap-3 text-sm">
                     <Link
                       to="/forgot-password"
-                      className="min-h-11 inline-flex items-center px-1 text-gray-600 dark:text-slate-300 hover:text-gray-900 dark:hover:text-white rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+                      className="min-h-11 inline-flex items-center px-1 text-[var(--muted-foreground)] hover:text-[var(--foreground)] rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
                     >
                       {t('auth.forgotPasswordLink')}
                     </Link>
-                    <span aria-hidden="true" className="text-gray-300 dark:text-slate-700">·</span>
+                    <span aria-hidden="true" className="text-[var(--border-strong)]">·</span>
                     <button
                       type="button"
                       onClick={() => setShowMoreOptions((v) => !v)}
                       aria-expanded={showMoreOptions}
-                      className="inline-flex items-center gap-1 min-h-11 px-1 text-gray-600 dark:text-slate-300 hover:text-gray-900 dark:hover:text-white rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+                      className="inline-flex items-center gap-1 min-h-11 px-1 text-[var(--muted-foreground)] hover:text-[var(--foreground)] rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
                     >
                       {t('auth.moreOptions')}
                       <ChevronDown
@@ -441,24 +458,7 @@ export function Login() {
 
                 {showMoreOptions && (
                   <div className="animate-fade-in overflow-hidden">
-                    <div
-                      className={`grid gap-2 pt-4 ${webauthnSupported ? 'grid-cols-1 sm:grid-cols-3' : 'grid-cols-1 sm:grid-cols-2'}`}
-                    >
-                      {webauthnSupported && (
-                        <button
-                          type="button"
-                          onClick={handlePasskeyLogin}
-                          disabled={anySubmitting}
-                          className="min-h-11 flex flex-col items-center justify-center gap-1.5 py-2.5 px-2 bg-[var(--card)] border border-[var(--border)] rounded-lg text-xs font-medium text-[var(--foreground)] hover:bg-[var(--surface-subtle)] disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] transition-colors"
-                        >
-                          {passkeyLoading ? (
-                            <Loader2 className="w-5 h-5 animate-spin" aria-hidden="true" />
-                          ) : (
-                            <Fingerprint className="w-5 h-5" aria-hidden="true" />
-                          )}
-                          {passkeyLoading ? t('auth.verifying') : t('auth.passkeySignIn')}
-                        </button>
-                      )}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-4">
                       <button
                         type="button"
                         onClick={() => {
@@ -467,9 +467,9 @@ export function Login() {
                           setCodeMethod('totp');
                         }}
                         disabled={anySubmitting}
-                        className="min-h-11 flex flex-col items-center justify-center gap-1.5 py-2.5 px-2 bg-[var(--card)] border border-[var(--border)] rounded-lg text-xs font-medium text-[var(--foreground)] hover:bg-[var(--surface-subtle)] disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] transition-colors"
+                        className="min-h-11 flex flex-row sm:flex-col items-center justify-center gap-2 sm:gap-1.5 py-2.5 px-3 sm:px-2 bg-[var(--card)] border border-[var(--border)] rounded-lg text-xs font-medium text-[var(--foreground)] hover:bg-[var(--surface-subtle)] disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] transition-colors"
                       >
-                        <Smartphone className="w-5 h-5" aria-hidden="true" />
+                        <Smartphone className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" aria-hidden="true" />
                         {t('auth.authenticator')}
                       </button>
                       <button
@@ -480,9 +480,9 @@ export function Login() {
                           setCodeMethod('backup');
                         }}
                         disabled={anySubmitting}
-                        className="min-h-11 flex flex-col items-center justify-center gap-1.5 py-2.5 px-2 bg-[var(--card)] border border-[var(--border)] rounded-lg text-xs font-medium text-[var(--foreground)] hover:bg-[var(--surface-subtle)] disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] transition-colors"
+                        className="min-h-11 flex flex-row sm:flex-col items-center justify-center gap-2 sm:gap-1.5 py-2.5 px-3 sm:px-2 bg-[var(--card)] border border-[var(--border)] rounded-lg text-xs font-medium text-[var(--foreground)] hover:bg-[var(--surface-subtle)] disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] transition-colors"
                       >
-                        <LifeBuoy className="w-5 h-5" aria-hidden="true" />
+                        <LifeBuoy className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" aria-hidden="true" />
                         {t('auth.recoveryCode')}
                       </button>
                     </div>

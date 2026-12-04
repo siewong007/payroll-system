@@ -205,7 +205,7 @@ function TemplatesCard({
                   )}
                 </FormField>
               </div>
-              <label className="flex items-center gap-2">
+              <label className="min-h-11 flex items-center gap-2 col-span-2 sm:col-span-1">
                 <input
                   type="checkbox"
                   checked={draft.is_open}
@@ -223,7 +223,7 @@ function TemplatesCard({
                         required
                         value={draft.start_time}
                         onChange={(e) => setDraft({ ...draft, start_time: e.target.value })}
-                        className="form-input"
+                        className="form-input w-full min-w-0 max-w-full"
                       />
                     )}
                   </FormField>
@@ -235,7 +235,7 @@ function TemplatesCard({
                         required
                         value={draft.end_time}
                         onChange={(e) => setDraft({ ...draft, end_time: e.target.value })}
-                        className="form-input"
+                        className="form-input w-full min-w-0 max-w-full"
                       />
                     )}
                   </FormField>
@@ -244,6 +244,7 @@ function TemplatesCard({
                       <input
                         {...aria}
                         type="number"
+                        inputMode="numeric"
                         min={0}
                         max={120}
                         value={draft.grace_minutes}
@@ -310,7 +311,7 @@ function TemplatesCard({
             {templates.map((tpl) => (
               <li
                 key={tpl.id}
-                className="flex items-center gap-1 rounded-full border border-gray-200 dark:border-slate-700 pl-3 pr-1 py-1 text-sm"
+                className="flex flex-wrap sm:flex-nowrap items-center gap-1.5 rounded-2xl sm:rounded-full border border-gray-200 dark:border-slate-700 pl-3 pr-1.5 py-1 text-sm max-w-full"
               >
                 <span className="font-medium text-gray-900 dark:text-slate-100">{tpl.name}</span>
                 <span className="text-gray-500 dark:text-slate-400 whitespace-nowrap">
@@ -331,7 +332,7 @@ function TemplatesCard({
                     })
                   }
                   aria-label={t('attendance.shifts.templates.editNamed', { name: tpl.name })}
-                  className="p-2 rounded-full hover:bg-gray-100 dark:hover:bg-slate-800 text-gray-500"
+                  className="min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 flex items-center justify-center rounded-full hover:bg-gray-100 dark:hover:bg-slate-800 text-gray-500"
                 >
                   <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
                 </button>
@@ -339,7 +340,7 @@ function TemplatesCard({
                   type="button"
                   onClick={() => void handleDelete(tpl)}
                   aria-label={t('attendance.shifts.templates.deleteNamed', { name: tpl.name })}
-                  className="p-2 rounded-full hover:bg-red-50 dark:hover:bg-red-500/10 text-red-600"
+                  className="min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 flex items-center justify-center rounded-full hover:bg-red-50 dark:hover:bg-red-500/10 text-red-600"
                 >
                   <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                 </button>
@@ -657,7 +658,7 @@ function ShiftEditorModal({
                         if (!e.target.value || validRosterDate(e.target.value))
                           setEffectiveDate(e.target.value);
                       }}
-                      className="form-input min-h-11 sm:min-h-9"
+                      className="form-input w-full min-w-0 max-w-full min-h-11 sm:min-h-9"
                     />
                   )}
                 </FormField>
@@ -778,7 +779,7 @@ function ShiftEditorModal({
                           aria-label={t('attendance.shifts.editor.modeFor', {
                             day: weekdayName(dow, 'long'),
                           })}
-                          className="form-input !w-auto min-h-11 sm:min-h-9 !py-1.5 text-sm"
+                          className="form-input !w-auto min-h-11 sm:min-h-9 !py-1.5 sm:text-sm"
                         >
                           <option value="work">{modeLabel('work')}</option>
                           <option value="off">{modeLabel('off')}</option>
@@ -795,7 +796,7 @@ function ShiftEditorModal({
                               aria-label={t('attendance.shifts.editor.templateFor', {
                                 day: weekdayName(dow, 'long'),
                               })}
-                              className="form-input col-span-2 sm:col-span-1 min-h-11 sm:min-h-9 !py-1.5 text-sm"
+                              className="form-input col-span-2 sm:col-span-1 min-h-11 sm:min-h-9 !py-1.5 sm:text-sm"
                             >
                               <option value="">
                                 {day.mode === 'work'
@@ -823,7 +824,7 @@ function ShiftEditorModal({
                                       shift_template_id: '',
                                     })
                                   }
-                                  className="form-input min-h-11 sm:min-h-9 !py-1.5 text-sm"
+                                  className="form-input w-full min-w-0 max-w-full min-h-11 sm:min-h-9 !py-1.5 sm:text-sm"
                                 />
                               </label>
                               <label className="flex flex-col gap-1 text-xs text-gray-500 dark:text-slate-400">
@@ -838,13 +839,14 @@ function ShiftEditorModal({
                                       shift_template_id: '',
                                     })
                                   }
-                                  className="form-input min-h-11 sm:min-h-9 !py-1.5 text-sm"
+                                  className="form-input w-full min-w-0 max-w-full min-h-11 sm:min-h-9 !py-1.5 sm:text-sm"
                                 />
                               </label>
-                              <label className="flex flex-col gap-1 text-xs text-gray-500 dark:text-slate-400">
+                              <label className="flex flex-col gap-1 text-xs text-gray-500 dark:text-slate-400 col-span-2 sm:col-span-1">
                                 {t('attendance.shifts.editor.grace')}
                                 <input
                                   type="number"
+                                  inputMode="numeric"
                                   min={0}
                                   max={120}
                                   value={day.grace_minutes}
@@ -857,7 +859,7 @@ function ShiftEditorModal({
                                       shift_template_id: '',
                                     })
                                   }
-                                  className="form-input min-h-11 sm:min-h-9 !py-1.5 text-sm"
+                                  className="form-input min-h-11 sm:min-h-9 !py-1.5 sm:text-sm"
                                 />
                               </label>
                             </>
@@ -914,7 +916,7 @@ function ShiftEditorModal({
                             type="button"
                             onClick={() => void handleRemove(v.effective_from)}
                             disabled={busy}
-                            className="btn-secondary !py-1 !px-2 text-xs min-h-9"
+                            className="btn-secondary !py-1 !px-2 text-xs min-h-11 sm:min-h-9"
                           >
                             <X className="w-3.5 h-3.5" aria-hidden="true" />
                             {t('attendance.shifts.editor.remove')}
@@ -1006,45 +1008,47 @@ function ShiftChangeReview({
           )}
         </>
       )}
-      <table className="w-full text-start text-sm">
-        <thead>
-          <tr className="text-start">
-            <th className="p-2 text-start" scope="col">
-              {t('attendance.shifts.day')}
-            </th>
-            <th className="p-2 text-start" scope="col">
-              {t('attendance.shifts.editor.existing')}
-            </th>
-            {!readOnly && (
+      <div className="overflow-x-auto">
+        <table className="w-full text-start text-sm">
+          <thead>
+            <tr className="text-start">
               <th className="p-2 text-start" scope="col">
-                {t('attendance.shifts.editor.proposed')}
+                {t('attendance.shifts.day')}
               </th>
-            )}
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-gray-200 dark:divide-slate-700">
-          {WEEK_ORDER.map((dow) => {
-            const proposed = draft.days[dow];
-            const template =
-              proposed.mode === 'work' || proposed.mode === 'open'
-                ? templates.find((item) => item.id === proposed.shift_template_id)
-                : undefined;
-            return (
-              <tr key={dow}>
-                <th className="p-2 text-start align-top" scope="row">
-                  {weekdayName(dow, 'short')}
+              <th className="p-2 text-start" scope="col">
+                {t('attendance.shifts.editor.existing')}
+              </th>
+              {!readOnly && (
+                <th className="p-2 text-start" scope="col">
+                  {t('attendance.shifts.editor.proposed')}
                 </th>
-                <td className="p-2 align-top">
-                  {describe(previous[dow], templatesByDay.get(dow))}
-                </td>
-                {!readOnly && (
-                  <td className="p-2 align-top">{describe(proposed, template?.name)}</td>
-                )}
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
+              )}
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-gray-200 dark:divide-slate-700">
+            {WEEK_ORDER.map((dow) => {
+              const proposed = draft.days[dow];
+              const template =
+                proposed.mode === 'work' || proposed.mode === 'open'
+                  ? templates.find((item) => item.id === proposed.shift_template_id)
+                  : undefined;
+              return (
+                <tr key={dow}>
+                  <th className="p-2 text-start align-top" scope="row">
+                    {weekdayName(dow, 'short')}
+                  </th>
+                  <td className="p-2 align-top">
+                    {describe(previous[dow], templatesByDay.get(dow))}
+                  </td>
+                  {!readOnly && (
+                    <td className="p-2 align-top">{describe(proposed, template?.name)}</td>
+                  )}
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }
@@ -1291,7 +1295,7 @@ export function ShiftsTab() {
               >
                 {t('attendance.shifts.rosterImport.title')}
               </button>
-              <HelpArticleLink slug="import-roster" />
+              <HelpArticleLink slug="import-roster" compact />
             </div>
             {desktop && (
               <div className="flex gap-2">
@@ -1314,33 +1318,33 @@ export function ShiftsTab() {
               </div>
             )}
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="grid grid-cols-3 sm:flex sm:flex-wrap items-center gap-2">
             <button
               type="button"
               disabled={!start}
               onClick={() => setDate(addDays(start, weekly ? -7 : -1))}
-              className="btn-secondary min-h-11"
+              className="btn-secondary min-h-11 text-xs sm:text-sm px-2 sm:px-4"
             >
               {t(weekly ? 'attendance.shifts.previousWeek' : 'attendance.shifts.previousDay')}
             </button>
             <button
               type="button"
-              disabled={!start}
-              onClick={() => setDate(addDays(start, weekly ? 7 : 1))}
-              className="btn-secondary min-h-11"
-            >
-              {t(weekly ? 'attendance.shifts.nextWeek' : 'attendance.shifts.nextAgendaDay')}
-            </button>
-            <button
-              type="button"
               disabled={!companyToday.data}
               onClick={() => setDate('')}
-              className="btn-secondary min-h-11"
+              className="btn-secondary min-h-11 text-xs sm:text-sm px-2 sm:px-4 sm:order-3"
             >
               {t('attendance.shifts.today')}
             </button>
-            <label className="flex items-center gap-2 text-sm">
-              {t('attendance.shifts.date')}
+            <button
+              type="button"
+              disabled={!start}
+              onClick={() => setDate(addDays(start, weekly ? 7 : 1))}
+              className="btn-secondary min-h-11 text-xs sm:text-sm px-2 sm:px-4 sm:order-2"
+            >
+              {t(weekly ? 'attendance.shifts.nextWeek' : 'attendance.shifts.nextAgendaDay')}
+            </button>
+            <label className="col-span-3 sm:col-auto sm:order-4 flex items-center gap-2 text-sm">
+              <span className="shrink-0">{t('attendance.shifts.date')}</span>
               <input
                 type="date"
                 value={selectedDate}
@@ -1349,12 +1353,12 @@ export function ShiftsTab() {
                 onChange={(e) => {
                   if (!e.target.value || validRosterDate(e.target.value)) setDate(e.target.value);
                 }}
-                className="form-input min-h-11 !w-auto"
+                className="form-input min-h-11 w-full min-w-0 max-w-full sm:!w-auto"
               />
             </label>
           </div>
           <div className="flex flex-wrap gap-2">
-            <label className="relative flex-1 min-w-40">
+            <label className="relative flex-1 min-w-0 w-full sm:w-auto sm:min-w-40">
               <span className="sr-only">{t('attendance.shifts.search')}</span>
               <Search
                 className="w-4 h-4 absolute start-3 top-1/2 -translate-y-1/2 text-gray-400"
@@ -1372,7 +1376,7 @@ export function ShiftsTab() {
               aria-label={t('attendance.shifts.department')}
               value={department}
               onChange={(e) => setDepartment(e.target.value)}
-              className="form-input !w-auto min-h-11"
+              className="form-input w-full sm:!w-auto min-h-11"
             >
               <option value="">{t('attendance.shifts.allDepartments')}</option>
               {department && !departments.includes(department) && (

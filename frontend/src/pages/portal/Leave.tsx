@@ -120,10 +120,10 @@ const getRequestColumns = (
         ) : (
           <span onClick={(e) => e.stopPropagation()}>
             <AttachmentLink url={r.attachment_url}
-              className="inline-flex items-center gap-1 text-gray-900 dark:text-slate-100 hover:underline text-sm">
-              <Paperclip className="w-3 h-3" aria-hidden="true" />
-              <span className="truncate max-w-[100px]">{r.attachment_name || t('common.view')}</span>
-              <ExternalLink className="w-3 h-3" aria-hidden="true" />
+              className="min-h-11 sm:min-h-0 inline-flex items-center gap-1 text-gray-900 dark:text-slate-100 hover:underline text-sm">
+              <Paperclip className="w-3 h-3 shrink-0" aria-hidden="true" />
+              <span className="truncate max-w-[140px]">{r.attachment_name || t('common.view')}</span>
+              <ExternalLink className="w-3 h-3 shrink-0" aria-hidden="true" />
             </AttachmentLink>
           </span>
         )
@@ -301,11 +301,11 @@ export function Leave() {
     if (loadingLeaveTypes) {
       return (
         <div className="space-y-6" role="status" aria-busy="true" aria-label={t('common.loading')}>
-          <div className="flex items-center gap-4">
-            <button type="button" onClick={() => setShowApply(false)} aria-label={t('common.goBack')} className="btn-secondary min-h-11 min-w-11 !px-3 !py-2">
+          <div className="flex items-center gap-3 sm:gap-4">
+            <button type="button" onClick={() => setShowApply(false)} aria-label={t('common.goBack')} className="btn-secondary min-h-11 min-w-11 !px-3 !py-2 shrink-0">
               <ArrowLeft className="w-4 h-4" aria-hidden="true" />
             </button>
-            <PageHeader className="mb-0" title={t('portal.leave.apply')} subtitle={t('portal.leave.applySubtitle')} />
+            <PageHeader className="mb-0 flex-1 min-w-0" title={t('portal.leave.apply')} subtitle={t('portal.leave.applySubtitle')} />
           </div>
           <div className="card p-6 space-y-4">
             <Skeleton className="h-6 w-48" />
@@ -318,11 +318,11 @@ export function Leave() {
     if (leaveTypesError || !leaveTypes) {
       return (
         <div className="space-y-6">
-          <div className="flex items-center gap-4">
-            <button type="button" onClick={() => setShowApply(false)} aria-label={t('common.goBack')} className="btn-secondary min-h-11 min-w-11 !px-3 !py-2">
+          <div className="flex items-center gap-3 sm:gap-4">
+            <button type="button" onClick={() => setShowApply(false)} aria-label={t('common.goBack')} className="btn-secondary min-h-11 min-w-11 !px-3 !py-2 shrink-0">
               <ArrowLeft className="w-4 h-4" aria-hidden="true" />
             </button>
-            <PageHeader className="mb-0" title={t('portal.leave.apply')} subtitle={t('portal.leave.applySubtitle')} />
+            <PageHeader className="mb-0 flex-1 min-w-0" title={t('portal.leave.apply')} subtitle={t('portal.leave.applySubtitle')} />
           </div>
           <div role="alert" className="card space-y-4 border-red-200 dark:border-red-500/30">
             <p className="text-sm text-red-700 dark:text-red-300">{t('portal.leave.typesLoadFailed')}</p>
@@ -355,7 +355,10 @@ export function Leave() {
         title={t('portal.leave.title')}
         subtitle={t('portal.leave.subtitle')}
         actions={
-          <div className="flex flex-col sm:flex-row gap-2 w-full sm:w-auto">
+          <div className="flex flex-wrap sm:flex-row gap-2 w-full sm:w-auto">
+            <button type="button" onClick={() => setShowApply(true)} className="btn-primary flex-1 sm:flex-initial">
+              <Plus className="w-4 h-4" aria-hidden="true" /> {t('portal.leave.apply')}
+            </button>
             <button
               type="button"
               disabled={exportingIcs}
@@ -370,7 +373,7 @@ export function Leave() {
                   setExportingIcs(false);
                 }
               }}
-              className="btn-secondary w-full sm:w-auto"
+              className="btn-secondary shrink-0"
             >
               {exportingIcs ? (
                 <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
@@ -378,9 +381,6 @@ export function Leave() {
                 <Download className="w-4 h-4" aria-hidden="true" />
               )}
               {exportingIcs ? t('common.loading') : t('portal.leave.exportIcs')}
-            </button>
-            <button type="button" onClick={() => setShowApply(true)} className="btn-primary w-full sm:w-auto">
-              <Plus className="w-4 h-4" aria-hidden="true" /> {t('portal.leave.apply')}
             </button>
           </div>
         }
@@ -418,6 +418,28 @@ export function Leave() {
           </button>
         ))}
       </div>
+
+      {/* Compact mobile balance strip when viewing requests */}
+      {tab === 'requests' && (balances ?? []).length > 0 && (
+        <div className="md:hidden flex items-center gap-2 overflow-x-auto pb-1 scrollbar-thin">
+          {(balances ?? [])
+            .filter((b) => getLeaveEligibility(b.leave_type_name, profile).eligible)
+            .map((b) => {
+              const bal = Number(b.entitled_days) + Number(b.carried_forward) - Number(b.taken_days) - Number(b.pending_days);
+              return (
+                <div
+                  key={b.id}
+                  className="shrink-0 rounded-full border border-[var(--border)] bg-[var(--card)] px-3 py-1.5 text-xs flex items-center gap-1.5"
+                >
+                  <span className="text-[var(--muted-foreground)]">{b.leave_type_name}</span>
+                  <span className={`font-bold tabular-nums ${bal > 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-[var(--foreground)]'}`}>
+                    {bal}
+                  </span>
+                </div>
+              );
+            })}
+        </div>
+      )}
 
       {tab === 'balances' ? (
         <DataTable
@@ -509,6 +531,7 @@ export function Leave() {
             data={requests ?? []}
             isLoading={loadingRequests}
             perPage={10}
+            mobileActionsLayout="footer"
             emptyMessage={t('portal.leave.emptyRequests')}
             emptyIcon={<Calendar className="w-10 h-10 opacity-40" aria-hidden="true" />}
             emptyAction={
@@ -524,9 +547,9 @@ export function Leave() {
             renderSummary={(r) => (
             <div className="space-y-5">
               {/* Header */}
-              <div className="flex items-center justify-between gap-3">
-                <span className="font-semibold text-lg text-gray-900 dark:text-slate-100">{r.leave_type_name}</span>
-                {statusBadge(r.status, t)}
+              <div className="flex items-start justify-between gap-3">
+                <span className="font-semibold text-lg text-gray-900 dark:text-slate-100 min-w-0 break-words">{r.leave_type_name}</span>
+                <span className="shrink-0">{statusBadge(r.status, t)}</span>
               </div>
 
               {/* Details */}
@@ -658,9 +681,9 @@ export function Leave() {
 
 function SummaryField({ label, value }: { label: string; value: string }) {
   return (
-    <div>
+    <div className="min-w-0">
       <p className="text-xs text-gray-500 dark:text-slate-400 uppercase tracking-wide">{label}</p>
-      <p className="text-sm font-medium text-gray-900 dark:text-slate-100 mt-0.5 tabular-nums">{value}</p>
+      <p className="text-sm font-medium text-gray-900 dark:text-slate-100 mt-0.5 tabular-nums break-words">{value}</p>
     </div>
   );
 }

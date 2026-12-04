@@ -30,7 +30,26 @@ function cspConnectSrcPlugin(mode: string) {
   }
 }
 
-export default defineConfig(({ mode }) => ({
+function assertSafeBuildApiUrl(mode: string, command: string) {
+  if (command !== 'build') return
+  const env = loadEnv(mode, import.meta.dirname, 'VITE_')
+  const raw = env.VITE_API_URL?.trim()
+  if (!raw || raw.startsWith('/')) return
+  let parsed: URL
+  try {
+    parsed = new URL(raw)
+  } catch {
+    throw new Error(`Invalid VITE_API_URL for production build: ${raw}`)
+  }
+  const isLocalHost = parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1'
+  if (parsed.protocol !== 'https:' && !isLocalHost) {
+    throw new Error(`Production builds require HTTPS for VITE_API_URL (got ${parsed.origin})`)
+  }
+}
+
+export default defineConfig(({ mode, command }) => {
+  assertSafeBuildApiUrl(mode, command)
+  return {
   plugins: [react(), tailwindcss(), cspConnectSrcPlugin(mode)],
   resolve: {
     alias: {
@@ -94,4 +113,5 @@ export default defineConfig(({ mode }) => ({
       exclude: ['src/tests/**', 'src/types/**'],
     },
   },
-}))
+  }
+})

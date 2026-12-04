@@ -5,6 +5,7 @@ import { Eye, EyeOff, KeyRound } from 'lucide-react';
 import api from '@/api/client';
 import { useAuth } from '@/context/AuthContext';
 import { passwordPolicyHint, validatePassword } from '@/lib/password';
+import { toast } from '@/lib/toast';
 import { getErrorMessage } from '@/lib/utils';
 
 export function ChangePasswordCard() {
@@ -46,6 +47,7 @@ export function ChangePasswordCard() {
       // The backend revokes every session on password change — including this
       // one — so skip the authenticated DELETE call and just clear local/cookie state.
       await logout({ skipRemotePushDelete: true });
+      toast.success(t('auth.change.success'));
       navigate('/login');
     } catch (err) {
       setError(getErrorMessage(err, t('auth.passwordCard.failed')));
@@ -90,7 +92,7 @@ export function ChangePasswordCard() {
               onClick={() => setShowCurrent((v) => !v)}
               aria-label={showCurrent ? t('a11y.hidePassword') : t('a11y.showPassword')}
               aria-pressed={showCurrent}
-              className="absolute inset-y-0 right-0 flex items-center px-3 min-w-11 justify-center text-gray-400 dark:text-slate-400 hover:text-gray-600 dark:hover:text-slate-200 transition-colors"
+              className="absolute inset-y-0 right-0 flex items-center px-3 min-w-11 justify-center text-[var(--muted-foreground)] hover:text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] rounded-r-md transition-colors"
             >
               {showCurrent ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
             </button>
@@ -113,12 +115,12 @@ export function ChangePasswordCard() {
               onClick={() => setShowNew((v) => !v)}
               aria-label={showNew ? t('a11y.hidePassword') : t('a11y.showPassword')}
               aria-pressed={showNew}
-              className="absolute inset-y-0 right-0 flex items-center px-3 min-w-11 justify-center text-gray-400 dark:text-slate-400 hover:text-gray-600 dark:hover:text-slate-200 transition-colors"
+              className="absolute inset-y-0 right-0 flex items-center px-3 min-w-11 justify-center text-[var(--muted-foreground)] hover:text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] rounded-r-md transition-colors"
             >
               {showNew ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
             </button>
           </div>
-          <p className="text-xs text-gray-500 dark:text-slate-400 mt-1">{passwordPolicyHint()}</p>
+          <p className="text-xs text-[var(--muted-foreground)] mt-1">{passwordPolicyHint()}</p>
         </div>
         <div>
           <label className="form-label" htmlFor="cp-confirm">{t('auth.passwordCard.confirm')}</label>
@@ -137,7 +139,7 @@ export function ChangePasswordCard() {
               onClick={() => setShowConfirm((v) => !v)}
               aria-label={showConfirm ? t('a11y.hidePassword') : t('a11y.showPassword')}
               aria-pressed={showConfirm}
-              className="absolute inset-y-0 right-0 flex items-center px-3 min-w-11 justify-center text-gray-400 dark:text-slate-400 hover:text-gray-600 dark:hover:text-slate-200 transition-colors"
+              className="absolute inset-y-0 right-0 flex items-center px-3 min-w-11 justify-center text-[var(--muted-foreground)] hover:text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] rounded-r-md transition-colors"
             >
               {showConfirm ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
             </button>
@@ -151,6 +153,8 @@ export function ChangePasswordCard() {
               type="text"
               inputMode="text"
               autoComplete="one-time-code"
+              autoCapitalize="none"
+              spellCheck={false}
               className="form-input text-center tracking-widest"
               placeholder="123456"
               value={totpCode}
@@ -163,7 +167,7 @@ export function ChangePasswordCard() {
           <button
             type="submit"
             disabled={loading || (twoFactorEnabled && !totpCode.trim())}
-            className="btn-primary"
+            className="btn-primary w-full sm:w-auto"
           >
             {loading ? t('auth.passwordCard.submitting') : t('auth.passwordCard.submit')}
           </button>

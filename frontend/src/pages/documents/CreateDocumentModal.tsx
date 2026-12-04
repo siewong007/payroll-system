@@ -138,7 +138,7 @@ export function CreateDocumentModal({
             type="button"
             onClick={onClose}
             disabled={mutation.isPending || uploading}
-            className="btn-secondary"
+            className="btn-secondary w-full sm:w-auto"
           >
             {t('common.cancel')}
           </button>
@@ -146,7 +146,7 @@ export function CreateDocumentModal({
             type="submit"
             form={formId}
             disabled={mutation.isPending || uploading}
-            className="btn-primary"
+            className="btn-primary w-full sm:w-auto"
           >
             {mutation.isPending && <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />}
             {mutation.isPending ? t('common.creating') : t('documents.create')}
@@ -165,68 +165,7 @@ export function CreateDocumentModal({
           </div>
         )}
 
-        <section className="rounded-xl border border-gray-100 dark:border-slate-800 p-4 space-y-4">
-          <h3 className="text-xs font-bold text-gray-500 dark:text-slate-400 uppercase tracking-wider">{t('documents.details')}</h3>
-          <FormField label={t('documents.cols.title')} required>
-            {(aria) => (
-              <input
-                {...aria}
-                type="text"
-                value={form.title}
-                onChange={(e) => setForm(f => ({ ...f, title: e.target.value }))}
-                className="form-input"
-                placeholder={t('documents.titlePlaceholder')}
-                required
-              />
-            )}
-          </FormField>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            {canViewEmployees && (
-              <FormField label={t('common.employee')}>
-                {(aria) => (
-                  <EmployeePicker
-                    id={aria.id}
-                    aria-describedby={aria['aria-describedby']}
-                    value={employeeId}
-                    onChange={(id) => setEmployeeId(id)}
-                    isActive={null}
-                    initialLabel={defaultEmployeeLabel}
-                    placeholder={t('documents.companyWide')}
-                  />
-                )}
-              </FormField>
-            )}
-            <FormField label={t('documents.cols.category')}>
-              {(aria) => (
-                <select
-                  {...aria}
-                  value={form.category_id}
-                  onChange={(e) => setForm(f => ({ ...f, category_id: e.target.value }))}
-                  className="form-input"
-                >
-                  <option value="">{t('documents.noCategory')}</option>
-                  {categories?.map(c => (
-                    <option key={c.id} value={c.id}>{c.name}</option>
-                  ))}
-                </select>
-              )}
-            </FormField>
-          </div>
-
-          <FormField label={t('common.description')}>
-            {(aria) => (
-              <textarea
-                {...aria}
-                value={form.description}
-                onChange={(e) => setForm(f => ({ ...f, description: e.target.value }))}
-                className="form-input"
-                rows={2}
-              />
-            )}
-          </FormField>
-        </section>
-
+        {/* File upload first so uploading auto-fills the title cleanly */}
         <section className="rounded-xl border border-gray-100 dark:border-slate-800 p-4 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-xs font-bold text-gray-500 dark:text-slate-400 uppercase tracking-wider">{t('documents.fileInfo')}</h3>
@@ -279,7 +218,7 @@ export function CreateDocumentModal({
                   onClick={() => fileInputRef.current?.click()}
                   disabled={uploading}
                   aria-busy={uploading}
-                  className="btn-secondary"
+                  className="btn-secondary flex-1 sm:flex-none"
                 >
                   {uploading ? (
                     <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
@@ -353,8 +292,70 @@ export function CreateDocumentModal({
               </FormField>
             </div>
           )}
+        </section>
+
+        <section className="rounded-xl border border-gray-100 dark:border-slate-800 p-4 space-y-4">
+          <h3 className="text-xs font-bold text-gray-500 dark:text-slate-400 uppercase tracking-wider">{t('documents.details')}</h3>
+          <FormField label={t('documents.cols.title')} required>
+            {(aria) => (
+              <input
+                {...aria}
+                type="text"
+                value={form.title}
+                onChange={(e) => setForm(f => ({ ...f, title: e.target.value }))}
+                className="form-input"
+                placeholder={t('documents.titlePlaceholder')}
+                required
+              />
+            )}
+          </FormField>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            {canViewEmployees && (
+              <FormField label={t('common.employee')}>
+                {(aria) => (
+                  <EmployeePicker
+                    id={aria.id}
+                    aria-describedby={aria['aria-describedby']}
+                    value={employeeId}
+                    onChange={(id) => setEmployeeId(id)}
+                    isActive={null}
+                    initialLabel={defaultEmployeeLabel}
+                    placeholder={t('documents.companyWide')}
+                  />
+                )}
+              </FormField>
+            )}
+            <FormField label={t('documents.cols.category')}>
+              {(aria) => (
+                <select
+                  {...aria}
+                  value={form.category_id}
+                  onChange={(e) => setForm(f => ({ ...f, category_id: e.target.value }))}
+                  className="form-input"
+                >
+                  <option value="">{t('documents.noCategory')}</option>
+                  {categories?.map(c => (
+                    <option key={c.id} value={c.id}>{c.name}</option>
+                  ))}
+                </select>
+              )}
+            </FormField>
+          </div>
+
+          <FormField label={t('common.description')}>
+            {(aria) => (
+              <textarea
+                {...aria}
+                value={form.description}
+                onChange={(e) => setForm(f => ({ ...f, description: e.target.value }))}
+                className="form-input"
+                rows={2}
+              />
+            )}
+          </FormField>
+
+          <div className="grid grid-cols-2 gap-3 sm:gap-4">
             <FormField label={t('documents.cols.issueDate')}>
               {(aria) => (
                 <input
@@ -362,7 +363,7 @@ export function CreateDocumentModal({
                   type="date"
                   value={form.issue_date}
                   onChange={(e) => setForm(f => ({ ...f, issue_date: e.target.value }))}
-                  className="form-input"
+                  className="form-input w-full min-w-0 max-w-full"
                 />
               )}
             </FormField>
@@ -374,7 +375,7 @@ export function CreateDocumentModal({
                   value={form.expiry_date}
                   min={form.issue_date || undefined}
                   onChange={(e) => setForm(f => ({ ...f, expiry_date: e.target.value }))}
-                  className="form-input"
+                  className="form-input w-full min-w-0 max-w-full"
                 />
               )}
             </FormField>

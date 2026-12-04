@@ -202,11 +202,10 @@ impl FromRequestParts<AppState> for AuthUser {
             .get::<JwtSecret>()
             .ok_or_else(|| AppError::Internal("JWT secret not configured".to_string()))?;
 
-        let claims = verify_token(token, &secret.0)?;
+        let mut claims = verify_token(token, &secret.0)?;
         let ctx = auth_reads::resolve_request_context(
             &state.pool,
             claims.sub,
-            claims.employee_id,
             claims.sid,
             claims.company_id,
         )
@@ -217,7 +216,12 @@ impl FromRequestParts<AppState> for AuthUser {
                 "User account is no longer active".into(),
             ));
         }
-        if claims.employee_id.is_some() && !matches!(ctx.employee_active, Some(true)) {
+        if ctx.employee_id != claims.employee_id {
+            return Err(AppError::Unauthorized(
+                "Employee profile linkage has changed; please sign in again".into(),
+            ));
+        }
+        if ctx.employee_id.is_some() && !matches!(ctx.employee_active, Some(true)) {
             return Err(AppError::Unauthorized(
                 "Employee account has been deleted".into(),
             ));
@@ -232,6 +236,16 @@ impl FromRequestParts<AppState> for AuthUser {
                 "Session company access has been revoked".into(),
             ));
         }
+
+        // Hydrate live DB identity/roles on every request so role or email edits
+        // take effect immediately rather than trusting stale JWT claims.
+        if let Some(live_roles) = ctx.roles {
+            claims.roles = normalized_roles(&live_roles);
+        }
+        if let Some(live_email) = ctx.email {
+            claims.email = live_email;
+        }
+        claims.employee_id = ctx.employee_id;
         if ctx.must_change_password {
             let path = parts.uri.path();
             let allowed = matches!(

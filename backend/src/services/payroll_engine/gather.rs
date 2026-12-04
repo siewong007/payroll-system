@@ -352,12 +352,13 @@ pub(super) async fn gather_run_inputs(
         }
     }
 
+    let tax_month = if tax_year == year { month } else { 1 };
     for (emp_id, tp1_total) in opening_balances::tp1_totals_up_to_month(
         &mut *conn,
         company_id,
         &employee_ids,
         tax_year,
-        month,
+        tax_month,
     )
     .await?
     {
@@ -371,7 +372,7 @@ pub(super) async fn gather_run_inputs(
         company_id,
         &employee_ids,
         tax_year,
-        month,
+        tax_month,
     )
     .await?
     {

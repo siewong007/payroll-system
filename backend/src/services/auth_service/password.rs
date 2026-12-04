@@ -1,12 +1,11 @@
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use super::login::get_user_by_id;
 use crate::core::error::{AppError, AppResult};
-use crate::models::audit::AuditRequestMeta;
 use crate::models::user::User;
 use crate::repositories::{mfa_challenges, refresh_tokens, user_sessions, users};
-use crate::services::{audit_service, session_service, totp_service};
+use crate::services::audit_service::{self, AuditRequestMeta};
+use crate::services::{session_service, totp_service};
 
 pub(super) const EMPLOYEE_DELETED_MSG: &str =
     "Your employee account has been deleted. Please contact your administrator.";
@@ -87,29 +86,28 @@ async fn verify_user_password_with_action(
     audit_description: &str,
     audit_meta: Option<&AuditRequestMeta>,
 ) -> AppResult<User> {
-    let user = get_user_by_id(pool, user_id).await?;
-    if user
-        .step_up_locked_until
-        .is_some_and(|until| until > chrono::Utc::now())
-    {
-        return Err(AppError::TooManyRequests(
-            "Too many failed password confirmations. Please wait 15 minutes and try again.".into(),
-        ));
-    }
+    let (user, reservation) = users::reserve_step_up_password_attempt(
+        pool,
+        user_id,
+        MAX_STEP_UP_PASSWORD_ATTEMPTS,
+        STEP_UP_LOCK_MINUTES,
+    )
+    .await?;
+
+    let attempts = match reservation {
+        users::AttemptReservation::Locked => {
+            return Err(AppError::TooManyRequests(
+                "Too many failed password confirmations. Please wait 15 minutes and try again."
+                    .into(),
+            ));
+        }
+        users::AttemptReservation::Reserved { attempts } => attempts,
+    };
 
     let valid = verify_password(password, &user.password_hash)
         .await
         .unwrap_or(false);
     if !valid {
-        let attempts = users::record_failed_step_up_password(
-            pool,
-            user_id,
-            MAX_STEP_UP_PASSWORD_ATTEMPTS,
-            STEP_UP_LOCK_MINUTES,
-        )
-        .await
-        .unwrap_or(MAX_STEP_UP_PASSWORD_ATTEMPTS);
-
         if attempts >= REVOKE_ALL_STEP_UP_ATTEMPTS {
             if let Ok(mut tx) = pool.begin().await {
                 let _ = user_sessions::revoke_all_for_user(&mut *tx, user_id).await;
@@ -153,13 +151,14 @@ async fn verify_user_password_with_action(
         return Err(AppError::BadRequest("Current password is incorrect".into()));
     }
 
-    if user.step_up_failed_attempts > 0 || user.step_up_locked_until.is_some() {
-        let _ = users::clear_failed_step_up_passwords(pool, user_id).await;
-    }
+    let _ = users::clear_failed_step_up_passwords(pool, user_id).await;
     Ok(user)
 }
 
 pub async fn verify_password(password: &str, hash: &str) -> Result<bool, bcrypt::BcryptError> {
+    if password.len() > 72 {
+        return Ok(false);
+    }
     let password = password.to_string();
     let hash = hash.to_string();
     match tokio::task::spawn_blocking(move || bcrypt::verify(&password, &hash)).await {

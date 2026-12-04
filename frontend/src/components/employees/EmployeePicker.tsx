@@ -104,11 +104,11 @@ export function EmployeePicker({
   // Close on outside click so the list doesn't linger over the form.
   useEffect(() => {
     if (!open) return;
-    const onDown = (e: MouseEvent) => {
+    const onDown = (e: PointerEvent | MouseEvent) => {
       if (containerRef.current && !containerRef.current.contains(e.target as Node)) setOpen(false);
     };
-    document.addEventListener('mousedown', onDown);
-    return () => document.removeEventListener('mousedown', onDown);
+    document.addEventListener('pointerdown', onDown);
+    return () => document.removeEventListener('pointerdown', onDown);
   }, [open]);
 
   // Follow the controlled value when it is reset from outside (the filter-bar
@@ -203,8 +203,8 @@ export function EmployeePicker({
               setActiveIndex(-1);
             }
           }}
-          placeholder={placeholder ?? t('employees.pickerPlaceholder')}
-          className={`form-input !pl-9 ${showClear ? '!pr-10' : '!pr-3'} disabled:opacity-60 disabled:cursor-not-allowed`}
+          placeholder={open && selectedLabel ? selectedLabel : (placeholder ?? t('employees.pickerPlaceholder'))}
+          className={`form-input !pl-9 ${showClear ? '!pr-11' : '!pr-3'} disabled:opacity-60 disabled:cursor-not-allowed`}
         />
         {showClear && (
           <button
@@ -214,7 +214,7 @@ export function EmployeePicker({
               setSelectedLabel('');
               setActiveIndex(-1);
             }}
-            className="absolute right-0.5 top-1/2 -translate-y-1/2 min-h-9 min-w-9 flex items-center justify-center rounded-md text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition-colors"
+            className="absolute right-0.5 top-1/2 -translate-y-1/2 min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 flex items-center justify-center rounded-md text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition-colors"
             aria-label={t('common.clear')}
             title={t('common.clear')}
           >
@@ -237,7 +237,7 @@ export function EmployeePicker({
               <button
                 type="button"
                 onClick={() => refetch()}
-                className="text-xs font-medium underline shrink-0 hover:text-red-800 dark:hover:text-red-300"
+                className="min-h-11 sm:min-h-8 px-2.5 inline-flex items-center text-xs font-medium underline shrink-0 hover:text-red-800 dark:hover:text-red-300"
               >
                 {t('common.retry')}
               </button>
@@ -260,7 +260,7 @@ export function EmployeePicker({
                   key={emp.id}
                   onMouseEnter={() => setActiveIndex(idx)}
                   onClick={() => handleSelect(emp)}
-                  className={`w-full text-left px-3 py-2 transition-colors ${
+                  className={`w-full min-h-11 text-left px-3 py-2 transition-colors ${
                     isActiveOption
                       ? 'bg-[var(--surface-subtle)]'
                       : isSelected

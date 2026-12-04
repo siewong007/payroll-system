@@ -188,7 +188,7 @@ pub async fn name_and_number(
     company_id: Uuid,
 ) -> AppResult<Option<(String, String)>> {
     let row = sqlx::query!(
-        "SELECT full_name, employee_number FROM employees WHERE id = $1 AND company_id = $2",
+        "SELECT full_name, employee_number FROM employees WHERE id = $1 AND company_id = $2 AND deleted_at IS NULL",
         id,
         company_id,
     )
@@ -435,7 +435,7 @@ pub async fn exists_in_company(
     let exists = sqlx::query_scalar!(
         r#"SELECT EXISTS(
             SELECT 1 FROM employees
-            WHERE id = $1 AND company_id = $2 AND deleted_at IS NULL
+            WHERE id = $1 AND company_id = $2 AND deleted_at IS NULL AND archived_at IS NULL
         ) AS "exists!""#,
         employee_id,
         company_id,
@@ -916,6 +916,36 @@ pub async fn soft_delete(
     .await?
     .rows_affected();
     Ok(rows)
+}
+
+pub async fn has_enrolled_attendance_device_once(
+    executor: impl Executor<'_, Database = Postgres>,
+    employee_id: Uuid,
+    company_id: Uuid,
+) -> AppResult<bool> {
+    let flag = sqlx::query_scalar!(
+        "SELECT attendance_device_enrolled_once FROM employees WHERE id = $1 AND company_id = $2 AND deleted_at IS NULL",
+        employee_id,
+        company_id,
+    )
+    .fetch_optional(executor)
+    .await?;
+    Ok(flag.unwrap_or(false))
+}
+
+pub async fn mark_attendance_device_enrolled_once(
+    executor: impl Executor<'_, Database = Postgres>,
+    employee_id: Uuid,
+    company_id: Uuid,
+) -> AppResult<()> {
+    sqlx::query!(
+        "UPDATE employees SET attendance_device_enrolled_once = TRUE, updated_at = NOW() WHERE id = $1 AND company_id = $2",
+        employee_id,
+        company_id,
+    )
+    .execute(executor)
+    .await?;
+    Ok(())
 }
 
 pub async fn list_active_ids_and_joined_dates(

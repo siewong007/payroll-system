@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link2 } from 'lucide-react';
+import { Eye, EyeOff, Link2 } from 'lucide-react';
 import {
   getGoogleAuthorizeUrl,
   getLinkedAccounts,
@@ -24,7 +24,9 @@ export function LinkedAccounts() {
   const [linking, setLinking] = useState(false);
   const [confirmingUnlink, setConfirmingUnlink] = useState(false);
   const [unlinkPassword, setUnlinkPassword] = useState('');
+  const [showUnlinkPassword, setShowUnlinkPassword] = useState(false);
   const [unlinkTotpCode, setUnlinkTotpCode] = useState('');
+  const [unlinkError, setUnlinkError] = useState('');
   const {
     widgetRef: turnstileRef,
     waitForToken: waitForTurnstileToken,
@@ -56,7 +58,9 @@ export function LinkedAccounts() {
   const closeUnlinkModal = () => {
     setConfirmingUnlink(false);
     setUnlinkPassword('');
+    setShowUnlinkPassword(false);
     setUnlinkTotpCode('');
+    setUnlinkError('');
   };
 
   const unlink = useMutation({
@@ -67,7 +71,7 @@ export function LinkedAccounts() {
       closeUnlinkModal();
       queryClient.invalidateQueries({ queryKey: ['oauth2-accounts'] });
     },
-    onError: (err) => setError(getErrorMessage(err, t('auth.linkedAccounts.unlinkFailed'))),
+    onError: (err) => setUnlinkError(getErrorMessage(err, t('auth.linkedAccounts.unlinkFailed'))),
   });
 
   const startLink = async () => {
@@ -161,15 +165,18 @@ export function LinkedAccounts() {
         {google ? (
           <button
             type="button"
-            onClick={() => setConfirmingUnlink(true)}
+            onClick={() => {
+              setUnlinkError('');
+              setConfirmingUnlink(true);
+            }}
             disabled={unlink.isPending}
-            className="self-start sm:self-center min-h-10 px-2 text-sm font-medium text-red-600 dark:text-red-400 hover:text-red-700 dark:hover:text-red-300 disabled:opacity-50 whitespace-nowrap"
+            className="self-start sm:self-center min-h-11 sm:min-h-9 px-2.5 text-sm font-medium text-red-600 dark:text-red-400 hover:text-red-700 dark:hover:text-red-300 disabled:opacity-50 whitespace-nowrap"
           >
             {unlink.isPending ? t('auth.linkedAccounts.unlinking') : t('auth.linkedAccounts.unlink')}
           </button>
         ) : (
           googleEnabled && (
-            <div className="flex flex-col items-start sm:items-end gap-2 max-w-full overflow-x-auto">
+            <div className="flex flex-col items-start sm:items-end gap-2 max-w-full overflow-hidden">
               <TurnstileWidget
                 ref={turnstileRef}
                 action="oauth2_google"
@@ -181,7 +188,7 @@ export function LinkedAccounts() {
                 type="button"
                 onClick={startLink}
                 disabled={linking}
-                className="min-h-10 text-sm font-semibold text-[var(--accent-1)] hover:underline disabled:opacity-50 whitespace-nowrap"
+                className="min-h-11 sm:min-h-9 px-2 text-sm font-semibold text-[var(--accent-1)] hover:underline disabled:opacity-50 whitespace-nowrap"
               >
                 {t('auth.linkedAccounts.linkAccount')}
               </button>
@@ -196,15 +203,15 @@ export function LinkedAccounts() {
         title={t('auth.linkedAccounts.unlinkTitle')}
         maxWidth="max-w-md"
         footer={
-          <div className="flex justify-end gap-2">
-            <button type="button" className="btn-secondary !min-h-0 !py-2" onClick={closeUnlinkModal}>
+          <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
+            <button type="button" className="btn-secondary w-full sm:w-auto" onClick={closeUnlinkModal}>
               {t('common.cancel')}
             </button>
             <button
               type="submit"
               form="unlink-google-form"
               disabled={unlink.isPending || !unlinkPassword || (twoFactorEnabled && !unlinkTotpCode.trim())}
-              className="btn-primary !min-h-0 !py-2 !bg-none !bg-red-600 hover:!bg-red-700"
+              className="btn-danger w-full sm:w-auto"
             >
               {unlink.isPending ? t('auth.linkedAccounts.unlinking') : t('auth.linkedAccounts.unlinkSubmit')}
             </button>
@@ -216,6 +223,7 @@ export function LinkedAccounts() {
           onSubmit={(e) => {
             e.preventDefault();
             if (!unlinkPassword || (twoFactorEnabled && !unlinkTotpCode.trim())) return;
+            setUnlinkError('');
             unlink.mutate({
               provider: 'google',
               password: unlinkPassword,
@@ -224,21 +232,37 @@ export function LinkedAccounts() {
           }}
           className="space-y-4"
         >
-          <p className="text-sm text-gray-600 dark:text-slate-300">
+          {unlinkError && (
+            <div role="alert" className="bg-red-50 dark:bg-red-500/10 border border-red-200 dark:border-red-500/30 text-red-700 dark:text-red-300 text-sm px-3.5 py-2.5 rounded-lg">
+              {unlinkError}
+            </div>
+          )}
+          <p className="text-sm text-[var(--muted-foreground)]">
             {t('auth.linkedAccounts.unlinkBody')}
           </p>
           <FormField label={t('auth.twoFactor.confirmPasswordPrompt')} required>
             {(aria) => (
-              <input
-                {...aria}
-                type="password"
-                autoComplete="current-password"
-                value={unlinkPassword}
-                onChange={(e) => setUnlinkPassword(e.target.value)}
-                placeholder={t('auth.twoFactor.currentPasswordPlaceholder')}
-                className="form-input !p-2.5"
-                required
-              />
+              <div className="relative">
+                <input
+                  {...aria}
+                  type={showUnlinkPassword ? 'text' : 'password'}
+                  autoComplete="current-password"
+                  value={unlinkPassword}
+                  onChange={(e) => setUnlinkPassword(e.target.value)}
+                  placeholder={t('auth.twoFactor.currentPasswordPlaceholder')}
+                  className="form-input pr-11"
+                  required
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowUnlinkPassword((v) => !v)}
+                  aria-label={showUnlinkPassword ? t('a11y.hidePassword') : t('a11y.showPassword')}
+                  aria-pressed={showUnlinkPassword}
+                  className="absolute inset-y-0 right-0 flex items-center px-3 min-w-11 justify-center text-[var(--muted-foreground)] hover:text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] rounded-r-md transition-colors"
+                >
+                  {showUnlinkPassword ? <EyeOff className="w-4 h-4" aria-hidden="true" /> : <Eye className="w-4 h-4" aria-hidden="true" />}
+                </button>
+              </div>
             )}
           </FormField>
           {twoFactorEnabled && (
@@ -249,10 +273,12 @@ export function LinkedAccounts() {
                   type="text"
                   inputMode="text"
                   autoComplete="one-time-code"
+                  autoCapitalize="none"
+                  spellCheck={false}
                   value={unlinkTotpCode}
                   onChange={(e) => setUnlinkTotpCode(e.target.value)}
                   placeholder="123456"
-                  className="form-input !p-2.5 text-center tracking-widest"
+                  className="form-input text-center tracking-widest"
                   required
                 />
               )}

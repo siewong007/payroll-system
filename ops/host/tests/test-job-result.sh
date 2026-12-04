@@ -12,7 +12,17 @@ cat >> "$MAILBOX"; echo "=====" >> "$MAILBOX"
 S
 cat > "$tmp/bin/curl" <<'S'
 #!/usr/bin/env bash
-for a in "$@"; do [[ "$a" == https://* ]] && echo "$a" >> "$PINGS"; done; exit 0
+for a in "$@"; do
+  [[ "$a" == https://* ]] && exit 99
+done
+if [[ " $* " == *" -K - "* ]]; then
+  while IFS= read -r line; do
+    if [[ "$line" =~ ^url[[:space:]]*=[[:space:]]*\"(.*)\"$ ]]; then
+      printf '%s\n' "${BASH_REMATCH[1]}" >> "$PINGS"
+    fi
+  done
+fi
+printf '\n200\n'
 S
 printf '#!/bin/sh\necho "journal line"\n' > "$tmp/bin/journalctl"
 printf '#!/bin/sh\nexit 0\n' > "$tmp/bin/logger"

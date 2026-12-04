@@ -6,7 +6,6 @@ use aws_lc_rs::rand::SystemRandom;
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use chrono::{Duration as ChronoDuration, Utc};
 use payroll_system::core::auth::{AuthUser, Claims, JWT_AUDIENCE, JWT_ISSUER};
-use payroll_system::core::crypto::hex_encode;
 use sha2::{Digest, Sha256};
 use url::Url;
 use uuid::Uuid;
@@ -90,14 +89,11 @@ pub(super) fn backup_code_lookup_hash(
     user_id: Uuid,
     normalized_code: &str,
 ) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(b"totp-backup-lookup-v1:");
-    hasher.update(encryption_key.as_bytes());
-    hasher.update(b":");
-    hasher.update(user_id.to_string().as_bytes());
-    hasher.update(b":");
-    hasher.update(normalized_code.as_bytes());
-    hex_encode(&hasher.finalize())
+    payroll_system::services::totp_service::backup_code_lookup_hash(
+        encryption_key,
+        user_id,
+        normalized_code,
+    )
 }
 
 pub(super) fn enforce_non_production_guards(database_url: &str) -> Result<(), String> {

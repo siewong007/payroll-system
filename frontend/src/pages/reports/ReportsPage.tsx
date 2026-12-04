@@ -82,6 +82,13 @@ export function ReportsPage() {
     updateParams({ tab: nextTab });
   };
 
+  useEffect(() => {
+    const idx = tabs.findIndex((item) => item.key === tab);
+    if (idx >= 0) {
+      tabRefs.current[idx]?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    }
+  }, [tab, tabs]);
+
   const handleTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>, currentIndex: number) => {
     let targetIndex: number | null = null;
     if (event.key === 'ArrowRight') {
@@ -261,11 +268,11 @@ export function ReportsPage() {
         title={t('reports.title')}
         subtitle={subtitle}
         actions={
-          <div className="no-print flex items-center gap-2">
+          <div className={`no-print ${tab === 'department' || tab === 'statutory' ? 'grid grid-cols-2' : 'flex'} sm:flex sm:items-center gap-2 w-full sm:w-auto`}>
             <select
               value={year}
               onChange={(e) => handleYearChange(Number(e.target.value))}
-              className="form-input !w-auto min-h-11 sm:min-h-10"
+              className="form-input w-full sm:!w-auto min-h-11 sm:min-h-10"
               aria-label={t('reports.filterYear')}
             >
               {yearOptions.map((optionYear) => (
@@ -276,7 +283,7 @@ export function ReportsPage() {
               <select
                 value={month}
                 onChange={(e) => handleMonthChange(Number(e.target.value))}
-                className="form-input !w-auto min-h-11 sm:min-h-10"
+                className="form-input w-full sm:!w-auto min-h-11 sm:min-h-10"
                 aria-label={t('reports.filterMonth')}
               >
                 {monthOptions.map((optionMonth) => (
@@ -490,14 +497,14 @@ export function ReportsPage() {
               <h3 className="text-sm font-medium text-gray-700 dark:text-slate-200 mb-3">
                 {t('reports.downloadSubmission', { month: monthShort(month), year })}
               </h3>
-              <div className="flex flex-wrap gap-2">
+              <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-2">
                 {(['epf', 'socso', 'eis', 'pcb'] as const).map((exportType) => (
                   <button
                     key={exportType}
                     type="button"
                     onClick={() => handleStatutoryExport(exportType)}
                     disabled={downloadingExport !== null}
-                    className="btn-secondary min-h-11 sm:min-h-9 !py-1.5 !px-3 !text-xs disabled:opacity-50"
+                    className="btn-secondary min-h-11 sm:min-h-9 !py-1.5 !px-3 !text-xs w-full sm:w-auto disabled:opacity-50"
                   >
                     {downloadingExport === exportType ? (
                       <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />

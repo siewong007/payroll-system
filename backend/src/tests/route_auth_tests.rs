@@ -807,6 +807,12 @@ async fn token_for_employee(
     role: &str,
 ) -> String {
     let user_id = seed_user(pool, company_id, role).await;
+    sqlx::query("UPDATE users SET employee_id = $1 WHERE id = $2")
+        .bind(employee_id)
+        .bind(user_id)
+        .execute(pool)
+        .await
+        .expect("link test user to employee");
     let (session_id, _) = session_service::create_session(pool, user_id, None, None)
         .await
         .expect("create test session");

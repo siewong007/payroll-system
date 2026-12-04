@@ -21,7 +21,7 @@ pub async fn create_pool(database_url: &str) -> PgPool {
         .ok()
         .and_then(|v| v.trim().parse::<u32>().ok())
         .unwrap_or(10)
-        .clamp(2, 50);
+        .clamp(4, 50);
 
     let options = database_url
         .parse::<PgConnectOptions>()

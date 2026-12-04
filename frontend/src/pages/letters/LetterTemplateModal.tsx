@@ -41,7 +41,7 @@ export function LetterTemplateModal({
       maxWidth={mode === 'edit' ? 'max-w-xl' : 'max-w-md'}
       footer={
         <div className="flex flex-col-reverse sm:flex-row justify-end gap-3">
-          <button type="button" onClick={onClose} className="btn-secondary">
+          <button type="button" onClick={onClose} className="btn-secondary w-full sm:w-auto">
             {t('common.cancel')}
           </button>
           <button
@@ -52,7 +52,7 @@ export function LetterTemplateModal({
               (mode === 'edit' && (!templateSubject.trim() || !templateBodyHtml.trim())) ||
               isSaving
             }
-            className="btn-primary"
+            className="btn-primary w-full sm:w-auto"
           >
             {isSaving
               ? t('common.saving')

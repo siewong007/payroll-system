@@ -12,10 +12,12 @@ function InfoField({
   label,
   value,
   restricted = false,
+  href,
 }: {
   label: string;
   value: string | null | undefined;
   restricted?: boolean;
+  href?: string;
 }) {
   const { t } = useTranslation();
   return (
@@ -26,6 +28,13 @@ function InfoField({
           <Lock className="w-3 h-3" aria-hidden="true" />
           {t('employees.restricted')}
         </span>
+      ) : href && value ? (
+        <a
+          href={href}
+          className="inline-flex min-h-11 sm:min-h-0 items-center text-sm font-medium text-[var(--accent-1)] underline underline-offset-2 mt-0.5 break-all tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] rounded"
+        >
+          {value}
+        </a>
       ) : (
         <p className="text-sm font-medium text-gray-900 dark:text-slate-100 mt-0.5 break-words tabular-nums">{value || '\u2014'}</p>
       )}
@@ -133,7 +142,7 @@ export function EmployeeProfile({ employeeId }: { employeeId: string }) {
         <h4 className="text-xs font-bold text-gray-500 dark:text-slate-400 uppercase tracking-wider mb-4 flex items-center gap-2">
           <User className="w-3.5 h-3.5" aria-hidden="true" /> {t('employees.sections.personal')}
         </h4>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-4">
+        <div className="grid grid-cols-2 gap-x-4 sm:gap-x-8 gap-y-4">
           <InfoField label={t('employees.fields.nric')} value={employee.ic_number} restricted={!showPersonalSensitive} />
           <InfoField
             label={t('employees.fields.dateOfBirth')}
@@ -167,8 +176,19 @@ export function EmployeeProfile({ employeeId }: { employeeId: string }) {
                 : null
             }
           />
-          <InfoField label={t('employees.fields.email')} value={employee.email} />
-          <InfoField label={t('employees.fields.phone')} value={employee.phone} restricted={!showPersonalSensitive} />
+          <div className="col-span-2 sm:col-span-1">
+            <InfoField
+              label={t('employees.fields.email')}
+              value={employee.email}
+              href={employee.email ? `mailto:${employee.email}` : undefined}
+            />
+          </div>
+          <InfoField
+            label={t('employees.fields.phone')}
+            value={employee.phone}
+            restricted={!showPersonalSensitive}
+            href={showPersonalSensitive && employee.phone ? `tel:${employee.phone}` : undefined}
+          />
         </div>
       </section>
 
@@ -204,7 +224,7 @@ export function EmployeeProfile({ employeeId }: { employeeId: string }) {
         <h4 className="text-xs font-bold text-gray-500 dark:text-slate-400 uppercase tracking-wider mb-4 flex items-center gap-2">
           <DollarSign className="w-3.5 h-3.5" aria-hidden="true" /> {t('employees.sections.employment')}
         </h4>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-4">
+        <div className="grid grid-cols-2 gap-x-4 sm:gap-x-8 gap-y-4">
           <InfoField
             label={t('employees.fields.employmentType')}
             value={
@@ -230,10 +250,12 @@ export function EmployeeProfile({ employeeId }: { employeeId: string }) {
             />
           )}
           {employee.resignation_reason && (
-            <InfoField
-              label={t('employees.fields.resignationReason')}
-              value={employee.resignation_reason}
-            />
+            <div className="col-span-2">
+              <InfoField
+                label={t('employees.fields.resignationReason')}
+                value={employee.resignation_reason}
+              />
+            </div>
           )}
           {canViewPayroll && (
             <InfoField
@@ -253,7 +275,7 @@ export function EmployeeProfile({ employeeId }: { employeeId: string }) {
           <h4 className="text-xs font-bold text-gray-500 dark:text-slate-400 uppercase tracking-wider mb-4 flex items-center gap-2">
             <Shield className="w-3.5 h-3.5" aria-hidden="true" /> {t('employees.sections.statutory')}
           </h4>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-4">
+          <div className="grid grid-cols-2 gap-x-4 sm:gap-x-8 gap-y-4">
             <InfoField
               label={t('employees.fields.tin')}
               value={employee.tax_identification_number}

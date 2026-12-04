@@ -1,7 +1,7 @@
 import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useMutation } from '@tanstack/react-query';
-import { Download, Link as LinkIcon, Upload } from 'lucide-react';
+import { Download, Link as LinkIcon, Upload, X } from 'lucide-react';
 import { importIcs, importIcsFile } from '@/api/calendar';
 import { FormField } from '@/components/ui/FormField';
 import { Modal } from '@/components/ui/Modal';
@@ -169,13 +169,13 @@ export function ImportIcsModal({
                 const dropped = e.dataTransfer.files?.[0];
                 if (dropped) acceptIcsFile(dropped);
               }}
-              className={`flex flex-col items-center justify-center w-full h-32 border-2 border-dashed rounded-xl cursor-pointer transition-all focus-within:ring-2 focus-within:ring-[var(--ring)] ${
+              className={`flex flex-col items-center justify-center w-full min-h-32 py-4 border-2 border-dashed rounded-xl cursor-pointer transition-all focus-within:ring-2 focus-within:ring-[var(--ring)] ${
                 dragOver || file
                   ? 'border-[var(--accent-1)] bg-gray-50 dark:bg-slate-800/70'
                   : 'border-gray-300 dark:border-slate-700 hover:border-gray-400 dark:hover:border-slate-600 hover:bg-gray-50 dark:hover:bg-slate-800/40'
               }`}
             >
-              <div className="flex flex-col items-center justify-center pt-5 pb-6 px-4 text-center">
+              <div className="flex flex-col items-center justify-center px-4 text-center">
                 <Upload className={`w-8 h-8 mb-2 ${file ? 'text-black dark:text-slate-100' : 'text-gray-400 dark:text-slate-500'}`} aria-hidden="true" />
                 {file ? (
                   <>
@@ -201,6 +201,22 @@ export function ImportIcsModal({
                 }}
               />
             </label>
+            {file && (
+              <div className="mt-2 flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFile(null);
+                    setError('');
+                    setResult(null);
+                  }}
+                  className="min-h-11 sm:min-h-8 inline-flex items-center gap-1.5 px-2.5 text-xs font-medium text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-500/10 rounded-lg"
+                >
+                  <X className="w-3.5 h-3.5" aria-hidden="true" />
+                  {t('common.removeFile')}
+                </button>
+              </div>
+            )}
             <p className="text-xs text-gray-500 dark:text-slate-400 mt-2">
               {t('calendar.icsExportHint')}
             </p>
@@ -219,14 +235,16 @@ export function ImportIcsModal({
                 />
               )}
             </FormField>
-            <div className="bg-gray-50 dark:bg-slate-800/60 border border-gray-200 dark:border-slate-700 rounded-lg p-3 mt-2 text-xs text-gray-600 dark:text-slate-300 space-y-1">
-              <p className="font-medium text-gray-700 dark:text-slate-200">{t('calendar.icsHowTo')}</p>
-              <ol className="list-decimal list-inside space-y-0.5">
+            <details className="bg-gray-50 dark:bg-slate-800/60 border border-gray-200 dark:border-slate-700 rounded-lg px-3 py-2 mt-2 text-xs text-gray-600 dark:text-slate-300">
+              <summary className="min-h-11 sm:min-h-0 flex items-center font-medium text-gray-700 dark:text-slate-200 cursor-pointer">
+                {t('calendar.icsHowTo')}
+              </summary>
+              <ol className="list-decimal list-inside space-y-0.5 mt-1.5 pb-1">
                 <li>{t('calendar.icsStep1')}</li>
                 <li>{t('calendar.icsStep2')}</li>
                 <li>{t('calendar.icsStep3')}</li>
               </ol>
-            </div>
+            </details>
           </div>
         )}
 

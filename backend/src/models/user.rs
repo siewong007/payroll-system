@@ -5,7 +5,7 @@ use validator::Validate;
 
 use crate::core::permission::{Permission, role_permissions};
 
-#[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
+#[derive(Clone, Serialize, Deserialize, sqlx::FromRow)]
 pub struct User {
     pub id: Uuid,
     pub email: String,
@@ -30,21 +30,48 @@ pub struct User {
     pub step_up_locked_until: Option<DateTime<Utc>>,
 }
 
-#[derive(Debug, Deserialize, Validate)]
+impl std::fmt::Debug for User {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("User")
+            .field("id", &self.id)
+            .field("email", &crate::core::redact::email(&self.email))
+            .field("password_hash", &"***")
+            .field("roles", &self.roles)
+            .field("company_id", &self.company_id)
+            .field("employee_id", &self.employee_id)
+            .field("is_active", &self.is_active)
+            .finish()
+    }
+}
+
+#[derive(Deserialize, Validate)]
 pub struct LoginRequest {
     #[validate(email(message = "must be a valid email address"))]
     pub email: String,
-    #[validate(length(min = 1, message = "password is required"))]
+    #[validate(length(
+        min = 1,
+        max = 72,
+        message = "password must be between 1 and 72 characters"
+    ))]
     pub password: String,
     #[serde(default)]
     pub turnstile_token: Option<String>,
+}
+
+impl std::fmt::Debug for LoginRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LoginRequest")
+            .field("email", &crate::core::redact::email(&self.email))
+            .field("password", &"***")
+            .finish()
+    }
 }
 
 /// Passwordless sign-in with a TOTP authenticator code or a one-time backup
 /// code. The code serves as both factors at once, so this endpoint exists
 /// only for accounts with 2FA enabled — everyone else gets the same generic
 /// rejection as a wrong code.
-#[derive(Debug, Deserialize, Validate)]
+#[derive(Deserialize, Validate)]
 pub struct CodeLoginRequest {
     #[validate(email(message = "must be a valid email address"))]
     pub email: String,
@@ -54,7 +81,16 @@ pub struct CodeLoginRequest {
     pub turnstile_token: Option<String>,
 }
 
-#[derive(Debug, Serialize)]
+impl std::fmt::Debug for CodeLoginRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CodeLoginRequest")
+            .field("email", &crate::core::redact::email(&self.email))
+            .field("code", &"***")
+            .finish()
+    }
+}
+
+#[derive(Serialize)]
 pub struct LoginResponse {
     pub token: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -62,9 +98,29 @@ pub struct LoginResponse {
     pub user: UserResponse,
 }
 
-#[derive(Deserialize)]
+impl std::fmt::Debug for LoginResponse {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LoginResponse")
+            .field("token", &"***")
+            .field("refresh_token", &self.refresh_token.as_ref().map(|_| "***"))
+            .field("user", &self.user.id)
+            .finish()
+    }
+}
+
+#[derive(Deserialize, Validate)]
 pub struct ChangePasswordRequest {
+    #[validate(length(
+        min = 1,
+        max = 72,
+        message = "current_password must be between 1 and 72 characters"
+    ))]
     pub current_password: String,
+    #[validate(length(
+        min = 1,
+        max = 72,
+        message = "new_password must be between 1 and 72 characters"
+    ))]
     pub new_password: String,
     #[serde(default)]
     pub totp_code: Option<String>,

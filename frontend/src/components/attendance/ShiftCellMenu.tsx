@@ -219,7 +219,7 @@ export function ShiftCellMenu({
         )}
         <button
           type="button"
-          className="btn-secondary min-h-11"
+          className="btn-secondary min-h-11 w-full"
           disabled={save.isPending || saveOff.isPending}
           onClick={onEditWeek}
         >

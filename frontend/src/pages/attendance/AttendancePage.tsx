@@ -4,8 +4,9 @@ import { useTranslation } from 'react-i18next';
 import { useToast } from '@/lib/toast';
 import { useConfirm } from '@/lib/confirm';
 import { useQuery, useMutation, useQueryClient, keepPreviousData } from '@tanstack/react-query';
-import { CalendarClock, Clock, Filter, Loader2, Plus, AlertCircle, Download, ListChecks, Settings, Link2, ShieldAlert } from 'lucide-react';
+import { CalendarClock, ChevronDown, Clock, Filter, Loader2, Plus, AlertCircle, Download, ListChecks, Settings, Link2, ShieldAlert } from 'lucide-react';
 import { getAttendanceMethod, getAttendanceRecords, downloadAttendanceCsv, runAbsentMarking, setCompanyAttendanceMethod, type AttendanceRecordWithEmployee } from '@/api/attendance';
+import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { usePermissions } from '@/hooks/usePermissions';
 import { getErrorMessage } from '@/lib/utils';
 import { EmployeePicker } from '@/components/employees/EmployeePicker';
@@ -112,6 +113,8 @@ export function AttendancePage() {
   const [exporting, setExporting] = useState(false);
   const [pageError, setPageError] = useState('');
   const [backfillDate, setBackfillDate] = useState('');
+  const [filtersExpanded, setFiltersExpanded] = useState(false);
+  const isDesktop = useMediaQuery('(min-width: 768px)', true);
   const perPage = 50;
 
   const { data: method } = useQuery({
@@ -191,11 +194,18 @@ export function AttendancePage() {
     setPage(1);
   };
 
-  const hasFilters = Boolean(
-    filters.date_from || filters.date_to || filters.status ||
-    filters.method || filters.employee_id || filters.open_only ||
-    filters.outside_geofence_only || filters.offsite_network_only || filters.flagged_only
-  );
+  const activeFilterCount = [
+    filters.date_from,
+    filters.date_to,
+    filters.status,
+    filters.method,
+    filters.employee_id,
+    filters.open_only,
+    filters.outside_geofence_only,
+    filters.offsite_network_only,
+    filters.flagged_only,
+  ].filter(Boolean).length;
+  const hasFilters = activeFilterCount > 0;
 
   const showOpenSessions = () => {
     setTab('records');
@@ -270,8 +280,8 @@ export function AttendancePage() {
         className="mb-0"
         title={t('attendance.page.title')}
         actions={
-          <div className="flex flex-wrap gap-2 shrink-0">
-            {canEdit && <HelpArticleLink slug="correct-attendance" />}
+          <div className="flex flex-wrap gap-2 shrink-0 w-full sm:w-auto">
+            {canEdit && <HelpArticleLink slug="correct-attendance" compact />}
             {canManageKiosks && method?.method !== 'qr_code' && method?.method !== 'qr_and_face_id' && (
               <button
                 type="button"
@@ -453,134 +463,265 @@ export function AttendancePage() {
         <div className="min-w-0">
           <div className="card !p-0 overflow-hidden">
             {/* Filters */}
-            <div className="flex flex-wrap items-end gap-2.5 sm:gap-3 p-4 sm:p-5 border-b border-gray-100 dark:border-slate-800">
-              <div className="flex w-full sm:w-auto items-center gap-2 self-center text-sm text-gray-600 dark:text-slate-300">
-                <Filter className="w-4 h-4" aria-hidden="true" /> {t('attendance.page.filters')}
-              </div>
-              <label className="flex flex-col gap-1 min-w-[8.5rem] flex-1 sm:flex-none">
-                <span className="text-xs font-medium text-gray-500 dark:text-slate-400">{t('attendance.page.from')}</span>
-                <input
-                  type="date"
-                  value={filters.date_from}
-                  max={filters.date_to || undefined}
-                  onChange={e => updateFilter('date_from', e.target.value)}
-                  aria-label={t('attendance.page.from')}
-                  className="form-input !w-full min-h-11 sm:min-h-9 !py-1.5 sm:text-xs"
-                />
-              </label>
-              <label className="flex flex-col gap-1 min-w-[8.5rem] flex-1 sm:flex-none">
-                <span className="text-xs font-medium text-gray-500 dark:text-slate-400">{t('attendance.page.to')}</span>
-                <input
-                  type="date"
-                  value={filters.date_to}
-                  min={filters.date_from || undefined}
-                  onChange={e => updateFilter('date_to', e.target.value)}
-                  aria-label={t('attendance.page.to')}
-                  className="form-input !w-full min-h-11 sm:min-h-9 !py-1.5 sm:text-xs"
-                />
-              </label>
-              <select
-                value={filters.status}
-                onChange={e => updateFilter('status', e.target.value)}
-                aria-label={t('attendance.page.allStatus')}
-                className="form-input !w-auto min-w-[8.5rem] min-h-11 sm:min-h-9 flex-1 sm:flex-none !py-1.5 sm:text-xs"
-              >
-                <option value="">{t('attendance.page.allStatus')}</option>
-                <option value="present">{attStatusLabel('present')}</option>
-                <option value="late">{attStatusLabel('late')}</option>
-                <option value="absent">{attStatusLabel('absent')}</option>
-                <option value="half_day">{attStatusLabel('half_day')}</option>
-              </select>
-              <select
-                value={filters.method}
-                onChange={e => updateFilter('method', e.target.value)}
-                aria-label={t('attendance.page.allMethods')}
-                className="form-input !w-auto min-w-[8.5rem] min-h-11 sm:min-h-9 flex-1 sm:flex-none !py-1.5 sm:text-xs"
-              >
-                <option value="">{t('attendance.page.allMethods')}</option>
-                <option value="qr_code">{attMethodLabel('qr_code')}</option>
-                <option value="face_id">{attMethodLabel('face_id')}</option>
-                <option value="qr_and_face_id">{attMethodLabel('qr_and_face_id')}</option>
-                <option value="kiosk_photo">{attMethodLabel('kiosk_photo')}</option>
-                <option value="manual">{attMethodLabel('manual')}</option>
-              </select>
-              <label className="min-h-11 sm:min-h-9 flex w-full sm:w-auto items-center gap-2 text-sm text-gray-600 dark:text-slate-300 cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={filters.open_only}
-                  onChange={e => updateFilter('open_only', e.target.checked)}
-                  className="w-4 h-4 rounded border-gray-300 dark:border-slate-600 accent-[var(--accent-1)]"
-                />
-                {t('attendance.page.openOnly')}
-              </label>
-              <label className="min-h-11 sm:min-h-9 flex w-full sm:w-auto items-center gap-2 text-sm text-gray-600 dark:text-slate-300 cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={filters.outside_geofence_only}
-                  onChange={e => updateFilter('outside_geofence_only', e.target.checked)}
-                  className="w-4 h-4 rounded border-gray-300 dark:border-slate-600 accent-[var(--accent-1)]"
-                />
-                {t('attendance.page.offsiteOnly')}
-              </label>
-              <label className="min-h-11 sm:min-h-9 flex w-full sm:w-auto items-center gap-2 text-sm text-gray-600 dark:text-slate-300 cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={filters.offsite_network_only}
-                  onChange={e => updateFilter('offsite_network_only', e.target.checked)}
-                  className="w-4 h-4 rounded border-gray-300 dark:border-slate-600 accent-[var(--accent-1)]"
-                />
-                {t('attendance.page.offsiteNetworkOnly')}
-              </label>
-              <label className="min-h-11 sm:min-h-9 flex w-full sm:w-auto items-center gap-2 text-sm text-gray-600 dark:text-slate-300 cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={filters.flagged_only}
-                  onChange={e => updateFilter('flagged_only', e.target.checked)}
-                  className="w-4 h-4 rounded border-gray-300 dark:border-slate-600 accent-[var(--accent-1)]"
-                />
-                {t('attendance.page.flaggedOnly')}
-              </label>
-              {hasFilters && (
-                <button
-                  type="button"
-                  onClick={clearFilters}
-                  className="min-h-11 sm:min-h-9 px-2 text-xs text-gray-500 dark:text-slate-400 hover:text-gray-900 dark:hover:text-slate-100 underline rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
-                >
-                  {t('common.clear')}
-                </button>
-              )}
-              <div className="w-full sm:w-72">
+            {!isDesktop && (
+              <div className="p-3.5 space-y-3 border-b border-gray-100 dark:border-slate-800">
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    aria-expanded={filtersExpanded}
+                    onClick={() => setFiltersExpanded((prev) => !prev)}
+                    className="btn-secondary flex-1 justify-between min-h-11 px-3 text-sm"
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <Filter className="w-4 h-4" aria-hidden="true" />
+                      <span>{t('attendance.page.filters')}</span>
+                      {activeFilterCount > 0 && (
+                        <span className="inline-flex items-center justify-center min-w-5 h-5 px-1.5 rounded-full bg-[var(--accent-1)] text-[var(--accent-fg)] text-xs font-semibold tabular-nums">
+                          {activeFilterCount}
+                        </span>
+                      )}
+                    </span>
+                    <ChevronDown
+                      className={`w-4 h-4 transition-transform ${filtersExpanded ? 'rotate-180' : ''}`}
+                      aria-hidden="true"
+                    />
+                  </button>
+                  {hasFilters && (
+                    <button
+                      type="button"
+                      onClick={clearFilters}
+                      className="btn-secondary min-h-11 px-3 text-xs shrink-0"
+                    >
+                      {t('common.clear')}
+                    </button>
+                  )}
+                </div>
+
+                {/* Quick 1-tap triage toggles for phone admins */}
+                <div className="flex gap-1.5 overflow-x-auto pb-0.5">
+                  {(
+                    [
+                      ['open_only', 'attendance.page.openOnly'],
+                      ['outside_geofence_only', 'attendance.page.offsiteOnly'],
+                      ['offsite_network_only', 'attendance.page.offsiteNetworkOnly'],
+                      ['flagged_only', 'attendance.page.flaggedOnly'],
+                    ] as const
+                  ).map(([key, labelKey]) => {
+                    const active = filters[key];
+                    return (
+                      <button
+                        key={key}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => updateFilter(key, !active)}
+                        className={`min-h-11 px-3 rounded-xl text-xs font-medium whitespace-nowrap shrink-0 border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] ${
+                          active
+                            ? 'bg-[var(--accent-1)] text-[var(--accent-fg)] border-transparent'
+                            : 'bg-gray-50 dark:bg-slate-800/70 text-gray-700 dark:text-slate-200 border-gray-200 dark:border-slate-700'
+                        }`}
+                      >
+                        {t(labelKey)}
+                      </button>
+                    );
+                  })}
+                </div>
+
                 <EmployeePicker
                   value={filters.employee_id}
                   onChange={(id) => updateFilter('employee_id', id)}
                   placeholder={t('attendance.page.filterEmployee')}
                 />
+
+                {filtersExpanded && (
+                  <div className="space-y-3 pt-2 border-t border-gray-100 dark:border-slate-800">
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <label className="flex flex-col gap-1 min-w-0">
+                        <span className="text-xs font-medium text-gray-500 dark:text-slate-400">{t('attendance.page.from')}</span>
+                        <input
+                          type="date"
+                          value={filters.date_from}
+                          max={filters.date_to || undefined}
+                          onChange={e => updateFilter('date_from', e.target.value)}
+                          aria-label={t('attendance.page.from')}
+                          className="form-input w-full min-w-0 max-w-full min-h-11 !py-1.5"
+                        />
+                      </label>
+                      <label className="flex flex-col gap-1 min-w-0">
+                        <span className="text-xs font-medium text-gray-500 dark:text-slate-400">{t('attendance.page.to')}</span>
+                        <input
+                          type="date"
+                          value={filters.date_to}
+                          min={filters.date_from || undefined}
+                          onChange={e => updateFilter('date_to', e.target.value)}
+                          aria-label={t('attendance.page.to')}
+                          className="form-input w-full min-w-0 max-w-full min-h-11 !py-1.5"
+                        />
+                      </label>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <select
+                        value={filters.status}
+                        onChange={e => updateFilter('status', e.target.value)}
+                        aria-label={t('attendance.page.allStatus')}
+                        className="form-input w-full min-w-0 min-h-11 !py-1.5"
+                      >
+                        <option value="">{t('attendance.page.allStatus')}</option>
+                        <option value="present">{attStatusLabel('present')}</option>
+                        <option value="late">{attStatusLabel('late')}</option>
+                        <option value="absent">{attStatusLabel('absent')}</option>
+                        <option value="half_day">{attStatusLabel('half_day')}</option>
+                      </select>
+                      <select
+                        value={filters.method}
+                        onChange={e => updateFilter('method', e.target.value)}
+                        aria-label={t('attendance.page.allMethods')}
+                        className="form-input w-full min-w-0 min-h-11 !py-1.5"
+                      >
+                        <option value="">{t('attendance.page.allMethods')}</option>
+                        <option value="qr_code">{attMethodLabel('qr_code')}</option>
+                        <option value="face_id">{attMethodLabel('face_id')}</option>
+                        <option value="qr_and_face_id">{attMethodLabel('qr_and_face_id')}</option>
+                        <option value="kiosk_photo">{attMethodLabel('kiosk_photo')}</option>
+                        <option value="manual">{attMethodLabel('manual')}</option>
+                      </select>
+                    </div>
+                  </div>
+                )}
               </div>
-            </div>
+            )}
+
+            {isDesktop && (
+              <div className="flex flex-wrap items-end gap-2.5 sm:gap-3 p-4 sm:p-5 border-b border-gray-100 dark:border-slate-800">
+                <div className="flex w-full sm:w-auto items-center gap-2 self-center text-sm text-gray-600 dark:text-slate-300">
+                  <Filter className="w-4 h-4" aria-hidden="true" /> {t('attendance.page.filters')}
+                </div>
+                <label className="flex flex-col gap-1 min-w-[8.5rem] flex-1 sm:flex-none">
+                  <span className="text-xs font-medium text-gray-500 dark:text-slate-400">{t('attendance.page.from')}</span>
+                  <input
+                    type="date"
+                    value={filters.date_from}
+                    max={filters.date_to || undefined}
+                    onChange={e => updateFilter('date_from', e.target.value)}
+                    aria-label={t('attendance.page.from')}
+                    className="form-input !w-full min-h-11 sm:min-h-9 !py-1.5 sm:text-xs"
+                  />
+                </label>
+                <label className="flex flex-col gap-1 min-w-[8.5rem] flex-1 sm:flex-none">
+                  <span className="text-xs font-medium text-gray-500 dark:text-slate-400">{t('attendance.page.to')}</span>
+                  <input
+                    type="date"
+                    value={filters.date_to}
+                    min={filters.date_from || undefined}
+                    onChange={e => updateFilter('date_to', e.target.value)}
+                    aria-label={t('attendance.page.to')}
+                    className="form-input !w-full min-h-11 sm:min-h-9 !py-1.5 sm:text-xs"
+                  />
+                </label>
+                <select
+                  value={filters.status}
+                  onChange={e => updateFilter('status', e.target.value)}
+                  aria-label={t('attendance.page.allStatus')}
+                  className="form-input !w-auto min-w-[8.5rem] min-h-11 sm:min-h-9 flex-1 sm:flex-none !py-1.5 sm:text-xs"
+                >
+                  <option value="">{t('attendance.page.allStatus')}</option>
+                  <option value="present">{attStatusLabel('present')}</option>
+                  <option value="late">{attStatusLabel('late')}</option>
+                  <option value="absent">{attStatusLabel('absent')}</option>
+                  <option value="half_day">{attStatusLabel('half_day')}</option>
+                </select>
+                <select
+                  value={filters.method}
+                  onChange={e => updateFilter('method', e.target.value)}
+                  aria-label={t('attendance.page.allMethods')}
+                  className="form-input !w-auto min-w-[8.5rem] min-h-11 sm:min-h-9 flex-1 sm:flex-none !py-1.5 sm:text-xs"
+                >
+                  <option value="">{t('attendance.page.allMethods')}</option>
+                  <option value="qr_code">{attMethodLabel('qr_code')}</option>
+                  <option value="face_id">{attMethodLabel('face_id')}</option>
+                  <option value="qr_and_face_id">{attMethodLabel('qr_and_face_id')}</option>
+                  <option value="kiosk_photo">{attMethodLabel('kiosk_photo')}</option>
+                  <option value="manual">{attMethodLabel('manual')}</option>
+                </select>
+                <label className="min-h-11 sm:min-h-9 flex w-full sm:w-auto items-center gap-2 text-sm text-gray-600 dark:text-slate-300 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={filters.open_only}
+                    onChange={e => updateFilter('open_only', e.target.checked)}
+                    className="w-4 h-4 rounded border-gray-300 dark:border-slate-600 accent-[var(--accent-1)]"
+                  />
+                  {t('attendance.page.openOnly')}
+                </label>
+                <label className="min-h-11 sm:min-h-9 flex w-full sm:w-auto items-center gap-2 text-sm text-gray-600 dark:text-slate-300 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={filters.outside_geofence_only}
+                    onChange={e => updateFilter('outside_geofence_only', e.target.checked)}
+                    className="w-4 h-4 rounded border-gray-300 dark:border-slate-600 accent-[var(--accent-1)]"
+                  />
+                  {t('attendance.page.offsiteOnly')}
+                </label>
+                <label className="min-h-11 sm:min-h-9 flex w-full sm:w-auto items-center gap-2 text-sm text-gray-600 dark:text-slate-300 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={filters.offsite_network_only}
+                    onChange={e => updateFilter('offsite_network_only', e.target.checked)}
+                    className="w-4 h-4 rounded border-gray-300 dark:border-slate-600 accent-[var(--accent-1)]"
+                  />
+                  {t('attendance.page.offsiteNetworkOnly')}
+                </label>
+                <label className="min-h-11 sm:min-h-9 flex w-full sm:w-auto items-center gap-2 text-sm text-gray-600 dark:text-slate-300 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={filters.flagged_only}
+                    onChange={e => updateFilter('flagged_only', e.target.checked)}
+                    className="w-4 h-4 rounded border-gray-300 dark:border-slate-600 accent-[var(--accent-1)]"
+                  />
+                  {t('attendance.page.flaggedOnly')}
+                </label>
+                {hasFilters && (
+                  <button
+                    type="button"
+                    onClick={clearFilters}
+                    className="min-h-11 sm:min-h-9 px-2 text-xs text-gray-500 dark:text-slate-400 hover:text-gray-900 dark:hover:text-slate-100 underline rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+                  >
+                    {t('common.clear')}
+                  </button>
+                )}
+                <div className="w-full sm:w-72">
+                  <EmployeePicker
+                    value={filters.employee_id}
+                    onChange={(id) => updateFilter('employee_id', id)}
+                    placeholder={t('attendance.page.filterEmployee')}
+                  />
+                </div>
+              </div>
+            )}
 
             {/* Backfill */}
-            {canEdit && (
-              <div className="flex flex-wrap items-center gap-2 px-4 sm:px-5 py-3 border-b border-gray-100 dark:border-slate-800 bg-gray-50/60 dark:bg-slate-950/40">
+            {canEdit && (isDesktop || filtersExpanded) && (
+              <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2 px-4 sm:px-5 py-3 border-b border-gray-100 dark:border-slate-800 bg-gray-50/60 dark:bg-slate-950/40">
                 <span className="text-xs text-gray-500 dark:text-slate-400">
                   {t('attendance.page.backfillHint')}
                 </span>
-                <input
-                  type="date"
-                  value={backfillDate}
-                  max={today}
-                  onChange={e => setBackfillDate(e.target.value)}
-                  aria-label={t('attendance.page.markAbsences')}
-                  className="form-input !w-auto min-h-11 sm:min-h-9 !py-1.5 !px-2.5 sm:text-xs"
-                />
-                <button
-                  type="button"
-                  onClick={() => void handleBackfill()}
-                  disabled={!backfillDate || backfillMut.isPending}
-                  className="btn-secondary min-h-11 sm:min-h-9 !py-1.5 !px-3 text-xs"
-                >
-                  {backfillMut.isPending && <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />}
-                  {backfillMut.isPending ? t('common.running') : t('attendance.page.markAbsences')}
-                </button>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="date"
+                    value={backfillDate}
+                    max={today}
+                    onChange={e => setBackfillDate(e.target.value)}
+                    aria-label={t('attendance.page.markAbsences')}
+                    className="form-input flex-1 sm:flex-none sm:!w-auto min-w-0 max-w-full min-h-11 sm:min-h-9 !py-1.5 !px-2.5 sm:text-xs"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => void handleBackfill()}
+                    disabled={!backfillDate || backfillMut.isPending}
+                    className="btn-secondary min-h-11 sm:min-h-9 !py-1.5 !px-3 sm:text-xs shrink-0"
+                  >
+                    {backfillMut.isPending && <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />}
+                    {backfillMut.isPending ? t('common.running') : t('attendance.page.markAbsences')}
+                  </button>
+                </div>
                 <span className="text-xs text-gray-500 dark:text-slate-400">
                   {t('attendance.page.backfillSafe')}
                 </span>

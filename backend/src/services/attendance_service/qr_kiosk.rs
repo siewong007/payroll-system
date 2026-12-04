@@ -10,11 +10,11 @@ use super::checkin::{
     push_unique_flag, redact_attendance_for_audit,
 };
 use super::photo::{cleanup_stored_photo, parse_photo_payload, store_attendance_photo};
-use super::settings::{get_company_timezone, get_effective_method};
+use super::settings::{get_company_timezone, get_effective_method, get_effective_method_on};
 use super::{
     CONSOLE_QR_TOKEN_TTL_SECONDS, CheckInContext, KIOSK_QR_TOKEN_TTL_SECONDS,
-    PERSONAL_QR_TOKEN_TTL_SECONDS, QR_TOKEN_CLAIM_TTL_SECONDS, QR_TOKEN_MAX_LIFETIME_SECONDS,
-    QR_TOKEN_ROTATION_GRACE_SECONDS,
+    MAX_ATTENDANCE_PHOTOS_PER_EMPLOYEE_PER_DAY, PERSONAL_QR_TOKEN_TTL_SECONDS,
+    QR_TOKEN_CLAIM_TTL_SECONDS, QR_TOKEN_MAX_LIFETIME_SECONDS, QR_TOKEN_ROTATION_GRACE_SECONDS,
 };
 use crate::core::crypto::sha256_hex;
 use crate::core::error::{AppError, AppResult};
@@ -29,7 +29,7 @@ use crate::repositories::{
     attendance_qr_tokens, attendance_records, companies, employees, user_sessions,
 };
 use crate::services::audit_service::{self, AuditRequestMeta};
-use crate::services::{attendance_device_service, settings_service};
+use crate::services::{attendance_device_service, attendance_network_service, settings_service};
 
 // ─── QR Token Management ───
 
@@ -464,7 +464,7 @@ pub async fn create_kiosk_credential(
     // the route-level rate limit.
     let secret = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
     let token_hash = sha256_hex(secret.as_bytes());
-    let token_prefix = secret[..8].to_string();
+    let token_prefix = token_hash[..8].to_string();
 
     let cred = attendance_kiosk_credentials::insert(
         pool,
@@ -629,13 +629,14 @@ pub async fn create_personal_qr_token(
         ));
     }
 
-    let device_outcome = attendance_device_service::verify_device_for_action(
+    let device_outcome = attendance_device_service::verify_device_for_action_with_session(
         pool,
         company_id,
         employee_id,
         user_id,
         "personal_qr",
         req.device_proof.as_ref(),
+        ctx.session_id,
         ctx.cookie_device_id,
         action != "check_out",
     )
@@ -682,32 +683,12 @@ pub async fn kiosk_camera_check_in(
     kiosk_client_ip: Option<&str>,
     audit_meta: Option<&AuditRequestMeta>,
 ) -> AppResult<KioskCheckInResponse> {
-    let kiosk_hash = sha256_hex(presented_kiosk_secret.as_bytes());
-    let mut tx = pool.begin().await?;
-    let cred =
-        attendance_kiosk_credentials::find_active_by_hash_locked(&mut *tx, &kiosk_hash).await?;
-
-    let cred = match cred {
-        Some(c) => c,
-        None => {
-            drop(tx);
-            tokio::time::sleep(Duration::from_millis(150)).await;
-            return Err(AppError::Unauthorized("Invalid kiosk credential".into()));
-        }
-    };
-
-    let security = companies::get_attendance_security_settings(&mut *tx, cred.company_id)
-        .await?
-        .ok_or_else(|| AppError::NotFound("Company not found".into()))?;
-    let raw_photo = if security.photo_mode == "none" {
-        None
-    } else {
-        req.photo_base64
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-    };
-    if let Some(raw) = raw_photo {
+    let candidate_photo = req
+        .photo_base64
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    if let Some(raw) = candidate_photo {
         let _ = parse_photo_payload(raw)?;
     }
 
@@ -721,6 +702,27 @@ pub async fn kiosk_camera_check_in(
             "Invalid or expired personal attendance QR pass".into(),
         ));
     }
+
+    let kiosk_hash = sha256_hex(presented_kiosk_secret.as_bytes());
+    let cred = attendance_kiosk_credentials::find_active_by_hash(pool, &kiosk_hash).await?;
+    let cred = match cred {
+        Some(c) => c,
+        None => {
+            tokio::time::sleep(Duration::from_millis(150)).await;
+            return Err(AppError::Unauthorized("Invalid kiosk credential".into()));
+        }
+    };
+
+    let mut tx = pool.begin().await?;
+    let security = companies::get_attendance_security_settings(&mut *tx, cred.company_id)
+        .await?
+        .ok_or_else(|| AppError::NotFound("Company not found".into()))?;
+    let raw_photo = if security.photo_mode == "none" {
+        None
+    } else {
+        candidate_photo
+    };
+
     let token_hash = sha256_hex(raw_token.as_bytes());
     let personal = attendance_personal_qr_tokens::consume_by_hash_for_company(
         &mut *tx,
@@ -730,28 +732,42 @@ pub async fn kiosk_camera_check_in(
     .await?
     .ok_or_else(|| AppError::BadRequest("Invalid or expired personal attendance QR pass".into()))?;
 
-    let effective = get_effective_method(pool, cred.company_id).await?;
+    let employee = employees::get(&mut *tx, personal.employee_id, cred.company_id)
+        .await?
+        .ok_or_else(|| AppError::NotFound("Employee profile not found".into()))?;
+    if employee.is_active != Some(true)
+        || employee.deleted_at.is_some()
+        || employee.archived_at.is_some()
+    {
+        return Err(AppError::Forbidden(
+            "Employee account is inactive or archived.".into(),
+        ));
+    }
+
+    let effective = get_effective_method_on(&mut tx, cred.company_id).await?;
     let requires_biometric_photo =
         matches!(effective.method.as_str(), "face_id" | "qr_and_face_id");
     if personal.action == "check_in" {
-        if requires_biometric_photo && security.photo_mode == "none" {
+        if security.photo_mode == "none" {
             return Err(AppError::Forbidden(
-                "Kiosk camera check-in requires live attendance photo verification when Face ID is enabled"
+                "Kiosk camera check-in requires attendance photo verification to be enabled."
                     .into(),
             ));
         }
-        if (security.photo_mode == "required" || requires_biometric_photo) && raw_photo.is_none() {
+        if raw_photo.is_none() {
             return Err(AppError::BadRequest(
-                "A live kiosk snapshot photo is required for this company".into(),
+                if requires_biometric_photo {
+                    "A live kiosk snapshot photo is required for this company"
+                } else {
+                    "A live kiosk snapshot photo is required for kiosk check-in"
+                }
+                .into(),
             ));
         }
     }
 
     tx.commit().await?;
 
-    let employee = employees::get(pool, personal.employee_id, cred.company_id)
-        .await?
-        .ok_or_else(|| AppError::NotFound("Employee profile not found".into()))?;
     let tz = get_company_timezone(pool, cred.company_id).await;
 
     // Validate open-session preconditions BEFORE writing any photo to disk.
@@ -781,15 +797,43 @@ pub async fn kiosk_camera_check_in(
         None
     };
 
+    let parsed_kiosk_ip = kiosk_client_ip.and_then(|s| s.parse::<IpAddr>().ok());
+    let offsite_network = if personal.action == "check_out" {
+        Some(
+            attendance_network_service::flag_for_checkout(pool, cred.company_id, parsed_kiosk_ip)
+                .await?,
+        )
+    } else {
+        attendance_network_service::validate_for_checkin(
+            pool,
+            cred.company_id,
+            personal.employee_id,
+            parsed_kiosk_ip,
+        )
+        .await?
+    };
+
     let stored_photo = match raw_photo {
         Some(raw) => {
+            if attendance_records::count_photos_for_employee_today(
+                pool,
+                cred.company_id,
+                personal.employee_id,
+                &tz,
+            )
+            .await?
+                >= MAX_ATTENDANCE_PHOTOS_PER_EMPLOYEE_PER_DAY
+            {
+                return Err(AppError::BadRequest(
+                    "Daily attendance photo limit reached.".into(),
+                ));
+            }
             Some(store_attendance_photo(pool, cred.company_id, Some(personal.user_id), raw).await?)
         }
         None => None,
     };
     let photo_url = stored_photo.as_ref().map(|(_, url)| url.as_str());
     let photo_captured = photo_url.is_some();
-    let parsed_kiosk_ip = kiosk_client_ip.and_then(|s| s.parse::<IpAddr>().ok());
 
     let outcome: Result<(AttendanceRecord, DateTime<Utc>, String), AppError> = async {
         if personal.action == "check_out" {
@@ -836,7 +880,7 @@ pub async fn kiosk_camera_check_in(
                     longitude: None,
                     company_id: cred.company_id,
                     outside_geofence: false,
-                    offsite_network: false,
+                    offsite_network: offsite_network == Some(true),
                     max_overtime_hours,
                     session_id: personal.session_id,
                     device_id: personal.device_id,
@@ -918,7 +962,7 @@ pub async fn kiosk_camera_check_in(
                         longitude: None,
                         qr_token_id: None,
                         is_outside_geofence: false,
-                        is_offsite_network: None,
+                        is_offsite_network: offsite_network,
                         session_id: personal.session_id,
                         device_id: personal.device_id,
                         cookie_id: personal.cookie_device_id,
@@ -955,7 +999,7 @@ pub async fn kiosk_camera_check_in(
                 cred.company_id,
                 personal.employee_id,
                 parsed_kiosk_ip,
-                true,
+                offsite_network != Some(true),
             )
             .await;
             let ts = rec.check_in_at;

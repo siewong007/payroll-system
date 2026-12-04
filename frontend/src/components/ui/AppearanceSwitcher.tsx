@@ -16,7 +16,7 @@ export function AppearanceSwitcher({ darkRail = false }: { darkRail?: boolean })
     <div
       role="group"
       aria-label={t('ux.appearance.label')}
-      className={`inline-flex w-full items-center rounded-md p-0.5 text-xs ${
+      className={`flex w-full items-center rounded-md p-0.5 text-xs ${
         darkRail
           ? 'bg-white/[0.06] border border-white/10'
           : 'bg-[var(--surface-subtle)] border border-[var(--border)]'
@@ -30,7 +30,7 @@ export function AppearanceSwitcher({ darkRail = false }: { darkRail?: boolean })
             type="button"
             onClick={() => setMode(itemMode)}
             aria-pressed={active}
-            className={`flex flex-1 items-center justify-center gap-1.5 rounded-[5px] px-2 py-1 font-medium transition-colors ${
+            className={`flex flex-1 min-h-11 sm:min-h-8 items-center justify-center gap-1.5 rounded-[5px] px-2.5 py-1.5 font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] ${
               active
                 ? darkRail
                   ? 'bg-white/15 text-white'

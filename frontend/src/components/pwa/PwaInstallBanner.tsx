@@ -47,7 +47,7 @@ export function PwaInstallBanner() {
         <button
           type="button"
           onClick={() => void triggerInstall()}
-          className="btn-primary !min-h-9 !py-1.5 !px-3 text-xs"
+          className="btn-primary min-h-11 sm:min-h-9 sm:!py-1.5 !px-3 text-xs"
         >
           {canPromptInstall ? (
             <Download className="h-3.5 w-3.5" aria-hidden="true" />
@@ -63,7 +63,7 @@ export function PwaInstallBanner() {
           type="button"
           onClick={dismissBanner}
           aria-label={t('pwa.banner.dismiss')}
-          className="min-h-9 min-w-9 inline-flex items-center justify-center rounded-md text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--surface-subtle)] transition-colors"
+          className="min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 inline-flex items-center justify-center rounded-md text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--surface-subtle)] transition-colors"
         >
           <X className="h-4 w-4" aria-hidden="true" />
         </button>

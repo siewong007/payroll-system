@@ -8,6 +8,7 @@ import { HOLIDAY_TYPE_VALUES, emptyHolidayForm } from './calendarUtils';
 export function HolidayModal({
   open,
   holiday,
+  defaultDate,
   onClose,
   onSave,
   isLoading,
@@ -15,6 +16,7 @@ export function HolidayModal({
 }: {
   open: boolean;
   holiday: Holiday | null;
+  defaultDate?: string;
   onClose: () => void;
   onSave: (data: CreateHolidayRequest | Partial<CreateHolidayRequest>) => void;
   isLoading: boolean;
@@ -22,14 +24,15 @@ export function HolidayModal({
 }) {
   const { t } = useTranslation();
   const formId = useId();
-  const [form, setForm] = useState<CreateHolidayRequest>(() => emptyHolidayForm(holiday));
+  const stateListId = useId();
+  const [form, setForm] = useState<CreateHolidayRequest>(() => emptyHolidayForm(holiday, defaultDate));
   const [validationError, setValidationError] = useState('');
 
   useEffect(() => {
     if (!open) return;
-    setForm(emptyHolidayForm(holiday));
+    setForm(emptyHolidayForm(holiday, defaultDate));
     setValidationError('');
-  }, [holiday, open]);
+  }, [defaultDate, holiday, open]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -116,7 +119,7 @@ export function HolidayModal({
               value={form.date}
               onChange={(e) => setForm((prev) => ({ ...prev, date: e.target.value }))}
               required
-              className="form-input"
+              className="form-input min-w-0 max-w-full tabular-nums"
             />
           )}
         </FormField>
@@ -147,13 +150,25 @@ export function HolidayModal({
         </FormField>
         <FormField label={t('calendar.stateOptional')}>
           {(aria) => (
-            <input
-              {...aria}
-              value={form.state ?? ''}
-              onChange={(e) => setForm((prev) => ({ ...prev, state: e.target.value }))}
-              className="form-input"
-              placeholder={t('calendar.statePlaceholder')}
-            />
+            <>
+              <input
+                {...aria}
+                list={stateListId}
+                value={form.state ?? ''}
+                onChange={(e) => setForm((prev) => ({ ...prev, state: e.target.value }))}
+                className="form-input"
+                placeholder={t('calendar.statePlaceholder')}
+              />
+              <datalist id={stateListId}>
+                {[
+                  'Johor', 'Kedah', 'Kelantan', 'Melaka', 'Negeri Sembilan', 'Pahang',
+                  'Perak', 'Perlis', 'Pulau Pinang', 'Sabah', 'Sarawak', 'Selangor',
+                  'Terengganu', 'WP Kuala Lumpur', 'WP Labuan', 'WP Putrajaya',
+                ].map((state) => (
+                  <option key={state} value={state} />
+                ))}
+              </datalist>
+            </>
           )}
         </FormField>
         <label className="flex items-center gap-2 min-h-11 sm:min-h-0 cursor-pointer">

@@ -9,7 +9,7 @@ import { DataTable, type Column } from '@/components/ui/DataTable';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Modal } from '@/components/ui/Modal';
 import { PageHeader } from '@/components/ui/PageHeader';
-import type { Employee } from '@/types';
+import type { DashboardSummary, Employee } from '@/types';
 import { usePermissions } from '@/hooks/usePermissions';
 import { useToast } from '@/lib/toast';
 import { getErrorMessage } from '@/lib/utils';
@@ -48,6 +48,7 @@ const getColumns = (t: (key: string) => string): Column<Employee>[] => [
   },
   {
     key: 'joined',
+    hideOnMobile: true,
     header: t('employees.columns.joined'),
     render: (emp) => <span className="text-gray-600 dark:text-slate-300 whitespace-nowrap">{formatDate(emp.date_joined)}</span>,
   },
@@ -77,6 +78,12 @@ const getColumns = (t: (key: string) => string): Column<Employee>[] => [
   },
 ];
 
+type StatusFilter = 'all' | 'active' | 'inactive';
+
+function normalizeStatusFilter(raw: string | null): StatusFilter {
+  return raw === 'active' || raw === 'inactive' ? raw : 'all';
+}
+
 export function EmployeeList() {
   const { t } = useTranslation();
   const toast = useToast();
@@ -89,11 +96,46 @@ export function EmployeeList() {
   const queryClient = useQueryClient();
   const [searchInput, setSearchInput] = useState(() => searchParams.get('q') ?? '');
   const [search, setDebouncedSearch] = useState(() => searchParams.get('q') ?? '');
+  const [statusFilter, setStatusFilterState] = useState<StatusFilter>(() =>
+    normalizeStatusFilter(searchParams.get('status')),
+  );
+  const [department, setDepartmentState] = useState(() => searchParams.get('department') ?? '');
   const [page, setPageState] = useState(() => Math.max(1, Number(searchParams.get('page')) || 1));
   const [showCreate, setShowCreate] = useState(false);
   const [editingEmployee, setEditingEmployee] = useState<Employee | null>(null);
   const [deletingEmployee, setDeletingEmployee] = useState<Employee | null>(null);
   const perPage = 20;
+
+  useEffect(() => {
+    const urlStatus = normalizeStatusFilter(searchParams.get('status'));
+    const urlDepartment = searchParams.get('department') ?? '';
+    const urlPage = Math.max(1, Number(searchParams.get('page')) || 1);
+    setStatusFilterState(urlStatus);
+    setDepartmentState(urlDepartment);
+    setPageState(urlPage);
+  }, [searchParams]);
+
+  const updateUrlParams = (overrides: {
+    q?: string;
+    status?: StatusFilter;
+    department?: string;
+    page?: number;
+  }) => {
+    const nextQ = overrides.q !== undefined ? overrides.q : search;
+    const nextStatus = overrides.status !== undefined ? overrides.status : statusFilter;
+    const nextDept = overrides.department !== undefined ? overrides.department : department;
+    const nextPage = overrides.page !== undefined ? overrides.page : page;
+    const params = new URLSearchParams(searchParams);
+    if (nextQ) params.set('q', nextQ);
+    else params.delete('q');
+    if (nextStatus !== 'all') params.set('status', nextStatus);
+    else params.delete('status');
+    if (nextDept) params.set('department', nextDept);
+    else params.delete('department');
+    if (nextPage > 1) params.set('page', String(nextPage));
+    else params.delete('page');
+    setSearchParams(params, { replace: true });
+  };
 
   useEffect(() => {
     if (searchInput === search) return;
@@ -121,14 +163,35 @@ export function EmployeeList() {
     setSearchInput(val);
   };
 
+  const setStatusFilter = (next: StatusFilter) => {
+    setStatusFilterState(next);
+    setPageState(1);
+    updateUrlParams({ status: next, page: 1 });
+  };
+
+  const setDepartment = (next: string) => {
+    setDepartmentState(next);
+    setPageState(1);
+    updateUrlParams({ department: next, page: 1 });
+  };
+
+  const clearAllFilters = () => {
+    setSearchInput('');
+    setDebouncedSearch('');
+    setStatusFilterState('all');
+    setDepartmentState('');
+    setPageState(1);
+    const params = new URLSearchParams(searchParams);
+    params.delete('q');
+    params.delete('status');
+    params.delete('department');
+    params.delete('page');
+    setSearchParams(params, { replace: true });
+  };
+
   const setPage = (p: number) => {
     setPageState(p);
-    const params = new URLSearchParams(searchParams);
-    if (search) params.set('q', search);
-    else params.delete('q');
-    if (p > 1) params.set('page', String(p));
-    else params.delete('page');
-    setSearchParams(params, { replace: true });
+    updateUrlParams({ page: p });
   };
 
   const filteredColumns = useMemo(
@@ -139,11 +202,39 @@ export function EmployeeList() {
     [canViewPayroll, t],
   );
 
+  const isActiveParam =
+    statusFilter === 'active' ? true : statusFilter === 'inactive' ? false : undefined;
+
   const { data, isLoading, isFetching, isError, error, refetch } = useQuery({
-    queryKey: ['employees', { search, page, perPage }],
-    queryFn: () => getEmployees({ search: search || undefined, page, per_page: perPage }),
+    queryKey: ['employees', { search, department, statusFilter, page, perPage }],
+    queryFn: () =>
+      getEmployees({
+        search: search || undefined,
+        department: department || undefined,
+        is_active: isActiveParam,
+        page,
+        per_page: perPage,
+      }),
     placeholderData: keepPreviousData,
   });
+
+  const departmentOptions = useMemo(() => {
+    const names = new Set<string>();
+    const cachedSummary =
+      queryClient.getQueryData<DashboardSummary>(['dashboard-summary', 7]) ??
+      queryClient.getQueryData<DashboardSummary>(['dashboard-summary', 14]) ??
+      queryClient.getQueryData<DashboardSummary>(['dashboard-summary', 30]);
+    cachedSummary?.departments?.forEach((d) => {
+      if (d.department && d.department !== 'Unassigned') names.add(d.department);
+    });
+    data?.data?.forEach((emp) => {
+      if (emp.department) names.add(emp.department);
+    });
+    if (department) names.add(department);
+    return Array.from(names).sort((a, b) => a.localeCompare(b));
+  }, [data?.data, department, queryClient]);
+
+  const hasActiveFilters = Boolean(search || department || statusFilter !== 'all');
 
   const deleteMutation = useMutation({
     mutationFn: (id: string) => deleteEmployee(id),
@@ -162,9 +253,14 @@ export function EmployeeList() {
     <div>
       <PageHeader
         title={t('employees.title')}
+        subtitle={
+          data?.total !== undefined
+            ? t('ux.employeesFilter.countSummary', { count: data.total })
+            : undefined
+        }
         actions={
           (canImportEmployees || canManageEmployees) ? (
-            <>
+            <div className="grid grid-cols-2 sm:flex sm:flex-row gap-2 w-full sm:w-auto">
               {canImportEmployees && (
                 <button
                   type="button"
@@ -185,32 +281,115 @@ export function EmployeeList() {
                   {t('employees.add')}
                 </button>
               )}
-            </>
+            </div>
           ) : undefined
         }
       />
 
-      {/* Search */}
-      <div className="relative mb-6">
-        <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 dark:text-slate-500 pointer-events-none" aria-hidden="true" />
-        <input
-          type="text"
-          placeholder={t('employees.pickerPlaceholder')}
-          aria-label={t('employees.pickerPlaceholder')}
-          value={searchInput}
-          onChange={(e) => setSearch(e.target.value)}
-          className="form-input pl-10 pr-11 py-2.5"
-        />
-        {searchInput && (
-          <button
-            type="button"
-            onClick={() => setSearch('')}
-            aria-label={t('common.clear')}
-            title={t('common.clear')}
-            className="absolute right-1.5 top-1/2 -translate-y-1/2 min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 flex items-center justify-center rounded-md text-gray-500 dark:text-slate-400 hover:text-gray-700 dark:hover:text-slate-200 transition-colors"
+      {/* Search & Filters */}
+      <div className="space-y-3 mb-6">
+        <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
+          <div className="relative flex-1 min-w-0">
+            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 dark:text-slate-500 pointer-events-none" aria-hidden="true" />
+            <input
+              type="text"
+              data-search-input
+              placeholder={t('employees.pickerPlaceholder')}
+              aria-label={t('employees.pickerPlaceholder')}
+              value={searchInput}
+              onChange={(e) => setSearch(e.target.value)}
+              className="form-input pl-10 pr-11 py-2.5"
+            />
+            {searchInput && (
+              <button
+                type="button"
+                onClick={() => setSearch('')}
+                aria-label={t('common.clear')}
+                title={t('common.clear')}
+                className="absolute right-1.5 top-1/2 -translate-y-1/2 min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 flex items-center justify-center rounded-md text-gray-500 dark:text-slate-400 hover:text-gray-700 dark:hover:text-slate-200 transition-colors"
+              >
+                <X className="w-4 h-4" aria-hidden="true" />
+              </button>
+            )}
+          </div>
+
+          <div
+            role="group"
+            aria-label={t('employees.columns.status')}
+            className="tab-group w-full sm:w-auto grid grid-cols-3 sm:inline-flex shrink-0"
           >
-            <X className="w-4 h-4" aria-hidden="true" />
-          </button>
+            {(
+              [
+                ['all', 'ux.employeesFilter.statusAll'],
+                ['active', 'ux.employeesFilter.statusActive'],
+                ['inactive', 'ux.employeesFilter.statusInactive'],
+              ] as const
+            ).map(([key, labelKey]) => (
+              <button
+                key={key}
+                type="button"
+                aria-pressed={statusFilter === key}
+                onClick={() => setStatusFilter(key)}
+                className={`tab-item ${statusFilter === key ? 'tab-item-active' : ''}`}
+              >
+                {t(labelKey)}
+              </button>
+            ))}
+          </div>
+
+          {departmentOptions.length > 0 && (
+            <select
+              aria-label={t('employees.columns.department')}
+              value={department}
+              onChange={(e) => setDepartment(e.target.value)}
+              className="form-input sm:w-48 shrink-0"
+            >
+              <option value="">{t('ux.employeesFilter.allDepartments')}</option>
+              {departmentOptions.map((dept) => (
+                <option key={dept} value={dept}>
+                  {dept}
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
+
+        {hasActiveFilters && (
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            {statusFilter !== 'all' && (
+              <button
+                type="button"
+                onClick={() => setStatusFilter('all')}
+                className="inline-flex min-h-8 sm:min-h-6 items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface-subtle)] px-2.5 py-0.5 text-[var(--foreground)] hover:border-[var(--border-strong)]"
+              >
+                <span>
+                  {t(
+                    statusFilter === 'active'
+                      ? 'ux.employeesFilter.statusActive'
+                      : 'ux.employeesFilter.statusInactive',
+                  )}
+                </span>
+                <X className="w-3 h-3" aria-hidden="true" />
+              </button>
+            )}
+            {department && (
+              <button
+                type="button"
+                onClick={() => setDepartment('')}
+                className="inline-flex min-h-8 sm:min-h-6 items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface-subtle)] px-2.5 py-0.5 text-[var(--foreground)] hover:border-[var(--border-strong)]"
+              >
+                <span>{t('ux.employeesFilter.departmentChip', { department })}</span>
+                <X className="w-3 h-3" aria-hidden="true" />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={clearAllFilters}
+              className="min-h-8 sm:min-h-6 px-2 text-xs font-medium text-[var(--accent-1)] hover:underline"
+            >
+              {t('ux.table.clearFilters')}
+            </button>
+          </div>
         )}
       </div>
 
@@ -237,12 +416,13 @@ export function EmployeeList() {
             onPageChange={setPage}
             perPage={perPage}
             isLoading={isLoading}
+            isFetching={isFetching && !isLoading}
             emptyIcon={<Users className="w-8 h-8 text-gray-300 dark:text-slate-600" aria-hidden="true" />}
-            emptyMessage={search ? t('employees.noMatch') : t('employees.empty')}
+            emptyMessage={hasActiveFilters ? t('employees.noMatch') : t('employees.empty')}
             emptyAction={
-              search ? (
-                <button type="button" onClick={() => setSearch('')} className="btn-secondary">
-                  {t('reports.clearSearch')}
+              hasActiveFilters ? (
+                <button type="button" onClick={clearAllFilters} className="btn-secondary">
+                  {t('ux.table.clearFilters')}
                 </button>
               ) : canManageEmployees ? (
                 <button type="button" onClick={() => setShowCreate(true)} className="btn-primary">

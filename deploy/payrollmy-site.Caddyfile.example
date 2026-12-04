@@ -8,6 +8,7 @@ payrollmy.com {
     root * /opt/payrollmy-site
     encode zstd gzip
 
+    header -Server
     header ?Strict-Transport-Security "max-age=31536000; includeSubDomains"
 
     # Anti-framing + full CSP emitted in HTTP response headers so static HTML,
@@ -16,6 +17,7 @@ payrollmy.com {
     header X-Frame-Options "DENY"
     header Content-Security-Policy "default-src 'self'; script-src 'self' https://challenges.cloudflare.com https://static.cloudflareinsights.com 'sha256-DlTXsejZP+LgYiwCB//PPGKoT/lcq5MWK1RV4bXN3wM='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://api.payrollmy.com https://*.googleusercontent.com; font-src 'self' data:; connect-src 'self' https://api.payrollmy.com https://challenges.cloudflare.com https://cloudflareinsights.com; frame-src https://challenges.cloudflare.com; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
     header Cross-Origin-Opener-Policy "same-origin"
+    header Cross-Origin-Resource-Policy "same-origin"
     header X-Content-Type-Options "nosniff"
     header Referrer-Policy "strict-origin-when-cross-origin"
     header Permissions-Policy "camera=(self), geolocation=(self), microphone=()"

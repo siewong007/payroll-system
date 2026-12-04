@@ -180,8 +180,13 @@ pub async fn import_company(
         .employees
         .iter()
         .filter_map(|e| {
-            importable_employee_email(e.email.as_deref(), e.is_active, e.deleted_at.is_some())
-                .map(|email| email.to_ascii_lowercase())
+            importable_employee_email(
+                e.email.as_deref(),
+                e.is_active,
+                e.deleted_at.is_some(),
+                e.archived_at.is_some(),
+            )
+            .map(|email| email.to_ascii_lowercase())
         })
         .collect::<HashSet<_>>()
         .into_iter()
@@ -263,9 +268,12 @@ pub async fn import_company(
         )
         .await?;
 
-        if let Some(email) =
-            importable_employee_email(e.email.as_deref(), e.is_active, e.deleted_at.is_some())
-        {
+        if let Some(email) = importable_employee_email(
+            e.email.as_deref(),
+            e.is_active,
+            e.deleted_at.is_some(),
+            e.archived_at.is_some(),
+        ) {
             let normalized_email = email.to_ascii_lowercase();
             let pre_hash = if existing_emails.contains(&normalized_email) {
                 None
@@ -391,12 +399,21 @@ pub async fn import_company(
         )
         .await?;
     }
+    let mut pending_runs_reset: usize = 0;
     for pr in &backup.payroll_runs {
+        let (restored_status, processed_by) = if pr.status == "pending_approval" {
+            pending_runs_reset += 1;
+            ("processed", Some(importing_user_id))
+        } else {
+            (pr.status.as_str(), None)
+        };
         backup_repo::insert_payroll_run(
             &mut *tx,
             r(pr.id, "payroll_runs.id")?,
             new_company_id,
             r(pr.payroll_group_id, "payroll_runs.payroll_group_id")?,
+            restored_status,
+            processed_by,
             pr,
         )
         .await?;
@@ -689,8 +706,10 @@ pub async fn import_company(
         )
         .await
         {
-            if let Ok(path) = upload_path::stored_path(stored_name) {
-                let _ = tokio::fs::remove_file(&path).await;
+            if let Ok(path) = upload_path::stored_path(stored_name)
+                && let Ok(confined) = upload_path::confine_existing_file(&path)
+            {
+                let _ = tokio::fs::remove_file(&confined).await;
             }
             tracing::warn!(stored_name = %stored_name, error = %err, "Failed to register restored upload ownership; unlinked restored file");
             file_warnings.push(format!(
@@ -704,9 +723,15 @@ pub async fn import_company(
     for old_name in replaced_uploads {
         if !restored_names.contains(&old_name)
             && let Ok(path) = upload_path::stored_path(&old_name)
+            && let Ok(confined) = upload_path::confine_existing_file(&path)
         {
-            let _ = tokio::fs::remove_file(&path).await;
+            let _ = tokio::fs::remove_file(&confined).await;
         }
+    }
+    if pending_runs_reset > 0 {
+        warnings.push(format!(
+            "Reset {pending_runs_reset} pending-approval payroll run(s) back to processed; submit them for fresh approval before marking approved."
+        ));
     }
     warnings.extend(file_warnings);
     warnings.extend(files::cap_warnings(

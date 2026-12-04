@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router';
+import { Search, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { LanguageSwitcher } from '@/components/ui/LanguageSwitcher';
 import { PageHeader } from '@/components/ui/PageHeader';
@@ -42,9 +43,15 @@ export function HelpCentre({ audience }: { audience: HelpAudience }) {
   });
 
   return (
-    <Container className={isPublic ? 'mx-auto max-w-3xl px-4 py-8 sm:px-6' : 'max-w-3xl'}>
+    <Container
+      className={
+        isPublic
+          ? 'mx-auto max-w-3xl min-h-[100dvh] px-4 pt-[max(1.5rem,env(safe-area-inset-top))] pb-[max(2rem,env(safe-area-inset-bottom))] sm:px-6'
+          : 'max-w-3xl'
+      }
+    >
       {isPublic && (
-        <div className="mb-4 flex items-center justify-between">
+        <div className="mb-4 flex items-center justify-between gap-2">
           <Link className="btn-secondary min-h-11" to={ROUTES.LOGIN}>
             {t('auth.signIn')}
           </Link>
@@ -73,62 +80,80 @@ export function HelpCentre({ audience }: { audience: HelpAudience }) {
             {t(`help.articles.${selected}.recovery`)}
           </p>
           {article.action && (
-            <Link className="btn-primary min-h-11" to={article.action.to}>
+            <Link className="btn-primary w-full sm:w-auto min-h-11" to={article.action.to}>
               {t(article.action.labelKey)}
             </Link>
           )}
         </article>
+      ) : slug ? (
+        <div className="card space-y-3">
+          <p className="text-sm text-[var(--muted-foreground)]">{t('help.unavailable')}</p>
+          <Link className="btn-secondary w-full sm:w-auto min-h-11" to={root}>
+            {t('help.browse')}
+          </Link>
+        </div>
       ) : (
-        !slug && (
-          <div className="space-y-5">
-            <label className="block space-y-2">
-              <span className="block text-sm font-medium">{t('help.search')}</span>
+        <div className="space-y-5">
+          <label className="block space-y-2">
+            <span className="block text-sm font-medium">{t('help.search')}</span>
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--subtle-foreground)]" aria-hidden="true" />
               <input
-                className="form-input w-full"
+                className={`form-input w-full !pl-9 ${query ? '!pr-11' : ''}`}
                 type="search"
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
               />
-            </label>
-            {matches.length === 0 && (
-              <div className="card space-y-3">
-                <p role="status">{t('help.noResults')}</p>
-                {query && (
-                  <button type="button" className="btn-secondary" onClick={() => setQuery('')}>
-                    {t('help.clear')}
-                  </button>
-                )}
-                {!isPublic && (
-                  <Link className="block underline" to={ROUTES.HELP}>
-                    {t('help.topics.account')}
-                  </Link>
-                )}
-              </div>
-            )}
-            {[...new Set(matches.map((id) => articles[id].topic))].map((topic) => (
-              <section key={topic} className="card">
-                <h2 className="font-semibold">{t(`help.topics.${topic}`)}</h2>
-                <ul className="mt-2 divide-y divide-[var(--border)]">
-                  {matches
-                    .filter((id) => articles[id].topic === topic)
-                    .map((id) => (
-                      <li key={id} className="py-3">
-                        <Link
-                          className="font-medium underline underline-offset-4"
-                          to={helpPath(id)}
-                        >
-                          {t(`help.articles.${id}.title`)}
-                        </Link>
-                        <p className="mt-1 text-sm text-[var(--muted-foreground)]">
-                          {t(`help.articles.${id}.summary`)}
-                        </p>
-                      </li>
-                    ))}
-                </ul>
-              </section>
-            ))}
-          </div>
-        )
+              {query && (
+                <button
+                  type="button"
+                  onClick={() => setQuery('')}
+                  aria-label={t('common.clear')}
+                  className="absolute right-0.5 top-1/2 -translate-y-1/2 min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 inline-flex items-center justify-center rounded-md text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+                >
+                  <X className="w-4 h-4" aria-hidden="true" />
+                </button>
+              )}
+            </div>
+          </label>
+          {matches.length === 0 && (
+            <div className="card space-y-3">
+              <p role="status">{t('help.noResults')}</p>
+              {query && (
+                <button type="button" className="btn-secondary" onClick={() => setQuery('')}>
+                  {t('help.clear')}
+                </button>
+              )}
+              {!isPublic && (
+                <Link className="inline-flex min-h-11 items-center underline" to={ROUTES.HELP}>
+                  {t('help.topics.account')}
+                </Link>
+              )}
+            </div>
+          )}
+          {[...new Set(matches.map((id) => articles[id].topic))].map((topic) => (
+            <section key={topic} className="card">
+              <h2 className="font-semibold">{t(`help.topics.${topic}`)}</h2>
+              <ul className="mt-2 divide-y divide-[var(--border)]">
+                {matches
+                  .filter((id) => articles[id].topic === topic)
+                  .map((id) => (
+                    <li key={id} className="relative py-3">
+                      <Link
+                        className="inline-flex items-center min-h-11 sm:min-h-0 font-medium underline underline-offset-4 after:absolute after:inset-0"
+                        to={helpPath(id)}
+                      >
+                        {t(`help.articles.${id}.title`)}
+                      </Link>
+                      <p className="mt-1 text-sm text-[var(--muted-foreground)]">
+                        {t(`help.articles.${id}.summary`)}
+                      </p>
+                    </li>
+                  ))}
+              </ul>
+            </section>
+          ))}
+        </div>
       )}
     </Container>
   );

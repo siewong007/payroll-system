@@ -25,7 +25,7 @@ use crate::repositories::{
 };
 use crate::services::audit_service::{self, AuditRequestMeta};
 
-const CHALLENGE_TTL_SECONDS: i64 = 120;
+const CHALLENGE_TTL_SECONDS: i64 = 45;
 const MAX_PENDING_DEVICES_PER_EMPLOYEE: i64 = 5;
 
 fn is_unique_violation(err: &AppError) -> bool {
@@ -40,6 +40,7 @@ fn is_unique_violation(err: &AppError) -> bool {
 pub struct DeviceVerificationOutcome {
     pub verified_device_id: Option<Uuid>,
     pub is_untrusted: Option<bool>,
+    pub cookie_changed: bool,
 }
 
 pub(crate) fn decode_base64_flexible(raw: &str) -> Option<Vec<u8>> {
@@ -172,6 +173,18 @@ pub async fn issue_challenge(
     employee_id: Uuid,
     purpose: &str,
 ) -> AppResult<DeviceChallengeResponse> {
+    issue_challenge_with_context(pool, company_id, user_id, employee_id, purpose, None, None).await
+}
+
+pub async fn issue_challenge_with_context(
+    pool: &PgPool,
+    company_id: Uuid,
+    user_id: Uuid,
+    employee_id: Uuid,
+    purpose: &str,
+    session_id: Option<Uuid>,
+    cookie_device_id: Option<Uuid>,
+) -> AppResult<DeviceChallengeResponse> {
     if !matches!(purpose, "check_in" | "check_out" | "personal_qr") {
         return Err(AppError::BadRequest(
             "Challenge purpose must be 'check_in', 'check_out', or 'personal_qr'".into(),
@@ -189,7 +202,7 @@ pub async fn issue_challenge(
     }
 
     let expires_at = Utc::now() + Duration::seconds(CHALLENGE_TTL_SECONDS);
-    let challenge_id = attendance_device_challenges::insert(
+    let challenge_id = attendance_device_challenges::insert_with_context(
         pool,
         company_id,
         user_id,
@@ -197,6 +210,8 @@ pub async fn issue_challenge(
         &nonce,
         purpose,
         expires_at,
+        session_id,
+        cookie_device_id,
     )
     .await?;
 
@@ -270,8 +285,9 @@ pub async fn enroll_device(
     let settings = companies::get_attendance_security_settings(&mut *tx, company_id)
         .await?
         .ok_or_else(|| AppError::NotFound("Company not found".into()))?;
-    let has_any =
-        employee_attendance_devices::has_any_for_employee(&mut *tx, company_id, employee_id)
+    let has_any = employees::has_enrolled_attendance_device_once(&mut *tx, employee_id, company_id)
+        .await?
+        || employee_attendance_devices::has_any_for_employee(&mut *tx, company_id, employee_id)
             .await?;
     let status = if settings.device_auto_approve_first && !has_any {
         "approved"
@@ -321,6 +337,8 @@ pub async fn enroll_device(
         }
         Err(err) => return Err(err),
     };
+    employees::mark_attendance_device_enrolled_once(&mut *tx, created.employee_id, company_id)
+        .await?;
 
     let _ = audit_service::log_action_with_metadata(
         &mut *tx,
@@ -388,6 +406,9 @@ pub async fn approve_device(
     .ok_or_else(|| AppError::NotFound("Attendance device not found".into()))?;
 
     employees::lock_for_update(&mut *tx, existing.employee_id, company_id).await?;
+    if !employees::exists_in_company(&mut *tx, existing.employee_id, company_id).await? {
+        return Err(AppError::NotFound("Employee not found".into()));
+    }
 
     let is_self_target =
         users::is_employee_owned_by_user(&mut *tx, actor_id, existing.employee_id, company_id)
@@ -448,6 +469,8 @@ pub async fn approve_device(
         }
         Err(err) => return Err(err),
     };
+    employees::mark_attendance_device_enrolled_once(&mut *tx, approved.employee_id, company_id)
+        .await?;
 
     let mut new_val = serde_json::json!({
         "employee_id": approved.employee_id,
@@ -540,6 +563,32 @@ pub async fn verify_device_for_action(
     cookie_device_id: Option<Uuid>,
     allow_block: bool,
 ) -> AppResult<DeviceVerificationOutcome> {
+    verify_device_for_action_with_session(
+        pool,
+        company_id,
+        employee_id,
+        user_id,
+        purpose,
+        proof,
+        None,
+        cookie_device_id,
+        allow_block,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+pub async fn verify_device_for_action_with_session(
+    pool: &PgPool,
+    company_id: Uuid,
+    employee_id: Uuid,
+    user_id: Uuid,
+    purpose: &str,
+    proof: Option<&DeviceProofRequest>,
+    session_id: Option<Uuid>,
+    cookie_device_id: Option<Uuid>,
+    allow_block: bool,
+) -> AppResult<DeviceVerificationOutcome> {
     let settings = get_security_settings(pool, company_id).await?;
     let mut pending_presented = false;
 
@@ -551,7 +600,7 @@ pub async fn verify_device_for_action(
             employee_id,
         )
         .await?
-        && let Some(nonce) = attendance_device_challenges::consume_for_user(
+        && let Some(consumed) = attendance_device_challenges::consume_for_user_with_context(
             pool,
             p.challenge_id,
             company_id,
@@ -560,12 +609,32 @@ pub async fn verify_device_for_action(
             purpose,
         )
         .await?
+        && consumed.session_id.is_none_or(|s| Some(s) == session_id)
+        && consumed
+            .cookie_device_id
+            .is_none_or(|c| Some(c) == cookie_device_id)
         && device.key_algorithm == "ES256"
-        && verify_p256_signature(&device.public_key_raw, purpose, &nonce, &p.signature)
+        && verify_p256_signature(
+            &device.public_key_raw,
+            purpose,
+            &consumed.nonce,
+            &p.signature,
+        )
     {
         if device.status == "approved" {
-            let _ = employee_attendance_devices::touch_last_used(pool, device.id, cookie_device_id)
-                .await;
+            let cookie_changed = device
+                .cookie_device_id
+                .is_some_and(|stored| Some(stored) != cookie_device_id);
+            let _ = employee_attendance_devices::touch_last_used(
+                pool,
+                device.id,
+                if cookie_changed {
+                    None
+                } else {
+                    cookie_device_id
+                },
+            )
+            .await;
             return Ok(DeviceVerificationOutcome {
                 verified_device_id: Some(device.id),
                 is_untrusted: if settings.device_mode == "none" {
@@ -573,6 +642,7 @@ pub async fn verify_device_for_action(
                 } else {
                     Some(false)
                 },
+                cookie_changed,
             });
         }
         if device.status == "pending" {
@@ -584,6 +654,7 @@ pub async fn verify_device_for_action(
         return Ok(DeviceVerificationOutcome {
             verified_device_id: None,
             is_untrusted: None,
+            cookie_changed: false,
         });
     }
 
@@ -591,6 +662,7 @@ pub async fn verify_device_for_action(
         return Ok(DeviceVerificationOutcome {
             verified_device_id: None,
             is_untrusted: Some(true),
+            cookie_changed: false,
         });
     }
 

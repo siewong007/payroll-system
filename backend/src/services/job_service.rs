@@ -23,7 +23,7 @@ use crate::core::error::{AppError, AppResult};
 use crate::models::background_job::{BackgroundJob, job_type};
 use crate::models::employee_import::ImportConfirmRequest;
 use crate::models::payroll::ProcessPayrollRequest;
-use crate::repositories::background_jobs;
+use crate::repositories::{background_jobs, companies};
 use crate::services::audit_service::AuditRequestMeta;
 use crate::services::{employee_import_service, payroll_engine};
 
@@ -32,6 +32,10 @@ use crate::services::{employee_import_service, payroll_engine};
 /// job holds a pool connection (and during a payroll run, an open write
 /// transaction) for its whole duration.
 const MAX_ACTIVE_PER_COMPANY: i64 = 4;
+const MAX_CONCURRENT_JOBS: usize = 3;
+
+static JOB_SEMAPHORE: tokio::sync::Semaphore =
+    tokio::sync::Semaphore::const_new(MAX_CONCURRENT_JOBS);
 
 static IN_FLIGHT_JOBS: AtomicUsize = AtomicUsize::new(0);
 
@@ -148,15 +152,23 @@ async fn enqueue(
     payload: serde_json::Value,
     created_by: Uuid,
 ) -> AppResult<BackgroundJob> {
-    if background_jobs::count_active_for_company(pool, company_id).await? >= MAX_ACTIVE_PER_COMPANY
+    let mut tx = pool.begin().await?;
+    if companies::lock_for_update(&mut *tx, company_id)
+        .await?
+        .is_none()
+    {
+        return Err(AppError::NotFound("Company not found".into()));
+    }
+    if background_jobs::count_active_for_company(&mut *tx, company_id).await?
+        >= MAX_ACTIVE_PER_COMPANY
     {
         return Err(AppError::Conflict(
             "Too many background jobs are already running for this company. Wait for one to finish."
                 .into(),
         ));
     }
-    background_jobs::insert(
-        pool,
+    let job = match background_jobs::insert(
+        &mut *tx,
         Uuid::now_v7(),
         company_id,
         job_type_str,
@@ -164,6 +176,19 @@ async fn enqueue(
         created_by,
     )
     .await
+    {
+        Ok(job) => job,
+        Err(AppError::Database(sqlx::Error::Database(ref db_err)))
+            if db_err.code().as_deref() == Some("23505") =>
+        {
+            return Err(AppError::Conflict(
+                "An identical background job is already queued or running for this company.".into(),
+            ));
+        }
+        Err(err) => return Err(err),
+    };
+    tx.commit().await?;
+    Ok(job)
 }
 
 /// The executor lifecycle every job shares: claim (`pending` → `running`),
@@ -177,6 +202,11 @@ async fn execute<Fut>(pool: PgPool, job_id: Uuid, work: Fut)
 where
     Fut: std::future::Future<Output = AppResult<serde_json::Value>> + Send + 'static,
 {
+    let Ok(_permit) = JOB_SEMAPHORE.acquire().await else {
+        let _ = background_jobs::fail(&pool, job_id, "Internal server error").await;
+        return;
+    };
+
     let mut marked = None;
     for attempt in 0..3 {
         match background_jobs::mark_running(&pool, job_id).await {

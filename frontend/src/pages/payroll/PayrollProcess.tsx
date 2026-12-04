@@ -308,7 +308,7 @@ export function PayrollProcess() {
             <button
               type="button"
               onClick={() => void refetchJob()}
-              className="btn-secondary min-h-10"
+              className="btn-secondary"
             >
               <RefreshCw className="w-4 h-4" aria-hidden="true" />
               {t('common.retry')}
@@ -316,7 +316,7 @@ export function PayrollProcess() {
             <button
               type="button"
               onClick={() => setJobId(null)}
-              className="btn-secondary min-h-10"
+              className="btn-secondary"
             >
               {t('common.cancel')}
             </button>
@@ -385,7 +385,7 @@ export function PayrollProcess() {
           </div>
         )}
 
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <div className="grid grid-cols-2 gap-3 sm:gap-4">
           <FormField label={t('payroll.process.year')} required>
             {(aria) => (
               <select

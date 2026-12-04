@@ -2,9 +2,11 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { render, screen, waitFor } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { AttachmentLink, AttachmentPreview } from '@/components/ui/AttachmentPreview';
+import api from '@/api/client';
+import { getGoogleAuthorizeUrl } from '@/api/oauth2';
 import { buildLetterPreviewSrcDoc } from '@/lib/letterPreview';
 
 describe('SecurityHardening', () => {
@@ -38,7 +40,7 @@ describe('SecurityHardening', () => {
   it('embeds hash-pinned style CSP and blocks remote images inside letter preview iframe srcDoc', () => {
     const doc = buildLetterPreviewSrcDoc('<p>Hello</p>');
     expect(doc).toContain(
-      '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'sha256-mZLnuTGMILdxsYZY6gYcvHgeG0Q9cITqybisGfV9bR0=\'; img-src \'none\';">',
+      '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'none\'; object-src \'none\'; base-uri \'none\'; form-action \'none\'; style-src \'sha256-x7vUoRQ2a/OAIfwu4ysTZD6MMR1msFWWpvIH/WkIHh4=\'; img-src \'none\';">',
     );
     expect(doc).not.toContain('unsafe-inline');
     expect(doc).toContain('<body><p>Hello</p></body>');
@@ -65,5 +67,28 @@ describe('SecurityHardening', () => {
 
     expect(indexHtml).toContain(expectedHash);
     expect(caddyConf).toContain(expectedHash);
+  });
+
+  it('rejects untrusted OAuth2 authorize_url destinations returned from server', async () => {
+    const postSpy = vi.spyOn(api, 'post');
+
+    postSpy.mockResolvedValueOnce({
+      data: { authorize_url: 'https://accounts.google.com/o/oauth2/v2/auth?client_id=abc' },
+    });
+    await expect(getGoogleAuthorizeUrl()).resolves.toBe(
+      'https://accounts.google.com/o/oauth2/v2/auth?client_id=abc',
+    );
+
+    for (const badUrl of [
+      'https://evil.example/o/oauth2/v2/auth',
+      'http://accounts.google.com/o/oauth2/v2/auth',
+      'javascript:alert(1)',
+      'https://accounts.google.com/signin',
+    ]) {
+      postSpy.mockResolvedValueOnce({ data: { authorize_url: badUrl } });
+      await expect(getGoogleAuthorizeUrl()).rejects.toThrow(/Untrusted OAuth2 authorization URL/);
+    }
+
+    postSpy.mockRestore();
   });
 });

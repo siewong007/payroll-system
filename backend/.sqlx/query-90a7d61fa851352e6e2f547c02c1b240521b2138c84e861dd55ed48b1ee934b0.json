@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT COUNT(*) AS \"count!\"\n           FROM attendance_records ar\n           JOIN employees e ON e.id = ar.employee_id AND e.company_id = ar.company_id AND e.archived_at IS NULL\n           WHERE ar.company_id = $1\n             AND cardinality(ar.anomaly_flags) > 0\n             AND ar.check_in_at >= ($2::date)::timestamp AT TIME ZONE $4\n             AND ar.check_in_at < ($3::date + 1)::timestamp AT TIME ZONE $4",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "count!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Date",
+        "Date",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "90a7d61fa851352e6e2f547c02c1b240521b2138c84e861dd55ed48b1ee934b0"
+}

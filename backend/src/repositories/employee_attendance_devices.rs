@@ -330,8 +330,9 @@ pub async fn count_pending_for_company(
 ) -> AppResult<i64> {
     let count = sqlx::query_scalar!(
         r#"SELECT COUNT(*) AS "count!"
-           FROM employee_attendance_devices
-           WHERE company_id = $1 AND status = 'pending'"#,
+           FROM employee_attendance_devices d
+           JOIN employees e ON e.id = d.employee_id AND e.company_id = d.company_id AND e.archived_at IS NULL
+           WHERE d.company_id = $1 AND d.status = 'pending'"#,
         company_id,
     )
     .fetch_one(executor)

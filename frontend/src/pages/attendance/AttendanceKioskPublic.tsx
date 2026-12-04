@@ -472,7 +472,7 @@ export function AttendanceKioskPublic() {
 
   return (
     <main className="dark min-h-[100dvh] bg-[#09090B] text-white flex flex-col items-center justify-center px-4 sm:px-6 pt-[calc(1rem+env(safe-area-inset-top))] pb-[calc(1rem+env(safe-area-inset-bottom))] sm:pt-[calc(1.5rem+env(safe-area-inset-top))] sm:pb-[calc(1.5rem+env(safe-area-inset-bottom))] select-none overflow-x-clip">
-      <div className="w-full max-w-md sm:max-w-lg md:max-w-xl lg:max-w-4xl bg-[#111113] border border-zinc-800 rounded-xl p-6 sm:p-8 grid grid-cols-1 lg:grid-cols-2 lg:items-center gap-6 lg:gap-10">
+      <div className="w-full max-w-md sm:max-w-lg md:max-w-xl lg:max-w-4xl bg-[#111113] border border-zinc-800 rounded-xl p-4 sm:p-8 grid grid-cols-1 lg:grid-cols-2 lg:items-center gap-6 lg:gap-10">
         {/* Info / Clock column (left on landscape, split cleanly below QR on portrait) */}
         <div className="min-w-0 flex flex-col items-center lg:items-start text-center lg:text-left gap-6">
           <div>
@@ -485,30 +485,30 @@ export function AttendanceKioskPublic() {
           <KioskWallClock alignedLeftOnLarge />
 
           {kioskKey && effectiveStatus.kind !== 'fatal' && (
-            <div className="inline-flex rounded-lg bg-zinc-900 border border-zinc-800 p-1 gap-1">
+            <div className="grid grid-cols-2 w-full max-w-xs rounded-lg bg-zinc-900 border border-zinc-800 p-1 gap-1">
               <button
                 type="button"
                 onClick={() => setMode('qr')}
-                className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
+                className={`inline-flex min-h-11 items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
                   mode === 'qr'
                     ? 'bg-emerald-500 text-zinc-950'
                     : 'text-zinc-300 hover:text-white'
                 }`}
               >
-                <QrCode className="w-3.5 h-3.5" aria-hidden="true" />
-                {t('attendance.kiosk.modeDisplayQr')}
+                <QrCode className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span className="truncate">{t('attendance.kiosk.modeDisplayQr')}</span>
               </button>
               <button
                 type="button"
                 onClick={() => setMode('camera')}
-                className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
+                className={`inline-flex min-h-11 items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
                   mode === 'camera'
                     ? 'bg-emerald-500 text-zinc-950'
                     : 'text-zinc-300 hover:text-white'
                 }`}
               >
-                <Camera className="w-3.5 h-3.5" aria-hidden="true" />
-                {t('attendance.kiosk.modeCameraCheckIn')}
+                <Camera className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span className="truncate">{t('attendance.kiosk.modeCameraCheckIn')}</span>
               </button>
             </div>
           )}
@@ -543,7 +543,7 @@ export function AttendanceKioskPublic() {
               {cameraBanner && (
                 <div
                   role="status"
-                  className={`absolute inset-x-3 bottom-3 rounded-xl p-4 shadow-md border ${
+                  className={`absolute inset-x-3 bottom-3 max-h-36 overflow-y-auto rounded-xl p-4 shadow-md border ${
                     cameraBanner.kind === 'ok'
                       ? 'bg-emerald-900/95 border-emerald-400/50 text-white'
                       : 'bg-red-950/95 border-red-400/50 text-red-100'
@@ -573,9 +573,17 @@ export function AttendanceKioskPublic() {
                 </div>
               )}
             </div>
-            <p className="text-xs text-gray-400 text-center">
+            <p className="text-xs text-zinc-400 text-center">
               {t('attendance.kiosk.cameraHint')}
             </p>
+            <ol className="lg:hidden w-full bg-zinc-900/70 border border-zinc-800 rounded-xl p-4 space-y-2 text-left">
+              {[1, 2, 3, 4].map((step) => (
+                <li key={step} className="text-zinc-200 text-sm flex items-start gap-2">
+                  <span className="text-emerald-400 shrink-0" aria-hidden="true">›</span>
+                  <span>{t(`attendance.kiosk.cameraSteps.${step}`)}</span>
+                </li>
+              ))}
+            </ol>
           </div>
         ) : (
         <div className="min-w-0 flex flex-col items-center gap-5 w-full">
@@ -687,8 +695,8 @@ export function AttendanceKioskPublic() {
         )}
       </div>
 
-      <div className="mt-6 flex items-center gap-2 text-gray-400 text-xs">
-        <Clock className="w-3.5 h-3.5" aria-hidden="true" />
+      <div className="mt-6 flex items-center justify-center text-center gap-2 text-zinc-400 text-xs px-2">
+        <Clock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
         <span>
           {mode === 'camera' ? t('attendance.kiosk.cameraFooter') : t('attendance.kiosk.autoRegen')}
         </span>
@@ -707,10 +715,10 @@ function KioskWallClock({ alignedLeftOnLarge = false }: { alignedLeftOnLarge?: b
 
   return (
     <div className={alignedLeftOnLarge ? 'text-center lg:text-left' : 'text-center'}>
-      <div className="text-4xl sm:text-5xl font-black text-white tabular-nums tracking-tight">
+      <div className="text-3xl sm:text-5xl font-black text-white tabular-nums tracking-tight">
         {formatTimeSeconds(now)}
       </div>
-      <div className="text-gray-300 text-sm mt-1">{formatDateLong(now)}</div>
+      <div className="text-zinc-300 text-sm mt-1">{formatDateLong(now)}</div>
     </div>
   );
 }

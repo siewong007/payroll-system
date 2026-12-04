@@ -1,13 +1,12 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { useTranslation } from 'react-i18next';
-import { Loader2 } from 'lucide-react';
+import { Eye, EyeOff, Loader2, X } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { linkGoogleAccount } from '@/api/oauth2';
 import { createSingleReadUrlParams } from '@/lib/oauthParams';
 import { getErrorMessage, safeRedirectPath } from '@/lib/utils';
 import { BrandLogo } from '@/components/ui/BrandLogo';
-import { Skeleton } from '@/components/ui/Skeleton';
 import { AuthLayout } from '@/components/layout/AuthLayout';
 
 const RETURN_PATH_KEY = 'oauth2_link_return';
@@ -37,6 +36,7 @@ export function OAuth2Link() {
   const [error, setError] = useState('');
   const [pendingLink, setPendingLink] = useState<{ code: string; state: string } | null>(null);
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [totpCode, setTotpCode] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const twoFactorEnabled = Boolean(user?.two_factor_enabled);
@@ -108,7 +108,7 @@ export function OAuth2Link() {
   if (pendingLink) {
     return (
       <AuthLayout>
-        <div className="bg-[var(--card)] border border-[var(--border)] rounded-xl shadow-sm p-6 sm:p-7 space-y-5">
+        <div className="bg-[var(--card)] border border-[var(--border)] rounded-xl shadow-sm p-4 sm:p-7 space-y-5">
           <div className="text-center space-y-2">
             <BrandLogo variant="lockup-auto" className="h-10 w-auto mx-auto rounded-lg" />
             <h1 className="text-lg font-semibold text-[var(--foreground)]">
@@ -130,17 +130,27 @@ export function OAuth2Link() {
               <label className="form-label" htmlFor="oauth-link-password">
                 {t('auth.twoFactor.confirmPasswordPrompt')}
               </label>
-              <input
-                id="oauth-link-password"
-                type="password"
-                autoComplete="current-password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder={t('auth.twoFactor.currentPasswordPlaceholder')}
-                className="form-input !p-2.5"
-                autoFocus
-                required
-              />
+              <div className="relative">
+                <input
+                  id="oauth-link-password"
+                  type={showPassword ? 'text' : 'password'}
+                  autoComplete="current-password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder={t('auth.twoFactor.currentPasswordPlaceholder')}
+                  className="form-input pr-11"
+                  required
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((v) => !v)}
+                  aria-label={showPassword ? t('a11y.hidePassword') : t('a11y.showPassword')}
+                  aria-pressed={showPassword}
+                  className="absolute inset-y-0 right-0 flex items-center px-3 min-w-11 justify-center text-[var(--muted-foreground)] hover:text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] rounded-r-md transition-colors"
+                >
+                  {showPassword ? <EyeOff className="w-4 h-4" aria-hidden="true" /> : <Eye className="w-4 h-4" aria-hidden="true" />}
+                </button>
+              </div>
             </div>
 
             {twoFactorEnabled && (
@@ -153,10 +163,12 @@ export function OAuth2Link() {
                   type="text"
                   inputMode="text"
                   autoComplete="one-time-code"
+                  autoCapitalize="none"
+                  spellCheck={false}
                   value={totpCode}
                   onChange={(e) => setTotpCode(e.target.value)}
                   placeholder="123456"
-                  className="form-input !p-2.5 text-center tracking-widest"
+                  className="form-input text-center tracking-widest"
                   required
                 />
               </div>
@@ -184,7 +196,7 @@ export function OAuth2Link() {
                   linkUrlParams.clear();
                   clearReturnPath();
                 }}
-                className="inline-flex min-h-11 items-center justify-center px-3 rounded-lg text-sm text-[var(--muted-foreground)] hover:text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] transition-colors"
+                className="btn-secondary w-full"
               >
                 {t('common.cancel')}
               </Link>
@@ -198,11 +210,9 @@ export function OAuth2Link() {
   if (error) {
     return (
       <AuthLayout>
-        <div role="alert" className="bg-[var(--card)] border border-[var(--border)] rounded-xl shadow-sm p-6 sm:p-7 text-center space-y-4">
+        <div role="alert" className="bg-[var(--card)] border border-[var(--border)] rounded-xl shadow-sm p-4 sm:p-7 text-center space-y-4">
           <div className="w-12 h-12 bg-red-50 dark:bg-red-500/15 border border-red-200 dark:border-red-500/30 rounded-lg flex items-center justify-center mx-auto">
-            <svg className="w-6 h-6 text-red-600 dark:text-red-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-            </svg>
+            <X className="w-6 h-6 text-red-600 dark:text-red-400" aria-hidden="true" />
           </div>
           <p className="text-sm text-[var(--muted-foreground)]">{error}</p>
           <Link
@@ -211,7 +221,7 @@ export function OAuth2Link() {
               linkUrlParams.clear();
               clearReturnPath();
             }}
-            className="inline-flex min-h-11 items-center justify-center px-3 text-sm text-[var(--accent-1)] font-medium hover:underline rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+            className="btn-primary w-full"
           >
             {t('common.goBack')}
           </Link>
@@ -224,12 +234,11 @@ export function OAuth2Link() {
     <AuthLayout>
       <div
         role="status"
-        className="bg-[var(--card)] border border-[var(--border)] rounded-xl shadow-sm p-6 sm:p-7 text-center space-y-4"
+        className="bg-[var(--card)] border border-[var(--border)] rounded-xl shadow-sm p-4 sm:p-7 text-center space-y-4"
       >
         <BrandLogo variant="lockup-auto" className="h-10 w-auto mx-auto rounded-lg" />
-        <div className="space-y-2.5 py-2">
+        <div className="py-2">
           <div className="spinner mx-auto" />
-          <Skeleton className="h-3 w-36 mx-auto" />
         </div>
         <p className="text-sm text-[var(--muted-foreground)]">{t('auth.oauthLink.linking')}</p>
       </div>

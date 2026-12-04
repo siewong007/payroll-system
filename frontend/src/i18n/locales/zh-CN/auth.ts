@@ -39,6 +39,7 @@ export const zhCNAuth: typeof enAuth = {
       submit: '请求重置密码',
       sentBody: '如果该电子邮箱存在对应账户，我们已发送密码重置链接。请查看您的收件箱和垃圾邮件文件夹。',
       failed: '出了点问题。请重试。',
+      tryAnother: '尝试其他电子邮箱',
     },
     reset: {
       title: '重置密码',
@@ -73,6 +74,7 @@ export const zhCNAuth: typeof enAuth = {
       mismatch: '新密码不一致',
       tooShort: '密码至少需要 10 个字符',
       failed: '更改密码失败',
+      success: '密码已成功更改',
     },
     oauth: {
       completing: '正在完成登录…',

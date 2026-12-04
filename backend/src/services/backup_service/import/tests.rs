@@ -117,19 +117,26 @@ fn employee_number_limit_counts_characters_not_bytes() {
 #[test]
 fn only_active_non_deleted_employees_with_email_get_accounts() {
     assert_eq!(
-        importable_employee_email(Some(" employee@example.com "), Some(true), false),
+        importable_employee_email(Some(" employee@example.com "), Some(true), false, false),
         Some("employee@example.com")
     );
     assert_eq!(
-        importable_employee_email(Some("employee@example.com"), Some(false), false),
+        importable_employee_email(Some("employee@example.com"), Some(false), false, false),
         None
     );
     assert_eq!(
-        importable_employee_email(Some("employee@example.com"), Some(true), true),
+        importable_employee_email(Some("employee@example.com"), Some(true), true, false),
         None
     );
-    assert_eq!(importable_employee_email(Some("  "), None, false), None);
-    assert_eq!(importable_employee_email(None, None, false), None);
+    assert_eq!(
+        importable_employee_email(Some("employee@example.com"), Some(true), false, true),
+        None
+    );
+    assert_eq!(
+        importable_employee_email(Some("  "), None, false, false),
+        None
+    );
+    assert_eq!(importable_employee_email(None, None, false, false), None);
 }
 
 /// The two CHECK-constrained columns the archive can name. Anything outside

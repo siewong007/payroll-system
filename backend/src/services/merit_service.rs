@@ -280,6 +280,20 @@ pub async fn record_entry(
         .checked_mul(quantity)
         .ok_or_else(|| AppError::Validation("That quantity makes the score too large".into()))?;
     let note = clean_note(req.note.as_deref())?;
+    if let Some(actor) = crate::repositories::users::get_by_id(pool, actor_id).await?
+        && !actor.roles.iter().any(|r| r == "super_admin")
+        && crate::repositories::users::is_employee_owned_by_user(
+            pool,
+            actor_id,
+            req.employee_id,
+            company_id,
+        )
+        .await?
+    {
+        return Err(AppError::Forbidden(
+            "You cannot record a merit entry on your own employee record".into(),
+        ));
+    }
     let inserted = merit_entries::insert(
         pool,
         company_id,
@@ -322,6 +336,20 @@ pub async fn delete_entry(
     let existing = merit_entries::get_view(pool, company_id, entry_id)
         .await?
         .ok_or_else(|| AppError::NotFound("Merit entry not found".into()))?;
+    if let Some(actor) = crate::repositories::users::get_by_id(pool, actor_id).await?
+        && !actor.roles.iter().any(|r| r == "super_admin")
+        && crate::repositories::users::is_employee_owned_by_user(
+            pool,
+            actor_id,
+            existing.employee_id,
+            company_id,
+        )
+        .await?
+    {
+        return Err(AppError::Forbidden(
+            "You cannot delete a merit entry on your own employee record".into(),
+        ));
+    }
     let rows = merit_entries::delete(pool, company_id, entry_id).await?;
     if rows == 0 {
         return Err(AppError::NotFound("Merit entry not found".into()));

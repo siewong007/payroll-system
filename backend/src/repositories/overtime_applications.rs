@@ -194,7 +194,14 @@ pub async fn get_pending(
     let ot = sqlx::query_as!(
         OvertimeApplication,
         r#"SELECT * FROM overtime_applications
-        WHERE id = $1 AND company_id = $2 AND status = 'pending'"#,
+        WHERE id = $1 AND company_id = $2 AND status = 'pending'
+          AND EXISTS (
+              SELECT 1 FROM employees e
+              WHERE e.id = overtime_applications.employee_id
+                AND e.company_id = $2
+                AND e.deleted_at IS NULL
+                AND e.archived_at IS NULL
+          )"#,
         ot_id,
         company_id,
     )
@@ -213,6 +220,13 @@ pub async fn get_pending_locked(
         OvertimeApplication,
         r#"SELECT * FROM overtime_applications
         WHERE id = $1 AND company_id = $2 AND status = 'pending'
+          AND EXISTS (
+              SELECT 1 FROM employees e
+              WHERE e.id = overtime_applications.employee_id
+                AND e.company_id = $2
+                AND e.deleted_at IS NULL
+                AND e.archived_at IS NULL
+          )
         FOR UPDATE"#,
         ot_id,
         company_id,
@@ -294,6 +308,13 @@ pub async fn update_full(
             END,
             updated_at = NOW()
         WHERE id = $1 AND company_id = $2 AND status = 'pending'
+          AND EXISTS (
+              SELECT 1 FROM employees e
+              WHERE e.id = overtime_applications.employee_id
+                AND e.company_id = $2
+                AND e.deleted_at IS NULL
+                AND e.archived_at IS NULL
+          )
         RETURNING *"#,
         ot_id,
         company_id,
@@ -366,7 +387,10 @@ pub async fn set_approved(
         WHERE oa.id = $1 AND oa.company_id = $2 AND oa.status = 'pending'
           AND EXISTS (
               SELECT 1 FROM employees e
-              WHERE e.id = oa.employee_id AND e.company_id = $2 AND e.deleted_at IS NULL
+              WHERE e.id = oa.employee_id
+                AND e.company_id = $2
+                AND e.deleted_at IS NULL
+                AND e.archived_at IS NULL
           )
         RETURNING oa.*"#,
         ot_id,
@@ -393,6 +417,13 @@ pub async fn set_rejected(
             status = 'rejected', reviewed_by = $3, reviewed_at = NOW(),
             review_notes = $4, updated_at = NOW()
         WHERE id = $1 AND company_id = $2 AND status = 'pending'
+          AND EXISTS (
+              SELECT 1 FROM employees e
+              WHERE e.id = overtime_applications.employee_id
+                AND e.company_id = $2
+                AND e.deleted_at IS NULL
+                AND e.archived_at IS NULL
+          )
         RETURNING *"#,
         ot_id,
         company_id,

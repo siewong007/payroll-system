@@ -41,7 +41,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::core::error::{AppError, AppResult};
-use crate::core::ip_prefix::{IpPrefix, is_identifying};
+use crate::core::ip_prefix::{IpPrefix, is_identifying, is_public_transition_v6};
 use crate::models::company_network::{
     CompanyNetwork, CreateNetworkRequest, NetworkCheckResult, ScoredCandidate, UpdateNetworkRequest,
 };
@@ -506,6 +506,26 @@ pub async fn validate_for_checkin(
     // on 127.0.0.1:8080 (deploy/docker-compose.prod.yml), so anyone able to
     // present a stripped header has already reached it directly, and could just
     // as easily present a matching one. Flag it for review instead.
+    if mode == "enforce"
+        && let Some(addr) = client_ip
+        && is_public_transition_v6(addr)
+    {
+        if let Ok(prefix) = candidate_prefix(addr) {
+            let _ = attendance_network_observations::record_denial(
+                pool,
+                company_id,
+                employee_id,
+                &prefix.network().to_string(),
+                prefix.prefix_len() as i16,
+            )
+            .await;
+        }
+        return Err(AppError::BadRequest(
+            "Your network uses an IPv6 transition tunnel that cannot verify an approved office network."
+                .to_string(),
+        ));
+    }
+
     let unverifiable = match client_ip {
         None => true,
         Some(addr) => !is_identifying(addr),

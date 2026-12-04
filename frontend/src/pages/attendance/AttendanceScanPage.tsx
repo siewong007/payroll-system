@@ -40,6 +40,7 @@ export function AttendanceScanPage() {
   const [photoModalOpen, setPhotoModalOpen] = useState(false);
   const [submittingAction, setSubmittingAction] = useState(false);
   const [enrollingDevice, setEnrollingDevice] = useState(false);
+  const [enrollPending, setEnrollPending] = useState(false);
   const tRef = useRef(t);
   useEffect(() => {
     tRef.current = t;
@@ -363,8 +364,10 @@ export function AttendanceScanPage() {
         : await enroll((await getOrCreateDeviceKey(scopeKey)).publicKeyRawB64Url);
       if (!replace) await setEnrolledDeviceId(enrolled.id, scopeKey, enrolled.public_key_raw);
       if (enrolled.status === 'approved') {
+        setEnrollPending(false);
         setAttempt((n) => n + 1);
       } else {
+        setEnrollPending(true);
         setError(t('attendance.device.enrolledPending'));
       }
     } catch (e) {
@@ -374,17 +377,20 @@ export function AttendanceScanPage() {
     }
   };
 
-  const retry = () => setAttempt((n) => n + 1);
+  const retry = () => {
+    setEnrollPending(false);
+    setAttempt((n) => n + 1);
+  };
 
   return (
-    <main className="theme-portal min-h-[100dvh] bg-[var(--background)] text-[var(--foreground)] flex items-center justify-center p-6 pt-[max(1.5rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))]">
+    <main className="theme-portal min-h-[100dvh] bg-[var(--background)] text-[var(--foreground)] flex items-center justify-center px-4 py-6 pt-[max(1.5rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))]">
       <div className="w-full max-w-sm">
 
         {/* Logo */}
         <BrandLogo variant="lockup-auto" className="h-10 w-auto mx-auto mb-6 rounded-lg" />
 
         {/* Card */}
-        <div className="card !p-6 sm:!p-7 flex flex-col items-center text-center gap-5">
+        <div className="card !p-5 sm:!p-7 flex flex-col items-center text-center gap-5">
 
           {/* Authenticating */}
           {state === 'authenticating' && (
@@ -414,22 +420,24 @@ export function AttendanceScanPage() {
                   </p>
                 </div>
               </div>
-              <button
-                type="button"
-                disabled={submittingAction}
-                onClick={() => void handleFaceIdConfirm()}
-                className="btn-primary w-full min-h-11 justify-center rounded-lg"
-              >
-                <Fingerprint className="w-4 h-4" aria-hidden="true" />
-                {t('attendance.checkin.confirmFaceIdButton')}
-              </button>
-              <button
-                type="button"
-                onClick={() => navigate(attendanceHref)}
-                className="btn-secondary w-full min-h-11 justify-center rounded-lg"
-              >
-                {t('attendance.scan.goToPortal')}
-              </button>
+              <div className="w-full space-y-2.5">
+                <button
+                  type="button"
+                  disabled={submittingAction}
+                  onClick={() => void handleFaceIdConfirm()}
+                  className="btn-primary w-full min-h-11 justify-center rounded-lg"
+                >
+                  <Fingerprint className="w-4 h-4" aria-hidden="true" />
+                  {t('attendance.checkin.confirmFaceIdButton')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navigate(attendanceHref)}
+                  className="btn-secondary w-full min-h-11 justify-center rounded-lg"
+                >
+                  {t('attendance.scan.goToPortal')}
+                </button>
+              </div>
             </>
           )}
 
@@ -444,19 +452,28 @@ export function AttendanceScanPage() {
                   <h1 className="text-xl font-bold text-[var(--foreground)] mb-1">
                     {t('attendance.photo.checkInTitle')}
                   </h1>
-                  <p className="text-sm text-[var(--muted-foreground)]">
+                  <p className="text-sm text-[var(--muted-foreground)] break-words">
                     {error ? translateServerMessage(error) : t('attendance.photo.requiredDescription')}
                   </p>
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() => setPhotoModalOpen(true)}
-                className="btn-primary w-full min-h-11 justify-center rounded-lg"
-              >
-                <Camera className="w-4 h-4" aria-hidden="true" />
-                {t('attendance.photo.openCamera')}
-              </button>
+              <div className="w-full space-y-2.5">
+                <button
+                  type="button"
+                  onClick={() => setPhotoModalOpen(true)}
+                  className="btn-primary w-full min-h-11 justify-center rounded-lg"
+                >
+                  <Camera className="w-4 h-4" aria-hidden="true" />
+                  {t('attendance.photo.openCamera')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navigate(attendanceHref)}
+                  className="btn-secondary w-full min-h-11 justify-center rounded-lg"
+                >
+                  {t('attendance.scan.goToPortal')}
+                </button>
+              </div>
             </>
           )}
 
@@ -466,6 +483,7 @@ export function AttendanceScanPage() {
             record={record}
             userFullName={user?.full_name}
             enrollingDevice={enrollingDevice}
+            enrollPending={enrollPending}
             portalOnly={portalOnly}
             attendanceHref={attendanceHref}
             fallbackHref={fallbackHref}

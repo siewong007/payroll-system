@@ -152,11 +152,12 @@ export function WorkScheduleCard() {
             <input
               {...aria}
               type="number"
+              inputMode="numeric"
               min={0}
               max={120}
               value={form.grace_minutes}
               onChange={e => updateForm({ grace_minutes: Math.max(0, Math.min(120, parseInt(e.target.value, 10) || 0)) })}
-              className="form-input !w-32"
+              className="form-input !w-full sm:!w-32"
             />
           )}
         </FormField>
@@ -179,7 +180,7 @@ export function WorkScheduleCard() {
       </div>
 
       {/* Save */}
-      <div className="flex items-center justify-between gap-3 px-5 sm:px-6 py-4 border-t border-gray-100 dark:border-slate-800 bg-gray-50/70 dark:bg-slate-950/50">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 px-5 sm:px-6 py-4 border-t border-gray-100 dark:border-slate-800 bg-gray-50/70 dark:bg-slate-950/50">
         <div className="min-w-0 min-h-5">
           {toast && (
             <span
@@ -197,7 +198,7 @@ export function WorkScheduleCard() {
           type="button"
           onClick={() => mutation.mutate()}
           disabled={mutation.isPending}
-          className="btn-primary shrink-0 whitespace-nowrap"
+          className="btn-primary w-full sm:w-auto shrink-0 whitespace-nowrap"
         >
           {mutation.isPending ? t('common.saving') : t('attendance.schedule.save')}
         </button>

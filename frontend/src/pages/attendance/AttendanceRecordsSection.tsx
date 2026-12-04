@@ -306,7 +306,32 @@ export function AttendanceRecordsSection({
                     <p className="text-xs text-gray-500 dark:text-slate-400 tabular-nums">
                       {t('common.showing', { from: (page - 1) * perPage + 1, to: Math.min(page * perPage, total), total })}
                     </p>
-                    <div className="flex items-center justify-center gap-1">
+                    <div className="flex sm:hidden items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={() => onPageChange(p => Math.max(1, p - 1))}
+                        disabled={page <= 1}
+                        aria-label={t('common.previousPage')}
+                        className="btn-secondary min-h-11 px-3 text-sm disabled:opacity-40"
+                      >
+                        <ChevronLeft className="w-4 h-4" aria-hidden="true" />
+                        {t('common.previousPage')}
+                      </button>
+                      <span className="text-xs font-medium text-gray-600 dark:text-slate-300 tabular-nums">
+                        {page} / {totalPages}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => onPageChange(p => Math.min(totalPages, p + 1))}
+                        disabled={page >= totalPages}
+                        aria-label={t('common.nextPage')}
+                        className="btn-secondary min-h-11 px-3 text-sm disabled:opacity-40"
+                      >
+                        {t('common.nextPage')}
+                        <ChevronRight className="w-4 h-4" aria-hidden="true" />
+                      </button>
+                    </div>
+                    <div className="hidden sm:flex items-center justify-center gap-1">
                       <button
                         type="button"
                         onClick={() => onPageChange(p => Math.max(1, p - 1))}

@@ -14,7 +14,10 @@ use crate::repositories::{
 use crate::services::approval_service::{
     ensure_overtime_hours_within_window, validate_overtime_type_for_date,
 };
-use crate::services::{audit_service, notification_service};
+use crate::services::{
+    audit_service::{self, AuditRequestMeta},
+    notification_service,
+};
 
 // ─── Profile ───
 
@@ -746,8 +749,47 @@ pub async fn initialize_leave_balances(
     date_joined: chrono::NaiveDate,
     year: i32,
 ) -> AppResult<Vec<LeaveBalance>> {
+    initialize_leave_balances_audited(pool, employee_id, company_id, date_joined, year, None, None)
+        .await
+}
+
+pub async fn initialize_leave_balances_audited(
+    pool: &PgPool,
+    employee_id: Uuid,
+    company_id: Uuid,
+    date_joined: chrono::NaiveDate,
+    year: i32,
+    actor_id: Option<Uuid>,
+    audit_meta: Option<&AuditRequestMeta>,
+) -> AppResult<Vec<LeaveBalance>> {
     let leave_types = leave_types::list_active(pool, company_id).await?;
-    initialize_leave_balances_with_types(pool, employee_id, date_joined, year, &leave_types).await
+    let balances =
+        initialize_leave_balances_with_types(pool, employee_id, date_joined, year, &leave_types)
+            .await?;
+    if let Some(actor) = actor_id {
+        let _ = audit_service::log_action_with_metadata(
+            pool,
+            Some(company_id),
+            Some(actor),
+            "initialize_leave_balances",
+            "leave_balance",
+            Some(employee_id),
+            None,
+            Some(serde_json::json!({
+                "employee_id": employee_id,
+                "year": year,
+                "count": balances.len(),
+            })),
+            Some(&format!(
+                "Initialized {} leave balances for year {}",
+                balances.len(),
+                year
+            )),
+            audit_meta,
+        )
+        .await;
+    }
+    Ok(balances)
 }
 
 // ─── Year-End Carry-Forward ───
@@ -759,6 +801,17 @@ pub async fn process_year_end_carry_forward(
     company_id: Uuid,
     from_year: i32,
     to_year: i32,
+) -> AppResult<i32> {
+    process_year_end_carry_forward_audited(pool, company_id, from_year, to_year, None, None).await
+}
+
+pub async fn process_year_end_carry_forward_audited(
+    pool: &PgPool,
+    company_id: Uuid,
+    from_year: i32,
+    to_year: i32,
+    actor_id: Option<Uuid>,
+    audit_meta: Option<&AuditRequestMeta>,
 ) -> AppResult<i32> {
     if !(2000..=2100).contains(&from_year) || to_year != from_year + 1 {
         return Err(AppError::BadRequest(
@@ -837,6 +890,29 @@ pub async fn process_year_end_carry_forward(
     )
     .await?;
     tx.commit().await?;
+
+    if let Some(actor) = actor_id {
+        let _ = audit_service::log_action_with_metadata(
+            pool,
+            Some(company_id),
+            Some(actor),
+            "process_year_end_carry_forward",
+            "leave_balance",
+            None,
+            None,
+            Some(serde_json::json!({
+                "from_year": from_year,
+                "to_year": to_year,
+                "count": count,
+            })),
+            Some(&format!(
+                "Processed year-end leave carry-forward {} -> {} ({} entries)",
+                from_year, to_year, count
+            )),
+            audit_meta,
+        )
+        .await;
+    }
 
     Ok(count)
 }

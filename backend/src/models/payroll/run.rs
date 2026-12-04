@@ -711,6 +711,7 @@ pub struct PayrollYtd {
 #[derive(Debug)]
 pub struct RunStatusRow {
     pub status: String,
+    pub calculation_mode: String,
     pub period_year: i32,
     pub period_month: i32,
     pub tax_year: i32,

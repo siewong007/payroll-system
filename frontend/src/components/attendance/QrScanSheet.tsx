@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import type { Html5Qrcode as Html5QrcodeInstance } from 'html5-qrcode';
 import { AlertCircle, Camera, Flashlight, Keyboard, Loader2, RefreshCw, X } from 'lucide-react';
@@ -254,26 +255,26 @@ export function QrScanSheet({ onClose, onToken, onRetryScan, onCameraReady, busy
 
   const message = errorText || scanError;
 
-  return (
+  const sheet = (
     <div
       ref={dialogRef}
-      className="fixed inset-0 z-[60] bg-black text-white flex flex-col"
+      className="fixed inset-0 h-[100dvh] z-[60] bg-black text-white flex flex-col"
       role="dialog"
       aria-modal="true"
       aria-label={t('attendance.qr.ariaLabel')}
     >
       {/* Header */}
-      <div className="flex items-center justify-between px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-3 shrink-0">
-        <div>
-          <p className="text-sm font-semibold">{t('attendance.qr.title')}</p>
-          <p className="text-xs text-white/70">{t('attendance.qr.subtitle')}</p>
+      <div className="flex items-center justify-between gap-3 px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-3 shrink-0">
+        <div className="min-w-0">
+          <p className="text-sm font-semibold truncate">{t('attendance.qr.title')}</p>
+          <p className="text-xs text-white/70 truncate">{t('attendance.qr.subtitle')}</p>
         </div>
         <button
           ref={closeButtonRef}
           type="button"
           onClick={onClose}
           aria-label={t('attendance.qr.close')}
-          className="w-11 h-11 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center transition-colors"
+          className="w-11 h-11 shrink-0 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center transition-colors"
         >
           <X className="w-5 h-5" />
         </button>
@@ -303,13 +304,15 @@ export function QrScanSheet({ onClose, onToken, onRetryScan, onCameraReady, busy
                 <RefreshCw className="w-4 h-4" />
                 {t('attendance.qr.tryCameraAgain')}
               </button>
-              <button
-                type="button"
-                onClick={() => setManualOpen(true)}
-                className="px-4 py-2.5 min-h-11 rounded-xl bg-white text-gray-900 text-sm font-semibold"
-              >
-                {t('attendance.qr.enterCode')}
-              </button>
+              {!manualOpen && (
+                <button
+                  type="button"
+                  onClick={() => setManualOpen(true)}
+                  className="px-4 py-2.5 min-h-11 rounded-xl bg-white text-gray-900 text-sm font-semibold"
+                >
+                  {t('attendance.qr.enterCode')}
+                </button>
+              )}
             </div>
           </div>
         )}
@@ -345,7 +348,7 @@ export function QrScanSheet({ onClose, onToken, onRetryScan, onCameraReady, busy
             <div className="flex items-start gap-2 min-w-0">
               <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
               <div className="min-w-0">
-                <span>{message}</span>
+                <span className="break-words">{message}</span>
                 {errorHint && (
                   <p className="mt-1 text-xs text-red-100/80">{errorHint}</p>
                 )}
@@ -355,7 +358,7 @@ export function QrScanSheet({ onClose, onToken, onRetryScan, onCameraReady, busy
               <button
                 type="button"
                 onClick={handleScanAgain}
-                className="shrink-0 text-xs font-semibold underline underline-offset-2 text-white hover:text-emerald-300"
+                className="shrink-0 min-h-11 sm:min-h-8 px-2 -my-1.5 inline-flex items-center text-xs font-semibold underline underline-offset-2 text-white hover:text-emerald-300"
               >
                 {t('attendance.qr.scanAgain')}
               </button>
@@ -364,22 +367,28 @@ export function QrScanSheet({ onClose, onToken, onRetryScan, onCameraReady, busy
         )}
 
         {manualOpen ? (
-          <div className="space-y-2">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              submitManual();
+            }}
+            className="space-y-2"
+          >
             <div className="flex gap-2">
               <input
                 value={manualCode}
                 onChange={(e) => setManualCode(e.target.value)}
-                onKeyDown={(e) => { if (e.key === 'Enter') submitManual(); }}
                 placeholder={t('attendance.qr.codePlaceholder')}
                 aria-label={t('attendance.qr.codeAria')}
                 autoComplete="off"
                 autoCapitalize="none"
+                enterKeyHint="go"
                 spellCheck={false}
+                autoFocus
                 className="flex-1 min-w-0 rounded-xl bg-white/10 border border-white/20 px-3 py-2.5 text-base sm:text-sm text-white placeholder:text-white/50 focus:outline-none focus:border-emerald-400"
               />
               <button
-                type="button"
-                onClick={submitManual}
+                type="submit"
                 disabled={!manualCode.trim() || busy}
                 className="px-4 min-h-11 rounded-xl bg-white text-gray-900 text-sm font-semibold disabled:opacity-40"
               >
@@ -390,13 +399,13 @@ export function QrScanSheet({ onClose, onToken, onRetryScan, onCameraReady, busy
               <button
                 type="button"
                 onClick={() => setManualOpen(false)}
-                className="inline-flex items-center gap-1.5 text-xs text-white/75 hover:text-white py-1"
+                className="inline-flex min-h-11 items-center gap-1.5 px-3 text-xs text-white/75 hover:text-white"
               >
                 <Camera className="w-3.5 h-3.5" />
                 {phase === 'failed' ? t('common.cancel') : t('attendance.qr.backToCamera')}
               </button>
             </div>
-          </div>
+          </form>
         ) : (
           <div className="flex items-center justify-center gap-2">
             {torchAvailable && (
@@ -425,4 +434,9 @@ export function QrScanSheet({ onClose, onToken, onRetryScan, onCameraReady, busy
       </div>
     </div>
   );
+
+  if (typeof document === 'undefined') {
+    return sheet;
+  }
+  return createPortal(sheet, document.body);
 }

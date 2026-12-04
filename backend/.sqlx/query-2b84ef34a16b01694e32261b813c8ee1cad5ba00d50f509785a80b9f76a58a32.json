@@ -1,0 +1,72 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT status::text AS \"status!\", calculation_mode, period_year, period_month, tax_year\n        FROM payroll_runs\n        WHERE id = $1 AND company_id = $2\n        FOR UPDATE",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "status!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "calculation_mode",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "payroll_runs",
+            "name": "calculation_mode"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "period_year",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "payroll_runs",
+            "name": "period_year"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "period_month",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "payroll_runs",
+            "name": "period_month"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "tax_year",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "payroll_runs",
+            "name": "tax_year"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "2b84ef34a16b01694e32261b813c8ee1cad5ba00d50f509785a80b9f76a58a32"
+}

@@ -163,6 +163,29 @@ pub struct CheckOutUpdateParams<'a> {
     pub photo_url: Option<&'a str>,
 }
 
+pub async fn count_photos_for_employee_today(
+    executor: impl Executor<'_, Database = Postgres>,
+    company_id: Uuid,
+    employee_id: Uuid,
+    tz: &str,
+) -> AppResult<i64> {
+    let count = sqlx::query_scalar!(
+        r#"SELECT COUNT(*) FILTER (WHERE check_in_photo_url IS NOT NULL)::bigint
+                + COUNT(*) FILTER (WHERE check_out_photo_url IS NOT NULL)::bigint AS "count!"
+           FROM attendance_records
+           WHERE company_id = $1
+             AND employee_id = $2
+             AND check_in_at >= ((NOW() AT TIME ZONE $3)::date::timestamp AT TIME ZONE $3)
+             AND check_in_at < (((NOW() AT TIME ZONE $3)::date + 1)::timestamp AT TIME ZONE $3)"#,
+        company_id,
+        employee_id,
+        tz,
+    )
+    .fetch_one(executor)
+    .await?;
+    Ok(count)
+}
+
 /// Close the most recent open check-in within 24h (handles overnight shifts), computing
 /// hours worked and overtime against the company's default schedule.
 #[allow(clippy::too_many_arguments)]

@@ -439,7 +439,7 @@ pub async fn change_password(
     State(state): State<AppState>,
     auth: AuthUser,
     audit_meta: AuditRequestMeta,
-    Json(req): Json<ChangePasswordRequest>,
+    ValidatedJson(req): ValidatedJson<ChangePasswordRequest>,
 ) -> AppResult<Json<serde_json::Value>> {
     auth_service::change_password_for_session(
         &state.pool,

@@ -10,6 +10,7 @@ import { ToastProvider } from '@/components/ui/Toast';
 import { ConfirmProvider } from '@/components/ui/ConfirmDialog';
 import { PromptProvider } from '@/components/ui/PromptDialog';
 import { OfflineBanner } from '@/components/ui/OfflineBanner';
+import { TopProgressBar } from '@/components/ui/TopProgressBar';
 import { subscribeCommandPalette } from '@/lib/commandPalette';
 import { toast } from '@/lib/toast';
 import { ForbiddenPage, NotFoundPage } from '@/pages/errors/ErrorPage';
@@ -213,6 +214,7 @@ export default function App() {
                 <ConfirmProvider>
                   <PromptProvider>
                     <OfflineBanner />
+                    <TopProgressBar />
                     <CommandPaletteHost />
                     <RouteErrorBoundary>
                     <Suspense fallback={<RouteFallback />}>

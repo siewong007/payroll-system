@@ -156,11 +156,11 @@ export function Claims() {
             <span onClick={(e) => e.stopPropagation()}>
               <AttachmentLink
                 url={c.receipt_url}
-                className="inline-flex items-center gap-1 text-gray-900 dark:text-slate-100 hover:underline text-sm"
+                className="min-h-11 sm:min-h-0 inline-flex items-center gap-1 text-gray-900 dark:text-slate-100 hover:underline text-sm"
               >
-                <Paperclip className="w-3 h-3" aria-hidden="true" />
-                <span className="truncate max-w-[100px]">{c.receipt_file_name || t('common.view')}</span>
-                <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                <Paperclip className="w-3 h-3 shrink-0" aria-hidden="true" />
+                <span className="truncate max-w-[140px]">{c.receipt_file_name || t('common.view')}</span>
+                <ExternalLink className="w-3 h-3 shrink-0" aria-hidden="true" />
               </AttachmentLink>
             </span>
           )
@@ -259,7 +259,7 @@ export function Claims() {
               aria-pressed={isActive}
               className={`shrink-0 min-h-11 sm:min-h-9 px-4 py-1.5 rounded-full text-sm font-medium transition-all-fast focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] ${
                 isActive
-                  ? 'bg-[var(--accent-1)] text-white'
+                  ? 'bg-[var(--accent-1)] text-[var(--accent-fg)]'
                   : 'bg-white dark:bg-slate-900 text-gray-600 dark:text-slate-300 border border-gray-200 dark:border-slate-800 hover:border-gray-300 dark:hover:border-slate-700 hover:text-gray-900 dark:hover:text-white'
               }`}
             >
@@ -324,6 +324,7 @@ export function Claims() {
           columns={columns}
           data={filteredClaims}
           perPage={10}
+          mobileActionsLayout="footer"
           emptyMessage={t('portal.claims.empty')}
           emptyIcon={<Receipt className="w-10 h-10 opacity-40" aria-hidden="true" />}
           emptyAction={
@@ -345,13 +346,13 @@ export function Claims() {
           renderSummary={(c) => (
             <div className="space-y-5">
               <div className="flex items-start justify-between gap-3">
-                <div>
-                  <h3 className="font-semibold text-lg text-gray-900 dark:text-slate-100">{c.title}</h3>
+                <div className="min-w-0">
+                  <h3 className="font-semibold text-lg text-gray-900 dark:text-slate-100 break-words">{c.title}</h3>
                   {c.category && (
                     <p className="text-xs text-gray-500 dark:text-slate-400 mt-0.5">{claimCategoryLabel(c.category)}</p>
                   )}
                 </div>
-                {statusBadge(c.status)}
+                <span className="shrink-0">{statusBadge(c.status)}</span>
               </div>
 
               <div className="grid grid-cols-2 gap-4 bg-gray-50 dark:bg-slate-800/70 rounded-lg p-4">
@@ -368,7 +369,7 @@ export function Claims() {
               {c.description && (
                 <div>
                   <p className="text-xs text-gray-500 dark:text-slate-400 uppercase tracking-wide">{t('common.description')}</p>
-                  <p className="text-sm text-gray-700 dark:text-slate-200 mt-0.5">{c.description}</p>
+                  <p className="text-sm text-gray-700 dark:text-slate-200 mt-0.5 break-words">{c.description}</p>
                 </div>
               )}
 
@@ -382,7 +383,7 @@ export function Claims() {
               {c.review_notes && (
                 <div className="bg-amber-50 dark:bg-amber-500/10 border border-amber-100 dark:border-amber-500/30 rounded-lg p-4">
                   <p className="text-xs text-amber-700 dark:text-amber-300 uppercase tracking-wide">{t('portal.claims.reviewNotes')}</p>
-                  <p className="text-sm font-medium text-amber-900 dark:text-amber-100 mt-0.5">{c.review_notes}</p>
+                  <p className="text-sm font-medium text-amber-900 dark:text-amber-100 mt-0.5 break-words">{c.review_notes}</p>
                 </div>
               )}
             </div>

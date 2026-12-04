@@ -39,6 +39,7 @@ export const msAuth: typeof enAuth = {
       submit: 'Minta Set Semula Kata Laluan',
       sentBody: 'Jika akaun wujud dengan e-mel itu, kami telah menghantar pautan set semula kata laluan. Sila semak peti masuk dan folder spam anda.',
       failed: 'Sesuatu telah berlaku. Sila cuba lagi.',
+      tryAnother: 'Cuba e-mel lain',
     },
     reset: {
       title: 'Set Semula Kata Laluan',
@@ -73,6 +74,7 @@ export const msAuth: typeof enAuth = {
       mismatch: 'Kata laluan baharu tidak sepadan',
       tooShort: 'Kata laluan mestilah sekurang-kurangnya 10 aksara',
       failed: 'Gagal menukar kata laluan',
+      success: 'Kata laluan berjaya ditukar',
     },
     oauth: {
       completing: 'Melengkapkan log masuk…',

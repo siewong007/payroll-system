@@ -93,6 +93,9 @@ pub fn validate_upload_bytes(filename: &str, data: &[u8]) -> AppResult<()> {
 /// on. A company-wide document (`employee_id IS NULL`) has no owner and is
 /// therefore always the permission path.
 fn permits(access: &UploadAccess, reference: &UploadReference) -> bool {
+    if reference.employee_archived && access.hide_archived {
+        return false;
+    }
     if reference.is_confidential && !access.can_view_confidential {
         return false;
     }
@@ -156,6 +159,7 @@ pub fn access_from_auth(auth: &crate::core::auth::AuthUser, company_id: Uuid) ->
         can_view_confidential: auth.can(Permission::ManageEmployees)
             || auth.is_payroll_privileged(),
         can_view_attendance: auth.can(Permission::ViewAttendance),
+        hide_archived: crate::services::user_service::hides_privileged_users(auth),
     }
 }
 
@@ -201,6 +205,9 @@ pub async fn ensure_upload_attach_authorized(
         return Err(AppError::Forbidden(
             "Attendance verification photos cannot be attached to other records".into(),
         ));
+    }
+    if access.hide_archived && references.iter().any(|r| r.employee_archived) {
+        return Err(AppError::BadRequest("Invalid file URL".into()));
     }
     if references.iter().any(|r| r.is_confidential) && !target_allows_confidential {
         return Err(AppError::BadRequest("Invalid file URL".into()));
@@ -287,6 +294,7 @@ mod tests {
             can_view_documents: documents,
             can_view_confidential: false,
             can_view_attendance: false,
+            hide_archived: false,
         }
     }
 
@@ -295,6 +303,7 @@ mod tests {
             kind,
             employee_id,
             is_confidential: false,
+            employee_archived: false,
         }
     }
 
@@ -414,6 +423,7 @@ mod tests {
             can_view_documents: true,
             can_view_confidential: false,
             can_view_attendance: false,
+            hide_archived: false,
         };
         let hr_viewer = UploadAccess {
             can_view_confidential: true,
@@ -423,6 +433,7 @@ mod tests {
             kind: UploadReferenceKind::Document,
             employee_id: Some(employee),
             is_confidential: true,
+            employee_archived: false,
         };
         assert!(!permits(&plain_viewer, &confidential_doc));
         assert!(permits(&hr_viewer, &confidential_doc));

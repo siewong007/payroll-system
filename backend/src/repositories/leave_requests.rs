@@ -229,6 +229,13 @@ pub async fn update_full(
             END,
             updated_at = NOW()
         WHERE id = $1 AND company_id = $2 AND status = 'pending'
+          AND EXISTS (
+              SELECT 1 FROM employees e
+              WHERE e.id = leave_requests.employee_id
+                AND e.company_id = $2
+                AND e.deleted_at IS NULL
+                AND e.archived_at IS NULL
+          )
         RETURNING *,
             (SELECT name FROM leave_types WHERE id = leave_type_id) AS "leave_type_name?""#,
         request_id,
@@ -305,7 +312,10 @@ pub async fn set_approved(
         WHERE lr.id = $1 AND lr.company_id = $2 AND lr.status = 'pending'
           AND EXISTS (
               SELECT 1 FROM employees e
-              WHERE e.id = lr.employee_id AND e.company_id = $2 AND e.deleted_at IS NULL
+              WHERE e.id = lr.employee_id
+                AND e.company_id = $2
+                AND e.deleted_at IS NULL
+                AND e.archived_at IS NULL
           )
         RETURNING lr.*, (SELECT name FROM leave_types WHERE id = lr.leave_type_id) AS "leave_type_name?""#,
         request_id,
@@ -332,6 +342,13 @@ pub async fn set_rejected(
             status = 'rejected', reviewed_by = $3, reviewed_at = NOW(),
             review_notes = $4, updated_at = NOW()
         WHERE id = $1 AND company_id = $2 AND status = 'pending'
+          AND EXISTS (
+              SELECT 1 FROM employees e
+              WHERE e.id = leave_requests.employee_id
+                AND e.company_id = $2
+                AND e.deleted_at IS NULL
+                AND e.archived_at IS NULL
+          )
         RETURNING *, (SELECT name FROM leave_types WHERE id = leave_type_id) AS "leave_type_name?""#,
         request_id,
         company_id,

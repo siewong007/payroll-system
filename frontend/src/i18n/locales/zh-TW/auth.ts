@@ -39,6 +39,7 @@ export const zhTWAuth: typeof enAuth = {
       submit: '要求重設密碼',
       sentBody: '如果該電子郵件存在對應帳戶，我們已傳送密碼重設連結。請查看您的收件匣和垃圾郵件資料夾。',
       failed: '出了點問題。請重試。',
+      tryAnother: '嘗試其他電子郵件',
     },
     reset: {
       title: '重設密碼',
@@ -73,6 +74,7 @@ export const zhTWAuth: typeof enAuth = {
       mismatch: '新密碼不一致',
       tooShort: '密碼至少需要 10 個字元',
       failed: '變更密碼失敗',
+      success: '密碼已成功變更',
     },
     oauth: {
       completing: '正在完成登入…',

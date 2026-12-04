@@ -109,7 +109,7 @@ export function EditTeamModal({
               )}
             </FormField>
             {existingTags.length > 0 && (
-              <div className="flex flex-wrap gap-1.5 mt-2">
+              <div className="flex gap-1.5 mt-2 overflow-x-auto pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0 scrollbar-thin">
                 {existingTags.map((tag) => {
                   const style = getTagStyle(tag);
                   return (
@@ -118,7 +118,7 @@ export function EditTeamModal({
                       type="button"
                       aria-pressed={teamTag === tag}
                       onClick={() => setTeamTag(tag)}
-                      className={`min-h-11 sm:min-h-0 text-xs px-3 py-1.5 sm:py-1 rounded-full font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] ${
+                      className={`shrink-0 min-h-11 sm:min-h-0 text-xs px-3 py-1.5 sm:py-1 rounded-full font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] ${
                         teamTag === tag ? `${style.bg} ${style.text} ring-2 ring-offset-1 dark:ring-offset-slate-900 ring-gray-400 dark:ring-slate-500` : `${style.bg} ${style.text} opacity-75 hover:opacity-100`
                       }`}
                     >

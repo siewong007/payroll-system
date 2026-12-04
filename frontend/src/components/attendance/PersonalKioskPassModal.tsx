@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import QRCode from 'qrcode';
 import { AlertCircle, QrCode, RefreshCw } from 'lucide-react';
@@ -25,6 +26,7 @@ export function PersonalKioskPassModal({
   scopeKey,
 }: PersonalKioskPassModalProps) {
   const { t } = useTranslation();
+  const queryClient = useQueryClient();
   const [pass, setPass] = useState<PersonalQrResponse | null>(null);
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
   const [loading, setLoading] = useState(false);
@@ -110,19 +112,24 @@ export function PersonalKioskPassModal({
   const ttl = pass?.ttl_seconds || 60;
   const pct = Math.min(100, Math.max(0, (secondsLeft / ttl) * 100));
 
+  const handleClose = () => {
+    void queryClient.invalidateQueries({ queryKey: ['attendance-today'] });
+    onClose();
+  };
+
   return (
     <Modal
       open={open}
-      onClose={onClose}
+      onClose={handleClose}
       title={t('attendance.kioskPass.title')}
       maxWidth="max-w-sm"
       footer={
-        <div className="flex items-center justify-end gap-2">
-          <button type="button" onClick={() => void generatePass()} disabled={loading} className="btn-secondary flex items-center gap-1.5">
+        <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center sm:justify-end">
+          <button type="button" onClick={() => void generatePass()} disabled={loading} className="btn-secondary flex items-center justify-center gap-1.5">
             <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
             {t('common.refresh')}
           </button>
-          <button type="button" onClick={onClose} className="btn-primary">
+          <button type="button" onClick={handleClose} className="btn-primary justify-center">
             {t('common.close')}
           </button>
         </div>
@@ -137,14 +144,14 @@ export function PersonalKioskPassModal({
         {error ? (
           <div className="w-full rounded-lg bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 p-4 text-sm text-red-700 dark:text-red-300 flex items-start gap-2 text-left">
             <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-            <span>{error}</span>
+            <span className="break-words min-w-0">{error}</span>
           </div>
         ) : qrDataUrl ? (
-          <div className="p-3 rounded-xl bg-white border border-[var(--border)]">
-            <img src={qrDataUrl} alt={t('attendance.kioskPass.title')} className="w-56 h-56" />
+          <div className="p-4 rounded-xl bg-white border border-[var(--border)] max-w-full">
+            <img src={qrDataUrl} alt={t('attendance.kioskPass.title')} className="w-60 h-60 max-w-full aspect-square" />
           </div>
         ) : (
-          <div className="w-56 h-56 rounded-xl bg-[var(--surface-subtle)] animate-pulse" />
+          <div className="w-60 h-60 max-w-full aspect-square rounded-xl bg-[var(--surface-subtle)] animate-pulse" />
         )}
 
         {pass && !error && (

@@ -1,8 +1,8 @@
 export function SummaryField({ label, value }: { label: string; value: string }) {
   return (
-    <div>
+    <div className="min-w-0">
       <p className="text-xs text-gray-500 dark:text-slate-400 uppercase tracking-wide">{label}</p>
-      <p className="text-sm font-medium text-gray-900 dark:text-slate-100 mt-0.5 tabular-nums">{value}</p>
+      <p className="text-sm font-medium text-gray-900 dark:text-slate-100 mt-0.5 tabular-nums break-words">{value}</p>
     </div>
   );
 }

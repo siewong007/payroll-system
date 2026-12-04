@@ -10,8 +10,8 @@ use uuid::Uuid;
 use crate::core::error::{AppError, AppResult};
 use crate::models::audit::AuditLogWithUser;
 use crate::models::payroll::{
-    JournalLine, JournalPreview, PayrollActionItem, PayrollGroup, PayrollItem, PayrollOverview,
-    PayrollPeriodVariance, PayrollRun, PayrollSummary, PayslipBreakdown,
+    JournalLine, JournalPreview, MAX_MONEY_SEN, PayrollActionItem, PayrollGroup, PayrollItem,
+    PayrollOverview, PayrollPeriodVariance, PayrollRun, PayrollSummary, PayslipBreakdown,
 };
 use crate::repositories::reads::audit as audit_reads;
 use crate::repositories::reads::payroll as payroll_reads;
@@ -188,8 +188,10 @@ pub async fn update_item_pcb(
     actor_id: Uuid,
     audit_meta: Option<&AuditRequestMeta>,
 ) -> AppResult<PayrollSummary> {
-    if pcb_amount < 0 {
-        return Err(AppError::BadRequest("PCB amount cannot be negative".into()));
+    if !(0..=MAX_MONEY_SEN).contains(&pcb_amount) {
+        return Err(AppError::BadRequest(format!(
+            "PCB amount must be between 0 and {MAX_MONEY_SEN} sen"
+        )));
     }
 
     let existing = payroll_runs::get_for_company(pool, run_id, company_id)
@@ -216,6 +218,11 @@ pub async fn update_item_pcb(
         .await?
         .ok_or_else(|| AppError::NotFound("Payroll run not found".into()))?;
 
+    if run_row.calculation_mode == "external_verified" {
+        return Err(AppError::BadRequest(
+            "PCB cannot be edited on an external-verified payroll run".into(),
+        ));
+    }
     if run_row.status != "processed" {
         return Err(AppError::BadRequest(
             "PCB can only be edited while the payroll run is processed and not yet approved".into(),
@@ -678,30 +685,32 @@ pub async fn journal_preview(
         None
     );
 
+    let epf_payable = run
+        .total_epf_employee
+        .checked_add(run.total_epf_employer)
+        .ok_or_else(|| AppError::Internal("Journal EPF payable overflow".into()))?;
     credit!(
         "2100",
         "EPF payable",
-        run.total_epf_employee + run.total_epf_employer,
+        epf_payable,
         Some("Employee + employer portions".into())
     );
-    credit!(
-        "2110",
-        "SOCSO payable",
-        run.total_socso_employee + run.total_socso_employer,
-        None
-    );
+    let socso_payable = run
+        .total_socso_employee
+        .checked_add(run.total_socso_employer)
+        .ok_or_else(|| AppError::Internal("Journal SOCSO payable overflow".into()))?;
+    credit!("2110", "SOCSO payable", socso_payable, None);
     credit!(
         "2115",
         "LINDUNG 24 JAM (SKBBK) payable",
         run.total_lindung_24h_employee,
         None
     );
-    credit!(
-        "2120",
-        "EIS payable",
-        run.total_eis_employee + run.total_eis_employer,
-        None
-    );
+    let eis_payable = run
+        .total_eis_employee
+        .checked_add(run.total_eis_employer)
+        .ok_or_else(|| AppError::Internal("Journal EIS payable overflow".into()))?;
+    credit!("2120", "EIS payable", eis_payable, None);
     credit!("2130", "PCB (MTD) payable", run.total_pcb, None);
     credit!("2135", "CP38 tax arrears payable", run.total_cp38, None);
     credit!("2140", "Zakat payable", run.total_zakat, None);
@@ -724,13 +733,13 @@ pub async fn journal_preview(
     let total_debits: i64 = lines
         .iter()
         .filter(|l| l.side == "debit")
-        .map(|l| l.amount)
-        .sum();
+        .try_fold(0i64, |acc, l| acc.checked_add(l.amount))
+        .ok_or_else(|| AppError::Internal("Journal debit total overflow".into()))?;
     let total_credits: i64 = lines
         .iter()
         .filter(|l| l.side == "credit")
-        .map(|l| l.amount)
-        .sum();
+        .try_fold(0i64, |acc, l| acc.checked_add(l.amount))
+        .ok_or_else(|| AppError::Internal("Journal credit total overflow".into()))?;
 
     Ok(JournalPreview {
         payroll_run_id: run_id,

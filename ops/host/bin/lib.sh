@@ -69,7 +69,7 @@ ho_alert_from() {
     v=${line#*=}
     v=${v//\"/}
     v=${v//\'/}
-    v=$(sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' <<<"$v")
+    v=$(sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' <<<"$v" | tr -d '\r\n')
     [[ -n "$v" ]] && { printf '%s' "$v"; return 0; }
   done
   return 1
@@ -115,11 +115,16 @@ ho_mail_rich() {
     printf '%s\n' "$msg" | "${mail_cmd[@]}" >/dev/null 2>&1 || ho_log WARN "mail command failed: $subject"
     return 0
   fi
-  # Plain-text fallback.
+  # Plain-text fallback: scrub CR/LF from headers to prevent SMTP header injection.
+  local safe_to safe_from safe_subject safe_host
+  safe_to=$(tr -d '\r\n' <<<"$to")
+  safe_from=$(tr -d '\r\n' <<<"$from")
+  safe_subject=$(tr -d '\r\n' <<<"$subject")
+  safe_host=$(tr -d '\r\n' <<<"$host")
   {
-    printf 'To: %s\n' "$to"
-    [[ -n "$from" ]] && printf 'From: %s\n' "$from"
-    printf 'Subject: [%s] %s\nContent-Type: text/plain; charset=UTF-8\nAuto-Submitted: auto-generated\n\n' "$host" "$subject"
+    printf 'To: %s\n' "$safe_to"
+    [[ -n "$safe_from" ]] && printf 'From: %s\n' "$safe_from"
+    printf 'Subject: [%s] %s\nContent-Type: text/plain; charset=UTF-8\nAuto-Submitted: auto-generated\n\n' "$safe_host" "$safe_subject"
     [[ -n "$headline" ]] && printf '%s\n\n' "$headline"
     [[ -n "$intro" ]] && printf '%s\n\n' "$intro"
     tr '|' '\t' < "$rows"
@@ -153,12 +158,15 @@ ho_last_success() {
 
 # ho_ping SLUG [fail|start]. healthchecks.io ping-key URLs auto-create checks.
 ho_ping() {
-  local slug=$1 kind=${2:-} key url out code body
+  local slug=$1 kind=${2:-} key url escaped_url out code body
   key=$(ho_secret HC_PING_KEY) || return 0
   [[ "$slug" =~ ^[a-z0-9-]+$ ]] || return 0
   url="https://hc-ping.com/${key}/${slug}"
   [[ -n "$kind" ]] && url="$url/$kind"
-  out=$(curl -sS -m 10 --retry 3 --retry-delay 2 --proto =https -w '\n%{http_code}' "$url?create=1" 2>/dev/null || true)
+  url="${url}?create=1"
+  escaped_url=${url//\\/\\\\}
+  escaped_url=${escaped_url//\"/\\\"}
+  out=$(printf 'url = "%s"\n' "$escaped_url" | curl -sS -m 10 --retry 3 --retry-delay 2 --proto =https --proto-redir =https --max-redirs 0 -w '\n%{http_code}' -K - 2>/dev/null || true)
   code=$(tail -n 1 <<<"$out")
   body=$(head -n 1 <<<"$out" | tr -cd 'A-Za-z ()' | cut -c1-40)
   [[ "$code" =~ ^[0-9]{3}$ ]] || code=000

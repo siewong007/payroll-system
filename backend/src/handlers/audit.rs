@@ -32,6 +32,19 @@ pub async fn list_audit_logs(
         !auth.can(Permission::ViewEmailLogs),
         priv_ids.as_ref(),
     );
+    if !auth.is_super_admin() {
+        let mut allowed: std::collections::HashSet<uuid::Uuid> =
+            crate::repositories::reads::user_management::list_companies_for_user(
+                &state.pool,
+                auth.0.sub,
+            )
+            .await?
+            .into_iter()
+            .map(|c| c.id)
+            .collect();
+        allowed.insert(company_id);
+        audit_service::redact_foreign_company_ids(&mut logs, &allowed);
+    }
 
     Ok(Json(serde_json::json!({
         "data": logs,

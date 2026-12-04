@@ -8,6 +8,7 @@ import { BrandLogo } from '@/components/ui/BrandLogo';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { AuthLayout } from '@/components/layout/AuthLayout';
 import { PASSWORD_MAX_BYTES, PASSWORD_MIN_LENGTH, passwordPolicyHint, validatePassword } from '@/lib/password';
+import { toast } from '@/lib/toast';
 import { getErrorMessage } from '@/lib/utils';
 
 export function ChangePassword() {
@@ -29,14 +30,14 @@ export function ChangePassword() {
         <div
           role="status"
           aria-label={t('common.loading')}
-          className="bg-[var(--card)] border border-[var(--border)] rounded-xl shadow-sm p-6 sm:p-7 space-y-5"
+          className="bg-[var(--card)] border border-[var(--border)] rounded-xl shadow-sm p-4 sm:p-7 space-y-5"
         >
           <BrandLogo variant="lockup-auto" priority className="h-10 w-auto mx-auto rounded-lg" />
           <div className="space-y-3 py-2">
             <Skeleton className="h-4 w-44 mx-auto" />
-            <Skeleton className="h-10 w-full rounded-lg" />
-            <Skeleton className="h-10 w-full rounded-lg" />
-            <Skeleton className="h-10 w-full rounded-lg" />
+            <Skeleton className="h-11 w-full rounded-lg" />
+            <Skeleton className="h-11 w-full rounded-lg" />
+            <Skeleton className="h-11 w-full rounded-lg" />
           </div>
         </div>
       </AuthLayout>
@@ -76,6 +77,7 @@ export function ChangePassword() {
 
       // Logout so user logs in with new password (token is already revoked server-side)
       await logout({ skipRemotePushDelete: true });
+      toast.success(t('auth.change.success'));
       navigate('/login');
     } catch (err: unknown) {
       setError(getErrorMessage(err, t('auth.change.failed')));
@@ -99,20 +101,12 @@ export function ChangePassword() {
         </div>
       }
     >
-      <div className="bg-[var(--card)] border border-[var(--border)] rounded-xl shadow-sm p-6 sm:p-7">
-        <div className="text-center mb-6">
+      <div className="bg-[var(--card)] border border-[var(--border)] rounded-xl shadow-sm p-4 sm:p-7">
+        <div className="text-center mb-5">
           <BrandLogo variant="lockup-auto" priority className="h-10 w-auto mx-auto mb-3 rounded-lg" />
-          <div className="w-11 h-11 bg-amber-50 dark:bg-amber-500/15 border border-amber-200 dark:border-amber-500/30 rounded-lg flex items-center justify-center mx-auto mb-3">
-            <svg className="w-5 h-5 text-amber-600 dark:text-amber-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
-            </svg>
-          </div>
           <h1 className="text-xl font-semibold text-[var(--foreground)]">{t('auth.change.title')}</h1>
           <p className="text-sm text-[var(--muted-foreground)] mt-1">
             {t('auth.change.body')}
-          </p>
-          <p className="text-xs text-[var(--muted-foreground)] mt-2">
-            {passwordPolicyHint()}
           </p>
         </div>
 
@@ -141,7 +135,7 @@ export function ChangePassword() {
                 onClick={() => setShowCurrent((v) => !v)}
                 aria-label={showCurrent ? t('a11y.hidePassword') : t('a11y.showPassword')}
                 aria-pressed={showCurrent}
-                className="absolute inset-y-0 right-0 flex items-center px-3 min-w-11 justify-center text-gray-500 dark:text-slate-400 hover:text-gray-700 dark:hover:text-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] rounded-r-xl transition-colors"
+                className="absolute inset-y-0 right-0 flex items-center px-3 min-w-11 justify-center text-[var(--muted-foreground)] hover:text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] rounded-r-md transition-colors"
               >
                 {showCurrent ? <EyeOff className="w-4 h-4" aria-hidden="true" /> : <Eye className="w-4 h-4" aria-hidden="true" />}
               </button>
@@ -167,11 +161,12 @@ export function ChangePassword() {
                 onClick={() => setShowNew((v) => !v)}
                 aria-label={showNew ? t('a11y.hidePassword') : t('a11y.showPassword')}
                 aria-pressed={showNew}
-                className="absolute inset-y-0 right-0 flex items-center px-3 min-w-11 justify-center text-gray-500 dark:text-slate-400 hover:text-gray-700 dark:hover:text-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] rounded-r-xl transition-colors"
+                className="absolute inset-y-0 right-0 flex items-center px-3 min-w-11 justify-center text-[var(--muted-foreground)] hover:text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] rounded-r-md transition-colors"
               >
                 {showNew ? <EyeOff className="w-4 h-4" aria-hidden="true" /> : <Eye className="w-4 h-4" aria-hidden="true" />}
               </button>
             </div>
+            <p className="text-xs text-[var(--muted-foreground)] mt-1">{passwordPolicyHint()}</p>
           </div>
           <div>
             <label className="form-label" htmlFor="cpw-confirm">{t('auth.change.confirm')}</label>
@@ -191,7 +186,7 @@ export function ChangePassword() {
                 onClick={() => setShowConfirm((v) => !v)}
                 aria-label={showConfirm ? t('a11y.hidePassword') : t('a11y.showPassword')}
                 aria-pressed={showConfirm}
-                className="absolute inset-y-0 right-0 flex items-center px-3 min-w-11 justify-center text-gray-500 dark:text-slate-400 hover:text-gray-700 dark:hover:text-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] rounded-r-xl transition-colors"
+                className="absolute inset-y-0 right-0 flex items-center px-3 min-w-11 justify-center text-[var(--muted-foreground)] hover:text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] rounded-r-md transition-colors"
               >
                 {showConfirm ? <EyeOff className="w-4 h-4" aria-hidden="true" /> : <Eye className="w-4 h-4" aria-hidden="true" />}
               </button>

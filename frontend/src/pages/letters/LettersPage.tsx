@@ -1,7 +1,7 @@
 import { useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { keepPreviousData, useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, AtSign, Clock, Eye, FileText, Loader2, Mail, Pencil, Plus, Trash2, Users } from 'lucide-react';
+import { AlertTriangle, AtSign, ChevronDown, Clock, Eye, FileText, Loader2, Mail, Pencil, Plus, Trash2, Users } from 'lucide-react';
 import { getEmailTemplates, createEmailTemplate, updateEmailTemplate, deleteEmailTemplate, sendLetter, previewLetter, getEmailLogs } from '@/api/email';
 import { getEmployee } from '@/api/employees';
 import { EmployeePicker } from '@/components/employees/EmployeePicker';
@@ -11,6 +11,7 @@ import { FormField } from '@/components/ui/FormField';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { useAuth } from '@/context/AuthContext';
+import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { useConfirm } from '@/lib/confirm';
 import { SUPER_ADMIN_ROLES, hasAnyRole } from '@/lib/roles';
 import { usePermissions } from '@/hooks/usePermissions';
@@ -32,6 +33,7 @@ export function LettersPage() {
   const { can } = usePermissions();
   const templateFormId = useId();
   const bodyTextareaRef = useRef<HTMLTextAreaElement>(null);
+  const isDesktop = useMediaQuery('(min-width: 1024px)', true);
 
   const canSendLetters = can('send_letters');
   const canManageTemplates = can('manage_email_templates');
@@ -372,7 +374,7 @@ export function LettersPage() {
       <div
         role="tablist"
         aria-label={t('letters.title')}
-        className="flex gap-1 bg-gray-100 dark:bg-slate-800/70 p-1 rounded-xl mb-6 w-fit max-w-full overflow-x-auto scrollbar-thin"
+        className="flex gap-1 bg-gray-100 dark:bg-slate-800/70 p-1 rounded-xl mb-6 w-full sm:w-fit max-w-full overflow-x-auto scrollbar-thin"
       >
         {availableTabs.map((tabKey) => (
           <button
@@ -425,23 +427,23 @@ export function LettersPage() {
           {/* Left: Compose form */}
           <div className="lg:col-span-2 space-y-4">
             {/* Letter Type */}
-            <div className="card p-5 sm:p-6">
+            <div className="card p-4 sm:p-6">
               <h2 className="text-sm font-semibold text-gray-900 dark:text-slate-100 mb-3">{t('letters.type')}</h2>
-              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-2.5">
+              <div className="grid grid-cols-2 xl:grid-cols-3 gap-2 sm:gap-2.5">
                 {LETTER_TYPE_VALUES.map((ltv) => (
                   <button
                     type="button"
                     key={ltv}
                     aria-pressed={selectedType === ltv}
                     onClick={() => { void handleTypeChange(ltv); }}
-                    className={`text-left p-3 rounded-xl border-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] ${
+                    className={`min-h-11 text-left p-2.5 sm:p-3 rounded-xl border-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] ${
                       selectedType === ltv
                         ? 'border-[var(--accent-1)] bg-[var(--accent-soft)]'
                         : 'border-gray-100 dark:border-slate-800 hover:border-gray-200 dark:hover:border-slate-700'
                     }`}
                   >
                     <p className="text-sm font-medium text-gray-900 dark:text-slate-100">{t(`letters.types.${ltv}`)}</p>
-                    <p className="text-xs text-gray-500 dark:text-slate-400 mt-0.5">{t(`letters.types.${ltv}Description`)}</p>
+                    <p className="text-xs text-gray-500 dark:text-slate-400 mt-0.5 line-clamp-2">{t(`letters.types.${ltv}Description`)}</p>
                   </button>
                 ))}
               </div>
@@ -512,7 +514,7 @@ export function LettersPage() {
                     {selectedEmployee && selectedEmpError && (
                       <div role="alert" className="mt-2 flex items-center justify-between gap-2 rounded-lg border border-red-200 dark:border-red-500/30 bg-red-50 dark:bg-red-500/10 px-3 py-2 text-xs text-red-700 dark:text-red-300">
                         <span>{getErrorMessage(selectedEmpErrorObj, t('letters.employeeLoadFailed'))}</span>
-                        <button type="button" onClick={() => void refetchSelectedEmp()} className="min-h-10 sm:min-h-0 px-2 font-medium underline shrink-0">
+                        <button type="button" onClick={() => void refetchSelectedEmp()} className="min-h-11 sm:min-h-0 px-2 font-medium underline shrink-0">
                           {t('common.retry')}
                         </button>
                       </div>
@@ -586,7 +588,7 @@ export function LettersPage() {
                       type="button"
                       key={token}
                       onClick={() => insertMergeVariable(token)}
-                      className="min-h-10 sm:min-h-0 text-xs font-mono px-2.5 py-1.5 sm:py-1 rounded-md bg-gray-100 dark:bg-slate-800 text-gray-700 dark:text-slate-200 hover:bg-gray-200 dark:hover:bg-slate-700 border border-gray-200 dark:border-slate-700 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+                      className="min-h-11 sm:min-h-0 text-xs font-mono px-2.5 py-1.5 sm:py-1 rounded-md bg-gray-100 dark:bg-slate-800 text-gray-700 dark:text-slate-200 hover:bg-gray-200 dark:hover:bg-slate-700 border border-gray-200 dark:border-slate-700 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
                     >
                       {token}
                     </button>
@@ -643,54 +645,66 @@ export function LettersPage() {
             </div>
           </div>
 
-          {/* Right: Quick templates sidebar */}
-          <div className="space-y-4 lg:sticky lg:top-20 lg:self-start">
-            <div className="card p-5 sm:p-6">
-              <h2 className="text-sm font-semibold text-gray-900 dark:text-slate-100 mb-3">{t('letters.savedTemplates')}</h2>
-              {templatesLoading ? (
-                <div role="status" aria-label={t('common.loading')} className="space-y-2.5">
-                  <Skeleton className="h-14 w-full rounded-xl" />
-                  <Skeleton className="h-14 w-full rounded-xl" />
-                  <Skeleton className="h-14 w-full rounded-xl" />
-                </div>
-              ) : templatesError ? (
-                <EmptyState
-                  compact
-                  icon={AlertTriangle}
-                  title={t('letters.templatesLoadFailed')}
-                  description={getErrorMessage(templatesErrorObj)}
-                  action={
-                    <button type="button" onClick={() => refetchTemplates()} className="btn-secondary sm:!text-xs">
-                      {t('common.retry')}
-                    </button>
-                  }
-                />
-              ) : (!templates || templates.length === 0) ? (
-                <EmptyState compact icon={FileText} title={t('letters.noSavedTemplates')} />
-              ) : (
-                <div className="space-y-2">
-                  {templates.map((tpl) => {
-                    const isActive = tpl.id === loadedTemplateId;
-                    return (
-                      <button
-                        type="button"
-                        key={tpl.id}
-                        aria-current={isActive ? 'true' : undefined}
-                        onClick={() => { void handleLoadTemplate(tpl); }}
-                        className={`w-full text-left p-3 rounded-xl border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] ${
-                          isActive
-                            ? 'border-[var(--accent-1)] bg-[var(--accent-soft)]'
-                            : 'border-gray-100 dark:border-slate-800 hover:border-gray-200 dark:hover:border-slate-700 hover:bg-gray-50 dark:hover:bg-slate-800/70'
-                        }`}
-                      >
-                        <p className="text-sm font-medium text-gray-900 dark:text-slate-100 truncate">{tpl.name}</p>
-                        <p className="text-xs text-gray-500 dark:text-slate-400 mt-0.5">{t(`letters.types.${tpl.letter_type}`, { defaultValue: tpl.letter_type })}</p>
+          {/* Right: Quick templates sidebar (collapsed at top on phones so template loading stays 1 tap) */}
+          <div className="space-y-4 order-first lg:order-none lg:sticky lg:top-20 lg:self-start">
+            <details open={isDesktop} className="card p-4 sm:p-6 group">
+              <summary className="min-h-11 sm:min-h-0 flex items-center justify-between gap-2 cursor-pointer list-none">
+                <h2 className="text-sm font-semibold text-gray-900 dark:text-slate-100 flex items-center gap-2">
+                  <span>{t('letters.savedTemplates')}</span>
+                  {templates && templates.length > 0 && (
+                    <span className="lg:hidden px-1.5 py-0.5 text-[11px] rounded-full bg-gray-100 dark:bg-slate-800 text-gray-600 dark:text-slate-300 tabular-nums">
+                      {templates.length}
+                    </span>
+                  )}
+                </h2>
+                <ChevronDown className="w-4 h-4 text-gray-400 dark:text-slate-500 lg:hidden transition-transform group-open:rotate-180" aria-hidden="true" />
+              </summary>
+              <div className="mt-3">
+                {templatesLoading ? (
+                  <div role="status" aria-label={t('common.loading')} className="space-y-2.5">
+                    <Skeleton className="h-14 w-full rounded-xl" />
+                    <Skeleton className="h-14 w-full rounded-xl" />
+                    <Skeleton className="h-14 w-full rounded-xl" />
+                  </div>
+                ) : templatesError ? (
+                  <EmptyState
+                    compact
+                    icon={AlertTriangle}
+                    title={t('letters.templatesLoadFailed')}
+                    description={getErrorMessage(templatesErrorObj)}
+                    action={
+                      <button type="button" onClick={() => refetchTemplates()} className="btn-secondary sm:!text-xs">
+                        {t('common.retry')}
                       </button>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
+                    }
+                  />
+                ) : (!templates || templates.length === 0) ? (
+                  <EmptyState compact icon={FileText} title={t('letters.noSavedTemplates')} />
+                ) : (
+                  <div className="space-y-2">
+                    {templates.map((tpl) => {
+                      const isActive = tpl.id === loadedTemplateId;
+                      return (
+                        <button
+                          type="button"
+                          key={tpl.id}
+                          aria-current={isActive ? 'true' : undefined}
+                          onClick={() => { void handleLoadTemplate(tpl); }}
+                          className={`min-h-11 w-full text-left p-3 rounded-xl border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] ${
+                            isActive
+                              ? 'border-[var(--accent-1)] bg-[var(--accent-soft)]'
+                              : 'border-gray-100 dark:border-slate-800 hover:border-gray-200 dark:hover:border-slate-700 hover:bg-gray-50 dark:hover:bg-slate-800/70'
+                          }`}
+                        >
+                          <p className="text-sm font-medium text-gray-900 dark:text-slate-100 truncate">{tpl.name}</p>
+                          <p className="text-xs text-gray-500 dark:text-slate-400 mt-0.5">{t(`letters.types.${tpl.letter_type}`, { defaultValue: tpl.letter_type })}</p>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </details>
           </div>
         </div>
       )}

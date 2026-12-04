@@ -241,5 +241,38 @@ pub(super) fn validate_backup_row_caps(backup: &CompanyBackup) -> AppResult<()> 
             "Backup table 'payroll_item_details' exceeds maximum supported row count ({MAX_DETAIL_ROWS})"
         )));
     }
+    if let Some(divisor) = backup.company.unpaid_leave_divisor
+        && !(1..=31).contains(&divisor)
+    {
+        return Err(AppError::BadRequest(format!(
+            "Invalid backup: company.unpaid_leave_divisor ({divisor}) must be between 1 and 31"
+        )));
+    }
+    for (index, pr) in backup.payroll_runs.iter().enumerate() {
+        if let Some(mode) = pr.calculation_mode.as_deref() {
+            match mode {
+                "engine" => {}
+                "external_verified" => {
+                    let sys_ok = pr
+                        .external_source_system
+                        .as_deref()
+                        .is_some_and(|s| !s.trim().is_empty());
+                    let sha_ok = pr.external_source_sha256.as_deref().is_some_and(|s| {
+                        s.len() == 64 && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+                    });
+                    if !sys_ok || !sha_ok {
+                        return Err(AppError::BadRequest(format!(
+                            "Invalid backup: payroll_runs[{index}] with calculation_mode 'external_verified' requires valid source system and sha256"
+                        )));
+                    }
+                }
+                _ => {
+                    return Err(AppError::BadRequest(format!(
+                        "Invalid backup: payroll_runs[{index}] has unsupported calculation_mode '{mode}'"
+                    )));
+                }
+            }
+        }
+    }
     Ok(())
 }

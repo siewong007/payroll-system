@@ -219,7 +219,7 @@ export function PlatformSettingsPage() {
               {t('platformAdmin.twoFactorPolicy.enforceLabel')}
             </label>
 
-            <div className="max-w-xs">
+            <div className="w-full sm:max-w-xs">
               <FormField
                 label={t('platformAdmin.twoFactorPolicy.graceUntilLabel')}
                 hint={t('platformAdmin.twoFactorPolicy.graceUntilHint')}
@@ -230,7 +230,7 @@ export function PlatformSettingsPage() {
                     type="date"
                     value={graceUntil}
                     onChange={(e) => setGraceUntilDraft(e.target.value)}
-                    className="form-input"
+                    className="form-input w-full min-w-0 max-w-full"
                   />
                 )}
               </FormField>

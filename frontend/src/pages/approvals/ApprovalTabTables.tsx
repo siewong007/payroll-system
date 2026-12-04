@@ -5,6 +5,7 @@ import { CheckCircle, Clock, Loader2, XCircle } from 'lucide-react';
 import { type ClaimWithEmployee, type LeaveRequestWithEmployee, type OvertimeWithEmployee } from '@/api/approvals';
 import { AttachmentPreview } from '@/components/ui/AttachmentPreview';
 import { DataTable, type Column } from '@/components/ui/DataTable';
+import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { formatDate } from '@/lib/utils';
 import { ActionButtons, RequestStatusBadge, SummaryField } from './ApprovalShared';
 import { canCancelClaim, canCancelLeave, canCancelOvertime, canDeleteClaim, canDeleteLeave, canDeleteOvertime, canEditClaim, canEditLeave, canEditOvertime } from './approvalRules';
@@ -19,6 +20,7 @@ export interface LeaveApprovalsTableProps {
   page: number;
   onPageChange: (p: number) => void;
   isLoading: boolean;
+  isFetching?: boolean;
   resetFilterAction: ReactNode;
   canManageApprovals: boolean;
   selectedApprovalIds: string[];
@@ -37,13 +39,14 @@ export interface LeaveApprovalsTableProps {
 }
 
 export function LeaveApprovalsTable({
-  columns, data, total, page, onPageChange, isLoading, resetFilterAction,
+  columns, data, total, page, onPageChange, isLoading, isFetching, resetFilterAction,
   canManageApprovals, selectedApprovalIds, onSelectedRowKeysChange, busyId,
   reviewNotes, setReviewNotes, isSelfApproval, onEdit, onCancel, onDelete,
   onReject, onApprove, rejectPending, approvePending,
 }: LeaveApprovalsTableProps) {
   const { t } = useTranslation();
   const confirmDialog = useConfirm();
+  const isDesktop = useMediaQuery('(min-width: 768px)', true);
   return (
           <DataTable
             columns={columns}
@@ -53,6 +56,7 @@ export function LeaveApprovalsTable({
             onPageChange={onPageChange}
             perPage={PER_PAGE}
             isLoading={isLoading}
+            isFetching={isFetching}
             emptyMessage={t('approvals.noLeaveRequests')}
             emptyAction={resetFilterAction}
             emptyIcon={<Clock className="w-8 h-8 text-gray-300 dark:text-slate-600" aria-hidden="true" />}
@@ -60,35 +64,60 @@ export function LeaveApprovalsTable({
             selectedRowKeys={selectedApprovalIds}
             onSelectedRowKeysChange={onSelectedRowKeysChange}
             rowKey={(request) => request.id}
+            mobileActionsLayout="footer"
             renderActions={
               canManageApprovals
                 ? (request) => (
-                    <ActionButtons
-                      itemLabel={request.employee_name ?? undefined}
-                      disabled={busyId === request.id}
-                      onEdit={canEditLeave(request) ? () => {
-                        onEdit(request);
-                      } : undefined}
-                      onCancel={canCancelLeave(request) ? async () => {
-                        const ok = await confirmDialog({
-                          description: t('approvals.cancelLeaveConfirm'),
-                          confirmLabel: t('common.cancel'),
-                          variant: 'warning',
-                        });
-                        if (ok) {
-                          onCancel(request.id);
-                        }
-                      } : undefined}
-                      onDelete={canDeleteLeave(request) ? async () => {
-                        const ok = await confirmDialog({
-                          description: t('approvals.deleteLeaveConfirm'),
-                          variant: 'danger',
-                        });
-                        if (ok) {
-                          onDelete(request.id);
-                        }
-                      } : undefined}
-                    />
+                    <div className="flex flex-wrap items-center justify-between gap-2 w-full">
+                      {!isDesktop && request.status === 'pending' && !isSelfApproval(request.employee_id) && (
+                        <div className="flex items-center gap-1.5 flex-1">
+                          <button
+                            type="button"
+                            onClick={() => onReject(request.id, reviewNotes[request.id], () => {})}
+                            disabled={rejectPending || approvePending}
+                            className="min-h-11 flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-red-200 dark:border-red-500/40 text-red-600 dark:text-red-400 text-xs font-medium hover:bg-red-50 dark:hover:bg-red-500/15 disabled:opacity-50"
+                          >
+                            <XCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                            {t('common.reject')}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onApprove(request.id, reviewNotes[request.id], () => {})}
+                            disabled={approvePending || rejectPending}
+                            className="min-h-11 flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-600 text-white text-xs font-medium hover:bg-emerald-700 disabled:opacity-50"
+                          >
+                            <CheckCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                            {t('common.approve')}
+                          </button>
+                        </div>
+                      )}
+                      <ActionButtons
+                        itemLabel={request.employee_name ?? undefined}
+                        disabled={busyId === request.id}
+                        onEdit={canEditLeave(request) ? () => {
+                          onEdit(request);
+                        } : undefined}
+                        onCancel={canCancelLeave(request) ? async () => {
+                          const ok = await confirmDialog({
+                            description: t('approvals.cancelLeaveConfirm'),
+                            confirmLabel: t('common.cancel'),
+                            variant: 'warning',
+                          });
+                          if (ok) {
+                            onCancel(request.id);
+                          }
+                        } : undefined}
+                        onDelete={canDeleteLeave(request) ? async () => {
+                          const ok = await confirmDialog({
+                            description: t('approvals.deleteLeaveConfirm'),
+                            variant: 'danger',
+                          });
+                          if (ok) {
+                            onDelete(request.id);
+                          }
+                        } : undefined}
+                      />
+                    </div>
                   )
                 : undefined
             }
@@ -200,6 +229,7 @@ export interface ClaimApprovalsTableProps {
   page: number;
   onPageChange: (p: number) => void;
   isLoading: boolean;
+  isFetching?: boolean;
   resetFilterAction: ReactNode;
   canManageApprovals: boolean;
   selectedApprovalIds: string[];
@@ -218,13 +248,14 @@ export interface ClaimApprovalsTableProps {
 }
 
 export function ClaimApprovalsTable({
-  columns, data, total, page, onPageChange, isLoading, resetFilterAction,
+  columns, data, total, page, onPageChange, isLoading, isFetching, resetFilterAction,
   canManageApprovals, selectedApprovalIds, onSelectedRowKeysChange, busyId,
   reviewNotes, setReviewNotes, isSelfApproval, onEdit, onCancel, onDelete,
   onReject, onApprove, rejectPending, approvePending,
 }: ClaimApprovalsTableProps) {
   const { t } = useTranslation();
   const confirmDialog = useConfirm();
+  const isDesktop = useMediaQuery('(min-width: 768px)', true);
   return (
           <DataTable
             columns={columns}
@@ -234,6 +265,7 @@ export function ClaimApprovalsTable({
             onPageChange={onPageChange}
             perPage={PER_PAGE}
             isLoading={isLoading}
+            isFetching={isFetching}
             emptyMessage={t('approvals.noClaims')}
             emptyAction={resetFilterAction}
             emptyIcon={<Clock className="w-8 h-8 text-gray-300 dark:text-slate-600" aria-hidden="true" />}
@@ -241,38 +273,63 @@ export function ClaimApprovalsTable({
             selectedRowKeys={selectedApprovalIds}
             onSelectedRowKeysChange={onSelectedRowKeysChange}
             rowKey={(claim) => claim.id}
+            mobileActionsLayout="footer"
             renderActions={
               canManageApprovals
                 ? (claim) => (
-                    <ActionButtons
-                      itemLabel={claim.employee_name ?? undefined}
-                      disabled={busyId === claim.id}
-                      onEdit={canEditClaim(claim) ? () => {
-                        onEdit(claim);
-                      } : undefined}
-                      onCancel={canCancelClaim(claim) ? async () => {
-                        const ok = await confirmDialog({
-                          description: t('approvals.cancelClaimConfirm'),
-                          confirmLabel: t('common.cancel'),
-                          variant: 'warning',
-                        });
-                        if (ok) {
-                          onCancel(claim.id);
-                        }
-                      } : undefined}
-                      onDelete={canDeleteClaim(claim) ? async () => {
-                        const message = claim.status === 'cancelled'
-                          ? t('approvals.deleteCancelledClaimConfirm')
-                          : t('approvals.deleteDraftClaimConfirm');
-                        const ok = await confirmDialog({
-                          description: message,
-                          variant: 'danger',
-                        });
-                        if (ok) {
-                          onDelete(claim.id);
-                        }
-                      } : undefined}
-                    />
+                    <div className="flex flex-wrap items-center justify-between gap-2 w-full">
+                      {!isDesktop && claim.status === 'pending' && !isSelfApproval(claim.employee_id) && (
+                        <div className="flex items-center gap-1.5 flex-1">
+                          <button
+                            type="button"
+                            onClick={() => onReject(claim.id, reviewNotes[claim.id], () => {})}
+                            disabled={rejectPending || approvePending}
+                            className="min-h-11 flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-red-200 dark:border-red-500/40 text-red-600 dark:text-red-400 text-xs font-medium hover:bg-red-50 dark:hover:bg-red-500/15 disabled:opacity-50"
+                          >
+                            <XCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                            {t('common.reject')}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onApprove(claim.id, reviewNotes[claim.id], () => {})}
+                            disabled={approvePending || rejectPending}
+                            className="min-h-11 flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-600 text-white text-xs font-medium hover:bg-emerald-700 disabled:opacity-50"
+                          >
+                            <CheckCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                            {t('common.approve')}
+                          </button>
+                        </div>
+                      )}
+                      <ActionButtons
+                        itemLabel={claim.employee_name ?? undefined}
+                        disabled={busyId === claim.id}
+                        onEdit={canEditClaim(claim) ? () => {
+                          onEdit(claim);
+                        } : undefined}
+                        onCancel={canCancelClaim(claim) ? async () => {
+                          const ok = await confirmDialog({
+                            description: t('approvals.cancelClaimConfirm'),
+                            confirmLabel: t('common.cancel'),
+                            variant: 'warning',
+                          });
+                          if (ok) {
+                            onCancel(claim.id);
+                          }
+                        } : undefined}
+                        onDelete={canDeleteClaim(claim) ? async () => {
+                          const message = claim.status === 'cancelled'
+                            ? t('approvals.deleteCancelledClaimConfirm')
+                            : t('approvals.deleteDraftClaimConfirm');
+                          const ok = await confirmDialog({
+                            description: message,
+                            variant: 'danger',
+                          });
+                          if (ok) {
+                            onDelete(claim.id);
+                          }
+                        } : undefined}
+                      />
+                    </div>
                   )
                 : undefined
             }
@@ -394,6 +451,7 @@ export interface OvertimeApprovalsTableProps {
   page: number;
   onPageChange: (p: number) => void;
   isLoading: boolean;
+  isFetching?: boolean;
   resetFilterAction: ReactNode;
   canManageApprovals: boolean;
   selectedApprovalIds: string[];
@@ -412,13 +470,14 @@ export interface OvertimeApprovalsTableProps {
 }
 
 export function OvertimeApprovalsTable({
-  columns, data, total, page, onPageChange, isLoading, resetFilterAction,
+  columns, data, total, page, onPageChange, isLoading, isFetching, resetFilterAction,
   canManageApprovals, selectedApprovalIds, onSelectedRowKeysChange, busyId,
   reviewNotes, setReviewNotes, isSelfApproval, onEdit, onCancel, onDelete,
   onReject, onApprove, rejectPending, approvePending,
 }: OvertimeApprovalsTableProps) {
   const { t } = useTranslation();
   const confirmDialog = useConfirm();
+  const isDesktop = useMediaQuery('(min-width: 768px)', true);
   return (
           <DataTable
             columns={columns}
@@ -428,6 +487,7 @@ export function OvertimeApprovalsTable({
             onPageChange={onPageChange}
             perPage={PER_PAGE}
             isLoading={isLoading}
+            isFetching={isFetching}
             emptyMessage={t('approvals.noOvertime')}
             emptyAction={resetFilterAction}
             emptyIcon={<Clock className="w-8 h-8 text-gray-300 dark:text-slate-600" aria-hidden="true" />}
@@ -435,35 +495,60 @@ export function OvertimeApprovalsTable({
             selectedRowKeys={selectedApprovalIds}
             onSelectedRowKeysChange={onSelectedRowKeysChange}
             rowKey={(overtime) => overtime.id}
+            mobileActionsLayout="footer"
             renderActions={
               canManageApprovals
                 ? (overtime) => (
-                    <ActionButtons
-                      itemLabel={overtime.employee_name ?? undefined}
-                      disabled={busyId === overtime.id}
-                      onEdit={canEditOvertime(overtime) ? () => {
-                        onEdit(overtime);
-                      } : undefined}
-                      onCancel={canCancelOvertime(overtime) ? async () => {
-                        const ok = await confirmDialog({
-                          description: t('approvals.cancelOvertimeConfirm'),
-                          confirmLabel: t('common.cancel'),
-                          variant: 'warning',
-                        });
-                        if (ok) {
-                          onCancel(overtime.id);
-                        }
-                      } : undefined}
-                      onDelete={canDeleteOvertime(overtime) ? async () => {
-                        const ok = await confirmDialog({
-                          description: t('approvals.deleteOvertimeConfirm'),
-                          variant: 'danger',
-                        });
-                        if (ok) {
-                          onDelete(overtime.id);
-                        }
-                      } : undefined}
-                    />
+                    <div className="flex flex-wrap items-center justify-between gap-2 w-full">
+                      {!isDesktop && overtime.status === 'pending' && !isSelfApproval(overtime.employee_id) && (
+                        <div className="flex items-center gap-1.5 flex-1">
+                          <button
+                            type="button"
+                            onClick={() => onReject(overtime.id, reviewNotes[overtime.id], () => {})}
+                            disabled={rejectPending || approvePending}
+                            className="min-h-11 flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-red-200 dark:border-red-500/40 text-red-600 dark:text-red-400 text-xs font-medium hover:bg-red-50 dark:hover:bg-red-500/15 disabled:opacity-50"
+                          >
+                            <XCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                            {t('common.reject')}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onApprove(overtime.id, reviewNotes[overtime.id], () => {})}
+                            disabled={approvePending || rejectPending}
+                            className="min-h-11 flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-600 text-white text-xs font-medium hover:bg-emerald-700 disabled:opacity-50"
+                          >
+                            <CheckCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                            {t('common.approve')}
+                          </button>
+                        </div>
+                      )}
+                      <ActionButtons
+                        itemLabel={overtime.employee_name ?? undefined}
+                        disabled={busyId === overtime.id}
+                        onEdit={canEditOvertime(overtime) ? () => {
+                          onEdit(overtime);
+                        } : undefined}
+                        onCancel={canCancelOvertime(overtime) ? async () => {
+                          const ok = await confirmDialog({
+                            description: t('approvals.cancelOvertimeConfirm'),
+                            confirmLabel: t('common.cancel'),
+                            variant: 'warning',
+                          });
+                          if (ok) {
+                            onCancel(overtime.id);
+                          }
+                        } : undefined}
+                        onDelete={canDeleteOvertime(overtime) ? async () => {
+                          const ok = await confirmDialog({
+                            description: t('approvals.deleteOvertimeConfirm'),
+                            variant: 'danger',
+                          });
+                          if (ok) {
+                            onDelete(overtime.id);
+                          }
+                        } : undefined}
+                      />
+                    </div>
                   )
                 : undefined
             }

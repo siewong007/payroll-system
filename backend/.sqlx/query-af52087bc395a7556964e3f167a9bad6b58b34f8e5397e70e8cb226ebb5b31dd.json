@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE employees SET attendance_device_enrolled_once = TRUE, updated_at = NOW() WHERE id = $1 AND company_id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "af52087bc395a7556964e3f167a9bad6b58b34f8e5397e70e8cb226ebb5b31dd"
+}

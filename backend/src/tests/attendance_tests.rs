@@ -2849,6 +2849,7 @@ async fn attendance_photo_survives_24h_unreferenced_purge_and_cannot_be_cross_at
         can_view_documents: true,
         can_view_confidential: true,
         can_view_attendance: true,
+        hide_archived: false,
     };
     let err = crate::services::upload_service::ensure_upload_attach_authorized(
         &pool,
@@ -3655,7 +3656,7 @@ async fn date_assignment_overrides_a_day_off_and_leaves_the_following_week_intac
             DayPlan::Off
         ]
     );
-    let rows = shifts::overview_for_date(&pool, company, wed)
+    let rows = shifts::overview_for_date(&pool, company, wed, true)
         .await
         .unwrap();
     let row = rows.iter().find(|e| e.employee_id == employee).unwrap();
@@ -3775,7 +3776,7 @@ async fn roster_import_publishes_settings_and_applies_only_the_selected_scope() 
         (2, ShiftDayMode::Off),
         (7, ShiftDayMode::Default),
     ] {
-        let overview = shifts::overview(&pool, company, Some(monday + Duration::days(days)))
+        let overview = shifts::overview(&pool, company, Some(monday + Duration::days(days)), true)
             .await
             .unwrap();
         let person = &overview.employees[0];
@@ -3803,7 +3804,7 @@ async fn roster_import_publishes_settings_and_applies_only_the_selected_scope() 
     import::publish_import(&pool, company, &request, actor, None)
         .await
         .unwrap();
-    let following = shifts::overview(&pool, company, Some(monday + Duration::weeks(1)))
+    let following = shifts::overview(&pool, company, Some(monday + Duration::weeks(1)), true)
         .await
         .unwrap();
     assert_eq!(

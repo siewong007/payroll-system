@@ -86,9 +86,12 @@ alloy_report() {
   fi
   # Read-back check with the same (normally write-only) token: prints HTTP code and series count only.
   if ho_has_secret GC_PROM_URL && ho_has_secret GC_PROM_USER && ho_has_secret GC_API_TOKEN; then
-    local q code n
+    local q code n prom_user prom_token
     q="${HOST_OPS_STATE}/promq.json"
-    code=$(curl -sS -m 15 -o "$q" -w '%{http_code}' -u "$(ho_secret GC_PROM_USER):$(ho_secret GC_API_TOKEN)" \
+    prom_user=$(ho_secret GC_PROM_USER)
+    prom_token=$(ho_secret GC_API_TOKEN)
+    code=$(printf 'user = "%s:%s"\n' "${prom_user//\"/\\\"}" "${prom_token//\"/\\\"}" \
+      | curl -sS -m 15 --proto =https --proto-redir =https -o "$q" -w '%{http_code}' -K - \
       --data-urlencode 'query=count by (__name__) ({instance="vps-av1w", __name__=~"node_cpu_seconds_total|node_memory_MemAvailable_bytes|node_filesystem_avail_bytes"})' \
       "$(ho_secret GC_PROM_URL | sed 's#/push$##')/api/v1/query" 2>/dev/null || echo 000)
     n=$( [[ "$code" == 200 ]] && jq -r '[.data.result[] | "\(.metric.__name__)=\(.value[1])"] | join(" ")' "$q" 2>/dev/null || true)
@@ -96,9 +99,12 @@ alloy_report() {
     rm -f "$q"
   fi
   if ho_has_secret GC_LOKI_URL && ho_has_secret GC_LOKI_USER && ho_has_secret GC_API_TOKEN; then
-    local q code n
+    local q code n loki_user loki_token
     q="${HOST_OPS_STATE}/lokiq.json"
-    code=$(curl -sS -m 15 -G -o "$q" -w '%{http_code}' -u "$(ho_secret GC_LOKI_USER):$(ho_secret GC_API_TOKEN)" \
+    loki_user=$(ho_secret GC_LOKI_USER)
+    loki_token=$(ho_secret GC_API_TOKEN)
+    code=$(printf 'user = "%s:%s"\n' "${loki_user//\"/\\\"}" "${loki_token//\"/\\\"}" \
+      | curl -sS -m 15 --proto =https --proto-redir =https -G -o "$q" -w '%{http_code}' -K - \
       --data-urlencode 'query=sum by (job) (count_over_time({host="vps-av1w"}[15m]))' \
       "$(ho_secret GC_LOKI_URL | sed 's#/loki/api/v1/push$##')/loki/api/v1/query" 2>/dev/null || echo 000)
     n=$( [[ "$code" == 200 ]] && jq -r '[.data.result[] | "\(.metric.job)=\(.value[1])"] | join(" ")' "$q" 2>/dev/null || true)
@@ -381,11 +387,15 @@ if [[ "${SSH_DISABLE_PASSWORD:-false}" == "true" ]]; then
     fi
   fi
 else
-  if [[ -f /etc/ssh/sshd_config.d/10-host-ops.conf ]]; then
+  if [[ -f /etc/ssh/sshd_config.d/10-host-ops.conf && "${SSH_ALLOW_PASSWORD_ROLLBACK:-false}" == "true" ]]; then
     rm -f /etc/ssh/sshd_config.d/10-host-ops.conf
     sshd -t 2>/dev/null && { systemctl reload ssh 2>/dev/null || systemctl reload sshd 2>/dev/null || true; }
+    say "ssh: password hardening removed (SSH_ALLOW_PASSWORD_ROLLBACK=true)"
+  elif [[ -f /etc/ssh/sshd_config.d/10-host-ops.conf ]]; then
+    say "ssh: keeping existing 10-host-ops.conf password hardening in place (set SSH_ALLOW_PASSWORD_ROLLBACK=true to revert)"
+  else
+    say "ssh: password login unchanged (set variable SSH_DISABLE_PASSWORD=true to turn it off)"
   fi
-  say "ssh: password login unchanged (set variable SSH_DISABLE_PASSWORD=true to turn it off)"
 fi
 
 # --------------------------------------------------------------- systemd
@@ -420,6 +430,8 @@ for z in PAYROLL SALIMINN EKOWAY; do
   fi
   pem="$HOST_OPS_DIR/secrets/CF_ORIGIN_${z}_PEM"
   work=$(mktemp -d)
+  # shellcheck disable=SC2064
+  trap "rm -rf -- '$work'" EXIT
   awk '/-----BEGIN CERTIFICATE-----/,/-----END CERTIFICATE-----/' "$pem" > "$work/cert.pem"
   awk '/-----BEGIN (RSA |EC )?PRIVATE KEY-----/,/-----END (RSA |EC )?PRIVATE KEY-----/' "$pem" > "$work/key.pem"
   ok=true
@@ -478,6 +490,7 @@ for z in PAYROLL SALIMINN EKOWAY; do
   fi
   say "origin cert $dom: ACTIVE (Cloudflare Origin CA). Next: set SSL/TLS mode to Full (strict) for $dom"
   rm -f "$backup"
+  trap - EXIT
 done
 
 # ------------------------------------------------ Grafana Alloy (free tier)
@@ -488,7 +501,7 @@ alloy_from_apt() {
   install -d -m 0755 /etc/apt/keyrings
   local key
   key=$(mktemp)
-  curl -fsSL --retry 3 https://apt.grafana.com/gpg.key -o "$key" || { rm -f "$key"; return 1; }
+  curl -fsSL --proto =https --proto-redir =https --retry 3 https://apt.grafana.com/gpg.key -o "$key" || { rm -f "$key"; return 1; }
   if ! command -v gpg >/dev/null 2>&1; then apt_update_once; apt_install gnupg || true; fi
   gpg --dearmor --yes -o /etc/apt/keyrings/grafana.gpg < "$key" 2>/dev/null || { rm -f "$key"; return 1; }
   rm -f "$key"
@@ -511,8 +524,8 @@ alloy_from_apt() {
 alloy_from_release() {
   local tmp base=https://github.com/grafana/alloy/releases/latest/download
   tmp=$(mktemp -d)
-  curl -fsSL --retry 3 -o "$tmp/alloy-linux-amd64.zip" "$base/alloy-linux-amd64.zip" \
-    && curl -fsSL --retry 3 -o "$tmp/SHA256SUMS" "$base/SHA256SUMS" || { rm -rf "$tmp"; return 1; }
+  curl -fsSL --proto =https --proto-redir =https --retry 3 -o "$tmp/alloy-linux-amd64.zip" "$base/alloy-linux-amd64.zip" \
+    && curl -fsSL --proto =https --proto-redir =https --retry 3 -o "$tmp/SHA256SUMS" "$base/SHA256SUMS" || { rm -rf "$tmp"; return 1; }
   (cd "$tmp" && grep ' alloy-linux-amd64.zip$' SHA256SUMS | sha256sum --check --status -) || { echo "  alloy release checksum mismatch"; rm -rf "$tmp"; return 1; }
   python3 -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extract("alloy-linux-amd64", sys.argv[2])' \
     "$tmp/alloy-linux-amd64.zip" "$tmp" || { rm -rf "$tmp"; return 1; }
@@ -570,7 +583,7 @@ if has GC_PROM_URL && has GC_PROM_USER && has GC_LOKI_URL && has GC_LOKI_USER &&
       say "WARNING: Alloy rejected config.alloy (alloy fmt); not starting"
     else
       install -d -m 0755 /etc/systemd/system/alloy.service.d
-      printf '# Managed by payroll-system ops/host/install.sh\n[Service]\nEnvironmentFile=%s\nEnvironment=GOMEMLIMIT=180MiB\nEnvironment=GOGC=50\nMemoryMax=320M\nMemoryHigh=260M\nCPUQuota=25%%\nNice=5\n' \
+      printf '# Managed by payroll-system ops/host/install.sh\n[Service]\nEnvironmentFile=%s\nEnvironment=GOMEMLIMIT=180MiB\nEnvironment=GOGC=50\nMemoryMax=320M\nMemoryHigh=260M\nCPUQuota=25%%\nNice=5\nNoNewPrivileges=yes\nProtectSystem=strict\nProtectHome=yes\nPrivateDevices=yes\nProtectKernelTunables=yes\nProtectKernelModules=yes\nProtectControlGroups=yes\nRestrictSUIDSGID=yes\nReadWritePaths=/var/lib/alloy\n' \
         "$HOST_OPS_DIR/alloy.env" > /etc/systemd/system/alloy.service.d/50-host-ops.conf
       systemctl daemon-reload
       systemctl enable alloy >/dev/null 2>&1 || true

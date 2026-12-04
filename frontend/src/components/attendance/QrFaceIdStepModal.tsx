@@ -30,7 +30,7 @@ export function QrFaceIdStepModal({
         <p className="text-sm text-[var(--muted-foreground)]">
           {t('attendance.checkin.qrFaceIdStepBody')}
         </p>
-        <div className="flex flex-col gap-2">
+        <div className="flex flex-col gap-3">
           <button
             type="button"
             disabled={submitting || !hasToken}

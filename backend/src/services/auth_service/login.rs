@@ -71,10 +71,8 @@ pub async fn login(
         }
     };
 
-    if user
-        .login_locked_until
-        .is_some_and(|until| until > chrono::Utc::now())
-    {
+    let reservation = users::reserve_password_login_attempt(pool, user.id, 10, 15).await?;
+    if matches!(reservation, users::AttemptReservation::Locked) {
         equalize_unknown_email_timing(&req.password).await;
         let _ = audit_service::log_action_with_metadata(
             pool,
@@ -101,7 +99,6 @@ pub async fn login(
         .map_err(|_| AppError::Internal("Password verification failed".into()))?;
 
     if !valid {
-        let _ = users::record_failed_password_login(pool, user.id, 10, 15).await;
         let _ = audit_service::log_action_with_metadata(
             pool,
             user.company_id,

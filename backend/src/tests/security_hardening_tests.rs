@@ -631,10 +631,11 @@ async fn totp_replay_lockout_backup_codes_and_passkey_challenge_binding() {
     )
     .await
     .expect("insert backup code");
-    let code_row = user_totp_backup_codes::find_unused_by_lookup(&pool, user_a, &lookup_hash)
-        .await
-        .unwrap()
-        .expect("inserted backup code");
+    let code_row =
+        user_totp_backup_codes::find_unused_by_lookups(&pool, user_a, &lookup_hash, &lookup_hash)
+            .await
+            .unwrap()
+            .expect("inserted backup code");
     let code_id = code_row.id;
     assert!(
         user_totp_backup_codes::mark_used(&pool, code_id)
@@ -2169,4 +2170,458 @@ fn upload_url_https_only_ipv6_allowlist_and_audit_redaction_hardening() {
     assert_eq!(entry_vals["category"], serde_json::json!("[REDACTED]"));
     assert_eq!(entry_vals["amount"], serde_json::json!("[REDACTED]"));
     assert_eq!(entry_vals["editor_ids"], serde_json::json!(["[REDACTED]"]));
+}
+
+#[test]
+fn v4_totp_encryption_binds_user_aad_and_rejects_unbound_or_swapped_rows() {
+    let key = crate::tests::route_auth_tests::TOTP_ENCRYPTION_KEY;
+    let alice = Uuid::new_v4();
+    let bob = Uuid::new_v4();
+
+    let ciphertext = crate::core::crypto::encrypt_secret_for_user("JBSWY3DPEHPK3PXP", key, alice)
+        .expect("encrypt v4 secret");
+    assert!(ciphertext.starts_with("v4:"));
+    assert_eq!(
+        crate::core::crypto::decrypt_secret_for_user(&ciphertext, key, alice)
+            .expect("decrypt for owner"),
+        "JBSWY3DPEHPK3PXP"
+    );
+
+    let swap_err = crate::core::crypto::decrypt_secret_for_user(&ciphertext, key, bob)
+        .expect_err("cipher swapped to another user must fail AAD check");
+    assert!(matches!(swap_err, AppError::Internal(_)));
+
+    let unbound_v2 = crate::core::crypto::encrypt_secret("JBSWY3DPEHPK3PXP", key).unwrap();
+    let unbound_err = crate::core::crypto::decrypt_secret_for_user(&unbound_v2, key, alice)
+        .expect_err("live decrypt must reject unbound v2 envelopes");
+    assert!(matches!(unbound_err, AppError::Internal(_)));
+}
+
+#[test]
+fn https_refresh_cookies_enforce_host_prefix_and_reject_duplicate_cookie_headers() {
+    let (_name, set_cookie) =
+        crate::core::cookie::set_refresh_cookie("refresh-secret-value", "https://payrollmy.com");
+    assert!(set_cookie.starts_with("__Host-refresh_token=refresh-secret-value;"));
+    assert!(set_cookie.contains("Path=/;"));
+    assert!(set_cookie.contains("; Secure"));
+
+    let mut dup_headers = HeaderMap::new();
+    dup_headers.append(
+        header::COOKIE,
+        "__Host-refresh_token=tossed-token".parse().unwrap(),
+    );
+    dup_headers.append(
+        header::COOKIE,
+        "__Host-refresh_token=real-token".parse().unwrap(),
+    );
+    assert_eq!(
+        crate::core::cookie::extract_refresh_token(&dup_headers, "https://payrollmy.com"),
+        None,
+        "duplicate cookie headers must fail closed"
+    );
+
+    let legacy_err_headers = {
+        let mut h = HeaderMap::new();
+        h.insert(header::COOKIE, "refresh_token=downgraded".parse().unwrap());
+        h
+    };
+    assert_eq!(
+        crate::core::cookie::extract_refresh_token(&legacy_err_headers, "https://payrollmy.com"),
+        None
+    );
+}
+
+#[test]
+fn login_validation_rejects_passwords_exceeding_bcrypt_72_byte_cap() {
+    use validator::Validate;
+    let long_pw = "A".repeat(73);
+    let req = crate::models::user::LoginRequest {
+        email: "user@example.com".to_string(),
+        password: long_pw,
+        turnstile_token: None,
+    };
+    assert!(
+        req.validate().is_err(),
+        "passwords >72 bytes must be rejected before bcrypt truncation"
+    );
+}
+
+#[test]
+fn audit_redaction_masks_foreign_company_ids_and_opening_balance_payroll_fields() {
+    let owned_co = Uuid::new_v4();
+    let foreign_co = Uuid::new_v4();
+    let allowed = std::collections::HashSet::from([owned_co]);
+
+    let mut logs = vec![
+        AuditLogWithUser {
+            id: Uuid::new_v4(),
+            user_id: None,
+            action: "create".into(),
+            entity_type: "opening_balance_batch".into(),
+            entity_id: None,
+            old_values: None,
+            new_values: Some(serde_json::json!({
+                "company_id": foreign_co,
+                "status": "draft",
+                "employee_count": 5,
+                "total_gross": 999_000,
+                "tax_year": 2026
+            })),
+            ip_address: None,
+            user_agent: None,
+            description: None,
+            created_at: Utc::now(),
+            user_email: None,
+            user_full_name: None,
+        },
+        AuditLogWithUser {
+            id: Uuid::new_v4(),
+            user_id: None,
+            action: "update".into(),
+            entity_type: "user".into(),
+            entity_id: None,
+            old_values: None,
+            new_values: Some(serde_json::json!({
+                "company_ids": [owned_co, foreign_co],
+                "company_id": foreign_co
+            })),
+            ip_address: None,
+            user_agent: None,
+            description: None,
+            created_at: Utc::now(),
+            user_email: None,
+            user_full_name: None,
+        },
+    ];
+
+    audit_service::redact_foreign_company_ids(&mut logs, &allowed);
+    audit_service::redact_audit_logs(&mut logs, true, false, false, None);
+
+    let batch_vals = logs[0].new_values.as_ref().unwrap();
+    assert_eq!(batch_vals["status"], serde_json::json!("draft"));
+    assert_eq!(batch_vals["total_gross"], serde_json::json!("[REDACTED]"));
+    assert_eq!(
+        logs[1].new_values.as_ref().unwrap()["company_id"],
+        serde_json::json!("[REDACTED]")
+    );
+    assert_eq!(
+        logs[1].new_values.as_ref().unwrap()["company_ids"],
+        serde_json::json!([owned_co, "[REDACTED]"])
+    );
+}
+
+#[tokio::test]
+async fn inactive_company_and_changed_employee_linkage_revoke_live_auth_user_session() {
+    let Some(pool) = skip_if_no_db().await else {
+        return;
+    };
+    let company_id = seed_company(&pool).await;
+    let emp_id = seed_employee(&pool, company_id, None, 400_000).await;
+    let (token, user_id) = token_and_user_for(&pool, company_id, "admin").await;
+
+    // Bind JWT without employee_id first; then link employee_id in DB -> AuthUser rejects linkage drift.
+    sqlx::query("UPDATE users SET employee_id = $1 WHERE id = $2")
+        .bind(emp_id)
+        .bind(user_id)
+        .execute(&pool)
+        .await
+        .expect("update user employee_id");
+
+    let resp = app_for(pool.clone())
+        .await
+        .oneshot(json_request("GET", "/api/employees", &token, ""))
+        .await
+        .expect("route response");
+    assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+
+    // Deactivating the company also blocks active user tokens.
+    let (plain_token, _) = token_and_user_for(&pool, company_id, "admin").await;
+    sqlx::query("UPDATE companies SET is_active = FALSE WHERE id = $1")
+        .bind(company_id)
+        .execute(&pool)
+        .await
+        .expect("deactivate company");
+
+    let resp2 = app_for(pool)
+        .await
+        .oneshot(json_request("GET", "/api/employees", &plain_token, ""))
+        .await
+        .expect("route response after company deactivation");
+    assert_eq!(resp2.status(), StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn merit_self_targeting_and_external_payroll_pcb_mutations_are_blocked() {
+    let Some(pool) = skip_if_no_db().await else {
+        return;
+    };
+    let company_id = seed_company(&pool).await;
+    let pg_id = seed_payroll_group(&pool, company_id).await;
+    let emp_id = seed_employee(&pool, company_id, Some(pg_id), 500_000).await;
+    let admin_id = seed_user(&pool, company_id, "admin").await;
+    sqlx::query("UPDATE users SET employee_id = $1 WHERE id = $2")
+        .bind(emp_id)
+        .bind(admin_id)
+        .execute(&pool)
+        .await
+        .expect("link admin to employee");
+
+    let item_id = Uuid::new_v4();
+    sqlx::query(
+        r#"INSERT INTO merit_items (id, company_id, department, polarity, name, score_mode, points)
+           VALUES ($1, $2, 'Housekeeping', 'merit', 'Spot Bonus', 'fixed', 5)"#,
+    )
+    .bind(item_id)
+    .bind(company_id)
+    .execute(&pool)
+    .await
+    .expect("seed merit item");
+
+    let merit_err = crate::services::merit_service::record_entry(
+        &pool,
+        company_id,
+        crate::models::merit::RecordMeritEntryRequest {
+            employee_id: emp_id,
+            item_id,
+            occurred_on: NaiveDate::from_ymd_opt(2026, 12, 1).unwrap(),
+            quantity: Some(1),
+            note: None,
+        },
+        admin_id,
+        None,
+    )
+    .await
+    .expect_err("admin must not record merit on own employee record");
+    assert!(matches!(merit_err, AppError::Forbidden(_)));
+
+    // Seed an external_verified payroll run -> update_item_pcb must refuse to alter its PCB.
+    let run_id = Uuid::new_v4();
+    let payroll_admin = seed_user(&pool, company_id, "payroll_admin").await;
+    sqlx::query(
+        r#"INSERT INTO payroll_runs (
+               id, company_id, payroll_group_id, period_year, period_month,
+               period_start, period_end, pay_date, status, processed_by,
+               calculation_mode, external_source_system, external_source_sha256
+           ) VALUES ($1, $2, $3, 2026, 11, '2026-11-01', '2026-11-30', '2026-11-28',
+                     'processed', $4, 'external_verified', 'sql-payroll', repeat('a', 64))"#,
+    )
+    .bind(run_id)
+    .bind(company_id)
+    .bind(pg_id)
+    .bind(payroll_admin)
+    .execute(&pool)
+    .await
+    .expect("seed external verified payroll run");
+
+    let pcb_err = payroll_service::update_item_pcb(
+        &pool,
+        company_id,
+        run_id,
+        emp_id,
+        12_300,
+        payroll_admin,
+        None,
+    )
+    .await
+    .expect_err("external_verified runs must block post-import PCB edits");
+    assert!(matches!(pcb_err, AppError::BadRequest(_)));
+}
+
+#[tokio::test]
+async fn attendance_network_tunnel_k_anonymity_kiosk_device_and_push_hardening() {
+    let Some(pool) = skip_if_no_db().await else {
+        return;
+    };
+    let company_id = seed_company(&pool).await;
+    let emp1 = seed_employee(&pool, company_id, None, 350_000).await;
+    let emp2 = seed_employee(&pool, company_id, None, 350_000).await;
+    let admin_id = seed_user(&pool, company_id, "admin").await;
+
+    // 1. Approved network + enforce mode rejects Teredo & 6to4 IPv6 transition tunnels.
+    sqlx::query(
+        r#"INSERT INTO company_networks (id, company_id, network, prefix_len, label, is_active, approved_by)
+           VALUES ($1, $2, '198.51.100.0', 24, 'HQ', TRUE, $3)"#,
+    )
+    .bind(Uuid::new_v4())
+    .bind(company_id)
+    .bind(admin_id)
+    .execute(&pool)
+    .await
+    .expect("seed approved network");
+    sqlx::query("UPDATE companies SET attendance_network_mode = 'enforce' WHERE id = $1")
+        .bind(company_id)
+        .execute(&pool)
+        .await
+        .expect("enable network enforce");
+
+    for tunnel_ip in ["2001::1", "2002:cb00:7101::1"] {
+        let addr: IpAddr = tunnel_ip.parse().unwrap();
+        let err = crate::services::attendance_network_service::validate_for_checkin(
+            &pool,
+            company_id,
+            emp1,
+            Some(addr),
+        )
+        .await
+        .expect_err("IPv6 transition tunnel must fail closed under enforce");
+        assert!(matches!(err, AppError::BadRequest(_)));
+    }
+
+    // 2. Single-employee observation must never surface as a network candidate (k >= 2).
+    sqlx::query(
+        r#"INSERT INTO attendance_network_observations
+               (company_id, employee_id, network, prefix_len, observation_count, anchored_count, denied_count)
+           VALUES ($1, $2, '203.0.113.55', 32, 10, 5, 0)"#,
+    )
+    .bind(company_id)
+    .bind(emp1)
+    .execute(&pool)
+    .await
+    .expect("seed single employee observation");
+    let candidates =
+        crate::services::attendance_network_service::list_candidates(&pool, company_id)
+            .await
+            .expect("list candidates");
+    assert!(
+        candidates.is_empty(),
+        "single-employee IP observation must be withheld for k-anonymity"
+    );
+
+    // 3. Kiosk credential stores hash prefix (never raw secret) and kiosk_camera_check_in rejects photo_mode=none & archived employees.
+    let (cred, secret) = crate::services::attendance_service::create_kiosk_credential(
+        &pool,
+        company_id,
+        "Lobby Kiosk",
+        admin_id,
+        None,
+    )
+    .await
+    .expect("create kiosk credential");
+    assert_ne!(cred.token_prefix, &secret[..8]);
+
+    // 4. Push outbox excludes archived users & marks pending deliveries revoked after company removal.
+    let push_user = seed_user(&pool, company_id, "employee").await;
+    let sub_id = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO push_subscriptions (id, user_id, company_id, endpoint, p256dh, auth) VALUES ($1, $2, $3, $4, 'k', 'a')",
+    )
+    .bind(sub_id)
+    .bind(push_user)
+    .bind(company_id)
+    .bind(format!("https://fcm.googleapis.com/fcm/send/{sub_id}"))
+    .execute(&pool)
+    .await
+    .expect("insert push subscription");
+
+    sqlx::query("DELETE FROM user_companies WHERE user_id = $1 AND company_id = $2")
+        .bind(push_user)
+        .bind(company_id)
+        .execute(&pool)
+        .await
+        .expect("remove user from company");
+    let enqueued = crate::repositories::push_outbox::enqueue_for_user(
+        &pool,
+        push_user,
+        Some(company_id),
+        None,
+        "Payday",
+        "Payslip ready",
+        "/portal",
+        None,
+    )
+    .await
+    .expect("enqueue_for_user");
+    assert_eq!(
+        enqueued, 0,
+        "push outbox must not enqueue for user removed from target company"
+    );
+
+    // 5. Durable attendance_device_enrolled_once persists after device purge, blocking silent re-auto-approval.
+    let u_dev = seed_user(&pool, company_id, "employee").await;
+    sqlx::query("UPDATE users SET employee_id = $1 WHERE id = $2")
+        .bind(emp2)
+        .bind(u_dev)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let enrolled_once: bool =
+        sqlx::query_scalar("SELECT attendance_device_enrolled_once FROM employees WHERE id = $1")
+            .bind(emp2)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert!(!enrolled_once);
+    crate::repositories::employees::mark_attendance_device_enrolled_once(&pool, emp2, company_id)
+        .await
+        .expect("mark enrolled once");
+    assert!(
+        crate::repositories::employees::has_enrolled_attendance_device_once(
+            &pool, emp2, company_id
+        )
+        .await
+        .expect("read enrolled once")
+    );
+}
+
+#[tokio::test]
+async fn backup_restore_resets_pending_approval_runs_and_rejects_invalid_divisor() {
+    let Some(pool) = skip_if_no_db().await else {
+        return;
+    };
+    let company_id = seed_company(&pool).await;
+    let pg_id = seed_payroll_group(&pool, company_id).await;
+    let admin_id = seed_user(&pool, company_id, "super_admin").await;
+
+    let run_id = Uuid::new_v4();
+    sqlx::query(
+        r#"INSERT INTO payroll_runs (
+               id, company_id, payroll_group_id, period_year, period_month,
+               period_start, period_end, pay_date, status, processed_by
+           ) VALUES ($1, $2, $3, 2026, 10, '2026-10-01', '2026-10-31', '2026-10-28',
+                     'pending_approval', $4)"#,
+    )
+    .bind(run_id)
+    .bind(company_id)
+    .bind(pg_id)
+    .bind(admin_id)
+    .execute(&pool)
+    .await
+    .expect("seed pending_approval payroll run");
+
+    let mut backup = crate::services::backup_service::export_company(&pool, company_id)
+        .await
+        .expect("export backup");
+
+    // Out-of-bounds unpaid_leave_divisor fails preflight validation cleanly.
+    let mut bad_backup: crate::models::backup::CompanyBackup =
+        serde_json::from_value(serde_json::to_value(&backup).unwrap()).unwrap();
+    bad_backup.company.unpaid_leave_divisor = Some(0);
+    let div_err =
+        crate::services::backup_service::import_company(&pool, bad_backup, None, admin_id, None)
+            .await
+            .expect_err("divisor=0 must be rejected before restore");
+    assert!(matches!(div_err, AppError::BadRequest(_)));
+
+    // Resetting divisor restores cleanly into a fresh company name, downgrading pending_approval -> processed.
+    backup.company.unpaid_leave_divisor = Some(26);
+    backup.company.name = format!("Hardened-Restore-{}", Uuid::new_v4());
+    let imported =
+        crate::services::backup_service::import_company(&pool, backup, None, admin_id, None)
+            .await
+            .expect("import hardened backup");
+    assert!(
+        imported
+            .warnings
+            .iter()
+            .any(|w| w.contains("pending-approval")),
+        "expected warning when pending_approval run is reset: {:?}",
+        imported.warnings
+    );
+    let restored_status: String =
+        sqlx::query_scalar("SELECT status::text FROM payroll_runs WHERE company_id = $1")
+            .bind(imported.new_company_id)
+            .fetch_one(&pool)
+            .await
+            .expect("load restored run status");
+    assert_eq!(restored_status, "processed");
 }

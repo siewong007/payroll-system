@@ -325,6 +325,9 @@ pub async fn update_attendance_record(
     let existing = attendance_records::get_by_id_locked(&mut *tx, record_id, company_id)
         .await?
         .ok_or_else(|| AppError::NotFound("Attendance record not found".into()))?;
+    if !employees::exists_in_company(&mut *tx, existing.employee_id, company_id).await? {
+        return Err(AppError::NotFound("Employee not found".into()));
+    }
 
     let is_self_target =
         users::is_employee_owned_by_user(&mut *tx, updated_by, existing.employee_id, company_id)

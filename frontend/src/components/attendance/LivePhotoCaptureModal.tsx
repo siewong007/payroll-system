@@ -111,6 +111,8 @@ export function LivePhotoCaptureModal({
     canvas.height = height;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
+    ctx.translate(width, 0);
+    ctx.scale(-1, 1);
     ctx.drawImage(video, 0, 0, width, height);
 
     let dataUrl = canvas.toDataURL('image/jpeg', 0.8);
@@ -139,58 +141,70 @@ export function LivePhotoCaptureModal({
       title={title}
       maxWidth="max-w-md"
       footer={
-        <div className="flex flex-wrap items-center justify-end gap-2">
-          <button
-            type="button"
-            onClick={handleClose}
-            disabled={submitting}
-            className="btn-secondary"
-          >
-            {t('common.cancel')}
-          </button>
-          {!required && !captured && (
+        captured ? (
+          <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center sm:justify-end">
             <button
               type="button"
-              onClick={() => {
-                stopStream();
-                onConfirm(null);
-              }}
+              onClick={handleRetake}
               disabled={submitting}
-              className="btn-secondary"
+              className="btn-secondary flex items-center justify-center gap-1.5"
             >
-              {t('attendance.photo.skipOptional')}
+              <RotateCcw className="w-4 h-4" />
+              {t('attendance.photo.retake')}
             </button>
-          )}
-          {captured && (
-            <>
+            <button
+              type="button"
+              onClick={() => onConfirm(captured)}
+              disabled={submitting}
+              className="btn-primary justify-center"
+            >
+              {submitting ? t('common.saving') : t('attendance.photo.confirmUse')}
+            </button>
+          </div>
+        ) : (
+          <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2">
+            <button
+              type="button"
+              onClick={handleClose}
+              disabled={submitting}
+              className="btn-secondary w-full sm:w-auto"
+            >
+              {t('common.cancel')}
+            </button>
+            {!required && (
               <button
                 type="button"
-                onClick={handleRetake}
+                onClick={() => {
+                  stopStream();
+                  onConfirm(null);
+                }}
                 disabled={submitting}
-                className="btn-secondary flex items-center gap-1.5"
+                className="btn-secondary w-full sm:w-auto"
               >
-                <RotateCcw className="w-4 h-4" />
-                {t('attendance.photo.retake')}
+                {t('attendance.photo.skipOptional')}
               </button>
+            )}
+            {!cameraError && (
               <button
                 type="button"
-                onClick={() => onConfirm(captured)}
-                disabled={submitting}
-                className="btn-primary"
+                onClick={handleCapture}
+                disabled={starting || submitting}
+                className="btn-primary w-full sm:w-auto flex items-center justify-center gap-2"
               >
-                {submitting ? t('common.saving') : t('attendance.photo.confirmUse')}
+                <Camera className="w-4 h-4" />
+                {starting ? t('common.loading') : t('attendance.photo.capture')}
               </button>
-            </>
-          )}
-        </div>
+            )}
+          </div>
+        )
       }
     >
       <div className="space-y-3">
         {description && (
-          <p className="text-sm text-gray-600 dark:text-slate-400">{description}</p>
+          <p className="text-sm text-[var(--muted-foreground)]">{description}</p>
         )}
 
-        <div className="relative overflow-hidden rounded-xl bg-slate-950 aspect-[4/3] flex items-center justify-center border border-gray-200 dark:border-slate-700">
+        <div className="relative overflow-hidden rounded-xl bg-slate-950 aspect-[4/3] flex items-center justify-center border border-[var(--border)]">
           {captured ? (
             <img
               src={captured}
@@ -198,13 +212,13 @@ export function LivePhotoCaptureModal({
               className="w-full h-full object-cover"
             />
           ) : cameraError ? (
-            <div className="p-6 text-center text-sm text-amber-200 flex flex-col items-center gap-2">
+            <div className="p-6 text-center text-sm text-amber-200 flex flex-col items-center gap-3">
               <TriangleAlert className="w-6 h-6 text-amber-400" />
               <p>{cameraError}</p>
               <button
                 type="button"
                 onClick={() => void startCamera()}
-                className="mt-1 px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-medium text-white"
+                className="min-h-11 px-4 py-2 rounded-lg bg-white/15 hover:bg-white/25 text-xs font-medium text-white"
               >
                 {t('common.retry')}
               </button>
@@ -219,18 +233,6 @@ export function LivePhotoCaptureModal({
             />
           )}
         </div>
-
-        {!captured && !cameraError && (
-          <button
-            type="button"
-            onClick={handleCapture}
-            disabled={starting || submitting}
-            className="w-full btn-primary flex items-center justify-center gap-2 py-2.5"
-          >
-            <Camera className="w-4 h-4" />
-            {starting ? t('common.loading') : t('attendance.photo.capture')}
-          </button>
-        )}
       </div>
     </Modal>
   );

@@ -5,6 +5,7 @@ import api, { onAuthIdentityChanged, onAuthRefreshed, setAccessToken, setAuthIde
 import { deletePushSubscription } from '@/api/notifications';
 import { verifyTwoFactorLogin } from '@/api/totp';
 import { getCurrentPushEndpoint, unsubscribeFromPush, updateAppBadge } from '@/lib/pwa';
+import { clearRecentPages } from '@/lib/recentPages';
 import { AuthContext, type LoginResult } from './AuthContext';
 
 function safeLocalStorageSet(key: string, value: string): void {
@@ -128,6 +129,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // Skip on public kiosk tablet routes so they don't churn /auth/refresh.
   useEffect(() => {
     if (shouldSkipSessionRestore(window.location.pathname)) {
+      safeLocalStorageRemove('user');
       setIsLoading(false);
       return;
     }
@@ -150,7 +152,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setAuthIdentity(null);
         setToken(null);
         setUser(null);
-        localStorage.removeItem('user');
+        safeLocalStorageRemove('user');
       } finally {
         setIsLoading(false);
       }
@@ -166,7 +168,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setAuthIdentity(newUser);
       setToken(newToken);
       setUser(newUser);
-      localStorage.setItem('user', JSON.stringify(newUser));
+      safeLocalStorageSet('user', JSON.stringify(newUser));
+      if (!shouldSkipSessionRestore(window.location.pathname)) {
+        try {
+          sessionStorage.removeItem('kiosk_secret_v1');
+        } catch {
+          // Ignore storage restrictions
+        }
+      }
     },
     [queryClient],
   );
@@ -224,7 +233,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setToken(null);
     setUser(null);
     safeLocalStorageRemove('user');
+    clearRecentPages();
     try {
+      sessionStorage.removeItem('kiosk_secret_v1');
       sessionStorage.clear();
     } catch {
       // Ignore storage restrictions

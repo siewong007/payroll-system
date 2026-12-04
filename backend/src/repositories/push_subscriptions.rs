@@ -183,6 +183,7 @@ pub async fn list_active_for_user(
              AND ps.revoked_at IS NULL
              AND u.is_active = TRUE
              AND u.deleted_at IS NULL
+             AND u.archived_at IS NULL
              AND (ps.session_id IS NULL OR (us.revoked_at IS NULL AND us.expires_at > NOW()))
            ORDER BY ps.last_seen_at DESC"#,
         user_id,
@@ -199,9 +200,13 @@ pub async fn count_active_for_user(
     let count = sqlx::query_scalar!(
         r#"SELECT COUNT(*) AS "count!"
            FROM push_subscriptions ps
+           JOIN users u ON u.id = ps.user_id
            LEFT JOIN user_sessions us ON us.id = ps.session_id
            WHERE ps.user_id = $1
              AND ps.revoked_at IS NULL
+             AND u.is_active = TRUE
+             AND u.deleted_at IS NULL
+             AND u.archived_at IS NULL
              AND (ps.session_id IS NULL OR (us.revoked_at IS NULL AND us.expires_at > NOW()))"#,
         user_id,
     )
@@ -219,10 +224,14 @@ pub async fn exists_active_for_user_endpoint(
         r#"SELECT EXISTS(
                SELECT 1
                FROM push_subscriptions ps
+               JOIN users u ON u.id = ps.user_id
                LEFT JOIN user_sessions us ON us.id = ps.session_id
                WHERE ps.user_id = $1
                  AND ps.endpoint = $2
                  AND ps.revoked_at IS NULL
+                 AND u.is_active = TRUE
+                 AND u.deleted_at IS NULL
+                 AND u.archived_at IS NULL
                  AND (ps.session_id IS NULL OR (us.revoked_at IS NULL AND us.expires_at > NOW()))
            ) AS "exists!""#,
         user_id,

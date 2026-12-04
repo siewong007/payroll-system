@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { Award, Loader2 } from 'lucide-react';
+import { ArrowLeft, Award, Loader2, Search, X } from 'lucide-react';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { FormField } from '@/components/ui/FormField';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { useToast } from '@/lib/toast';
 import { useConfirm } from '@/lib/confirm';
 import { getErrorMessage } from '@/lib/utils';
@@ -70,10 +71,13 @@ export function MeritPage() {
   const toast = useToast();
   const confirmDialog = useConfirm();
   const queryClient = useQueryClient();
+  const isLargeScreen = useMediaQuery('(min-width: 1024px)', true);
   const [month, setMonth] = useState(currentMonth);
   const [department, setDepartment] = useState('');
   const [view, setView] = useState<'scores' | 'catalog'>('scores');
   const [showInactive, setShowInactive] = useState(false);
+  const [showAllMatches, setShowAllMatches] = useState(false);
+  const [catalogQuery, setCatalogQuery] = useState('');
   const [adding, setAdding] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [itemId, setItemId] = useState('');
@@ -282,8 +286,14 @@ export function MeritPage() {
     });
   };
 
+  const catalogNeedle = catalogQuery.trim().toLowerCase();
   const visibleCatalog = items.filter(
-    (item) => (showInactive || item.is_active) && (!department || item.department === department),
+    (item) =>
+      (showInactive || item.is_active) &&
+      (!department || item.department === department) &&
+      (!catalogNeedle ||
+        itemLabel(item).toLowerCase().includes(catalogNeedle) ||
+        item.department.toLowerCase().includes(catalogNeedle)),
   );
 
   return (
@@ -291,18 +301,20 @@ export function MeritPage() {
       <PageHeader title={t('merit.title')} subtitle={t('merit.subtitle')} />
 
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <div className="flex flex-wrap items-end gap-3">
-          <FormField label={t('merit.month')}>
-            {(aria) => (
-              <input
-                {...aria}
-                type="month"
-                className="form-input"
-                value={month}
-                onChange={(event) => onMonth(event.target.value)}
-              />
-            )}
-          </FormField>
+        <div className="flex flex-wrap items-end gap-3 w-full sm:w-auto">
+          {view === 'scores' && (
+            <FormField label={t('merit.month')}>
+              {(aria) => (
+                <input
+                  {...aria}
+                  type="month"
+                  className="form-input min-w-0 max-w-full"
+                  value={month}
+                  onChange={(event) => onMonth(event.target.value)}
+                />
+              )}
+            </FormField>
+          )}
           <FormField label={t('merit.department')}>
             {(aria) => (
               <select
@@ -343,6 +355,7 @@ export function MeritPage() {
 
       {view === 'scores' ? (
         <ScoresView
+          isLargeScreen={isLargeScreen}
           loading={summaryQuery.isLoading || itemsQuery.isLoading}
           error={
             summaryQuery.isError ? getErrorMessage(summaryQuery.error, t('merit.loadFailed')) : ''
@@ -350,6 +363,7 @@ export function MeritPage() {
           rows={rows}
           selectedId={selectedId}
           onSelect={chooseEmployee}
+          onBack={() => setSelectedId(null)}
           panel={
             activeItems.length === 0 && !itemsQuery.isLoading ? (
               <EmptyState
@@ -396,13 +410,13 @@ export function MeritPage() {
                         {t('merit.changeItem')}
                       </button>
                     </div>
-                    <div className="grid grid-cols-2 gap-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <FormField label={t('merit.date')} required error={dateError || undefined}>
                         {(aria) => (
                           <input
                             {...aria}
                             type="date"
-                            className="form-input"
+                            className="form-input min-w-0 max-w-full tabular-nums"
                             min={range?.min}
                             max={range?.max}
                             value={occurredOn}
@@ -423,13 +437,32 @@ export function MeritPage() {
                         error={quantityError || undefined}
                       >
                         {(aria) => (
-                          <input
-                            {...aria}
-                            inputMode="numeric"
-                            className="form-input"
-                            value={quantity}
-                            onChange={(event) => setQuantity(event.target.value)}
-                          />
+                          <div className="space-y-1.5">
+                            <input
+                              {...aria}
+                              inputMode="numeric"
+                              className="form-input tabular-nums"
+                              value={quantity}
+                              onChange={(event) => setQuantity(event.target.value)}
+                            />
+                            <div className="flex flex-wrap gap-1.5">
+                              {(selectedItem.score_mode === 'per_minute' ? [5, 10, 15, 30] : [1, 2, 3, 5]).map((preset) => (
+                                <button
+                                  key={preset}
+                                  type="button"
+                                  onClick={() => setQuantity(String(preset))}
+                                  aria-pressed={quantity === String(preset)}
+                                  className={`min-h-11 min-w-11 sm:min-h-7 sm:min-w-8 px-2 rounded-lg border text-xs font-medium tabular-nums ${
+                                    quantity === String(preset)
+                                      ? 'border-[var(--accent-1)] bg-[var(--accent-soft)] text-[var(--accent-1)]'
+                                      : 'border-[var(--border)] bg-[var(--surface-subtle)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
+                                  }`}
+                                >
+                                  {preset}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
                         )}
                       </FormField>
                     </div>
@@ -470,30 +503,42 @@ export function MeritPage() {
                           {...aria}
                           className="form-input"
                           value={query}
-                          onChange={(event) => setQuery(event.target.value)}
+                          onChange={(event) => {
+                            setQuery(event.target.value);
+                            setShowAllMatches(false);
+                          }}
                         />
                       )}
                     </FormField>
-                    <div className="flex flex-wrap gap-1">
+                    <div className="flex flex-wrap gap-1.5">
                       {sheetNames.length > 1 &&
                         sheetNames.map((name) => (
                           <FilterChip
                             key={name}
                             pressed={sheet === name}
-                            onClick={() => setSheet(sheet === name ? '' : name)}
+                            onClick={() => {
+                              setSheet(sheet === name ? '' : name);
+                              setShowAllMatches(false);
+                            }}
                           >
                             {name}
                           </FilterChip>
                         ))}
                       <FilterChip
                         pressed={polarity === 'merit'}
-                        onClick={() => setPolarity(polarity === 'merit' ? '' : 'merit')}
+                        onClick={() => {
+                          setPolarity(polarity === 'merit' ? '' : 'merit');
+                          setShowAllMatches(false);
+                        }}
                       >
                         {t('merit.polarityMerit')}
                       </FilterChip>
                       <FilterChip
                         pressed={polarity === 'demerit'}
-                        onClick={() => setPolarity(polarity === 'demerit' ? '' : 'demerit')}
+                        onClick={() => {
+                          setPolarity(polarity === 'demerit' ? '' : 'demerit');
+                          setShowAllMatches(false);
+                        }}
                       >
                         {t('merit.polarityDemerit')}
                       </FilterChip>
@@ -504,7 +549,7 @@ export function MeritPage() {
                       </p>
                     ) : (
                       <ul className="divide-y divide-[var(--border)]">
-                        {matches.slice(0, VISIBLE_ITEMS).map((item) => (
+                        {matches.slice(0, showAllMatches ? undefined : VISIBLE_ITEMS).map((item) => (
                           <li key={item.id}>
                             <button
                               type="button"
@@ -521,10 +566,14 @@ export function MeritPage() {
                         ))}
                       </ul>
                     )}
-                    {matches.length > VISIBLE_ITEMS && (
-                      <p className="text-xs text-[var(--muted-foreground)]">
+                    {!showAllMatches && matches.length > VISIBLE_ITEMS && (
+                      <button
+                        type="button"
+                        onClick={() => setShowAllMatches(true)}
+                        className="btn-ghost min-h-11 sm:min-h-8 text-xs text-[var(--accent-1)]"
+                      >
                         {t('merit.moreMatches', { count: matches.length - VISIBLE_ITEMS })}
-                      </p>
+                      </button>
                     )}
                   </div>
                 )}
@@ -650,14 +699,38 @@ export function MeritPage() {
               </button>
             </div>
           )}
-          <label className="flex items-center gap-2 text-sm">
-            <input
-              type="checkbox"
-              checked={showInactive}
-              onChange={(event) => setShowInactive(event.target.checked)}
-            />
-            {t('merit.showInactive')}
-          </label>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="relative flex-1 min-w-[200px] sm:max-w-xs">
+              <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-[var(--muted-foreground)]" aria-hidden="true" />
+              <input
+                type="text"
+                value={catalogQuery}
+                onChange={(event) => setCatalogQuery(event.target.value)}
+                aria-label={t('merit.searchItems')}
+                placeholder={t('merit.searchItems')}
+                className="form-input pl-9 pr-11"
+              />
+              {catalogQuery && (
+                <button
+                  type="button"
+                  onClick={() => setCatalogQuery('')}
+                  aria-label={t('common.clear')}
+                  className="absolute right-0.5 top-1/2 -translate-y-1/2 min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 inline-flex items-center justify-center rounded-md text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+                >
+                  <X className="h-4 w-4" aria-hidden="true" />
+                </button>
+              )}
+            </div>
+            <label className="min-h-11 sm:min-h-9 inline-flex items-center gap-2 text-sm cursor-pointer">
+              <input
+                type="checkbox"
+                checked={showInactive}
+                onChange={(event) => setShowInactive(event.target.checked)}
+                className="h-4 w-4 rounded accent-[var(--accent-1)]"
+              />
+              {t('merit.showInactive')}
+            </label>
+          </div>
           {visibleCatalog.length === 0 ? (
             <EmptyState
               icon={Award}
@@ -719,7 +792,7 @@ function FilterChip({
     <button
       type="button"
       aria-pressed={pressed}
-      className={`min-h-11 rounded-full px-3 text-xs focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 sm:min-h-9 ${pressed ? 'bg-[var(--foreground)] text-[var(--background)]' : 'text-[var(--muted-foreground)]'}`}
+      className={`min-h-11 rounded-full border px-3 text-xs transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 sm:min-h-9 ${pressed ? 'border-[var(--foreground)] bg-[var(--foreground)] text-[var(--background)]' : 'border-[var(--border)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]'}`}
       onClick={onClick}
     >
       {children}
@@ -728,18 +801,22 @@ function FilterChip({
 }
 
 function ScoresView({
+  isLargeScreen,
   loading,
   error,
   rows,
   selectedId,
   onSelect,
+  onBack,
   panel,
 }: {
+  isLargeScreen: boolean;
   loading: boolean;
   error: string;
   rows: MeritScore[];
   selectedId: string | null;
   onSelect: (row: MeritScore) => void;
+  onBack: () => void;
   panel: ReactNode;
 }) {
   const { t } = useTranslation();
@@ -747,43 +824,61 @@ function ScoresView({
   if (loading)
     return <p className="text-sm text-[var(--muted-foreground)]">{t('common.loading')}</p>;
   if (rows.length === 0) return <EmptyState icon={Award} title={t('merit.noScores')} />;
+  const showList = isLargeScreen || !selectedId;
+  const showPanel = isLargeScreen || Boolean(selectedId);
   return (
     <div className="grid grid-cols-1 gap-6 lg:grid-cols-5">
-      <div className="card !p-0 overflow-hidden lg:col-span-2">
-        <ul>
-          {rows.map((row) => {
-            const selected = selectedId === row.employee_id;
-            return (
-              <li
-                key={row.employee_id}
-                className="border-t border-[var(--border)] first:border-t-0"
-              >
-                <button
-                  type="button"
-                  aria-pressed={selected}
-                  className={`flex min-h-11 w-full items-center justify-between gap-3 px-4 py-3 text-left ${selected ? 'bg-black/[0.04] dark:bg-white/[0.06]' : ''}`}
-                  onClick={() => onSelect(row)}
+      {showList && (
+        <div className="card !p-0 overflow-hidden lg:col-span-2">
+          <ul>
+            {rows.map((row) => {
+              const selected = selectedId === row.employee_id;
+              return (
+                <li
+                  key={row.employee_id}
+                  className="border-t border-[var(--border)] first:border-t-0"
                 >
-                  <span>
-                    <span className="block text-sm font-medium">{row.full_name}</span>
-                    <span className="block text-xs text-[var(--muted-foreground)]">
-                      {row.employee_number}
-                      {row.department ? ` · ${row.department}` : ''}
+                  <button
+                    type="button"
+                    aria-pressed={selected}
+                    className={`flex min-h-11 w-full items-center justify-between gap-3 px-4 py-3 text-left ${selected ? 'bg-black/[0.04] dark:bg-white/[0.06]' : ''}`}
+                    onClick={() => onSelect(row)}
+                  >
+                    <span>
+                      <span className="block text-sm font-medium">{row.full_name}</span>
+                      <span className="block text-xs text-[var(--muted-foreground)]">
+                        {row.employee_number}
+                        {row.department ? ` · ${row.department}` : ''}
+                      </span>
                     </span>
-                  </span>
-                  <span className="text-right">
-                    <span className="block text-sm font-medium tabular-nums">{row.score}</span>
-                    <span className="block text-xs text-[var(--muted-foreground)]">
-                      {t(`merit.bands.${row.band}`)}
+                    <span className="text-right">
+                      <span className="block text-sm font-medium tabular-nums">{row.score}</span>
+                      <span className="block text-xs text-[var(--muted-foreground)]">
+                        {t(`merit.bands.${row.band}`)}
+                      </span>
                     </span>
-                  </span>
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-      </div>
-      <div className="card lg:col-span-3">{panel}</div>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
+      {showPanel && (
+        <div className="lg:col-span-3 space-y-3">
+          {!isLargeScreen && (
+            <button
+              type="button"
+              onClick={onBack}
+              className="btn-secondary min-h-11 w-full justify-start"
+            >
+              <ArrowLeft className="w-4 h-4" aria-hidden="true" />
+              {t('common.goBack')}
+            </button>
+          )}
+          <div className="card">{panel}</div>
+        </div>
+      )}
     </div>
   );
 }

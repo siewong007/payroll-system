@@ -82,7 +82,22 @@ pub async fn find_active_contact_by_email(
 ) -> AppResult<Option<UserContact>> {
     let user = sqlx::query_as!(
         UserContact,
-        "SELECT id, email, full_name FROM users WHERE lower(btrim(email)) = lower(btrim($1)) AND is_active = TRUE AND deleted_at IS NULL AND archived_at IS NULL",
+        r#"SELECT u.id, u.email, u.full_name
+           FROM users u
+           WHERE lower(btrim(u.email)) = lower(btrim($1))
+             AND u.is_active = TRUE
+             AND u.deleted_at IS NULL
+             AND u.archived_at IS NULL
+             AND (
+                 u.employee_id IS NULL
+                 OR EXISTS (
+                     SELECT 1 FROM employees e
+                     WHERE e.id = u.employee_id
+                       AND e.is_active = TRUE
+                       AND e.deleted_at IS NULL
+                       AND e.archived_at IS NULL
+                 )
+             )"#,
         email,
     )
     .fetch_optional(executor)
@@ -355,10 +370,11 @@ pub async fn set_active_company_if_member(
 ) -> AppResult<bool> {
     let rows = sqlx::query!(
         r#"UPDATE users SET company_id = $2, updated_at = NOW()
-        WHERE id = $1 AND deleted_at IS NULL
+        WHERE id = $1 AND deleted_at IS NULL AND archived_at IS NULL
           AND EXISTS (
-            SELECT 1 FROM user_companies
-            WHERE user_id = $1 AND company_id = $2)"#,
+            SELECT 1 FROM user_companies uc
+            JOIN companies c ON c.id = uc.company_id
+            WHERE uc.user_id = $1 AND uc.company_id = $2 AND c.is_active = TRUE)"#,
         user_id,
         company_id,
     )
@@ -817,7 +833,7 @@ pub async fn list_two_factor_non_compliant_emails(
                        AND ugp.permission = ANY($2::varchar(80)[])
                  )
              )
-             AND u.is_active AND u.deleted_at IS NULL
+             AND u.is_active AND u.deleted_at IS NULL AND u.archived_at IS NULL
              AND NOT EXISTS (
                  SELECT 1 FROM user_totp t WHERE t.user_id = u.id AND t.enabled
              )
@@ -831,6 +847,152 @@ pub async fn list_two_factor_non_compliant_emails(
     .map(|r| r.email)
     .collect();
     Ok(emails)
+}
+
+#[derive(Debug, Clone, Copy)]
+pub enum AttemptReservation {
+    Locked,
+    Reserved { attempts: i32 },
+}
+
+/// Atomically locks the user row, checks `login_locked_until`, and reserves an
+/// attempt BEFORE running slow `bcrypt::verify` so concurrent requests cannot
+/// race past `max_attempts`.
+pub async fn reserve_password_login_attempt(
+    pool: &sqlx::PgPool,
+    user_id: Uuid,
+    max_attempts: i32,
+    lock_minutes: i64,
+) -> AppResult<AttemptReservation> {
+    let mut tx = pool.begin().await?;
+    let row = sqlx::query!(
+        r#"SELECT failed_login_attempts, login_locked_until,
+                  (login_locked_until IS NOT NULL AND login_locked_until > NOW()) AS "is_locked!"
+           FROM users WHERE id = $1 FOR UPDATE"#,
+        user_id,
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+
+    if row.is_locked {
+        return Ok(AttemptReservation::Locked);
+    }
+
+    let next_attempts = if row.login_locked_until.is_some() {
+        1
+    } else {
+        row.failed_login_attempts.saturating_add(1)
+    };
+    let should_lock = next_attempts >= max_attempts;
+
+    sqlx::query!(
+        r#"UPDATE users
+           SET failed_login_attempts = $2,
+               login_locked_until = CASE
+                   WHEN $3 THEN NOW() + ($4 * INTERVAL '1 minute')
+                   ELSE NULL
+               END,
+               updated_at = NOW()
+           WHERE id = $1"#,
+        user_id,
+        next_attempts,
+        should_lock,
+        lock_minutes as f64,
+    )
+    .execute(&mut *tx)
+    .await?;
+
+    tx.commit().await?;
+    Ok(AttemptReservation::Reserved {
+        attempts: next_attempts,
+    })
+}
+
+/// Atomically locks the user row, checks `step_up_locked_until`, and reserves
+/// a step-up password attempt BEFORE `bcrypt::verify`. Unlike login attempts,
+/// step-up failures accumulate across 15-minute lockouts (decaying only after
+/// 24 hours without failure or on verified success) so `REVOKE_ALL_STEP_UP_ATTEMPTS`
+/// cannot be bypassed across lockout windows.
+pub async fn reserve_step_up_password_attempt(
+    pool: &sqlx::PgPool,
+    user_id: Uuid,
+    max_attempts: i32,
+    lock_minutes: i64,
+) -> AppResult<(User, AttemptReservation)> {
+    let mut tx = pool.begin().await?;
+    let row = sqlx::query!(
+        r#"SELECT id, email, password_hash, full_name, roles, company_id,
+                  employee_id, is_active, must_change_password, last_login, created_at, updated_at,
+                  failed_login_attempts, login_locked_until,
+                  step_up_failed_attempts, step_up_locked_until,
+                  (step_up_locked_until IS NOT NULL AND step_up_locked_until > NOW()) AS "is_locked!",
+                  (updated_at <= NOW() - INTERVAL '24 hours') AS "stale_window!"
+           FROM users WHERE id = $1 FOR UPDATE"#,
+        user_id,
+    )
+    .fetch_optional(&mut *tx)
+    .await?;
+
+    let Some(r) = row else {
+        return Err(crate::core::error::AppError::Unauthorized(
+            "User not found".into(),
+        ));
+    };
+
+    let user = User {
+        id: r.id,
+        email: r.email,
+        password_hash: r.password_hash,
+        full_name: r.full_name,
+        roles: r.roles,
+        company_id: r.company_id,
+        employee_id: r.employee_id,
+        is_active: Some(r.is_active),
+        must_change_password: r.must_change_password,
+        last_login: r.last_login,
+        created_at: r.created_at,
+        updated_at: r.updated_at,
+        failed_login_attempts: r.failed_login_attempts,
+        login_locked_until: r.login_locked_until,
+        step_up_failed_attempts: r.step_up_failed_attempts,
+        step_up_locked_until: r.step_up_locked_until,
+    };
+
+    if r.is_locked {
+        return Ok((user, AttemptReservation::Locked));
+    }
+
+    let next_attempts = if r.stale_window {
+        1
+    } else {
+        r.step_up_failed_attempts.saturating_add(1)
+    };
+    let should_lock = next_attempts >= max_attempts;
+
+    sqlx::query!(
+        r#"UPDATE users
+           SET step_up_failed_attempts = $2,
+               step_up_locked_until = CASE
+                   WHEN $3 THEN NOW() + ($4 * INTERVAL '1 minute')
+                   ELSE NULL
+               END,
+               updated_at = NOW()
+           WHERE id = $1"#,
+        user_id,
+        next_attempts,
+        should_lock,
+        lock_minutes as f64,
+    )
+    .execute(&mut *tx)
+    .await?;
+
+    tx.commit().await?;
+    Ok((
+        user,
+        AttemptReservation::Reserved {
+            attempts: next_attempts,
+        },
+    ))
 }
 
 /// Increment consecutive password-login failures and lock the account for

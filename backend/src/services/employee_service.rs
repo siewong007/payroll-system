@@ -624,6 +624,12 @@ pub async fn update_employee(
         refresh_tokens::delete_by_employee(&mut *tx, id).await?;
         crate::repositories::mfa_challenges::revoke_for_employee(&mut *tx, id).await?;
         crate::repositories::push_subscriptions::revoke_all_for_employee(&mut *tx, id).await?;
+        crate::repositories::password_reset_requests::expire_pending_for_employee(&mut *tx, id)
+            .await?;
+        crate::repositories::attendance_personal_qr_tokens::revoke_active_for_employee(
+            &mut *tx, company_id, id,
+        )
+        .await?;
     }
 
     tx.commit().await?;
@@ -695,6 +701,10 @@ pub async fn archive_employee(
     if rows == 0 {
         return Err(AppError::NotFound("Employee not found".into()));
     }
+    crate::repositories::attendance_personal_qr_tokens::revoke_active_for_employee(
+        &mut *tx, company_id, id,
+    )
+    .await?;
     for user_id in users::archive_for_employee(&mut *tx, id).await? {
         revoke_linked_login(&mut tx, user_id).await?;
     }
@@ -730,6 +740,7 @@ pub async fn unarchive_employee(
     audit_meta: Option<&AuditRequestMeta>,
 ) -> AppResult<Employee> {
     require_archive_role(caller_roles)?;
+    ensure_may_revoke_linked_logins(pool, id, company_id, caller_roles).await?;
     let existing = get_employee(pool, id, company_id).await?;
     if existing.archived_at.is_none() {
         return Err(AppError::BadRequest("Employee is not archived".into()));

@@ -11,12 +11,13 @@ use uuid::Uuid;
 use crate::core::crypto::hex_encode;
 use crate::core::error::{AppError, AppResult};
 use crate::models::payroll::{
-    ImportExternalPayrollRequest, ParallelValidateEmployeeDiff, ParallelValidatePayrollResponse,
-    PayrollItemBatchInsert, PayrollPreviewEmployee, PayrollSummary, PayslipLine, YtdTotals,
+    ImportExternalPayrollRequest, MAX_MONEY_SEN, ParallelValidateEmployeeDiff,
+    ParallelValidatePayrollResponse, PayrollItemBatchInsert, PayrollPreviewEmployee,
+    PayrollSummary, PayslipLine, YtdTotals,
 };
 use crate::repositories::reads::payroll as payroll_reads;
 use crate::repositories::{
-    employees, opening_balances, payroll_item_details, payroll_items, payroll_runs,
+    employees, opening_balances, payroll_groups, payroll_item_details, payroll_items, payroll_runs,
 };
 use crate::services::audit_service::{self, AuditRequestMeta};
 use crate::services::{payroll_engine, payroll_service};
@@ -25,6 +26,11 @@ type EmployeeBankSnapshot = (Option<String>, Option<String>, Option<String>);
 
 fn checked_add(a: i64, b: i64, ctx: &str) -> AppResult<i64> {
     a.checked_add(b)
+        .ok_or_else(|| AppError::BadRequest(format!("Payroll calculation overflow in {ctx}")))
+}
+
+fn checked_sub(a: i64, b: i64, ctx: &str) -> AppResult<i64> {
+    a.checked_sub(b)
         .ok_or_else(|| AppError::BadRequest(format!("Payroll calculation overflow in {ctx}")))
 }
 
@@ -122,6 +128,11 @@ pub async fn import_external_verified_run(
     let mut tx = pool.begin().await?;
     payroll_runs::acquire_tax_year_lock(&mut *tx, company_id, tax_year).await?;
 
+    let valid_groups = payroll_groups::list_ids_for_company(&mut *tx, company_id).await?;
+    if !valid_groups.contains(&req.payroll_group_id) {
+        return Err(AppError::NotFound("Payroll group not found".into()));
+    }
+
     if payroll_runs::count_active_for_period(
         &mut *tx,
         company_id,
@@ -167,6 +178,8 @@ pub async fn import_external_verified_run(
         }
         employee_ids.push(item.employee_id);
     }
+
+    employees::lock_many_for_update(&mut *tx, &employee_ids, company_id).await?;
 
     let later_runs = payroll_reads::employees_with_later_committed_run(
         &mut *tx,
@@ -274,6 +287,11 @@ pub async fn import_external_verified_run(
     for item in &req.items {
         for (name, val) in [
             ("basic_salary", item.basic_salary),
+            ("total_allowances", item.total_allowances),
+            ("total_overtime", item.total_overtime),
+            ("total_bonus", item.total_bonus),
+            ("total_commission", item.total_commission),
+            ("total_claims", item.total_claims),
             ("gross_salary", item.gross_salary),
             ("epf_employee", item.epf_employee),
             ("epf_employer", item.epf_employer),
@@ -291,12 +309,28 @@ pub async fn import_external_verified_run(
             ("total_deductions", item.total_deductions),
             ("net_salary", item.net_salary),
         ] {
-            if val < 0 {
+            if !(0..=MAX_MONEY_SEN).contains(&val) {
                 return Err(AppError::BadRequest(format!(
-                    "Employee {}: {} cannot be negative",
-                    item.employee_id, name
+                    "Employee {}: {} must be between 0 and {} sen",
+                    item.employee_id, name, MAX_MONEY_SEN
                 )));
             }
+        }
+        if let Some(ec) = item.employer_cost
+            && !(0..=MAX_MONEY_SEN).contains(&ec)
+        {
+            return Err(AppError::BadRequest(format!(
+                "Employee {}: employer_cost must be between 0 and {} sen",
+                item.employee_id, MAX_MONEY_SEN
+            )));
+        }
+        if let Some(tg) = item.taxable_gross
+            && !(0..=MAX_MONEY_SEN).contains(&tg)
+        {
+            return Err(AppError::BadRequest(format!(
+                "Employee {}: taxable_gross must be between 0 and {} sen",
+                item.employee_id, MAX_MONEY_SEN
+            )));
         }
 
         let ded_components = [
@@ -321,8 +355,9 @@ pub async fn import_external_verified_run(
             )));
         }
 
-        let expected_net = checked_add(item.gross_salary, item.total_claims, "gross_plus_claims")?
-            - item.total_deductions;
+        let gross_plus_claims =
+            checked_add(item.gross_salary, item.total_claims, "gross_plus_claims")?;
+        let expected_net = checked_sub(gross_plus_claims, item.total_deductions, "net_salary")?;
         if expected_net != item.net_salary {
             return Err(AppError::BadRequest(format!(
                 "Employee {}: gross + claims - total_deductions ({}) differs from net_salary ({})",
@@ -330,10 +365,21 @@ pub async fn import_external_verified_run(
             )));
         }
 
-        let employer_cost = item.employer_cost.unwrap_or_else(|| {
-            item.gross_salary + item.epf_employer + item.socso_employer + item.eis_employer
-        });
+        let employer_cost = match item.employer_cost {
+            Some(ec) => ec,
+            None => {
+                let s = checked_add(item.gross_salary, item.epf_employer, "employer_cost")?;
+                let s = checked_add(s, item.socso_employer, "employer_cost")?;
+                checked_add(s, item.eis_employer, "employer_cost")?
+            }
+        };
         let taxable_gross = item.taxable_gross.unwrap_or(item.gross_salary);
+        if taxable_gross > item.gross_salary {
+            return Err(AppError::BadRequest(format!(
+                "Employee {}: taxable_gross ({}) cannot exceed gross_salary ({})",
+                item.employee_id, taxable_gross, item.gross_salary
+            )));
+        }
 
         let (
             prev_gross,
@@ -647,21 +693,43 @@ pub async fn parallel_validate_run(
             .unwrap_or_else(|| (String::new(), String::new()));
         if let Some(prev) = preview_by_emp.get(&item.employee_id) {
             let max_abs_diff = [
-                (item.gross_salary - prev.gross_salary).abs(),
-                (item.epf_employee - prev.epf_employee).abs(),
-                (item.socso_employee - prev.socso_employee).abs(),
-                (item.eis_employee - prev.eis_employee).abs(),
-                (item.lindung_24h_employee - prev.lindung_24h_employee).abs(),
-                (item.pcb_amount - prev.pcb_amount).abs(),
-                (item.cp38_amount - prev.cp38_amount).abs(),
-                (item.net_salary - prev.net_salary).abs(),
+                checked_sub(item.gross_salary, prev.gross_salary, "diff_gross")?
+                    .checked_abs()
+                    .ok_or_else(|| AppError::BadRequest("Payroll diff overflow".into()))?,
+                checked_sub(item.epf_employee, prev.epf_employee, "diff_epf")?
+                    .checked_abs()
+                    .ok_or_else(|| AppError::BadRequest("Payroll diff overflow".into()))?,
+                checked_sub(item.socso_employee, prev.socso_employee, "diff_socso")?
+                    .checked_abs()
+                    .ok_or_else(|| AppError::BadRequest("Payroll diff overflow".into()))?,
+                checked_sub(item.eis_employee, prev.eis_employee, "diff_eis")?
+                    .checked_abs()
+                    .ok_or_else(|| AppError::BadRequest("Payroll diff overflow".into()))?,
+                checked_sub(
+                    item.lindung_24h_employee,
+                    prev.lindung_24h_employee,
+                    "diff_lindung",
+                )?
+                .checked_abs()
+                .ok_or_else(|| AppError::BadRequest("Payroll diff overflow".into()))?,
+                checked_sub(item.pcb_amount, prev.pcb_amount, "diff_pcb")?
+                    .checked_abs()
+                    .ok_or_else(|| AppError::BadRequest("Payroll diff overflow".into()))?,
+                checked_sub(item.cp38_amount, prev.cp38_amount, "diff_cp38")?
+                    .checked_abs()
+                    .ok_or_else(|| AppError::BadRequest("Payroll diff overflow".into()))?,
+                checked_sub(item.net_salary, prev.net_salary, "diff_net")?
+                    .checked_abs()
+                    .ok_or_else(|| AppError::BadRequest("Payroll diff overflow".into()))?,
             ]
             .into_iter()
             .max()
             .unwrap_or(0);
 
-            total_net_diff_sen += item.net_salary - prev.net_salary;
-            total_pcb_diff_sen += item.pcb_amount - prev.pcb_amount;
+            let net_diff = checked_sub(item.net_salary, prev.net_salary, "net_diff")?;
+            let pcb_diff = checked_sub(item.pcb_amount, prev.pcb_amount, "pcb_diff")?;
+            total_net_diff_sen = checked_add(total_net_diff_sen, net_diff, "total_net_diff")?;
+            total_pcb_diff_sen = checked_add(total_pcb_diff_sen, pcb_diff, "total_pcb_diff")?;
 
             if max_abs_diff == 0 && prev.error.is_none() {
                 matched += 1;

@@ -6,6 +6,7 @@ use crate::core::error::{AppError, AppResult};
 use crate::core::http_client;
 use crate::models::calendar::{Holiday, MonthCalendar, WorkingDayConfig};
 use crate::repositories::{holidays as holiday_repo, working_day_config as working_day_repo};
+use crate::services::audit_service::{self, AuditRequestMeta};
 
 /// Get all holidays for a company in a given year
 pub async fn get_holidays(pool: &PgPool, company_id: Uuid, year: i32) -> AppResult<Vec<Holiday>> {
@@ -31,8 +32,9 @@ pub async fn create_holiday(
     is_recurring: bool,
     state: Option<&str>,
     created_by: Uuid,
+    audit_meta: Option<&AuditRequestMeta>,
 ) -> AppResult<Holiday> {
-    holiday_repo::insert(
+    let holiday = holiday_repo::insert(
         pool,
         company_id,
         name,
@@ -43,7 +45,24 @@ pub async fn create_holiday(
         state,
         created_by,
     )
-    .await
+    .await?;
+    let _ = audit_service::log_action_with_metadata(
+        pool,
+        Some(company_id),
+        Some(created_by),
+        "create_holiday",
+        "holiday",
+        Some(holiday.id),
+        None,
+        Some(serde_json::to_value(&holiday).unwrap_or_default()),
+        Some(&format!(
+            "Created holiday '{}' on {}",
+            holiday.name, holiday.date
+        )),
+        audit_meta,
+    )
+    .await;
+    Ok(holiday)
 }
 
 /// Update a holiday
@@ -59,8 +78,12 @@ pub async fn update_holiday(
     is_recurring: Option<bool>,
     state: Option<&str>,
     updated_by: Uuid,
+    audit_meta: Option<&AuditRequestMeta>,
 ) -> AppResult<Holiday> {
-    holiday_repo::update(
+    let existing = holiday_repo::get_by_id(pool, id, company_id)
+        .await?
+        .ok_or_else(|| AppError::NotFound("Holiday not found".into()))?;
+    let holiday = holiday_repo::update(
         pool,
         id,
         company_id,
@@ -73,15 +96,57 @@ pub async fn update_holiday(
         updated_by,
     )
     .await?
-    .ok_or_else(|| AppError::NotFound("Holiday not found".into()))
+    .ok_or_else(|| AppError::NotFound("Holiday not found".into()))?;
+    let _ = audit_service::log_action_with_metadata(
+        pool,
+        Some(company_id),
+        Some(updated_by),
+        "update_holiday",
+        "holiday",
+        Some(holiday.id),
+        Some(serde_json::to_value(&existing).unwrap_or_default()),
+        Some(serde_json::to_value(&holiday).unwrap_or_default()),
+        Some(&format!(
+            "Updated holiday '{}' ({})",
+            holiday.name, holiday.date
+        )),
+        audit_meta,
+    )
+    .await;
+    Ok(holiday)
 }
 
 /// Delete a holiday
-pub async fn delete_holiday(pool: &PgPool, company_id: Uuid, id: Uuid) -> AppResult<()> {
+pub async fn delete_holiday(
+    pool: &PgPool,
+    company_id: Uuid,
+    id: Uuid,
+    actor_id: Uuid,
+    audit_meta: Option<&AuditRequestMeta>,
+) -> AppResult<()> {
+    let existing = holiday_repo::get_by_id(pool, id, company_id)
+        .await?
+        .ok_or_else(|| AppError::NotFound("Holiday not found".into()))?;
     let rows = holiday_repo::delete(pool, id, company_id).await?;
     if rows == 0 {
         return Err(AppError::NotFound("Holiday not found".into()));
     }
+    let _ = audit_service::log_action_with_metadata(
+        pool,
+        Some(company_id),
+        Some(actor_id),
+        "delete_holiday",
+        "holiday",
+        Some(id),
+        Some(serde_json::to_value(&existing).unwrap_or_default()),
+        None,
+        Some(&format!(
+            "Deleted holiday '{}' ({})",
+            existing.name, existing.date
+        )),
+        audit_meta,
+    )
+    .await;
     Ok(())
 }
 
@@ -95,6 +160,16 @@ pub async fn update_working_days(
     pool: &PgPool,
     company_id: Uuid,
     days: &[(i16, bool)],
+) -> AppResult<Vec<WorkingDayConfig>> {
+    update_working_days_audited(pool, company_id, days, None, None).await
+}
+
+pub async fn update_working_days_audited(
+    pool: &PgPool,
+    company_id: Uuid,
+    days: &[(i16, bool)],
+    actor_id: Option<Uuid>,
+    audit_meta: Option<&AuditRequestMeta>,
 ) -> AppResult<Vec<WorkingDayConfig>> {
     if days.len() > 7 {
         return Err(AppError::BadRequest(
@@ -116,12 +191,29 @@ pub async fn update_working_days(
             )));
         }
     }
+    let before = working_day_repo::list_for_company(pool, company_id).await?;
     let mut tx = pool.begin().await?;
     for &(day, is_working) in days {
         working_day_repo::upsert(&mut *tx, company_id, day, is_working).await?;
     }
     tx.commit().await?;
-    get_working_days(pool, company_id).await
+    let updated = get_working_days(pool, company_id).await?;
+    if let Some(actor) = actor_id {
+        let _ = audit_service::log_action_with_metadata(
+            pool,
+            Some(company_id),
+            Some(actor),
+            "update_working_days",
+            "working_day_config",
+            None,
+            Some(serde_json::to_value(&before).unwrap_or_default()),
+            Some(serde_json::to_value(&updated).unwrap_or_default()),
+            Some("Updated working day configuration"),
+            audit_meta,
+        )
+        .await;
+    }
+    Ok(updated)
 }
 
 /// Get calendar summary for a month (working days count, holidays, config)
@@ -280,9 +372,10 @@ pub async fn import_from_ics(
     company_id: Uuid,
     ics_url: &str,
     created_by: Uuid,
+    audit_meta: Option<&AuditRequestMeta>,
 ) -> AppResult<Vec<Holiday>> {
     let ics_text = http_client::fetch_public_text(ics_url, http_client::MAX_ICS_BYTES).await?;
-    import_from_ics_text(pool, company_id, &ics_text, created_by).await
+    import_from_ics_text(pool, company_id, &ics_text, created_by, "url", audit_meta).await
 }
 
 const MAX_ICS_EVENTS: usize = 500;
@@ -325,6 +418,8 @@ pub async fn import_from_ics_text(
     company_id: Uuid,
     ics_text: &str,
     created_by: Uuid,
+    source_kind: &str,
+    audit_meta: Option<&AuditRequestMeta>,
 ) -> AppResult<Vec<Holiday>> {
     let mut parsed = Vec::new();
     let mut event_count: usize = 0;
@@ -414,6 +509,27 @@ pub async fn import_from_ics_text(
         }
     }
     tx.commit().await?;
+
+    let _ = audit_service::log_action_with_metadata(
+        pool,
+        Some(company_id),
+        Some(created_by),
+        "import_holidays_ics",
+        "holiday",
+        None,
+        None,
+        Some(serde_json::json!({
+            "source": source_kind,
+            "imported_count": holidays.len(),
+        })),
+        Some(&format!(
+            "Imported {} holidays via ICS ({})",
+            holidays.len(),
+            source_kind
+        )),
+        audit_meta,
+    )
+    .await;
 
     Ok(holidays)
 }

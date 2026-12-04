@@ -21,6 +21,7 @@ import { Modal } from '@/components/ui/Modal';
 import { FormField } from '@/components/ui/FormField';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { KpiSkeletonGrid, Skeleton } from '@/components/ui/Skeleton';
+import { CopyButton } from '@/components/ui/CopyButton';
 import { useConfirm } from '@/lib/confirm';
 import { usePermissions } from '@/hooks/usePermissions';
 import { useToast } from '@/lib/toast';
@@ -29,11 +30,14 @@ import type { UpdateCompanyRequest } from '@/types';
 import { useAuth } from '@/context/AuthContext';
 import { CheckInCard } from '@/components/attendance/CheckInCard';
 
-const renderRow = (label: string, value: string | null | undefined) => (
+const renderRow = (label: string, value: string | null | undefined, copyable = false) => (
   <div className="flex justify-between gap-4 py-2.5 border-b border-gray-100 dark:border-slate-800 last:border-none text-sm">
     <span className="text-gray-500 dark:text-slate-400 shrink-0">{label}</span>
-    <span className="font-medium text-gray-800 dark:text-slate-200 text-right break-words min-w-0">
-      {value || <span className="italic text-gray-500 dark:text-slate-400">{i18n.t('common.notProvided')}</span>}
+    <span className="inline-flex items-center justify-end gap-1 font-medium text-gray-800 dark:text-slate-200 text-right break-words min-w-0">
+      <span className="min-w-0 break-words">
+        {value || <span className="italic text-gray-500 dark:text-slate-400">{i18n.t('common.notProvided')}</span>}
+      </span>
+      {copyable && value && <CopyButton value={value} label={label} />}
     </span>
   </div>
 );
@@ -310,25 +314,25 @@ function CompanyDetails() {
 
       {/* Stats Cards */}
       {stats && (
-        <div className="grid grid-cols-2 gap-4 mb-6">
-          <div className="card !p-4">
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="w-10 h-10 rounded-xl bg-[var(--accent-soft)] flex items-center justify-center shrink-0">
-                <Users className="w-5 h-5 text-[var(--accent-1)]" aria-hidden="true" />
+        <div className="grid grid-cols-2 gap-3 sm:gap-4 mb-6">
+          <div className="card !p-3.5 sm:!p-4">
+            <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+              <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-[var(--accent-soft)] flex items-center justify-center shrink-0">
+                <Users className="w-4 h-4 sm:w-5 sm:h-5 text-[var(--accent-1)]" aria-hidden="true" />
               </div>
               <div className="min-w-0">
-                <p className="text-2xl font-bold tabular-nums text-gray-900 dark:text-slate-100">{formatNumber(stats.total_employees)}</p>
+                <p className="text-xl sm:text-2xl font-bold tabular-nums text-gray-900 dark:text-slate-100">{formatNumber(stats.total_employees)}</p>
                 <p className="text-xs text-gray-500 dark:text-slate-400 truncate">{t('companyProfile.activeEmployees')}</p>
               </div>
             </div>
           </div>
-          <div className="card !p-4">
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="w-10 h-10 rounded-lg bg-[var(--accent-soft)] flex items-center justify-center shrink-0">
-                <FolderOpen className="w-5 h-5 text-[var(--accent-1)]" aria-hidden="true" />
+          <div className="card !p-3.5 sm:!p-4">
+            <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+              <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-lg bg-[var(--accent-soft)] flex items-center justify-center shrink-0">
+                <FolderOpen className="w-4 h-4 sm:w-5 sm:h-5 text-[var(--accent-1)]" aria-hidden="true" />
               </div>
               <div className="min-w-0">
-                <p className="text-2xl font-bold tabular-nums text-gray-900 dark:text-slate-100">{formatNumber(stats.total_departments)}</p>
+                <p className="text-xl sm:text-2xl font-bold tabular-nums text-gray-900 dark:text-slate-100">{formatNumber(stats.total_departments)}</p>
                 <p className="text-xs text-gray-500 dark:text-slate-400 truncate">{t('companyProfile.departments')}</p>
               </div>
             </div>
@@ -360,10 +364,10 @@ function CompanyDetails() {
             )}
           </div>
           {renderRow(t('companies.name'), company.name)}
-          {renderRow(t('companies.regNo'), company.registration_number)}
-          {canViewPayroll && renderRow(t('companies.taxNo'), company.tax_number)}
-          {renderRow(t('companies.phone'), company.phone)}
-          {renderRow(t('common.email'), company.email)}
+          {renderRow(t('companies.regNo'), company.registration_number, true)}
+          {canViewPayroll && renderRow(t('companies.taxNo'), company.tax_number, true)}
+          {renderRow(t('companies.phone'), company.phone, true)}
+          {renderRow(t('common.email'), company.email, true)}
         </section>
 
         {canViewPayroll && (
@@ -385,10 +389,10 @@ function CompanyDetails() {
                 </button>
               )}
             </div>
-            {renderRow(t('companyProfile.epfNo'), company.epf_number)}
-            {renderRow(t('companies.socsoCode'), company.socso_code)}
-            {renderRow(t('companies.eisCode'), company.eis_code)}
-            {renderRow(t('companyProfile.hrdfNo'), company.hrdf_number)}
+            {renderRow(t('companyProfile.epfNo'), company.epf_number, true)}
+            {renderRow(t('companies.socsoCode'), company.socso_code, true)}
+            {renderRow(t('companies.eisCode'), company.eis_code, true)}
+            {renderRow(t('companyProfile.hrdfNo'), company.hrdf_number, true)}
             <div className="flex justify-between gap-4 py-2.5 border-b border-gray-100 dark:border-slate-800 last:border-none text-sm">
               <span className="text-gray-500 dark:text-slate-400">{t('companyProfile.hrdfEnabled')}</span>
               <span
@@ -475,11 +479,11 @@ function CompanyDetails() {
               type="button"
               onClick={() => { void requestCloseModal(); }}
               disabled={mutation.isPending}
-              className="btn-secondary"
+              className="btn-secondary w-full sm:w-auto"
             >
               {t('common.cancel')}
             </button>
-            <button type="submit" form="company-section-form" disabled={mutation.isPending} className="btn-primary">
+            <button type="submit" form="company-section-form" disabled={mutation.isPending} className="btn-primary w-full sm:w-auto">
               {mutation.isPending && <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />}
               {mutation.isPending ? t('common.saving') : t('common.save')}
             </button>

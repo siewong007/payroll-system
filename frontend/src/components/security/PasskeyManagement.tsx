@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Fingerprint, Plus, Trash2, Pencil, Check, X } from 'lucide-react';
+import { Fingerprint, Plus, Trash2, Pencil, Check, X, Eye, EyeOff } from 'lucide-react';
 import { listPasskeys, deletePasskey, renamePasskey, passkeyRegisterBegin, passkeyRegisterComplete } from '@/api/passkey';
 import type { PasskeyInfo } from '@/api/passkey';
 import { totpStatus } from '@/api/totp';
@@ -22,7 +22,10 @@ export function PasskeyManagement() {
   const [editName, setEditName] = useState('');
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [deletePassword, setDeletePassword] = useState('');
+  const [showDeletePassword, setShowDeletePassword] = useState(false);
   const [deleteTotpCode, setDeleteTotpCode] = useState('');
+  const [deleteError, setDeleteError] = useState('');
+  const [showRegisterPassword, setShowRegisterPassword] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
 
@@ -40,7 +43,9 @@ export function PasskeyManagement() {
   const closeDeleteModal = () => {
     setDeletingId(null);
     setDeletePassword('');
+    setShowDeletePassword(false);
     setDeleteTotpCode('');
+    setDeleteError('');
   };
 
   const deleteMutation = useMutation({
@@ -53,7 +58,7 @@ export function PasskeyManagement() {
       setSuccess(t('auth.passkeys.deleted'));
       setTimeout(() => setSuccess(''), 3000);
     },
-    onError: (err: unknown) => setError(getErrorMessage(err, t('common.error'))),
+    onError: (err: unknown) => setDeleteError(getErrorMessage(err, t('common.error'))),
   });
 
   const renameMutation = useMutation({
@@ -146,7 +151,7 @@ export function PasskeyManagement() {
                 <Fingerprint className="w-5 h-5 text-gray-400 dark:text-slate-400 shrink-0" />
                 <div className="flex-1 min-w-0">
                   {editingId === pk.id ? (
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex flex-col sm:flex-row sm:items-center gap-2">
                       <input
                         type="text"
                         value={editName}
@@ -159,31 +164,33 @@ export function PasskeyManagement() {
                           }
                         }}
                         aria-label={t('auth.passkeys.rename')}
-                        className="form-input !py-1.5 flex-1 min-w-0"
+                        className="form-input flex-1 min-w-0"
                         autoFocus
                       />
-                      <button
-                        type="button"
-                        onClick={() => renameMutation.mutate({ id: pk.id, name: editName.trim() })}
-                        disabled={!editName.trim() || renameMutation.isPending}
-                        aria-label={t('common.save')}
-                        className="min-h-10 min-w-10 inline-flex items-center justify-center text-green-600 dark:text-emerald-400 hover:bg-green-50 dark:hover:bg-emerald-500/15 rounded-lg disabled:opacity-50"
-                      >
-                        <Check className="w-4 h-4" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setEditingId(null)}
-                        aria-label={t('common.cancel')}
-                        className="min-h-10 min-w-10 inline-flex items-center justify-center text-gray-400 dark:text-slate-400 hover:bg-gray-100 dark:hover:bg-slate-800 rounded-lg"
-                      >
-                        <X className="w-4 h-4" />
-                      </button>
+                      <div className="flex items-center gap-1.5 self-end sm:self-auto shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => renameMutation.mutate({ id: pk.id, name: editName.trim() })}
+                          disabled={!editName.trim() || renameMutation.isPending}
+                          aria-label={t('common.save')}
+                          className="min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 inline-flex items-center justify-center text-green-600 dark:text-emerald-400 hover:bg-green-50 dark:hover:bg-emerald-500/15 rounded-lg disabled:opacity-50"
+                        >
+                          <Check className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setEditingId(null)}
+                          aria-label={t('common.cancel')}
+                          className="min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 inline-flex items-center justify-center text-[var(--muted-foreground)] hover:bg-[var(--surface-subtle)] rounded-lg"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      </div>
                     </div>
                   ) : (
                     <>
-                      <p className="text-sm font-medium text-gray-900 dark:text-slate-100 truncate">{pk.credential_name}</p>
-                      <p className="text-xs text-gray-500 dark:text-slate-400">
+                      <p className="text-sm font-medium text-[var(--foreground)] truncate">{pk.credential_name}</p>
+                      <p className="text-xs text-[var(--muted-foreground)]">
                         {t('auth.passkeys.added', { date: formatDate(pk.created_at) })}
                         {pk.last_used_at && ` · ${t('auth.passkeys.lastUsed', { date: formatDate(pk.last_used_at) })}`}
                       </p>
@@ -197,16 +204,19 @@ export function PasskeyManagement() {
                       onClick={() => { setEditingId(pk.id); setEditName(pk.credential_name); }}
                       aria-label={t('auth.passkeys.rename')}
                       title={t('auth.passkeys.rename')}
-                      className="min-h-10 min-w-10 inline-flex items-center justify-center text-gray-400 dark:text-slate-400 hover:text-gray-600 dark:hover:text-slate-200 hover:bg-gray-100 dark:hover:bg-slate-800 rounded-lg"
+                      className="min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 inline-flex items-center justify-center text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--surface-subtle)] rounded-lg"
                     >
                       <Pencil className="w-3.5 h-3.5" />
                     </button>
                     <button
                       type="button"
-                      onClick={() => setDeletingId(pk.id)}
+                      onClick={() => {
+                        setDeleteError('');
+                        setDeletingId(pk.id);
+                      }}
                       aria-label={t('auth.passkeys.delete')}
                       title={t('auth.passkeys.delete')}
-                      className="min-h-10 min-w-10 inline-flex items-center justify-center text-gray-400 dark:text-slate-400 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-500/10 rounded-lg"
+                      className="min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 inline-flex items-center justify-center text-[var(--muted-foreground)] hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-500/10 rounded-lg"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
@@ -225,59 +235,91 @@ export function PasskeyManagement() {
             e.preventDefault();
             void handleRegister();
           }}
-          className="flex flex-wrap items-center gap-2"
+          className="space-y-3 rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)]/40 p-3.5"
         >
-          <input
-            type="text"
-            value={newName}
-            onChange={(e) => setNewName(e.target.value)}
-            placeholder={t('auth.passkeys.namePlaceholder')}
-            aria-label={t('auth.passkeys.namePlaceholder')}
-            className="form-input flex-1 min-w-[160px]"
-            autoFocus
-          />
-          <input
-            type="password"
-            autoComplete="current-password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            placeholder={t('auth.twoFactor.currentPasswordPlaceholder')}
-            aria-label={t('auth.twoFactor.currentPasswordPlaceholder')}
-            className="form-input flex-1 min-w-[160px]"
-          />
+          <FormField label={t('auth.passkeys.namePlaceholder')}>
+            {(aria) => (
+              <input
+                {...aria}
+                type="text"
+                value={newName}
+                onChange={(e) => setNewName(e.target.value)}
+                placeholder={t('auth.passkeys.namePlaceholder')}
+                className="form-input"
+                autoFocus
+              />
+            )}
+          </FormField>
+          <FormField label={t('auth.twoFactor.currentPasswordPlaceholder')} required>
+            {(aria) => (
+              <div className="relative">
+                <input
+                  {...aria}
+                  type={showRegisterPassword ? 'text' : 'password'}
+                  autoComplete="current-password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder={t('auth.twoFactor.currentPasswordPlaceholder')}
+                  className="form-input pr-11"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowRegisterPassword((v) => !v)}
+                  aria-label={showRegisterPassword ? t('a11y.hidePassword') : t('a11y.showPassword')}
+                  aria-pressed={showRegisterPassword}
+                  className="absolute inset-y-0 right-0 flex items-center px-3 min-w-11 justify-center text-[var(--muted-foreground)] hover:text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] rounded-r-md transition-colors"
+                >
+                  {showRegisterPassword ? <EyeOff className="w-4 h-4" aria-hidden="true" /> : <Eye className="w-4 h-4" aria-hidden="true" />}
+                </button>
+              </div>
+            )}
+          </FormField>
           {twoFactorEnabled && (
-            <input
-              type="text"
-              inputMode="text"
-              autoComplete="one-time-code"
-              value={totpCode}
-              onChange={(e) => setTotpCode(e.target.value)}
-              placeholder="123456"
-              aria-label={t('auth.twoFactor.title')}
-              className="form-input w-28 text-center tracking-widest"
-            />
+            <FormField label={t('auth.twoFactor.title')} required>
+              {(aria) => (
+                <input
+                  {...aria}
+                  type="text"
+                  inputMode="text"
+                  autoComplete="one-time-code"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  value={totpCode}
+                  onChange={(e) => setTotpCode(e.target.value)}
+                  placeholder="123456"
+                  className="form-input text-center tracking-widest"
+                />
+              )}
+            </FormField>
           )}
-          <button
-            type="submit"
-            disabled={registering || !password || (twoFactorEnabled && !totpCode.trim())}
-            className="btn-primary !py-2 !min-h-10"
-          >
-            {registering ? t('auth.passkeys.registering') : t('auth.passkeys.register')}
-          </button>
-          <button
-            type="button"
-            onClick={() => { setShowNameInput(false); setNewName(''); setPassword(''); setTotpCode(''); }}
-            aria-label={t('common.cancel')}
-            className="min-h-10 min-w-10 inline-flex items-center justify-center text-gray-400 dark:text-slate-400 hover:text-gray-600 dark:hover:text-slate-200 rounded-lg"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => {
+                setShowNameInput(false);
+                setNewName('');
+                setPassword('');
+                setShowRegisterPassword(false);
+                setTotpCode('');
+              }}
+              className="btn-secondary w-full sm:w-auto"
+            >
+              {t('common.cancel')}
+            </button>
+            <button
+              type="submit"
+              disabled={registering || !password || (twoFactorEnabled && !totpCode.trim())}
+              className="btn-primary w-full sm:w-auto"
+            >
+              {registering ? t('auth.passkeys.registering') : t('auth.passkeys.register')}
+            </button>
+          </div>
         </form>
       ) : (
         <button
           type="button"
           onClick={() => setShowNameInput(true)}
-          className="min-h-10 flex items-center gap-2 text-sm font-semibold text-[var(--accent-1)] hover:opacity-80 transition-opacity"
+          className="min-h-11 inline-flex items-center gap-2 text-sm font-semibold text-[var(--accent-1)] hover:opacity-80 transition-opacity"
         >
           <Plus className="w-4 h-4" />
           {t('auth.passkeys.add')}
@@ -290,15 +332,15 @@ export function PasskeyManagement() {
         title={t('auth.passkeys.deleteTitle')}
         maxWidth="max-w-md"
         footer={
-          <div className="flex justify-end gap-2">
-            <button type="button" className="btn-secondary !min-h-0 !py-2" onClick={closeDeleteModal}>
+          <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
+            <button type="button" className="btn-secondary w-full sm:w-auto" onClick={closeDeleteModal}>
               {t('common.cancel')}
             </button>
             <button
               type="submit"
               form="delete-passkey-form"
               disabled={deleteMutation.isPending || !deletePassword || (twoFactorEnabled && !deleteTotpCode.trim())}
-              className="btn-danger !py-2"
+              className="btn-danger w-full sm:w-auto"
             >
               {deleteMutation.isPending ? t('auth.passkeys.deleting') : t('auth.passkeys.deleteSubmit')}
             </button>
@@ -310,6 +352,7 @@ export function PasskeyManagement() {
           onSubmit={(e) => {
             e.preventDefault();
             if (!deletingId || !deletePassword || (twoFactorEnabled && !deleteTotpCode.trim())) return;
+            setDeleteError('');
             deleteMutation.mutate({
               id: deletingId,
               pw: deletePassword,
@@ -318,21 +361,37 @@ export function PasskeyManagement() {
           }}
           className="space-y-4"
         >
-          <p className="text-sm text-gray-600 dark:text-slate-300">
+          {deleteError && (
+            <div role="alert" className="bg-red-50 dark:bg-red-500/10 border border-red-200 dark:border-red-500/30 text-red-700 dark:text-red-300 text-sm px-3.5 py-2.5 rounded-lg">
+              {deleteError}
+            </div>
+          )}
+          <p className="text-sm text-[var(--muted-foreground)]">
             {t('auth.passkeys.deleteBody')}
           </p>
           <FormField label={t('auth.twoFactor.confirmPasswordPrompt')} required>
             {(aria) => (
-              <input
-                {...aria}
-                type="password"
-                autoComplete="current-password"
-                value={deletePassword}
-                onChange={(e) => setDeletePassword(e.target.value)}
-                placeholder={t('auth.twoFactor.currentPasswordPlaceholder')}
-                className="form-input !p-2.5"
-                required
-              />
+              <div className="relative">
+                <input
+                  {...aria}
+                  type={showDeletePassword ? 'text' : 'password'}
+                  autoComplete="current-password"
+                  value={deletePassword}
+                  onChange={(e) => setDeletePassword(e.target.value)}
+                  placeholder={t('auth.twoFactor.currentPasswordPlaceholder')}
+                  className="form-input pr-11"
+                  required
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowDeletePassword((v) => !v)}
+                  aria-label={showDeletePassword ? t('a11y.hidePassword') : t('a11y.showPassword')}
+                  aria-pressed={showDeletePassword}
+                  className="absolute inset-y-0 right-0 flex items-center px-3 min-w-11 justify-center text-[var(--muted-foreground)] hover:text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] rounded-r-md transition-colors"
+                >
+                  {showDeletePassword ? <EyeOff className="w-4 h-4" aria-hidden="true" /> : <Eye className="w-4 h-4" aria-hidden="true" />}
+                </button>
+              </div>
             )}
           </FormField>
           {twoFactorEnabled && (
@@ -343,10 +402,12 @@ export function PasskeyManagement() {
                   type="text"
                   inputMode="text"
                   autoComplete="one-time-code"
+                  autoCapitalize="none"
+                  spellCheck={false}
                   value={deleteTotpCode}
                   onChange={(e) => setDeleteTotpCode(e.target.value)}
                   placeholder="123456"
-                  className="form-input !p-2.5 text-center tracking-widest"
+                  className="form-input text-center tracking-widest"
                   required
                 />
               )}

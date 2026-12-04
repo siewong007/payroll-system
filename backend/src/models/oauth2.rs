@@ -29,7 +29,7 @@ pub struct GoogleUserInfo {
 }
 
 /// Google's token exchange response
-#[derive(Debug, Deserialize)]
+#[derive(Deserialize)]
 pub struct GoogleTokenResponse {
     pub access_token: String,
     pub token_type: String,
@@ -38,11 +38,33 @@ pub struct GoogleTokenResponse {
     pub id_token: Option<String>,
 }
 
-#[derive(Debug, Deserialize)]
+impl std::fmt::Debug for GoogleTokenResponse {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("GoogleTokenResponse")
+            .field("access_token", &"***")
+            .field("token_type", &self.token_type)
+            .field("expires_in", &self.expires_in)
+            .field("refresh_token", &self.refresh_token.as_ref().map(|_| "***"))
+            .field("id_token", &self.id_token.as_ref().map(|_| "***"))
+            .finish()
+    }
+}
+
+#[derive(Deserialize)]
 pub struct OAuth2CallbackQuery {
     pub code: Option<String>,
     pub state: Option<String>,
     pub error: Option<String>,
+}
+
+impl std::fmt::Debug for OAuth2CallbackQuery {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("OAuth2CallbackQuery")
+            .field("code", &self.code.as_ref().map(|_| "***"))
+            .field("state", &self.state)
+            .field("error", &self.error)
+            .finish()
+    }
 }
 
 #[derive(Debug, Deserialize)]

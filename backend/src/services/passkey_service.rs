@@ -54,10 +54,12 @@ pub async fn save_passkey(
     passkey: &Passkey,
     audit_meta: Option<&AuditRequestMeta>,
 ) -> AppResult<()> {
+    use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+    let credential_id = URL_SAFE_NO_PAD.encode(passkey.cred_id().as_slice());
     let json = serde_json::to_value(passkey)
         .map_err(|e| AppError::Internal(format!("Failed to serialize passkey: {}", e)))?;
 
-    passkey_credentials::insert(pool, user_id, name, &json).await?;
+    passkey_credentials::insert(pool, user_id, &credential_id, name, &json).await?;
 
     audit_credential_event(pool, user_id, "passkey_registered", Some(name), audit_meta).await;
     Ok(())

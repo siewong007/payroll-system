@@ -48,9 +48,11 @@ export function DashboardPage() {
     : 7;
 
   const canViewPayroll = userCan(user, 'view_payroll');
+  const canViewReports = userCan(user, 'view_reports');
   const canViewApprovals = userCan(user, 'view_approvals');
   const canViewAttendance = userCan(user, 'view_attendance');
   const canViewEmployees = userCan(user, 'view_employees');
+  const payrollDrillTarget = canViewReports ? '/reports' : '/payroll';
   const unassignedSuperAdmin = Boolean(user) && hasAnyRole(user, SUPER_ADMIN_ROLES) && !user?.company_id;
   const subtitle = canViewPayroll ? t('ux.dashboard.subtitle') : t('ux.dashboard.subtitleNoPayroll');
 
@@ -208,7 +210,7 @@ export function DashboardPage() {
           <div
             role="group"
             aria-label={t('ux.dashboard.windowGroupLabel')}
-            className="tab-group"
+            className="tab-group w-full sm:w-auto grid grid-cols-3 sm:inline-flex"
           >
             {WINDOW_CHOICES.map((days) => {
               const active = windowDays === days;
@@ -218,7 +220,7 @@ export function DashboardPage() {
                   type="button"
                   onClick={() => handleWindowChange(days)}
                   aria-pressed={active}
-                  className={`min-h-11 sm:min-h-9 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all ${
+                  className={`min-h-11 sm:min-h-9 rounded-lg px-2 sm:px-3 py-1.5 text-xs font-semibold transition-all text-center ${
                     active
                       ? 'bg-[var(--card)] text-[var(--foreground)] border border-[var(--border)] shadow-2xs'
                       : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
@@ -235,113 +237,142 @@ export function DashboardPage() {
       {/* KPI Strip */}
       <div
         aria-busy={isPlaceholderData}
-        className={`grid grid-cols-1 gap-4 sm:grid-cols-2 ${canViewPayroll ? 'xl:grid-cols-4' : 'lg:grid-cols-2'} ${
+        className={`grid grid-cols-2 gap-3 sm:gap-4 ${canViewPayroll ? 'xl:grid-cols-4' : 'lg:grid-cols-2'} ${
           isPlaceholderData ? 'opacity-75 transition-opacity' : ''
         }`}
       >
-        <div className="kpi-card flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <p className="text-xs font-medium text-gray-500 dark:text-slate-400">
-              {t('ux.dashboard.activeHeadcount')}
-            </p>
-            <p className="mt-1.5 text-2xl font-bold tabular-nums text-gray-900 dark:text-slate-100">
-              {formatNumber(data.active_employees)}
-            </p>
-            <p className="mt-1 text-xs text-gray-500 dark:text-slate-400">
-              {t('ux.dashboard.ofTotalHeadcount', { total: formatNumber(data.total_employees) })}
-            </p>
-          </div>
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent-1)]">
-            <Users className="h-5 w-5" aria-hidden="true" />
-          </div>
-        </div>
+        {(() => {
+          const headcountCard = (
+            <div className={`kpi-card !p-3.5 sm:!p-5 flex items-start justify-between gap-2 sm:gap-3 h-full ${canViewEmployees ? 'card-interactive group' : ''}`}>
+              <div className="min-w-0">
+                <p className="text-xs font-medium text-gray-500 dark:text-slate-400">
+                  {t('ux.dashboard.activeHeadcount')}
+                </p>
+                <p className="mt-1.5 text-lg sm:text-2xl font-bold tabular-nums text-gray-900 dark:text-slate-100">
+                  {formatNumber(data.active_employees)}
+                </p>
+                <p className="mt-1 text-xs text-gray-500 dark:text-slate-400">
+                  {t('ux.dashboard.ofTotalHeadcount', { total: formatNumber(data.total_employees) })}
+                </p>
+              </div>
+              <div className="flex h-8 w-8 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent-1)]">
+                <Users className="h-4 w-4 sm:h-5 sm:w-5" aria-hidden="true" />
+              </div>
+            </div>
+          );
+          return canViewEmployees ? (
+            <Link
+              to="/employees?status=active"
+              className="block rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+            >
+              {headcountCard}
+            </Link>
+          ) : (
+            headcountCard
+          );
+        })()}
 
         {canViewPayroll ? (
           <>
-            <div className="kpi-card flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <p className="text-xs font-medium text-gray-500 dark:text-slate-400">
-                  {t('ux.dashboard.latestPayroll')}
-                </p>
-                <p
-                  title={
-                    data.last_payroll_total_net !== null
-                      ? formatMYR(data.last_payroll_total_net)
-                      : undefined
-                  }
-                  className="mt-1.5 truncate text-2xl font-bold tabular-nums text-gray-900 dark:text-slate-100"
-                >
-                  {data.last_payroll_total_net !== null ? formatMYR(data.last_payroll_total_net) : '—'}
-                </p>
-                <p className="mt-1 text-xs text-gray-500 dark:text-slate-400">
-                  {data.last_payroll_period
-                    ? t('ux.dashboard.latestPayrollSub', {
-                        period: formatDashboardPeriod(data.last_payroll_period),
-                        paidCount: formatNumber(data.last_payroll_employee_count ?? 0),
-                      })
-                    : t('ux.dashboard.noPayrollYet')}
-                </p>
+            <Link
+              to="/payroll"
+              className="block rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+            >
+              <div className="kpi-card card-interactive !p-3.5 sm:!p-5 flex items-start justify-between gap-2 sm:gap-3 h-full">
+                <div className="min-w-0">
+                  <p className="text-xs font-medium text-gray-500 dark:text-slate-400">
+                    {t('ux.dashboard.latestPayroll')}
+                  </p>
+                  <p
+                    title={
+                      data.last_payroll_total_net !== null
+                        ? formatMYR(data.last_payroll_total_net)
+                        : undefined
+                    }
+                    className="mt-1.5 text-lg sm:text-2xl font-bold tabular-nums break-words text-gray-900 dark:text-slate-100"
+                  >
+                    {data.last_payroll_total_net !== null ? formatMYR(data.last_payroll_total_net) : '—'}
+                  </p>
+                  <p className="mt-1 text-xs text-gray-500 dark:text-slate-400">
+                    {data.last_payroll_period
+                      ? t('ux.dashboard.latestPayrollSub', {
+                          period: formatDashboardPeriod(data.last_payroll_period),
+                          paidCount: formatNumber(data.last_payroll_employee_count ?? 0),
+                        })
+                      : t('ux.dashboard.noPayrollYet')}
+                  </p>
+                </div>
+                <div className="flex h-8 w-8 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
+                  <Calculator className="h-4 w-4 sm:h-5 sm:w-5" aria-hidden="true" />
+                </div>
               </div>
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
-                <Calculator className="h-5 w-5" aria-hidden="true" />
-              </div>
-            </div>
+            </Link>
 
-            <div className="kpi-card flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <p className="text-xs font-medium text-gray-500 dark:text-slate-400">
-                  {t('ux.dashboard.ytdGross')}
-                </p>
-                <p
-                  title={formatMYR(data.ytd_total_gross)}
-                  className="mt-1.5 truncate text-2xl font-bold tabular-nums text-gray-900 dark:text-slate-100"
-                >
-                  {formatMYR(data.ytd_total_gross)}
-                </p>
-                <p className="mt-1 text-xs text-gray-500 dark:text-slate-400">
-                  {t('ux.dashboard.ytdGrossSub')}
-                </p>
+            <Link
+              to={payrollDrillTarget}
+              className="block rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+            >
+              <div className="kpi-card card-interactive !p-3.5 sm:!p-5 flex items-start justify-between gap-2 sm:gap-3 h-full">
+                <div className="min-w-0">
+                  <p className="text-xs font-medium text-gray-500 dark:text-slate-400">
+                    {t('ux.dashboard.ytdGross')}
+                  </p>
+                  <p
+                    title={formatMYR(data.ytd_total_gross)}
+                    className="mt-1.5 text-lg sm:text-2xl font-bold tabular-nums break-words text-gray-900 dark:text-slate-100"
+                  >
+                    {formatMYR(data.ytd_total_gross)}
+                  </p>
+                  <p className="mt-1 text-xs text-gray-500 dark:text-slate-400">
+                    {t('ux.dashboard.ytdGrossSub')}
+                  </p>
+                </div>
+                <div className="flex h-8 w-8 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-lg bg-[var(--accent-soft)] text-[var(--accent-1)]">
+                  <Banknote className="h-4 w-4" aria-hidden="true" />
+                </div>
               </div>
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[var(--accent-soft)] text-[var(--accent-1)]">
-                <Banknote className="h-4 w-4" aria-hidden="true" />
-              </div>
-            </div>
+            </Link>
 
-            <div className="kpi-card flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <p className="text-xs font-medium text-gray-500 dark:text-slate-400">
-                  {t('ux.dashboard.ytdStatutory')}
-                </p>
-                <p
-                  title={formatMYR(ytdEmployerStatutory)}
-                  className="mt-1.5 truncate text-2xl font-bold tabular-nums text-gray-900 dark:text-slate-100"
-                >
-                  {formatMYR(ytdEmployerStatutory)}
-                </p>
-                <p className="mt-1 text-xs text-gray-500 dark:text-slate-400">
-                  {t('ux.dashboard.ytdStatutorySub')}
-                </p>
+            <Link
+              to={payrollDrillTarget}
+              className="block rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+            >
+              <div className="kpi-card card-interactive !p-3.5 sm:!p-5 flex items-start justify-between gap-2 sm:gap-3 h-full">
+                <div className="min-w-0">
+                  <p className="text-xs font-medium text-gray-500 dark:text-slate-400">
+                    {t('ux.dashboard.ytdStatutory')}
+                  </p>
+                  <p
+                    title={formatMYR(ytdEmployerStatutory)}
+                    className="mt-1.5 text-lg sm:text-2xl font-bold tabular-nums break-words text-gray-900 dark:text-slate-100"
+                  >
+                    {formatMYR(ytdEmployerStatutory)}
+                  </p>
+                  <p className="mt-1 text-xs text-gray-500 dark:text-slate-400">
+                    {t('ux.dashboard.ytdStatutorySub')}
+                  </p>
+                </div>
+                <div className="flex h-8 w-8 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-lg bg-[var(--surface-subtle)] border border-[var(--border)] text-[var(--muted-foreground)]">
+                  <ShieldCheck className="h-4 w-4 sm:h-5 sm:w-5" aria-hidden="true" />
+                </div>
               </div>
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[var(--surface-subtle)] border border-[var(--border)] text-[var(--muted-foreground)]">
-                <ShieldCheck className="h-5 w-5" aria-hidden="true" />
-              </div>
-            </div>
+            </Link>
           </>
         ) : (
-          <div className="kpi-card flex items-start justify-between gap-3">
+          <div className="kpi-card !p-3.5 sm:!p-5 flex items-start justify-between gap-2 sm:gap-3">
             <div className="min-w-0">
               <p className="text-xs font-medium text-gray-500 dark:text-slate-400">
                 {t('ux.dashboard.departmentsTitle')}
               </p>
-              <p className="mt-1.5 text-2xl font-bold tabular-nums text-gray-900 dark:text-slate-100">
+              <p className="mt-1.5 text-lg sm:text-2xl font-bold tabular-nums text-gray-900 dark:text-slate-100">
                 {formatNumber(data.departments.length)}
               </p>
               <p className="mt-1 text-xs text-gray-500 dark:text-slate-400">
                 {t('ux.dashboard.departmentsSub')}
               </p>
             </div>
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent-1)]">
-              <Building2 className="h-5 w-5" aria-hidden="true" />
+            <div className="flex h-8 w-8 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent-1)]">
+              <Building2 className="h-4 w-4 sm:h-5 sm:w-5" aria-hidden="true" />
             </div>
           </div>
         )}
@@ -428,16 +459,19 @@ export function DashboardPage() {
           ) : (
             <div className="space-y-3">
               {data.departments.map((dept) => {
-                const label =
-                  dept.department === 'Unassigned' ? t('common.unassigned') : dept.department;
+                const isUnassigned = dept.department === 'Unassigned';
+                const label = isUnassigned ? t('common.unassigned') : dept.department;
                 const widthPct = Math.max(6, Math.round((dept.count / maxDeptCount) * 100));
-                return (
-                  <div key={dept.department} className="space-y-1">
-                    <div className="flex items-center justify-between text-sm">
-                      <span className="font-medium text-gray-800 dark:text-slate-200 truncate">
-                        {label}
+                const rowContent = (
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between gap-3 text-sm">
+                      <span className="font-medium text-gray-800 dark:text-slate-200 truncate min-w-0 inline-flex items-center gap-1.5">
+                        <span className="truncate">{label}</span>
+                        {canViewEmployees && !isUnassigned && (
+                          <ArrowRight className="h-3.5 w-3.5 opacity-0 group-hover:opacity-70 transition-opacity shrink-0" aria-hidden="true" />
+                        )}
                       </span>
-                      <span className="font-semibold tabular-nums text-gray-600 dark:text-slate-300">
+                      <span className="font-semibold tabular-nums shrink-0 text-gray-600 dark:text-slate-300">
                         {formatNumber(dept.count)}
                       </span>
                     </div>
@@ -448,6 +482,17 @@ export function DashboardPage() {
                       />
                     </div>
                   </div>
+                );
+                return canViewEmployees && !isUnassigned ? (
+                  <Link
+                    key={dept.department}
+                    to={`/employees?department=${encodeURIComponent(dept.department)}`}
+                    className="group block rounded-md px-2 py-1.5 -mx-2 transition-colors hover:bg-[var(--surface-subtle)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+                  >
+                    {rowContent}
+                  </Link>
+                ) : (
+                  <div key={dept.department}>{rowContent}</div>
                 );
               })}
             </div>
@@ -461,21 +506,21 @@ export function DashboardPage() {
                 {t('ux.dashboard.statutoryBreakdownTitle')}
               </h2>
               <div className="divide-y divide-gray-100 dark:divide-slate-800 text-sm">
-                <div className="flex items-center justify-between py-2.5">
-                  <span className="text-gray-600 dark:text-slate-400">{t('ux.dashboard.epfEmployer')}</span>
-                  <span className="font-semibold tabular-nums text-gray-900 dark:text-slate-100">
+                <div className="flex items-center justify-between gap-3 py-2.5">
+                  <span className="text-gray-600 dark:text-slate-400 min-w-0">{t('ux.dashboard.epfEmployer')}</span>
+                  <span className="font-semibold tabular-nums shrink-0 text-gray-900 dark:text-slate-100">
                     {formatMYR(data.ytd_total_epf_employer)}
                   </span>
                 </div>
-                <div className="flex items-center justify-between py-2.5">
-                  <span className="text-gray-600 dark:text-slate-400">{t('ux.dashboard.socsoEmployer')}</span>
-                  <span className="font-semibold tabular-nums text-gray-900 dark:text-slate-100">
+                <div className="flex items-center justify-between gap-3 py-2.5">
+                  <span className="text-gray-600 dark:text-slate-400 min-w-0">{t('ux.dashboard.socsoEmployer')}</span>
+                  <span className="font-semibold tabular-nums shrink-0 text-gray-900 dark:text-slate-100">
                     {formatMYR(data.ytd_total_socso_employer)}
                   </span>
                 </div>
-                <div className="flex items-center justify-between py-2.5">
-                  <span className="text-gray-600 dark:text-slate-400">{t('ux.dashboard.eisEmployer')}</span>
-                  <span className="font-semibold tabular-nums text-gray-900 dark:text-slate-100">
+                <div className="flex items-center justify-between gap-3 py-2.5">
+                  <span className="text-gray-600 dark:text-slate-400 min-w-0">{t('ux.dashboard.eisEmployer')}</span>
+                  <span className="font-semibold tabular-nums shrink-0 text-gray-900 dark:text-slate-100">
                     {formatMYR(data.ytd_total_eis_employer)}
                   </span>
                 </div>
@@ -487,18 +532,18 @@ export function DashboardPage() {
             <h2 id="shortcuts-heading" className="section-title mb-3">
               {t('ux.dashboard.quickLinksTitle')}
             </h2>
-            <div className="grid grid-cols-1 gap-2">
+            <div className="grid grid-cols-2 sm:grid-cols-1 gap-2">
               {shortcuts.map((item) => (
                 <Link
                   key={item.href}
                   to={item.href}
-                  className="flex min-h-11 sm:min-h-0 items-center justify-between rounded-lg border border-[var(--border)] bg-[var(--card)] px-3.5 py-2.5 text-sm font-medium text-[var(--foreground)] transition-colors hover:bg-[var(--surface-subtle)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+                  className="flex min-h-11 sm:min-h-0 items-center justify-between gap-2 rounded-lg border border-[var(--border)] bg-[var(--card)] px-3 sm:px-3.5 py-2.5 text-sm font-medium text-[var(--foreground)] transition-colors hover:bg-[var(--surface-subtle)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
                 >
-                  <span className="inline-flex items-center gap-2.5">
-                    <item.icon className="h-4 w-4 text-[var(--accent-1)]" aria-hidden="true" />
-                    {item.label}
+                  <span className="inline-flex items-center gap-2 min-w-0">
+                    <item.icon className="h-4 w-4 shrink-0 text-[var(--accent-1)]" aria-hidden="true" />
+                    <span className="truncate">{item.label}</span>
                   </span>
-                  <ArrowRight className="h-4 w-4 text-gray-500 dark:text-slate-400" aria-hidden="true" />
+                  <ArrowRight className="h-4 w-4 shrink-0 text-gray-500 dark:text-slate-400" aria-hidden="true" />
                 </Link>
               ))}
             </div>

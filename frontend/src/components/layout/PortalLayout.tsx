@@ -7,11 +7,16 @@ import { canUseAdminConsole } from '@/lib/roles';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { getNotificationCount } from '@/api/notifications';
+import { NotificationPopover } from './NotificationPopover';
 import { BrandLogo } from '@/components/ui/BrandLogo';
+import { KeyboardShortcutsModal } from '@/components/ui/KeyboardShortcutsModal';
 import { LanguageSwitcher } from '@/components/ui/LanguageSwitcher';
 import { AppearanceSwitcher } from '@/components/ui/AppearanceSwitcher';
 import { PwaInstallBanner } from '@/components/pwa/PwaInstallBanner';
+import { useDocumentTitle } from '@/hooks/useDocumentTitle';
+import { useGlobalShortcuts } from '@/hooks/useGlobalShortcuts';
 import { openCommandPalette } from '@/lib/commandPalette';
+import { recordRecentPage } from '@/lib/recentPages';
 import { prefetchRoute } from '@/lib/routePrefetch';
 import { PageTransition } from '@/components/ui/PageTransition';
 import { useTranslation } from 'react-i18next';
@@ -80,6 +85,19 @@ export function PortalLayout() {
     refetchInterval: 60_000,
     enabled: isAuthenticated && Boolean(user?.company_id) && !user?.must_change_password,
   });
+
+  const unreadCount = notifCount?.unread ?? 0;
+  useDocumentTitle(unreadCount);
+  useGlobalShortcuts(Boolean(isAuthenticated && !user?.must_change_password));
+
+  useEffect(() => {
+    if (!location.hash) {
+      window.scrollTo?.({ top: 0 });
+    }
+    if (isAuthenticated && !user?.must_change_password) {
+      recordRecentPage(location.pathname);
+    }
+  }, [isAuthenticated, location.hash, location.pathname, user?.must_change_password]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -271,23 +289,12 @@ export function PortalLayout() {
             >
               <Search className="w-4 h-4" />
             </button>
-            <Link
-              to="/portal/notifications"
-              aria-label={t('nav.portal.notifications')}
-              title={t('nav.portal.notifications')}
-              className={`relative min-h-11 min-w-11 md:min-h-8 md:min-w-8 md:h-8 md:w-8 inline-flex items-center justify-center rounded-md transition-all-fast ${
-                isRouteActive('/portal/notifications')
-                  ? 'bg-[var(--surface-subtle)] text-[var(--foreground)] border border-[var(--border)]'
-                  : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--surface-subtle)]'
-              }`}
-            >
-              <Bell className="w-5 h-5 md:w-4 md:h-4" />
-              {hasUnread && (
-                <span className="absolute top-1.5 right-1.5 md:top-0.5 md:right-0.5 min-w-[15px] h-[15px] px-1 text-[9px] font-semibold bg-red-600 text-white rounded-full flex items-center justify-center leading-none tabular-nums">
-                  {notifCount!.unread > 99 ? '99+' : notifCount!.unread}
-                </span>
-              )}
-            </Link>
+            <NotificationPopover
+              notificationsHref="/portal/notifications"
+              unreadCount={unreadCount}
+              isOnNotificationsRoute={isRouteActive('/portal/notifications')}
+              bellClassName="w-5 h-5 md:w-4 md:h-4"
+            />
 
             <div ref={userMenuRef} className="relative">
               <button
@@ -307,7 +314,7 @@ export function PortalLayout() {
               </button>
 
               {showUserMenu && (
-                <div className="animate-drop-in absolute right-0 mt-1.5 w-64 rounded-lg border border-[var(--border)] bg-[var(--card)] shadow-md z-20 py-1 overflow-hidden">
+                <div className="animate-drop-in absolute right-0 mt-1.5 w-[min(17.5rem,calc(100vw-2rem))] rounded-lg border border-[var(--border)] bg-[var(--card)] shadow-md z-20 py-1 overflow-hidden">
                   <div className="px-3.5 py-2.5 border-b border-[var(--border)]">
                     <p className="text-[13px] font-semibold text-[var(--foreground)] truncate">{user?.full_name}</p>
                     <p className="text-xs text-[var(--muted-foreground)] mt-0.5 truncate">{user?.email}</p>
@@ -316,16 +323,19 @@ export function PortalLayout() {
                     <Link
                       to="/"
                       onClick={() => setShowUserMenu(false)}
-                      className="flex items-center gap-2.5 w-full px-3.5 py-2.5 text-[13px] text-[var(--muted-foreground)] border-b border-[var(--border)] hover:bg-[var(--surface-subtle)] hover:text-[var(--foreground)] transition-all-fast"
+                      className="flex items-center gap-2.5 w-full min-h-11 sm:min-h-9 px-3.5 py-2.5 text-[13px] text-[var(--muted-foreground)] border-b border-[var(--border)] hover:bg-[var(--surface-subtle)] hover:text-[var(--foreground)] transition-all-fast"
                     >
-                      <LayoutDashboard className="w-4 h-4" /> {t('nav.adminConsole')}
+                      <LayoutDashboard className="w-4 h-4 shrink-0" /> {t('nav.adminConsole')}
                     </Link>
                   )}
-                  <div className="flex items-center gap-2 px-3.5 py-2.5 border-b border-[var(--border)]">
-                    <div className="min-w-0 flex-1">
-                      <AppearanceSwitcher />
+                  <div className="space-y-2 px-3.5 py-2.5 border-b border-[var(--border)]">
+                    <AppearanceSwitcher />
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-medium text-[var(--muted-foreground)]">
+                        {t('language.label')}
+                      </span>
+                      <LanguageSwitcher />
                     </div>
-                    <LanguageSwitcher />
                   </div>
                   {(canShowInstallGuide ||
                     notificationStatus === 'default' ||
@@ -338,12 +348,12 @@ export function PortalLayout() {
                             setShowUserMenu(false);
                             void triggerInstall();
                           }}
-                          className="flex items-center gap-2.5 w-full px-3.5 py-2 text-[13px] text-[var(--muted-foreground)] hover:bg-[var(--surface-subtle)] hover:text-[var(--foreground)] transition-all-fast"
+                          className="flex items-center gap-2.5 w-full min-h-11 sm:min-h-9 px-3.5 py-2 text-[13px] text-[var(--muted-foreground)] hover:bg-[var(--surface-subtle)] hover:text-[var(--foreground)] transition-all-fast"
                         >
                           {canPromptInstall ? (
-                            <Download className="w-4 h-4" aria-hidden="true" />
+                            <Download className="w-4 h-4 shrink-0" aria-hidden="true" />
                           ) : (
-                            <Smartphone className="w-4 h-4" aria-hidden="true" />
+                            <Smartphone className="w-4 h-4 shrink-0" aria-hidden="true" />
                           )}
                           {canPromptInstall
                             ? t('pwa.actions.installApp')
@@ -359,9 +369,9 @@ export function PortalLayout() {
                             setShowUserMenu(false);
                             void enableNotifications();
                           }}
-                          className="flex items-center gap-2.5 w-full px-3.5 py-2 text-[13px] text-[var(--muted-foreground)] hover:bg-[var(--surface-subtle)] hover:text-[var(--foreground)] transition-all-fast disabled:opacity-50"
+                          className="flex items-center gap-2.5 w-full min-h-11 sm:min-h-9 px-3.5 py-2 text-[13px] text-[var(--muted-foreground)] hover:bg-[var(--surface-subtle)] hover:text-[var(--foreground)] transition-all-fast disabled:opacity-50"
                         >
-                          <Bell className="w-4 h-4" aria-hidden="true" />
+                          <Bell className="w-4 h-4 shrink-0" aria-hidden="true" />
                           {t('pwa.actions.allowNotifications')}
                         </button>
                       )}
@@ -370,9 +380,9 @@ export function PortalLayout() {
                   <button
                     type="button"
                     onClick={() => void logout()}
-                    className="flex items-center gap-2.5 w-full px-3.5 py-2.5 text-[13px] text-[var(--muted-foreground)] hover:bg-[var(--surface-subtle)] hover:text-red-600 dark:hover:text-red-400 transition-all-fast"
+                    className="flex items-center gap-2.5 w-full min-h-11 sm:min-h-9 px-3.5 py-2.5 text-[13px] text-[var(--muted-foreground)] hover:bg-[var(--surface-subtle)] hover:text-red-600 dark:hover:text-red-400 transition-all-fast"
                   >
-                    <LogOut className="w-4 h-4" /> {t('nav.signOut')}
+                    <LogOut className="w-4 h-4 shrink-0" /> {t('nav.signOut')}
                   </button>
                 </div>
               )}
@@ -460,7 +470,6 @@ export function PortalLayout() {
               type="button"
               onClick={() => setShowMoreMenu(!showMoreMenu)}
               aria-expanded={showMoreMenu}
-              aria-haspopup="menu"
               className={`relative w-full flex flex-col items-center gap-0.5 py-2 pt-2.5 text-[10px] font-medium transition-colors ${
                 isMoreActive ? 'text-[var(--foreground)]' : 'text-[var(--subtle-foreground)]'
               }`}
@@ -478,36 +487,51 @@ export function PortalLayout() {
             </button>
 
             {showMoreMenu && (
-              <div className="animate-slide-up-sm absolute bottom-full right-2 mb-2 w-48 rounded-lg border border-[var(--border)] bg-[var(--card)] shadow-md z-20 py-1 overflow-hidden">
-                {mobileMoreNav.map((item) => {
-                  const isActive = isRouteActive(item.href);
-                  return (
-                    <Link
-                      key={item.nameKey}
-                      to={item.href}
-                      aria-current={isActive ? 'page' : undefined}
-                      onClick={() => setShowMoreMenu(false)}
-                      className={`flex items-center gap-2.5 px-3.5 py-2.5 text-[13px] transition-colors ${
-                        isActive
-                          ? 'text-[var(--foreground)] font-medium bg-[var(--surface-subtle)]'
-                          : 'text-[var(--muted-foreground)] hover:bg-[var(--surface-subtle)] hover:text-[var(--foreground)]'
-                      }`}
-                    >
-                      <item.icon className={`w-4 h-4 ${isActive ? 'text-[var(--accent-1)]' : ''}`} />
-                      {t(item.nameKey)}
-                      {item.nameKey === 'nav.portal.notifications' && hasUnread && (
-                        <span className="ml-auto min-w-[18px] h-[18px] px-1 text-[10px] font-semibold bg-red-600 text-white rounded-full flex items-center justify-center leading-none tabular-nums">
-                          {notifCount!.unread}
-                        </span>
-                      )}
-                    </Link>
-                  );
-                })}
-              </div>
+              <>
+                <div
+                  className="animate-fade-in fixed inset-0 bg-black/40 z-10"
+                  onClick={() => setShowMoreMenu(false)}
+                  aria-hidden="true"
+                />
+                <div
+                  role="region"
+                  aria-label={t('nav.portal.more')}
+                  className="animate-slide-up-sm fixed inset-x-0 bottom-0 z-30 rounded-t-xl border-t border-[var(--border)] bg-[var(--card)] shadow-lg pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] px-2"
+                >
+                  <div className="mx-auto mb-2.5 h-1 w-10 rounded-full bg-[var(--border-strong)]" aria-hidden="true" />
+                  <div className="space-y-0.5 max-h-[60dvh] overflow-y-auto">
+                    {mobileMoreNav.map((item) => {
+                      const isActive = isRouteActive(item.href);
+                      return (
+                        <Link
+                          key={item.nameKey}
+                          to={item.href}
+                          aria-current={isActive ? 'page' : undefined}
+                          onClick={() => setShowMoreMenu(false)}
+                          className={`flex items-center gap-3 min-h-11 px-3.5 py-2.5 rounded-lg text-sm transition-colors ${
+                            isActive
+                              ? 'text-[var(--foreground)] font-medium bg-[var(--surface-subtle)]'
+                              : 'text-[var(--muted-foreground)] hover:bg-[var(--surface-subtle)] hover:text-[var(--foreground)]'
+                          }`}
+                        >
+                          <item.icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-[var(--accent-1)]' : ''}`} />
+                          <span className="flex-1 truncate">{t(item.nameKey)}</span>
+                          {item.nameKey === 'nav.portal.notifications' && hasUnread && (
+                            <span className="ml-auto min-w-[20px] h-5 px-1.5 text-[11px] font-semibold bg-red-600 text-white rounded-full flex items-center justify-center leading-none tabular-nums">
+                              {notifCount!.unread}
+                            </span>
+                          )}
+                        </Link>
+                      );
+                    })}
+                  </div>
+                </div>
+              </>
             )}
           </div>
         </div>
       </nav>
+      <KeyboardShortcutsModal />
     </div>
   );
 }

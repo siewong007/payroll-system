@@ -147,6 +147,9 @@ export function LeaveCrudModal({
     setDaysManuallyEdited(false);
     setForm((prev) => {
       const next = { ...prev, [field]: value };
+      if (field === 'start_date' && value && (!next.end_date || next.end_date < value)) {
+        next.end_date = value;
+      }
       const computed = inclusiveDaysBetween(next.start_date, next.end_date);
       if (computed !== null) {
         next.days = computed;
@@ -249,7 +252,7 @@ export function LeaveCrudModal({
             type="button"
             onClick={onClose}
             disabled={isSubmitting || uploading}
-            className="btn-secondary"
+            className="btn-secondary w-full sm:w-auto"
           >
             {t('common.cancel')}
           </button>
@@ -257,7 +260,7 @@ export function LeaveCrudModal({
             type="submit"
             form={formId}
             disabled={isSubmitting || uploading}
-            className="btn-primary"
+            className="btn-primary w-full sm:w-auto"
           >
             {isSubmitting ? (
               <>
@@ -337,7 +340,7 @@ export function LeaveCrudModal({
                 type="date"
                 value={form.start_date}
                 onChange={(event) => handleDateChange('start_date', event.target.value)}
-                className="form-input"
+                className="form-input w-full min-w-0 max-w-full"
                 required
               />
             )}
@@ -350,7 +353,7 @@ export function LeaveCrudModal({
                 value={form.end_date}
                 min={form.start_date || undefined}
                 onChange={(event) => handleDateChange('end_date', event.target.value)}
-                className="form-input"
+                className="form-input w-full min-w-0 max-w-full"
                 required
               />
             )}

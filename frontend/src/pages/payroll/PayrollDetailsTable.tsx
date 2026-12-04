@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next';
-import { Loader2, Pencil, Save, X } from 'lucide-react';
+import { ChevronRight, Loader2, Pencil, Save, X } from 'lucide-react';
+import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { formatMYR } from '@/lib/utils';
 import type { PayrollSummary } from '@/types';
 import type { RefObject } from 'react';
@@ -32,9 +33,10 @@ export function PayrollDetailsTable({
   onCancelEditPcb: () => void;
 }) {
   const { t } = useTranslation();
+  const isDesktop = useMediaQuery('(min-width: 768px)', true);
   return (
     <div className="card overflow-hidden !p-0">
-        <div className="px-6 py-4 border-b border-gray-200 dark:border-slate-800">
+        <div className="px-4 sm:px-6 py-4 border-b border-gray-200 dark:border-slate-800">
           <h2 className="font-semibold text-gray-900 dark:text-slate-100">{t('payroll.detail.breakdownTitle')}</h2>
           <p className="mt-1 text-sm text-gray-500 dark:text-slate-400">
             {t('payroll.detail.breakdownBody')}
@@ -49,6 +51,7 @@ export function PayrollDetailsTable({
             </div>
           )}
         </div>
+        {isDesktop ? (
         <div className="overflow-x-auto">
           <table className="w-full">
             <thead className="bg-gray-50 dark:bg-slate-950/70 border-b border-gray-200 dark:border-slate-800">
@@ -112,7 +115,7 @@ export function PayrollDetailsTable({
                             }
                           }}
                           aria-label={t('payroll.detail.pcbInputLabel', { name: item.employee_name })}
-                          className="w-24 rounded-lg border border-gray-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-gray-900 dark:text-slate-100 px-2 py-1.5 min-h-11 sm:min-h-9 text-right sm:text-sm tabular-nums outline-none focus:border-[var(--accent-1)] focus:ring-1 focus:ring-[var(--accent-1)]"
+                          className="w-24 rounded-lg border border-gray-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-gray-900 dark:text-slate-100 px-2 py-1.5 min-h-11 sm:min-h-9 text-right text-base sm:text-sm tabular-nums outline-none focus:border-[var(--accent-1)] focus:ring-1 focus:ring-[var(--accent-1)]"
                         />
                         <button
                           type="button"
@@ -165,6 +168,100 @@ export function PayrollDetailsTable({
             </tbody>
           </table>
         </div>
+        ) : (
+        <div className="divide-y divide-gray-100 dark:divide-slate-800">
+          {items.map((item) => (
+            <div key={item.employee_id} className="p-4 space-y-2.5">
+              <div className="flex items-start justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => onSelectEmployee(item.employee_id)}
+                  className="text-left min-h-11 min-w-0 flex-1 flex items-center justify-between gap-2 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-1)]"
+                >
+                  <div className="min-w-0">
+                    <div className="text-sm font-semibold text-gray-900 dark:text-slate-100 truncate underline decoration-gray-300 dark:decoration-slate-600 underline-offset-2">
+                      {item.employee_name}
+                    </div>
+                    <div className="text-xs text-gray-500 dark:text-slate-400 truncate">{item.employee_number}</div>
+                  </div>
+                  <div className="text-right shrink-0 flex items-center gap-1.5">
+                    <span className="text-sm font-bold tabular-nums text-emerald-700 dark:text-emerald-400">
+                      {formatMYR(item.net_salary)}
+                    </span>
+                    <ChevronRight className="w-4 h-4 text-[var(--muted-foreground)]" aria-hidden="true" />
+                  </div>
+                </button>
+              </div>
+              <div className="grid grid-cols-3 gap-2 text-xs tabular-nums">
+                <div>
+                  <span className="text-gray-500 dark:text-slate-400 block">{t('payroll.cols.gross')}</span>
+                  <span className="font-medium text-gray-900 dark:text-slate-100">{formatMYR(item.gross_salary)}</span>
+                </div>
+                <div>
+                  <span className="text-gray-500 dark:text-slate-400 block">{t('payroll.cols.deductions')}</span>
+                  <span className="font-medium text-red-600 dark:text-red-400">{formatMYR(item.total_deductions)}</span>
+                </div>
+                <div className="text-right">
+                  {/* i18n-ok: statutory abbreviations */}
+                  <span className="text-gray-500 dark:text-slate-400 block">EPF / SOCSO / EIS</span>
+                  <span className="font-medium text-gray-900 dark:text-slate-100">
+                    {formatMYR(item.epf_employee + item.socso_employee + item.eis_employee)}
+                  </span>
+                </div>
+              </div>
+              <div className="flex items-center justify-between gap-2 pt-1 text-xs">
+                <span className="text-gray-500 dark:text-slate-400">PCB</span>
+                {editingPcbEmployeeId === item.employee_id ? (
+                  <div className="no-print flex items-center gap-1.5">
+                    <input
+                      ref={pcbInputRef}
+                      type="number"
+                      inputMode="decimal"
+                      min="0"
+                      step="0.01"
+                      value={pcbInput}
+                      onChange={(e) => setPcbInput(e.target.value)}
+                      aria-label={t('payroll.detail.pcbInputLabel', { name: item.employee_name })}
+                      className="w-24 rounded-lg border border-gray-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-gray-900 dark:text-slate-100 px-2 py-1.5 min-h-11 text-right text-base tabular-nums outline-none focus:border-[var(--accent-1)] focus:ring-1 focus:ring-[var(--accent-1)]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => onSavePcb(item.employee_id)}
+                      disabled={updatePcbPending}
+                      className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 disabled:opacity-50"
+                      aria-label={t('payroll.detail.savePcb')}
+                    >
+                      {updatePcbPending ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" /> : <Save className="w-4 h-4" aria-hidden="true" />}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={onCancelEditPcb}
+                      className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-gray-500 dark:text-slate-400 hover:bg-gray-100 dark:hover:bg-slate-800"
+                      aria-label={t('payroll.detail.cancelPcbEdit')}
+                    >
+                      <X className="w-4 h-4" aria-hidden="true" />
+                    </button>
+                  </div>
+                ) : (
+                  <div className="flex items-center gap-1.5">
+                    <span className="font-medium tabular-nums text-gray-900 dark:text-slate-100">{formatMYR(item.pcb_amount)}</span>
+                    {canEditPcb && (
+                      <button
+                        type="button"
+                        onClick={() => onStartEditPcb(item.employee_id, item.pcb_amount)}
+                        className="no-print inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-gray-500 dark:text-slate-400 hover:bg-gray-100 dark:hover:bg-slate-800"
+                        aria-label={t('payroll.detail.editPcb')}
+                      >
+                        <Pencil className="w-4 h-4" aria-hidden="true" />
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+        )}
       </div>
 
   );

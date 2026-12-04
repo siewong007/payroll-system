@@ -142,40 +142,52 @@ pub async fn list_filter_options(
     })
 }
 
+fn is_payroll_audit_entity(entity_type: &str) -> bool {
+    matches!(
+        entity_type,
+        "payroll_entry"
+            | "payroll_run"
+            | "payroll_item"
+            | "salary_history"
+            | "opening_balance_batch"
+            | "employee_opening_balance"
+            | "employee_tp1_claim"
+            | "employee_cp38_directive"
+            | "employee_tp3_record"
+            | "tp3_record"
+    )
+}
+
+fn is_payroll_structural_key(lower_key: &str) -> bool {
+    matches!(
+        lower_key,
+        "id" | "company_id"
+            | "employee_id"
+            | "payroll_run_id"
+            | "payroll_group_id"
+            | "batch_id"
+            | "tax_year"
+            | "period_year"
+            | "period_month"
+            | "as_of_month"
+            | "status"
+            | "calculation_mode"
+            | "created_at"
+            | "updated_at"
+            | "created_by"
+            | "updated_by"
+            | "submitted_by"
+            | "approved_by"
+            | "paid_by"
+            | "imported_by"
+            | "reconciled_by"
+            | "editor_ids"
+    )
+}
+
 fn is_payroll_audit_key(key: &str, entity_type: &str) -> bool {
     let k = key.to_ascii_lowercase();
-    let is_payroll_entity = matches!(
-        entity_type,
-        "payroll_entry" | "payroll_run" | "payroll_item" | "salary_history"
-    );
-    if is_payroll_entity
-        && matches!(
-            k.as_str(),
-            "amount"
-                | "rate"
-                | "quantity"
-                | "description"
-                | "notes"
-                | "reason"
-                | "cancel_reason"
-                | "category"
-                | "item_type"
-                | "is_taxable"
-        )
-    {
-        return true;
-    }
-    if entity_type == "tp3_record"
-        && !matches!(
-            k.as_str(),
-            "id" | "employee_id"
-                | "company_id"
-                | "tax_year"
-                | "created_at"
-                | "updated_at"
-                | "previous_employer_name"
-        )
-    {
+    if is_payroll_audit_entity(entity_type) && !is_payroll_structural_key(&k) {
         return true;
     }
     matches!(
@@ -187,12 +199,18 @@ fn is_payroll_audit_key(key: &str, entity_type: &str) -> bool {
             | "previous_salary"
             | "salary"
             | "gross_salary"
+            | "taxable_gross"
+            | "employer_cost"
             | "net_salary"
             | "hourly_rate"
             | "daily_rate"
             | "overtime_pay"
             | "pcb_amount"
             | "pcb"
+            | "amount_sen"
+            | "monthly_amount"
+            | "relief_code"
+            | "directive_reference"
             | "tax_number"
             | "tax_identification_number"
             | "bank_name"
@@ -206,7 +224,13 @@ fn is_payroll_audit_key(key: &str, entity_type: &str) -> bool {
             | "payroll_group_id"
             | "unpaid_leave_divisor"
             | "working_spouse"
+            | "num_children"
             | "is_muslim"
+            | "net_ytd"
+            | "gross_ytd"
+            | "taxable_gross_ytd"
+            | "pcb_ytd"
+            | "tp1_relief_ytd"
     ) || k.starts_with("bank_")
         || k.starts_with("epf_")
         || k.starts_with("socso_")
@@ -216,6 +240,9 @@ fn is_payroll_audit_key(key: &str, entity_type: &str) -> bool {
         || k.starts_with("ptptn")
         || k.starts_with("tabung_haji")
         || k.starts_with("total_")
+        || k.starts_with("control_total_")
+        || k.starts_with("cp38")
+        || k.starts_with("lindung_24h")
         || k.starts_with("ytd_")
         || k.starts_with("previous_")
         || k.ends_with("_ytd")
@@ -355,10 +382,7 @@ pub fn redact_audit_logs(
             row.user_full_name = None;
         }
         if hide_payroll
-            && matches!(
-                entity_type.as_str(),
-                "payroll_run" | "payroll_item" | "payroll_entry" | "tp3_record"
-            )
+            && is_payroll_audit_entity(entity_type.as_str())
             && row.description.is_some()
         {
             row.description = Some("[REDACTED]".to_string());
@@ -382,6 +406,62 @@ pub fn redact_audit_logs(
                 hide_email_logs,
                 privileged_actor_ids,
             );
+        }
+    }
+}
+
+fn redact_foreign_company_ids_in_value(
+    value: &mut serde_json::Value,
+    allowed_company_ids: &HashSet<Uuid>,
+) {
+    match value {
+        serde_json::Value::Object(map) => {
+            for (k, v) in map.iter_mut() {
+                if k == "company_ids"
+                    && let Some(arr) = v.as_array_mut()
+                {
+                    for elem in arr.iter_mut() {
+                        if let Some(s) = elem.as_str()
+                            && let Ok(id) = Uuid::parse_str(s)
+                            && !allowed_company_ids.contains(&id)
+                        {
+                            *elem = serde_json::Value::String("[REDACTED]".to_string());
+                        }
+                    }
+                    continue;
+                }
+                if k == "company_id"
+                    && let Some(s) = v.as_str()
+                    && let Ok(id) = Uuid::parse_str(s)
+                    && !allowed_company_ids.contains(&id)
+                {
+                    *v = serde_json::Value::String("[REDACTED]".to_string());
+                    continue;
+                }
+                redact_foreign_company_ids_in_value(v, allowed_company_ids);
+            }
+        }
+        serde_json::Value::Array(items) => {
+            for item in items {
+                redact_foreign_company_ids_in_value(item, allowed_company_ids);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Masks UUIDs in `company_ids` / `company_id` JSON fields that belong to
+/// tenants the caller is not a member of.
+pub fn redact_foreign_company_ids(
+    logs: &mut [AuditLogWithUser],
+    allowed_company_ids: &HashSet<Uuid>,
+) {
+    for row in logs {
+        if let Some(ref mut old_val) = row.old_values {
+            redact_foreign_company_ids_in_value(old_val, allowed_company_ids);
+        }
+        if let Some(ref mut new_val) = row.new_values {
+            redact_foreign_company_ids_in_value(new_val, allowed_company_ids);
         }
     }
 }

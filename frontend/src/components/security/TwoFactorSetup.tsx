@@ -1,7 +1,7 @@
 import { useContext, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { ShieldCheck, ShieldOff, Copy, Download, Check, X } from 'lucide-react';
+import { ShieldCheck, ShieldOff, Copy, Download, Check, Eye, EyeOff } from 'lucide-react';
 import {
   totpStatus,
   totpSetupBegin,
@@ -28,6 +28,8 @@ export function TwoFactorSetup() {
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [copied, setCopied] = useState(false);
+  const [copiedSecret, setCopiedSecret] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
 
   const { data: status, isLoading } = useQuery({
     queryKey: ['totp-status'],
@@ -128,7 +130,7 @@ export function TwoFactorSetup() {
         )}
       </div>
 
-      <p className="text-sm text-gray-500 dark:text-slate-400 mb-4">
+      <p className="text-sm text-[var(--muted-foreground)] mb-4">
         {t('auth.twoFactor.description')}
       </p>
 
@@ -148,16 +150,16 @@ export function TwoFactorSetup() {
           <div className="bg-amber-50 dark:bg-amber-500/15 border border-amber-200/70 dark:border-amber-500/30 text-amber-800 dark:text-amber-200 text-sm px-4 py-3 rounded-xl">
             {t('auth.twoFactor.backupWarning')}
           </div>
-          <div className="grid grid-cols-2 gap-2 p-4 bg-[var(--surface-subtle)] text-[var(--foreground)] border border-[var(--border)] rounded-lg font-mono text-sm">
+          <div className="grid grid-cols-2 gap-2 p-4 bg-[var(--surface-subtle)] text-[var(--foreground)] border border-[var(--border)] rounded-lg font-mono text-xs sm:text-sm">
             {backupCodes.map((code) => (
-              <div key={code}>{code}</div>
+              <div key={code} className="break-all">{code}</div>
             ))}
           </div>
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
               onClick={handleCopyBackupCodes}
-              className="min-h-10 flex items-center gap-2 text-sm font-medium text-gray-700 dark:text-slate-200 hover:text-gray-900 dark:hover:text-white border border-gray-300 dark:border-slate-700 rounded-lg px-3 py-2"
+              className="btn-secondary flex-1 sm:flex-initial"
             >
               {copied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
               {copied ? t('auth.twoFactor.copied') : t('auth.twoFactor.copy')}
@@ -165,7 +167,7 @@ export function TwoFactorSetup() {
             <button
               type="button"
               onClick={handleDownloadBackupCodes}
-              className="min-h-10 flex items-center gap-2 text-sm font-medium text-gray-700 dark:text-slate-200 hover:text-gray-900 dark:hover:text-white border border-gray-300 dark:border-slate-700 rounded-lg px-3 py-2"
+              className="btn-secondary flex-1 sm:flex-initial"
             >
               <Download className="w-4 h-4" />
               {t('auth.twoFactor.download')}
@@ -185,20 +187,47 @@ export function TwoFactorSetup() {
       )}
 
       {view === 'setting_up' && beginMutation.data && (
-        <div className="space-y-4">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!confirmCode.trim() || !password || confirmMutation.isPending) return;
+            confirmMutation.mutate({ code: confirmCode.trim(), pw: password });
+          }}
+          className="space-y-4"
+        >
           <div className="flex justify-center">
             <img
               src={`data:image/png;base64,${beginMutation.data.qr_code_base64}`}
               alt={t('auth.twoFactor.qrAlt')}
-              className="rounded-xl border border-gray-200 bg-white p-1"
+              className="rounded-xl border border-[var(--border)] bg-white p-1"
               width={200}
               height={200}
             />
           </div>
-          <p className="text-xs text-gray-500 dark:text-slate-400 text-center">
-            {t('auth.twoFactor.manualEntry')}{' '}
-            <span className="font-mono text-gray-700 dark:text-slate-200">{beginMutation.data.secret}</span>
-          </p>
+          <div className="rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] p-3 text-center space-y-2">
+            <p className="text-xs text-[var(--muted-foreground)]">
+              {t('auth.twoFactor.manualEntry')}
+            </p>
+            <p className="font-mono text-xs text-[var(--foreground)] break-all select-all">
+              {beginMutation.data.secret}
+            </p>
+            <button
+              type="button"
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(beginMutation.data.secret);
+                  setCopiedSecret(true);
+                  window.setTimeout(() => setCopiedSecret(false), 2000);
+                } catch {
+                  setCopiedSecret(false);
+                }
+              }}
+              className="btn-secondary min-h-11 sm:min-h-8 w-full sm:w-auto text-xs"
+            >
+              {copiedSecret ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+              {copiedSecret ? t('auth.twoFactor.copied') : t('auth.twoFactor.copy')}
+            </button>
+          </div>
           <FormField label={t('auth.twoFactor.confirmLabel')}>
             {(aria) => (
               <input
@@ -208,63 +237,95 @@ export function TwoFactorSetup() {
                 autoComplete="one-time-code"
                 value={confirmCode}
                 onChange={(e) => setConfirmCode(e.target.value)}
-                className="form-input !p-2.5 text-center tracking-widest"
+                className="form-input text-center tracking-widest"
                 placeholder="123456"
-                autoFocus
               />
             )}
           </FormField>
           <FormField label={t('auth.twoFactor.confirmPasswordPrompt')}>
             {(aria) => (
-              <input
-                {...aria}
-                type="password"
-                autoComplete="current-password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                className="form-input !p-2.5"
-                placeholder={t('auth.twoFactor.currentPasswordPlaceholder')}
-              />
+              <div className="relative">
+                <input
+                  {...aria}
+                  type={showPassword ? 'text' : 'password'}
+                  autoComplete="current-password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  className="form-input pr-11"
+                  placeholder={t('auth.twoFactor.currentPasswordPlaceholder')}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((v) => !v)}
+                  aria-label={showPassword ? t('a11y.hidePassword') : t('a11y.showPassword')}
+                  aria-pressed={showPassword}
+                  className="absolute inset-y-0 right-0 flex items-center px-3 min-w-11 justify-center text-[var(--muted-foreground)] hover:text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] rounded-r-md transition-colors"
+                >
+                  {showPassword ? <EyeOff className="w-4 h-4" aria-hidden="true" /> : <Eye className="w-4 h-4" aria-hidden="true" />}
+                </button>
+              </div>
             )}
           </FormField>
-          <div className="flex gap-2">
-            <button
-              type="button"
-              onClick={() => confirmMutation.mutate({ code: confirmCode.trim(), pw: password })}
-              disabled={!confirmCode.trim() || !password || confirmMutation.isPending}
-              className="btn-primary flex-1"
-            >
-              {confirmMutation.isPending ? t('auth.twoFactor.verifying') : t('auth.twoFactor.confirmEnable')}
-            </button>
+          <div className="flex flex-col-reverse sm:flex-row gap-2">
             <button
               type="button"
               onClick={() => {
                 setView('idle');
                 setConfirmCode('');
                 setPassword('');
+                setShowPassword(false);
                 setError('');
               }}
-              className="btn-secondary"
+              className="btn-secondary w-full sm:w-auto"
             >
               {t('common.cancel')}
             </button>
+            <button
+              type="submit"
+              disabled={!confirmCode.trim() || !password || confirmMutation.isPending}
+              className="btn-primary flex-1"
+            >
+              {confirmMutation.isPending ? t('auth.twoFactor.verifying') : t('auth.twoFactor.confirmEnable')}
+            </button>
           </div>
-        </div>
+        </form>
       )}
 
       {(view === 'disabling' || view === 'regenerating') && (
-        <div className="space-y-3">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!password || !stepUpCode.trim() || disableMutation.isPending || regenerateMutation.isPending) return;
+            if (view === 'disabling') {
+              disableMutation.mutate({ pw: password, code: stepUpCode.trim() });
+            } else {
+              regenerateMutation.mutate({ pw: password, code: stepUpCode.trim() });
+            }
+          }}
+          className="space-y-3"
+        >
           <FormField label={t('auth.twoFactor.confirmPasswordPrompt')}>
             {(aria) => (
-              <input
-                {...aria}
-                type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                className="form-input !p-2.5"
-                placeholder={t('auth.twoFactor.currentPasswordPlaceholder')}
-                autoFocus
-              />
+              <div className="relative">
+                <input
+                  {...aria}
+                  type={showPassword ? 'text' : 'password'}
+                  autoComplete="current-password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  className="form-input pr-11"
+                  placeholder={t('auth.twoFactor.currentPasswordPlaceholder')}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((v) => !v)}
+                  aria-label={showPassword ? t('a11y.hidePassword') : t('a11y.showPassword')}
+                  aria-pressed={showPassword}
+                  className="absolute inset-y-0 right-0 flex items-center px-3 min-w-11 justify-center text-[var(--muted-foreground)] hover:text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] rounded-r-md transition-colors"
+                >
+                  {showPassword ? <EyeOff className="w-4 h-4" aria-hidden="true" /> : <Eye className="w-4 h-4" aria-hidden="true" />}
+                </button>
+              </div>
             )}
           </FormField>
           <FormField label={t('auth.twoFactor.title')}>
@@ -274,41 +335,38 @@ export function TwoFactorSetup() {
                 type="text"
                 inputMode="text"
                 autoComplete="one-time-code"
+                autoCapitalize="none"
+                spellCheck={false}
                 value={stepUpCode}
                 onChange={(e) => setStepUpCode(e.target.value)}
-                className="form-input !p-2.5 text-center tracking-widest"
+                className="form-input text-center tracking-widest"
                 placeholder="123456"
               />
             )}
           </FormField>
-          <div className="flex gap-2">
-            <button
-              type="button"
-              onClick={() =>
-                view === 'disabling'
-                  ? disableMutation.mutate({ pw: password, code: stepUpCode.trim() })
-                  : regenerateMutation.mutate({ pw: password, code: stepUpCode.trim() })
-              }
-              disabled={!password || !stepUpCode.trim() || disableMutation.isPending || regenerateMutation.isPending}
-              className="btn-primary flex-1"
-            >
-              {disableMutation.isPending || regenerateMutation.isPending ? t('auth.twoFactor.confirming') : t('auth.twoFactor.confirm')}
-            </button>
+          <div className="flex flex-col-reverse sm:flex-row gap-2">
             <button
               type="button"
               onClick={() => {
                 setView('idle');
                 setPassword('');
+                setShowPassword(false);
                 setStepUpCode('');
                 setError('');
               }}
-              aria-label={t('common.cancel')}
-              className="min-h-11 min-w-11 inline-flex items-center justify-center text-gray-500 dark:text-slate-400 hover:text-gray-700 dark:hover:text-slate-200 rounded-lg"
+              className="btn-secondary w-full sm:w-auto"
             >
-              <X className="w-4 h-4" />
+              {t('common.cancel')}
+            </button>
+            <button
+              type="submit"
+              disabled={!password || !stepUpCode.trim() || disableMutation.isPending || regenerateMutation.isPending}
+              className={view === 'disabling' ? 'btn-danger flex-1' : 'btn-primary flex-1'}
+            >
+              {disableMutation.isPending || regenerateMutation.isPending ? t('auth.twoFactor.confirming') : t('auth.twoFactor.confirm')}
             </button>
           </div>
-        </div>
+        </form>
       )}
 
       {view === 'idle' && (
@@ -323,14 +381,14 @@ export function TwoFactorSetup() {
                 <button
                   type="button"
                   onClick={() => setView('regenerating')}
-                  className="min-h-10 text-sm font-medium text-gray-700 dark:text-slate-200 hover:text-gray-900 dark:hover:text-white border border-gray-300 dark:border-slate-700 rounded-lg px-3 py-2"
+                  className="btn-secondary flex-1 sm:flex-initial"
                 >
                   {t('auth.twoFactor.regenerate')}
                 </button>
                 <button
                   type="button"
                   onClick={() => setView('disabling')}
-                  className="min-h-10 flex items-center gap-2 text-sm font-medium text-red-600 dark:text-red-400 hover:text-red-700 dark:hover:text-red-300 border border-gray-300 dark:border-slate-700 rounded-lg px-3 py-2"
+                  className="btn-secondary flex-1 sm:flex-initial text-red-600 dark:text-red-400"
                 >
                   <ShieldOff className="w-4 h-4" />
                   {t('auth.twoFactor.disable')}
@@ -342,7 +400,7 @@ export function TwoFactorSetup() {
               type="button"
               onClick={() => beginMutation.mutate()}
               disabled={beginMutation.isPending}
-              className="min-h-10 flex items-center gap-2 text-sm font-semibold text-[var(--accent-1)] hover:opacity-80 transition-opacity"
+              className="min-h-11 inline-flex items-center gap-2 text-sm font-semibold text-[var(--accent-1)] hover:opacity-80 transition-opacity"
             >
               <ShieldCheck className="w-4 h-4" />
               {beginMutation.isPending ? t('auth.twoFactor.starting') : t('auth.twoFactor.enable')}

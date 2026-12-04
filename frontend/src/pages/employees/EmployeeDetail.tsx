@@ -13,16 +13,21 @@ import { usePermissions } from '@/hooks/usePermissions';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { Skeleton } from '@/components/ui/Skeleton';
+import { CopyButton } from '@/components/ui/CopyButton';
 import { EmployeeFormModal } from './EmployeeFormModal';
 
 function InfoField({
   label,
   value,
   restricted = false,
+  href,
+  copyable = false,
 }: {
   label: string;
   value: string | null | undefined;
   restricted?: boolean;
+  href?: string;
+  copyable?: boolean;
 }) {
   const { t } = useTranslation();
   return (
@@ -33,8 +38,21 @@ function InfoField({
           <Lock className="w-3 h-3" aria-hidden="true" />
           {t('employees.restricted')}
         </span>
+      ) : href && value ? (
+        <div className="inline-flex items-center gap-1 mt-0.5 max-w-full">
+          <a
+            href={href}
+            className="inline-flex min-h-11 sm:min-h-0 items-center text-sm font-medium text-[var(--accent-1)] underline underline-offset-2 break-all tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] rounded"
+          >
+            {value}
+          </a>
+          {copyable && <CopyButton value={value} label={label} />}
+        </div>
       ) : (
-        <p className="text-sm font-medium text-gray-900 dark:text-slate-100 mt-0.5 break-words tabular-nums">{value || '\u2014'}</p>
+        <div className="flex items-center gap-1 mt-0.5 min-w-0">
+          <p className="text-sm font-medium text-gray-900 dark:text-slate-100 break-words tabular-nums min-w-0">{value || '\u2014'}</p>
+          {copyable && value && <CopyButton value={value} label={label} />}
+        </div>
       )}
     </div>
   );
@@ -233,17 +251,30 @@ export function EmployeeDetail() {
           <h2 className="text-lg font-semibold text-gray-900 dark:text-slate-100 mb-4 flex items-center gap-2">
             <User className="w-4 h-4" aria-hidden="true" /> {t('employees.sections.personal')}
           </h2>
-          <div className="space-y-3">
-            <InfoField label={t('employees.fields.nric')} value={employee.ic_number} restricted={!showPersonalSensitive} />
+          <div className="grid grid-cols-2 gap-x-4 gap-y-3">
+            <InfoField label={t('employees.fields.nric')} value={employee.ic_number} restricted={!showPersonalSensitive} copyable={showPersonalSensitive} />
             <InfoField label={t('employees.fields.dateOfBirth')} value={employee.date_of_birth ? formatDate(employee.date_of_birth) : null} restricted={!showPersonalSensitive} />
             <InfoField label={t('employees.fields.gender')} value={employee.gender ? t(`enums.gender.${employee.gender}`, { defaultValue: employee.gender }) : null} />
             <InfoField label={t('employees.fields.race')} value={employee.race ? t(`enums.race.${employee.race}`, { defaultValue: employee.race }) : null} />
             <InfoField label={t('employees.fields.nationality')} value={employee.nationality} />
             <InfoField label={t('employees.fields.maritalStatus')} value={employee.marital_status ? t(`enums.maritalStatus.${employee.marital_status}`, { defaultValue: employee.marital_status }) : null} />
-            <InfoField label={t('employees.fields.email')} value={employee.email} />
-            <InfoField label={t('employees.fields.phone')} value={employee.phone} restricted={!showPersonalSensitive} />
+            <div className="col-span-2 sm:col-span-1">
+              <InfoField
+                label={t('employees.fields.email')}
+                value={employee.email}
+                href={employee.email ? `mailto:${employee.email}` : undefined}
+                copyable
+              />
+            </div>
+            <InfoField
+              label={t('employees.fields.phone')}
+              value={employee.phone}
+              restricted={!showPersonalSensitive}
+              href={showPersonalSensitive && employee.phone ? `tel:${employee.phone}` : undefined}
+              copyable={showPersonalSensitive}
+            />
             {(addressParts.length > 0 || !showPersonalSensitive) && (
-              <div className="pt-1 border-t border-gray-100 dark:border-slate-800">
+              <div className="col-span-2 pt-2 border-t border-gray-100 dark:border-slate-800">
                 <InfoField
                   label={t('employees.sections.address')}
                   value={addressParts.join(', ')}
@@ -259,7 +290,7 @@ export function EmployeeDetail() {
           <h2 className="text-lg font-semibold text-gray-900 dark:text-slate-100 mb-4 flex items-center gap-2">
             <DollarSign className="w-4 h-4" aria-hidden="true" /> {t('employees.sections.employment')}
           </h2>
-          <div className="space-y-3">
+          <div className="grid grid-cols-2 gap-x-4 gap-y-3">
             <InfoField label={t('employees.fields.employmentType')} value={empType} />
             <InfoField label={t('employees.fields.dateJoined')} value={formatDate(employee.date_joined)} />
             <InfoField label={t('employees.fields.confirmationDate')} value={employee.confirmation_date ? formatDate(employee.confirmation_date) : null} />
@@ -267,11 +298,13 @@ export function EmployeeDetail() {
                 it decides whether payroll still owes them a final payslip. */}
             <InfoField label={t('employees.fields.dateResigned')} value={employee.date_resigned ? formatDate(employee.date_resigned) : null} />
             {employee.resignation_reason && (
-              <InfoField label={t('employees.fields.resignationReason')} value={employee.resignation_reason} />
+              <div className="col-span-2">
+                <InfoField label={t('employees.fields.resignationReason')} value={employee.resignation_reason} />
+              </div>
             )}
             {canViewPayroll && <InfoField label={t('employees.fields.basicSalary')} value={formatMYR(employee.basic_salary)} />}
             <InfoField label={t('employees.fields.bank')} value={employee.bank_name} restricted={!canViewPayroll} />
-            <InfoField label={t('employees.fields.accountNo')} value={employee.bank_account_number} restricted={!canViewPayroll} />
+            <InfoField label={t('employees.fields.accountNo')} value={employee.bank_account_number} restricted={!canViewPayroll} copyable={canViewPayroll} />
             <InfoField label={t('employees.fields.costCentre')} value={employee.cost_centre} />
             <InfoField label={t('employees.fields.branch')} value={employee.branch} />
           </div>
@@ -282,9 +315,9 @@ export function EmployeeDetail() {
             <h2 className="text-lg font-semibold text-gray-900 dark:text-slate-100 mb-4 flex items-center gap-2">
               <Shield className="w-4 h-4" aria-hidden="true" /> {t('employees.sections.statutory')}
             </h2>
-            <div className="space-y-3">
-              <InfoField label={t('employees.fields.tin')} value={employee.tax_identification_number} />
-              <InfoField label={t('employees.fields.epfNumber')} value={employee.epf_number} />
+            <div className="grid grid-cols-2 gap-x-4 gap-y-3">
+              <InfoField label={t('employees.fields.tin')} value={employee.tax_identification_number} copyable />
+              <InfoField label={t('employees.fields.epfNumber')} value={employee.epf_number} copyable />
               <InfoField
                 label={t('employees.fields.epfCategory')}
                 value={
@@ -293,8 +326,8 @@ export function EmployeeDetail() {
                     : null
                 }
               />
-              <InfoField label={t('employees.fields.socsoNumber')} value={employee.socso_number} />
-              <InfoField label={t('employees.fields.eisNumber')} value={employee.eis_number} />
+              <InfoField label={t('employees.fields.socsoNumber')} value={employee.socso_number} copyable />
+              <InfoField label={t('employees.fields.eisNumber')} value={employee.eis_number} copyable />
               <InfoField label={t('employees.fields.residency')} value={residency} />
               <InfoField label={t('employees.fields.workingSpouse')} value={employee.working_spouse ? t('common.yes') : t('common.no')} />
               <InfoField label={t('employees.fields.children')} value={String(employee.num_children ?? 0)} />

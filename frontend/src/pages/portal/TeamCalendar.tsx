@@ -261,7 +261,7 @@ export function TeamCalendar() {
           aria-label={t('portal.teamCalendar.selectDay', { day })}
           className={`h-11 flex flex-col items-center justify-center rounded-lg text-xs font-medium tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] ${
             selected
-              ? 'bg-[var(--accent-1)] text-white font-semibold'
+              ? 'bg-[var(--accent-1)] text-[var(--accent-fg)] font-semibold'
               : isToday
                 ? 'ring-1 ring-[var(--accent-1)] text-[var(--accent-1)]'
                 : 'text-[var(--foreground)] hover:bg-[var(--surface-subtle)]'
@@ -271,10 +271,18 @@ export function TeamCalendar() {
           {(dayHolidays.length > 0 || dayLeaves.length > 0) && (
             <span className="flex items-center gap-0.5 mt-0.5" aria-hidden="true">
               {dayHolidays.length > 0 && (
-                <span className={`w-1.5 h-1.5 rounded-full ${selected ? 'bg-white' : 'bg-red-500'}`} />
+                <span className={`w-1.5 h-1.5 rounded-full ${selected ? 'bg-[var(--accent-fg)]' : 'bg-red-500'}`} />
               )}
-              {dayLeaves.length > 0 && (
-                <span className={`w-1.5 h-1.5 rounded-full ${selected ? 'bg-white/80' : 'bg-[var(--accent-1)]'}`} />
+              {dayLeaves.slice(0, 2).map((entry) => (
+                <span
+                  key={entry.id}
+                  className={`w-1.5 h-1.5 rounded-full ${selected ? 'bg-[var(--accent-fg)]/80' : 'bg-[var(--accent-1)]'}`}
+                />
+              ))}
+              {dayLeaves.length > 2 && (
+                <span className={`text-[9px] leading-none font-bold tabular-nums ${selected ? 'text-[var(--accent-fg)]' : 'text-[var(--accent-1)]'}`}>
+                  +{dayLeaves.length - 2}
+                </span>
               )}
             </span>
           )}
@@ -283,7 +291,7 @@ export function TeamCalendar() {
     }
 
     return (
-      <div className="md:hidden grid grid-cols-7 gap-1 text-center">
+      <div className="md:hidden grid grid-cols-7 gap-0.5 text-center">
         {dayNamesShort.map((name) => (
           <div key={name} className="text-[11px] font-medium text-gray-500 dark:text-slate-400 py-1">
             {name}
@@ -382,9 +390,9 @@ export function TeamCalendar() {
             </div>
           )}
 
-          <div className="card p-4 sm:p-6">
+          <div className="card p-3 sm:p-6">
             {/* Month Navigation */}
-            <div className="flex items-center justify-between gap-2 mb-4">
+            <div className="grid grid-cols-[44px_minmax(0,1fr)_44px] items-center gap-2 mb-4">
               <button
                 type="button"
                 onClick={prevMonth}
@@ -551,30 +559,32 @@ export function TeamCalendar() {
                 const isPast = d < todayStart;
                 return (
                   <div key={h.id} className={`flex items-center gap-4 px-4 sm:px-6 py-4 ${isPast ? 'bg-gray-50/60 dark:bg-slate-800/30' : ''}`}>
-                    <div className="text-center min-w-[50px]">
+                    <div className="text-center min-w-[44px] shrink-0">
                       <div className="text-xs text-gray-500 dark:text-slate-400 uppercase">
                         {monthNamesShort[d.getMonth()]}
                       </div>
                       <div className={`text-xl font-bold tabular-nums ${isPast ? 'text-gray-500 dark:text-slate-400' : 'text-gray-900 dark:text-slate-100'}`}>{d.getDate()}</div>
                     </div>
-                    <div className="flex-1 min-w-0">
-                      <p className={`text-sm font-medium ${isPast ? 'text-gray-600 dark:text-slate-300' : 'text-gray-900 dark:text-slate-100'}`}>{h.name}</p>
-                      <p className="text-xs text-gray-500 dark:text-slate-400">
-                        {dayNames[d.getDay()]}
-                        {h.description ? ` \u2022 ${h.description}` : ''}
-                      </p>
+                    <div className="flex-1 min-w-0 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 sm:gap-3">
+                      <div className="min-w-0">
+                        <p className={`text-sm font-medium break-words ${isPast ? 'text-gray-600 dark:text-slate-300' : 'text-gray-900 dark:text-slate-100'}`}>{h.name}</p>
+                        <p className="text-xs text-gray-500 dark:text-slate-400">
+                          {dayNames[d.getDay()]}
+                          {h.description ? ` \u2022 ${h.description}` : ''}
+                        </p>
+                      </div>
+                      <span className={`self-start sm:self-center text-[10px] px-2 py-0.5 rounded-full font-medium shrink-0 ${
+                        h.holiday_type === 'public_holiday'
+                          ? 'bg-red-100 dark:bg-red-500/20 text-red-700 dark:text-red-300'
+                          : h.holiday_type === 'company_holiday'
+                          ? 'bg-blue-100 dark:bg-blue-500/20 text-blue-700 dark:text-blue-300'
+                          : h.holiday_type === 'state_holiday'
+                          ? 'bg-yellow-100 dark:bg-amber-500/20 text-yellow-700 dark:text-amber-300'
+                          : 'bg-green-100 dark:bg-emerald-500/20 text-green-700 dark:text-emerald-300'
+                      }`}>
+                        {t(`enums.holidayType.${h.holiday_type}`, { defaultValue: h.holiday_type })}
+                      </span>
                     </div>
-                    <span className={`text-[10px] px-2 py-0.5 rounded-full font-medium shrink-0 ${
-                      h.holiday_type === 'public_holiday'
-                        ? 'bg-red-100 dark:bg-red-500/20 text-red-700 dark:text-red-300'
-                        : h.holiday_type === 'company_holiday'
-                        ? 'bg-blue-100 dark:bg-blue-500/20 text-blue-700 dark:text-blue-300'
-                        : h.holiday_type === 'state_holiday'
-                        ? 'bg-yellow-100 dark:bg-amber-500/20 text-yellow-700 dark:text-amber-300'
-                        : 'bg-green-100 dark:bg-emerald-500/20 text-green-700 dark:text-emerald-300'
-                    }`}>
-                      {t(`enums.holidayType.${h.holiday_type}`, { defaultValue: h.holiday_type })}
-                    </span>
                   </div>
                 );
               })}

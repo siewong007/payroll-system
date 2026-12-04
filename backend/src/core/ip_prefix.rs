@@ -263,6 +263,18 @@ fn is_identifying_v6(ip: Ipv6Addr) -> bool {
     true
 }
 
+/// Whether `addr` uses a public IPv6 transition tunnel (Teredo `2001::/32` or
+/// 6to4 `2002::/16`) that masks the underlying origin network.
+pub fn is_public_transition_v6(addr: IpAddr) -> bool {
+    match canonical(addr) {
+        IpAddr::V6(v6) => {
+            let segments = v6.segments();
+            (segments[0] == 0x2001 && segments[1] == 0x0000) || segments[0] == 0x2002
+        }
+        IpAddr::V4(_) => false,
+    }
+}
+
 fn mask(addr: IpAddr, prefix_len: u8) -> IpAddr {
     match addr {
         IpAddr::V4(v4) => IpAddr::V4(mask4(v4, prefix_len)),

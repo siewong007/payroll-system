@@ -13,7 +13,8 @@ pub async fn list_for_user(
 ) -> AppResult<Vec<PasskeyCredential>> {
     let rows = sqlx::query_as!(
         PasskeyCredential,
-        "SELECT * FROM passkey_credentials WHERE user_id = $1 ORDER BY created_at",
+        "SELECT id, user_id, credential_name, credential_json, created_at, last_used_at
+         FROM passkey_credentials WHERE user_id = $1 ORDER BY created_at",
         user_id,
     )
     .fetch_all(executor)
@@ -28,7 +29,8 @@ pub async fn all_for_user(
 ) -> AppResult<Vec<PasskeyCredential>> {
     let rows = sqlx::query_as!(
         PasskeyCredential,
-        "SELECT * FROM passkey_credentials WHERE user_id = $1",
+        "SELECT id, user_id, credential_name, credential_json, created_at, last_used_at
+         FROM passkey_credentials WHERE user_id = $1",
         user_id,
     )
     .fetch_all(executor)
@@ -39,18 +41,32 @@ pub async fn all_for_user(
 pub async fn insert(
     executor: impl Executor<'_, Database = Postgres>,
     user_id: Uuid,
+    credential_id: &str,
     credential_name: &str,
     credential_json: &serde_json::Value,
 ) -> AppResult<()> {
     sqlx::query!(
-        r#"INSERT INTO passkey_credentials (user_id, credential_name, credential_json)
-        VALUES ($1, $2, $3)"#,
+        r#"INSERT INTO passkey_credentials (user_id, credential_id, credential_name, credential_json)
+        VALUES ($1, $2, $3, $4)"#,
         user_id,
+        credential_id,
         credential_name,
         credential_json,
     )
     .execute(executor)
-    .await?;
+    .await
+    .map_err(|err| {
+        if err
+            .as_database_error()
+            .and_then(|db| db.code())
+            .as_deref()
+            == Some("23505")
+        {
+            crate::core::error::AppError::Conflict("This passkey is already registered".into())
+        } else {
+            crate::core::error::AppError::Database(err)
+        }
+    })?;
     Ok(())
 }
 

@@ -1,4 +1,4 @@
-type BrandLogoVariant = 'icon-dark' | 'icon-primary' | 'lockup-dark' | 'lockup-light' | 'lockup-auto';
+type BrandLogoVariant = 'icon-dark' | 'icon-primary' | 'icon-auto' | 'lockup-dark' | 'lockup-light' | 'lockup-auto';
 
 interface BrandLogoProps {
   variant?: BrandLogoVariant;
@@ -7,7 +7,7 @@ interface BrandLogoProps {
   priority?: boolean;
 }
 
-const BRAND_ASSETS: Record<Exclude<BrandLogoVariant, 'lockup-auto'>, { src: string; width: number; height: number }> = {
+const BRAND_ASSETS: Record<Exclude<BrandLogoVariant, 'lockup-auto' | 'icon-auto'>, { src: string; width: number; height: number }> = {
   'icon-dark': { src: '/branding/payrollmy-icon-dark.svg', width: 72, height: 72 },
   'icon-primary': { src: '/branding/payrollmy-icon-primary.svg', width: 72, height: 72 },
   'lockup-dark': { src: '/branding/payrollmy-lockup-dark.svg', width: 244, height: 72 },
@@ -20,9 +20,9 @@ export function BrandLogo({
   className,
   priority = false,
 }: BrandLogoProps) {
-  if (variant === 'lockup-auto') {
-    const light = BRAND_ASSETS['lockup-light'];
-    const dark = BRAND_ASSETS['lockup-dark'];
+  if (variant === 'lockup-auto' || variant === 'icon-auto') {
+    const light = BRAND_ASSETS[variant === 'icon-auto' ? 'icon-primary' : 'lockup-light'];
+    const dark = BRAND_ASSETS[variant === 'icon-auto' ? 'icon-dark' : 'lockup-dark'];
     return (
       <>
         <img

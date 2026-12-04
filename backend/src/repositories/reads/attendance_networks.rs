@@ -47,6 +47,8 @@ pub async fn list_candidates(
                    AND d.expires_at > NOW()
              )
            GROUP BY o.network, o.prefix_len
+           HAVING COUNT(DISTINCT o.employee_id) FILTER (WHERE o.observation_count > 0) >= 2
+               OR COUNT(DISTINCT o.employee_id) FILTER (WHERE o.denied_count > 0) >= 2
            -- Order by distinct employees affected (not raw request volume) so one
            -- employee spamming check-in retries cannot hijack candidate ranking.
            ORDER BY COUNT(DISTINCT o.employee_id) FILTER (WHERE o.denied_count > 0) DESC,

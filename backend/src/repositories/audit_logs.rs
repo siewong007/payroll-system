@@ -64,6 +64,20 @@ pub async fn count_filtered_scoped(
                     SELECT 1 FROM employees ae
                     WHERE ae.id = al.entity_id AND ae.archived_at IS NOT NULL
                 )
+                OR (
+                    (al.old_values->>'employee_id') ~ '^[0-9a-fA-F-]{36}$'
+                    AND EXISTS (
+                        SELECT 1 FROM employees ae
+                        WHERE ae.id = (al.old_values->>'employee_id')::uuid AND ae.archived_at IS NOT NULL
+                    )
+                )
+                OR (
+                    (al.new_values->>'employee_id') ~ '^[0-9a-fA-F-]{36}$'
+                    AND EXISTS (
+                        SELECT 1 FROM employees ae
+                        WHERE ae.id = (al.new_values->>'employee_id')::uuid AND ae.archived_at IS NOT NULL
+                    )
+                )
                 OR EXISTS (
                     SELECT 1 FROM users au
                     WHERE au.id = al.entity_id AND au.archived_at IS NOT NULL

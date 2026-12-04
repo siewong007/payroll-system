@@ -105,13 +105,13 @@ export function ResetPassword() {
       <AuthLayout>
         <div
           role="status"
-          className="bg-[var(--card)] border border-[var(--border)] rounded-xl shadow-sm p-6 sm:p-7 text-center space-y-5"
+          className="bg-[var(--card)] border border-[var(--border)] rounded-xl shadow-sm p-4 sm:p-7 text-center space-y-5"
         >
           <BrandLogo variant="lockup-auto" priority className="h-10 w-auto mx-auto rounded-lg" />
           <div className="space-y-3 py-2">
             <Skeleton className="h-4 w-40 mx-auto" />
-            <Skeleton className="h-10 w-full rounded-lg" />
-            <Skeleton className="h-10 w-full rounded-lg" />
+            <Skeleton className="h-11 w-full rounded-lg" />
+            <Skeleton className="h-11 w-full rounded-lg" />
           </div>
           <p className="text-sm text-[var(--muted-foreground)]">{t('auth.reset.validating')}</p>
         </div>
@@ -121,7 +121,7 @@ export function ResetPassword() {
 
   return (
     <AuthLayout>
-      <div className="bg-[var(--card)] border border-[var(--border)] rounded-xl shadow-sm p-6 sm:p-7">
+      <div className="bg-[var(--card)] border border-[var(--border)] rounded-xl shadow-sm p-4 sm:p-7">
         <div className="text-center mb-6">
           <BrandLogo variant="lockup-auto" priority className="h-10 w-auto mx-auto mb-3 rounded-lg" />
           <h1 className="text-xl font-semibold text-[var(--foreground)]">{t('auth.reset.title')}</h1>
@@ -139,7 +139,7 @@ export function ResetPassword() {
             </p>
             <Link
               to="/forgot-password"
-              className="inline-flex min-h-11 items-center justify-center px-3 text-sm text-[var(--accent-1)] font-medium hover:underline rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+              className="btn-primary w-full"
             >
               {t('auth.reset.requestNew')}
             </Link>
@@ -156,7 +156,7 @@ export function ResetPassword() {
             </p>
             <Link
               to="/login"
-              className="inline-flex min-h-11 items-center justify-center px-3 text-sm text-[var(--accent-1)] font-medium hover:underline rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+              className="btn-primary w-full"
             >
               {t('auth.reset.signInNew')}
             </Link>
@@ -189,12 +189,12 @@ export function ResetPassword() {
                   onClick={() => setShowPassword((v) => !v)}
                   aria-label={showPassword ? t('a11y.hidePassword') : t('a11y.showPassword')}
                   aria-pressed={showPassword}
-                  className="absolute inset-y-0 right-0 flex items-center px-3 min-w-11 justify-center text-gray-500 dark:text-slate-400 hover:text-gray-700 dark:hover:text-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] rounded-r-xl transition-colors"
+                  className="absolute inset-y-0 right-0 flex items-center px-3 min-w-11 justify-center text-[var(--muted-foreground)] hover:text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] rounded-r-md transition-colors"
                 >
                   {showPassword ? <EyeOff className="w-4 h-4" aria-hidden="true" /> : <Eye className="w-4 h-4" aria-hidden="true" />}
                 </button>
               </div>
-              <p className="text-xs text-gray-600 dark:text-slate-300 mt-1">{passwordPolicyHint()}</p>
+              <p className="text-xs text-[var(--muted-foreground)] mt-1">{passwordPolicyHint()}</p>
             </div>
 
             <div>
@@ -215,7 +215,7 @@ export function ResetPassword() {
                   onClick={() => setShowConfirm((v) => !v)}
                   aria-label={showConfirm ? t('a11y.hidePassword') : t('a11y.showPassword')}
                   aria-pressed={showConfirm}
-                  className="absolute inset-y-0 right-0 flex items-center px-3 min-w-11 justify-center text-gray-500 dark:text-slate-400 hover:text-gray-700 dark:hover:text-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] rounded-r-xl transition-colors"
+                  className="absolute inset-y-0 right-0 flex items-center px-3 min-w-11 justify-center text-[var(--muted-foreground)] hover:text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] rounded-r-md transition-colors"
                 >
                   {showConfirm ? <EyeOff className="w-4 h-4" aria-hidden="true" /> : <Eye className="w-4 h-4" aria-hidden="true" />}
                 </button>

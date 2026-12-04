@@ -91,7 +91,10 @@ const NO_REFRESH_401_ENDPOINTS = [
   '/auth/2fa/setup/confirm',
   '/auth/2fa/disable',
   '/auth/2fa/backup-codes/regenerate',
+  '/auth/change-password',
+  '/auth/reset-password',
   '/auth/oauth2/providers',
+  '/auth/oauth2/google/link',
   '/auth/passkey/check',
   '/auth/passkey/authenticate/begin',
   '/auth/passkey/authenticate/complete',
@@ -213,7 +216,11 @@ api.interceptors.response.use(
 
       accessToken = data.token;
       currentIdentity = { userId: nextUser.id, companyId: nextUser.company_id };
-      localStorage.setItem('user', JSON.stringify(nextUser));
+      try {
+        localStorage.setItem('user', JSON.stringify(nextUser));
+      } catch {
+        // Ignore storage restrictions
+      }
       authRefreshedListeners.forEach((listener) => listener(data.token, nextUser));
 
       if (identityChanged) {
@@ -230,7 +237,16 @@ api.interceptors.response.use(
       processQueue(refreshError, null);
       accessToken = null;
       currentIdentity = { userId: null, companyId: null };
-      localStorage.removeItem('user');
+      try {
+        localStorage.removeItem('user');
+      } catch {
+        // Ignore storage restrictions
+      }
+      try {
+        sessionStorage.removeItem('kiosk_secret_v1');
+      } catch {
+        // Ignore storage restrictions
+      }
       window.location.href = '/login';
       return Promise.reject(refreshError);
     } finally {

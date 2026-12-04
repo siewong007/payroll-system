@@ -1,9 +1,10 @@
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery } from '@tanstack/react-query';
-import { ChevronLeft, ChevronRight, Printer, Download, FileText, Loader2 } from 'lucide-react';
+import { ChevronLeft, ChevronRight, ChevronDown, Printer, Download, FileText, Loader2 } from 'lucide-react';
 import { getMyPayslips, getMyProfile, downloadPayslipPdf } from '@/api/portal';
 import { useAuth } from '@/context/AuthContext';
+import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { formatMYR, getErrorMessage } from '@/lib/utils';
 import { formatDateLong, formatPeriod, monthName } from '@/lib/format';
 import { KpiSkeletonGrid, Skeleton } from '@/components/ui/Skeleton';
@@ -138,7 +139,7 @@ export function MyPayslips() {
         subtitle={t('portal.payslips.title')}
         actions={
           <div className="flex flex-wrap items-center gap-2 no-print w-full sm:w-auto">
-            <HelpArticleLink slug="find-payslip" />
+            <HelpArticleLink slug="find-payslip" compact />
             {currentPayslip && (
               <>
                 <button
@@ -155,7 +156,7 @@ export function MyPayslips() {
                       setDownloading(false);
                     }
                   }}
-                  className="btn-secondary flex-1 sm:flex-initial"
+                  className="btn-primary flex-1 sm:flex-initial"
                 >
                   {downloading ? (
                     <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
@@ -164,7 +165,7 @@ export function MyPayslips() {
                   )}
                   {downloading ? t('common.loading') : t('portal.payslips.downloadPdf')}
                 </button>
-                <button type="button" onClick={() => window.print()} className="btn-primary flex-1 sm:flex-initial">
+                <button type="button" onClick={() => window.print()} className="btn-secondary flex-1 sm:flex-initial">
                   <Printer className="w-4 h-4" aria-hidden="true" /> {t('portal.payslips.print')}
                 </button>
               </>
@@ -181,7 +182,7 @@ export function MyPayslips() {
 
       {/* Period Navigation + Recent Available Pills */}
       <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between no-print">
-        <div className="flex flex-wrap items-center gap-2 min-w-0">
+        <div className="grid grid-cols-[44px_minmax(0,1fr)_auto_44px] sm:flex sm:flex-wrap items-center gap-1.5 sm:gap-2 min-w-0">
           <button
             type="button"
             onClick={goBack}
@@ -194,7 +195,7 @@ export function MyPayslips() {
             value={month}
             aria-label={t('payroll.columns.period')}
             onChange={(e) => setSelectedPeriod({ year, month: Number(e.target.value) })}
-            className="form-input !w-auto min-h-11 sm:min-h-10"
+            className="form-input min-w-0 sm:!w-auto min-h-11 sm:min-h-10"
           >
             {MONTH_NUMBERS.map((m) => <option key={m} value={m}>{monthName(m)}</option>)}
           </select>
@@ -239,7 +240,7 @@ export function MyPayslips() {
                   onClick={() => setSelectedPeriod({ year: p.period_year, month: p.period_month })}
                   className={`min-h-11 sm:min-h-8 inline-flex items-center shrink-0 rounded-full px-3 py-1 text-xs font-semibold tabular-nums transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] ${
                     active
-                      ? 'bg-[var(--accent-1)] text-white'
+                      ? 'bg-[var(--accent-1)] text-[var(--accent-fg)]'
                       : 'bg-white/80 dark:bg-slate-900/80 text-gray-600 dark:text-slate-300 ring-1 ring-gray-200/70 dark:ring-slate-800 hover:text-gray-900 dark:hover:text-white'
                   }`}
                 >
@@ -301,6 +302,7 @@ const SummaryRow = ({ label, value, highlight }: { label: string; value: string;
 
 function PayslipDetail({ payslip, profile }: { payslip: MyPayslip; profile: Employee | undefined }) {
   const { t } = useTranslation();
+  const isDesktop = useMediaQuery('(min-width: 768px)', true);
   const otherEarnings = payslip.gross_salary - payslip.basic_salary
     - payslip.total_allowances - payslip.total_overtime
     - payslip.total_bonus - payslip.total_commission;
@@ -455,25 +457,31 @@ function PayslipDetail({ payslip, profile }: { payslip: MyPayslip; profile: Empl
 
         {/* Right Column */}
         <div className="md:col-span-2 lg:col-span-1 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-1 gap-6 content-start">
-          <div className="card">
-            <div className="section-header">
-              <span className="section-number">4</span>
-              <span className="section-title">{t('portal.payslips.statutoryFunds')}</span>
-            </div>
-            <div className="divide-y divide-gray-100 dark:divide-slate-800">
+          <details open={isDesktop} className="card print-open group">
+            <summary className="section-header cursor-pointer list-none [&::-webkit-details-marker]:hidden min-h-11 sm:min-h-0 flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-2 min-w-0">
+                <span className="section-number">4</span>
+                <span className="section-title">{t('portal.payslips.statutoryFunds')}</span>
+              </span>
+              <ChevronDown className="w-4 h-4 shrink-0 text-[var(--muted-foreground)] transition-transform group-open:rotate-180 md:hidden print-hide" aria-hidden="true" />
+            </summary>
+            <div className="divide-y divide-gray-100 dark:divide-slate-800 mt-1">
               <SummaryRow label={t('payroll.fields.epfEmployer')} value={formatMYR(payslip.epf_employer)} />
               <SummaryRow label={t('portal.payslips.totalEpf')} value={formatMYR(payslip.epf_employee + payslip.epf_employer)} />
               <SummaryRow label={t('payroll.fields.eisEmployer')} value={formatMYR(payslip.eis_employer)} />
               <SummaryRow label={t('payroll.fields.socsoEmployer')} value={formatMYR(payslip.socso_employer)} />
             </div>
-          </div>
+          </details>
 
-          <div className="card">
-            <div className="section-header">
-              <span className="section-number">5</span>
-              <span className="section-title">{t('portal.payslips.ytd')}</span>
-            </div>
-            <p className="text-xs text-gray-500 dark:text-slate-400 mb-3 tabular-nums">{t('portal.payslips.ytdRange', { from: monthName(1), to: monthName(12), year: payslip.period_year })}</p>
+          <details open={isDesktop} className="card print-open group">
+            <summary className="section-header cursor-pointer list-none [&::-webkit-details-marker]:hidden min-h-11 sm:min-h-0 flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-2 min-w-0">
+                <span className="section-number">5</span>
+                <span className="section-title">{t('portal.payslips.ytd')}</span>
+              </span>
+              <ChevronDown className="w-4 h-4 shrink-0 text-[var(--muted-foreground)] transition-transform group-open:rotate-180 md:hidden print-hide" aria-hidden="true" />
+            </summary>
+            <p className="text-xs text-gray-500 dark:text-slate-400 mb-3 tabular-nums mt-1">{t('portal.payslips.ytdRange', { from: monthName(1), to: monthName(12), year: payslip.period_year })}</p>
             <div className="divide-y divide-gray-100 dark:divide-slate-800">
               <SummaryRow label={t('portal.payslips.ytdGross')} value={formatMYR(payslip.ytd_gross)} />
               <SummaryRow label={t('portal.payslips.ytdEpf')} value={formatMYR(payslip.ytd_epf_employee)} />
@@ -488,7 +496,7 @@ function PayslipDetail({ payslip, profile }: { payslip: MyPayslip; profile: Empl
                 <span className="text-sm font-bold tabular-nums shrink-0 whitespace-nowrap text-gray-900 dark:text-slate-100">{formatMYR(payslip.ytd_net)}</span>
               </div>
             </div>
-          </div>
+          </details>
         </div>
       </div>
     </div>

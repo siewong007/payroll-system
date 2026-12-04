@@ -17,6 +17,7 @@ import { CheckInCard } from '@/components/attendance/CheckInCard';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { Skeleton } from '@/components/ui/Skeleton';
+import { CopyButton } from '@/components/ui/CopyButton';
 
 type Profile = NonNullable<Awaited<ReturnType<typeof getMyProfile>>>;
 type MobileTab = 'personal' | 'statutory' | 'security';
@@ -28,10 +29,21 @@ function maskSensitive(value: string | null | undefined, revealed: boolean): str
   return `•••• •••• ${trimmed.slice(-4)}`;
 }
 
-const Field = ({ label, value }: { label: string; value: string | null | undefined }) => (
-  <div className="py-3 flex items-start justify-between gap-4">
-    <span className="text-sm text-gray-500 dark:text-slate-400 min-w-0 sm:min-w-[140px] shrink-0">{label}</span>
-    <span className="text-sm font-medium text-gray-900 dark:text-slate-100 text-right min-w-0 break-words tabular-nums">{value || '—'}</span>
+const Field = ({
+  label,
+  value,
+  copyValue,
+}: {
+  label: string;
+  value: string | null | undefined;
+  copyValue?: string | null;
+}) => (
+  <div className="py-3 flex flex-col gap-0.5 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
+    <span className="text-xs sm:text-sm text-[var(--muted-foreground)] sm:min-w-[140px] shrink-0">{label}</span>
+    <span className="inline-flex items-center gap-1 text-sm font-medium text-[var(--foreground)] sm:justify-end sm:text-right min-w-0 break-words tabular-nums">
+      <span className="min-w-0 break-words">{value || '—'}</span>
+      {copyValue && <CopyButton value={copyValue} label={label} />}
+    </span>
   </div>
 );
 
@@ -89,12 +101,16 @@ function ProfileDetails({
 
   return (
     <>
-      <div className="p-3 bg-amber-50 dark:bg-amber-500/10 text-amber-700 dark:text-amber-300 text-sm rounded-xl border border-amber-100 dark:border-amber-500/25">
+      <div
+        className={`p-3 bg-amber-50 dark:bg-amber-500/10 text-amber-700 dark:text-amber-300 text-sm rounded-xl border border-amber-100 dark:border-amber-500/25 ${
+          mobileTab === 'security' ? 'hidden lg:block' : ''
+        }`}
+      >
         {t('portal.profile.managedByAdmin')}
       </div>
 
-      {/* Mobile section tabs to prevent long multi-card scroll; px-2 + shrink-0 avoids 360px clipping */}
-      <div className="lg:hidden flex items-center gap-1 rounded-xl bg-[var(--card)] border border-[var(--border)] p-1 overflow-x-auto scrollbar-thin">
+      {/* Mobile section tabs to prevent long multi-card scroll */}
+      <div className="lg:hidden grid grid-cols-3 gap-1 rounded-xl bg-[var(--card)] border border-[var(--border)] p-1">
         {tabs.map((item) => {
           const active = mobileTab === item.key;
           return (
@@ -103,10 +119,10 @@ function ProfileDetails({
               type="button"
               onClick={() => setMobileTab(item.key)}
               aria-pressed={active}
-              className={`min-h-11 sm:min-h-10 shrink-0 sm:flex-1 whitespace-nowrap rounded-xl px-2.5 sm:px-3 py-2 text-xs font-semibold leading-tight transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] ${
+              className={`min-h-11 rounded-lg px-2 py-2 text-xs font-semibold leading-tight text-center transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] ${
                 active
-                  ? 'bg-[var(--accent-1)] text-white'
-                  : 'text-gray-600 dark:text-slate-400 hover:text-gray-900 dark:hover:text-slate-100'
+                  ? 'bg-[var(--accent-1)] text-[var(--accent-fg)]'
+                  : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
               }`}
             >
               {item.label}
@@ -121,8 +137,8 @@ function ProfileDetails({
           <SectionIcon icon={User} label={t('employees.form.personalInfo')} num={1} />
           <div className="divide-y divide-gray-100 dark:divide-slate-800">
             <Field label={t('portal.profile.fullName')} value={profile.full_name} />
-            <Field label={t('employees.form.icNumber')} value={maskSensitive(profile.ic_number, revealed)} />
-            <Field label={t('portal.profile.passportNumber')} value={maskSensitive(profile.passport_number, revealed)} />
+            <Field label={t('employees.form.icNumber')} value={maskSensitive(profile.ic_number, revealed)} copyValue={revealed ? profile.ic_number : null} />
+            <Field label={t('portal.profile.passportNumber')} value={maskSensitive(profile.passport_number, revealed)} copyValue={revealed ? profile.passport_number : null} />
             <Field label={t('employees.fields.dateOfBirth')} value={profile.date_of_birth ? formatDate(profile.date_of_birth) : null} />
             <Field label={t('employees.fields.gender')} value={enumLabel('gender', profile.gender)} />
             <Field label={t('employees.fields.race')} value={enumLabel('race', profile.race)} />
@@ -149,7 +165,7 @@ function ProfileDetails({
           <div className="card">
             <SectionIcon icon={Briefcase} label={t('employees.form.employmentDetails')} num={3} />
             <div className="divide-y divide-gray-100 dark:divide-slate-800">
-              <Field label={t('employees.form.employeeNumber')} value={profile.employee_number} />
+              <Field label={t('employees.form.employeeNumber')} value={profile.employee_number} copyValue={profile.employee_number} />
               <Field label={t('employees.fields.department')} value={profile.department} />
               <Field label={t('employees.fields.designation')} value={profile.designation} />
               <Field label={t('employees.fields.employmentType')} value={enumLabel('employmentType', profile.employment_type)} />
@@ -168,11 +184,11 @@ function ProfileDetails({
             <SectionIcon icon={Shield} label={t('portal.profile.statutoryDetails')} num={4} />
             <div className="divide-y divide-gray-100 dark:divide-slate-800">
               <Field label={t('portal.profile.immigrationStatus')} value={enumLabel('residency', profile.residency_status)} />
-              <Field label={t('employees.fields.epfNumber')} value={maskSensitive(profile.epf_number, revealed)} />
+              <Field label={t('employees.fields.epfNumber')} value={maskSensitive(profile.epf_number, revealed)} copyValue={revealed ? profile.epf_number : null} />
               <Field label={t('employees.fields.epfCategory')} value={enumLabel('epfCategory', profile.epf_category)} />
-              <Field label={t('portal.profile.tin')} value={maskSensitive(profile.tax_identification_number, revealed)} />
-              <Field label={t('employees.fields.socsoNumber')} value={maskSensitive(profile.socso_number, revealed)} />
-              <Field label={t('employees.fields.eisNumber')} value={maskSensitive(profile.eis_number, revealed)} />
+              <Field label={t('portal.profile.tin')} value={maskSensitive(profile.tax_identification_number, revealed)} copyValue={revealed ? profile.tax_identification_number : null} />
+              <Field label={t('employees.fields.socsoNumber')} value={maskSensitive(profile.socso_number, revealed)} copyValue={revealed ? profile.socso_number : null} />
+              <Field label={t('employees.fields.eisNumber')} value={maskSensitive(profile.eis_number, revealed)} copyValue={revealed ? profile.eis_number : null} />
               <Field label={t('employees.fields.workingSpouse')} value={profile.working_spouse ? t('common.yes') : t('common.no')} />
               <Field label={t('employees.fields.children')} value={String(profile.num_children ?? 0)} />
               <Field label={t('employees.fields.muslim')} value={profile.is_muslim ? t('common.yes') : t('common.no')} />
@@ -186,7 +202,7 @@ function ProfileDetails({
             <SectionIcon icon={CreditCard} label={t('employees.form.bankingDetails')} num={5} />
             <div className="divide-y divide-gray-100 dark:divide-slate-800">
               <Field label={t('employees.form.bankName')} value={profile.bank_name} />
-              <Field label={t('employees.form.accountNumber')} value={maskSensitive(profile.bank_account_number, revealed)} />
+              <Field label={t('employees.form.accountNumber')} value={maskSensitive(profile.bank_account_number, revealed)} copyValue={revealed ? profile.bank_account_number : null} />
             </div>
           </div>
         </div>
@@ -253,7 +269,7 @@ export function MyProfile() {
               type="button"
               onClick={() => setRevealed((prev) => !prev)}
               aria-pressed={revealed}
-              className={`btn-secondary min-h-11 sm:min-h-10 !py-2 text-xs ${
+              className={`btn-secondary w-full sm:w-auto min-h-11 sm:min-h-10 !py-2 text-xs ${
                 mobileTab === 'security' ? 'hidden lg:inline-flex' : 'inline-flex'
               }`}
             >

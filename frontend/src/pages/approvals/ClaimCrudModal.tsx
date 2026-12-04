@@ -196,7 +196,7 @@ export function ClaimCrudModal({
             type="button"
             onClick={onClose}
             disabled={isSubmitting || uploading}
-            className="btn-secondary"
+            className="btn-secondary w-full sm:w-auto"
           >
             {t('common.cancel')}
           </button>
@@ -204,7 +204,7 @@ export function ClaimCrudModal({
             type="submit"
             form={formId}
             disabled={isSubmitting || uploading}
-            className="btn-primary"
+            className="btn-primary w-full sm:w-auto"
           >
             {isSubmitting ? (
               <>
@@ -295,7 +295,7 @@ export function ClaimCrudModal({
                 onChange={(event) =>
                   setForm((prev) => ({ ...prev, expense_date: event.target.value }))
                 }
-                className="form-input"
+                className="form-input w-full min-w-0 max-w-full"
                 required
               />
             )}

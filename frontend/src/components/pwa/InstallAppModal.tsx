@@ -81,14 +81,24 @@ export function InstallAppModal() {
       title={t('pwa.installModal.title')}
       maxWidth="max-w-md"
       footer={
-        <div className="flex justify-end">
+        <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
           <button
             type="button"
-            className="btn-secondary !min-h-0 !py-2"
+            className="btn-secondary w-full sm:w-auto"
             onClick={closeInstallModal}
           >
             {t('common.close')}
           </button>
+          {!isStandalone && canPromptInstall && (
+            <button
+              type="button"
+              onClick={() => void triggerInstall()}
+              className="btn-primary w-full sm:w-auto"
+            >
+              <Download className="h-4 w-4" aria-hidden="true" />
+              {t('pwa.actions.installApp')}
+            </button>
+          )}
         </div>
       }
     >
@@ -122,40 +132,29 @@ export function InstallAppModal() {
             </p>
           </div>
         ) : canPromptInstall ? (
-          <div className="space-y-4">
-            <ul className="space-y-2 text-[13px] text-[var(--muted-foreground)]">
-              <li className="flex items-start gap-2.5">
-                <CheckCircle2
-                  className="h-4 w-4 mt-0.5 text-emerald-600 dark:text-emerald-400 shrink-0"
-                  aria-hidden="true"
-                />
-                <span>{t('pwa.installModal.benefitHomeScreen')}</span>
-              </li>
-              <li className="flex items-start gap-2.5">
-                <CheckCircle2
-                  className="h-4 w-4 mt-0.5 text-emerald-600 dark:text-emerald-400 shrink-0"
-                  aria-hidden="true"
-                />
-                <span>{t('pwa.installModal.benefitFullscreen')}</span>
-              </li>
-              <li className="flex items-start gap-2.5">
-                <CheckCircle2
-                  className="h-4 w-4 mt-0.5 text-emerald-600 dark:text-emerald-400 shrink-0"
-                  aria-hidden="true"
-                />
-                <span>{t('pwa.installModal.benefitNotifications')}</span>
-              </li>
-            </ul>
-
-            <button
-              type="button"
-              onClick={() => void triggerInstall()}
-              className="btn-primary w-full"
-            >
-              <Download className="h-4 w-4" aria-hidden="true" />
-              {t('pwa.actions.installApp')}
-            </button>
-          </div>
+          <ul className="space-y-2 text-[13px] text-[var(--muted-foreground)]">
+            <li className="flex items-start gap-2.5">
+              <CheckCircle2
+                className="h-4 w-4 mt-0.5 text-emerald-600 dark:text-emerald-400 shrink-0"
+                aria-hidden="true"
+              />
+              <span>{t('pwa.installModal.benefitHomeScreen')}</span>
+            </li>
+            <li className="flex items-start gap-2.5">
+              <CheckCircle2
+                className="h-4 w-4 mt-0.5 text-emerald-600 dark:text-emerald-400 shrink-0"
+                aria-hidden="true"
+              />
+              <span>{t('pwa.installModal.benefitFullscreen')}</span>
+            </li>
+            <li className="flex items-start gap-2.5">
+              <CheckCircle2
+                className="h-4 w-4 mt-0.5 text-emerald-600 dark:text-emerald-400 shrink-0"
+                aria-hidden="true"
+              />
+              <span>{t('pwa.installModal.benefitNotifications')}</span>
+            </li>
+          </ul>
         ) : (
           <div className="space-y-2.5">
             {platform === 'ios-other' && (

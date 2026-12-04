@@ -283,8 +283,8 @@ export function CalendarPage() {
     return (
       <div className="grid grid-cols-7 gap-0 rounded-xl overflow-hidden border border-gray-200 dark:border-slate-800">
         {DAY_INDICES.map((dow) => (
-          <div key={dow} className="text-center text-xs font-medium text-gray-500 dark:text-slate-400 py-2 bg-gray-50 dark:bg-slate-800/80 border-b border-gray-200 dark:border-slate-800 truncate px-0.5">
-            <span className="lg:hidden">{weekdayName(dow, 'narrow')}</span>
+          <div key={dow} className="text-center text-[11px] sm:text-xs font-medium text-gray-500 dark:text-slate-400 py-2 bg-gray-50 dark:bg-slate-800/80 border-b border-gray-200 dark:border-slate-800 truncate px-0.5">
+            <span className="lg:hidden">{weekdayName(dow, 'short')}</span>
             <span className="hidden lg:inline">{weekdayName(dow)}</span>
           </div>
         ))}
@@ -300,14 +300,14 @@ export function CalendarPage() {
         subtitle={t('calendar.subtitle')}
         actions={
           canManageCalendar ? (
-            <>
+            <div className="grid grid-cols-2 sm:flex sm:flex-row gap-2 w-full sm:w-auto">
               <button
                 type="button"
                 onClick={() => setShowImportModal(true)}
                 className="btn-secondary w-full sm:w-auto"
               >
-                <Download className="w-4 h-4" />
-                {t('calendar.importGoogle')}
+                <Download className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span className="truncate">{t('calendar.importGoogle')}</span>
               </button>
               <button
                 type="button"
@@ -319,10 +319,10 @@ export function CalendarPage() {
                 }}
                 className="btn-primary w-full sm:w-auto"
               >
-                <Plus className="w-4 h-4" />
-                {t('calendar.addHoliday')}
+                <Plus className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span className="truncate">{t('calendar.addHoliday')}</span>
               </button>
-            </>
+            </div>
           ) : undefined
         }
       />
@@ -331,7 +331,7 @@ export function CalendarPage() {
       <div
         role="tablist"
         aria-label={t('calendar.title')}
-        className="flex gap-1 bg-gray-100 dark:bg-slate-800/70 p-1 rounded-xl w-fit max-w-full overflow-x-auto scrollbar-thin"
+        className="grid grid-cols-3 sm:inline-flex gap-1 bg-gray-100 dark:bg-slate-800/70 p-1 rounded-xl w-full sm:w-fit"
       >
         {(['calendar', 'holidays', 'working-days'] as const).map((tab) => (
           <button
@@ -340,7 +340,7 @@ export function CalendarPage() {
             key={tab}
             aria-selected={activeTab === tab}
             onClick={() => setActiveTab(tab)}
-            className={`min-h-11 sm:min-h-9 px-4 py-2 rounded-lg text-sm font-medium whitespace-nowrap shrink-0 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] ${
+            className={`min-h-11 sm:min-h-9 px-2 sm:px-4 py-2 rounded-lg text-xs sm:text-sm font-medium text-center leading-tight transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] ${
               activeTab === tab
                 ? 'bg-white dark:bg-slate-900 text-gray-900 dark:text-slate-100 shadow-sm'
                 : 'text-gray-600 dark:text-slate-400 hover:text-gray-900 dark:hover:text-slate-200'
@@ -352,7 +352,7 @@ export function CalendarPage() {
       </div>
 
       {activeTab === 'calendar' && (
-        <div className="card p-3 sm:p-6">
+        <div className="card p-2 sm:p-6">
           {loadingMonthCal && !monthCal ? (
             <div role="status" aria-label={t('common.loading')} className="space-y-4">
               <div className="flex items-center justify-between gap-2">
@@ -380,7 +380,7 @@ export function CalendarPage() {
           ) : (
             <>
               {/* Month Navigation */}
-              <div className="flex items-center justify-between gap-2 mb-4">
+              <div className="grid grid-cols-[44px_minmax(0,1fr)_44px] items-center gap-2 mb-4">
                 <button
                   type="button"
                   onClick={handlePrevMonth}
@@ -433,19 +433,36 @@ export function CalendarPage() {
                     <h3 className="text-sm font-semibold text-gray-900 dark:text-slate-100 tabular-nums">
                       {formatDateLong(new Date(selectedYear, selectedMonth - 1, selectedDay))}
                     </h3>
-                    {(() => {
-                      const dow = new Date(selectedYear, selectedMonth - 1, selectedDay).getDay();
-                      const working = isWorkingDay(dow);
-                      return (
-                        <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${
-                          working
-                            ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300'
-                            : 'bg-gray-200 text-gray-700 dark:bg-slate-700 dark:text-slate-300'
-                        }`}>
-                          {working ? t('calendar.working') : t('calendar.nonWorkingDay')}
-                        </span>
-                      );
-                    })()}
+                    <div className="flex items-center gap-2">
+                      {(() => {
+                        const dow = new Date(selectedYear, selectedMonth - 1, selectedDay).getDay();
+                        const working = isWorkingDay(dow);
+                        return (
+                          <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${
+                            working
+                              ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300'
+                              : 'bg-gray-200 text-gray-700 dark:bg-slate-700 dark:text-slate-300'
+                          }`}>
+                            {working ? t('calendar.working') : t('calendar.nonWorkingDay')}
+                          </span>
+                        );
+                      })()}
+                      {canManageCalendar && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingHoliday(null);
+                            createMutation.reset();
+                            updateMutation.reset();
+                            setShowHolidayModal(true);
+                          }}
+                          className="btn-secondary min-h-11 sm:min-h-8 !py-1 !px-2.5 text-xs"
+                        >
+                          <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                          {t('calendar.addHoliday')}
+                        </button>
+                      )}
+                    </div>
                   </div>
                   {selectedDayHolidays.length === 0 ? (
                     <p className="text-xs text-gray-500 dark:text-slate-400">
@@ -716,6 +733,11 @@ export function CalendarPage() {
       <HolidayModal
         open={showHolidayModal}
         holiday={editingHoliday}
+        defaultDate={
+          selectedDay !== null
+            ? `${selectedYear}-${String(selectedMonth).padStart(2, '0')}-${String(selectedDay).padStart(2, '0')}`
+            : ''
+        }
         onClose={() => {
           setShowHolidayModal(false);
           setEditingHoliday(null);

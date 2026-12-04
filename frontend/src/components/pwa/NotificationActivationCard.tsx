@@ -84,6 +84,8 @@ function NotificationActions({
   const sizeClass = compact ? 'min-h-11 sm:!min-h-9 !py-1.5 !px-3 text-xs' : '';
   const iconClass = compact ? 'h-3.5 w-3.5' : 'h-4 w-4';
 
+  const widthClass = compact ? 'w-full @md:w-auto' : 'w-full @lg:w-auto';
+
   return (
     <div className="flex flex-wrap items-center gap-2 shrink-0">
       {notificationStatus === 'default' && (
@@ -91,9 +93,9 @@ function NotificationActions({
           type="button"
           disabled={notificationBusy}
           onClick={() => void enableNotifications()}
-          className={`btn-primary whitespace-nowrap ${sizeClass}`}
+          className={`btn-primary ${widthClass} ${sizeClass}`}
         >
-          <Bell className={iconClass} aria-hidden="true" />
+          <Bell className={`${iconClass} shrink-0`} aria-hidden="true" />
           {notificationBusy
             ? t('pwa.notifications.enabling')
             : t('pwa.actions.allowNotifications')}
@@ -105,10 +107,10 @@ function NotificationActions({
           type="button"
           disabled={syncingPush}
           onClick={() => void handleSyncPush()}
-          className={`btn-primary whitespace-nowrap ${sizeClass}`}
+          className={`btn-primary ${widthClass} ${sizeClass}`}
         >
           <RefreshCw
-            className={`${iconClass} ${syncingPush ? 'animate-spin' : ''}`}
+            className={`${iconClass} shrink-0 ${syncingPush ? 'animate-spin' : ''}`}
             aria-hidden="true"
           />
           {t('pwa.actions.connectPush')}
@@ -119,9 +121,9 @@ function NotificationActions({
         <button
           type="button"
           onClick={() => void sendTestNotification()}
-          className={`btn-secondary whitespace-nowrap ${sizeClass}`}
+          className={`btn-secondary ${widthClass} ${sizeClass}`}
         >
-          <Send className={iconClass} aria-hidden="true" />
+          <Send className={`${iconClass} shrink-0`} aria-hidden="true" />
           {t('pwa.actions.sendTestNotification')}
         </button>
       )}
@@ -130,9 +132,9 @@ function NotificationActions({
         <button
           type="button"
           onClick={openInstallModal}
-          className={`btn-primary whitespace-nowrap ${sizeClass}`}
+          className={`btn-primary ${widthClass} ${sizeClass}`}
         >
-          <Smartphone className={iconClass} aria-hidden="true" />
+          <Smartphone className={`${iconClass} shrink-0`} aria-hidden="true" />
           {t('pwa.actions.addToHomeScreen')}
         </button>
       )}

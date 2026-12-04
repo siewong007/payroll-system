@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT prr.user_id FROM password_reset_requests prr\n        JOIN users u ON u.id = prr.user_id\n        WHERE prr.reset_token_hash = $1\n            AND prr.status = 'approved'\n            AND prr.reset_token_expires_at > NOW()\n            AND u.is_active = TRUE\n            AND u.deleted_at IS NULL\n            AND u.archived_at IS NULL\n            AND (\n                u.employee_id IS NULL\n                OR EXISTS (\n                    SELECT 1 FROM employees e\n                    WHERE e.id = u.employee_id\n                      AND e.is_active = TRUE\n                      AND e.deleted_at IS NULL\n                      AND e.archived_at IS NULL\n                )\n            )",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "user_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "password_reset_requests",
+            "name": "user_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "d473d3b0bad0b73cf5a2faa9703a57e3cd79a694f2b09f72fd4e8c9cebed449a"
+}

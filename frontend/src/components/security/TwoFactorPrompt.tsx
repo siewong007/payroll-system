@@ -75,10 +75,12 @@ export function TwoFactorPrompt({ mfaToken, onSuccess, onBack }: TwoFactorPrompt
           type="text"
           inputMode="text"
           autoComplete="one-time-code"
+          autoCapitalize="none"
+          spellCheck={false}
           value={code}
           onChange={(e) => setCode(e.target.value)}
           aria-label={t('auth.twoFactor.title')}
-          className="form-input !p-2.5 text-center tracking-widest"
+          className="form-input text-center tracking-widest"
           placeholder="123456"
           autoFocus
           required
@@ -113,7 +115,7 @@ export function TwoFactorPrompt({ mfaToken, onSuccess, onBack }: TwoFactorPrompt
           <button
             type="button"
             onClick={onBack}
-            className="w-full min-h-10 inline-flex items-center justify-center rounded-lg text-sm text-[var(--muted-foreground)] hover:text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] transition-colors"
+            className="w-full min-h-11 inline-flex items-center justify-center rounded-lg text-sm text-[var(--muted-foreground)] hover:text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] transition-colors"
           >
             {t('auth.backToLogin')}
           </button>

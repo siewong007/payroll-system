@@ -6,6 +6,7 @@ use crate::models::email::{
     CreateEmailTemplateRequest, EmailLogSummary, EmailTemplate, UpdateEmailTemplateRequest,
 };
 use crate::repositories::{email_logs, email_templates};
+use crate::services::audit_service::{self, AuditRequestMeta};
 
 // ── Template CRUD ──────────────────────────────────────────────────────
 
@@ -28,9 +29,24 @@ pub async fn create_template(
     company_id: Uuid,
     mut req: CreateEmailTemplateRequest,
     created_by: Uuid,
+    audit_meta: Option<&AuditRequestMeta>,
 ) -> AppResult<EmailTemplate> {
     req.body_html = sanitize_email_html(&req.body_html);
-    email_templates::insert(pool, company_id, &req, created_by).await
+    let template = email_templates::insert(pool, company_id, &req, created_by).await?;
+    let _ = audit_service::log_action_with_metadata(
+        pool,
+        Some(company_id),
+        Some(created_by),
+        "create_email_template",
+        "email_template",
+        Some(template.id),
+        None,
+        Some(serde_json::to_value(&template).unwrap_or_default()),
+        Some(&format!("Created email template '{}'", template.name)),
+        audit_meta,
+    )
+    .await;
+    Ok(template)
 }
 
 pub async fn update_template(
@@ -39,19 +55,59 @@ pub async fn update_template(
     company_id: Uuid,
     mut req: UpdateEmailTemplateRequest,
     updated_by: Uuid,
+    audit_meta: Option<&AuditRequestMeta>,
 ) -> AppResult<EmailTemplate> {
+    let existing = email_templates::get(pool, id, company_id)
+        .await?
+        .ok_or_else(|| AppError::NotFound("Template not found".into()))?;
     if let Some(ref mut body_html) = req.body_html {
         *body_html = sanitize_email_html(body_html);
     }
-    email_templates::update(pool, id, company_id, &req, updated_by)
+    let updated = email_templates::update(pool, id, company_id, &req, updated_by)
         .await?
-        .ok_or_else(|| AppError::NotFound("Template not found".into()))
+        .ok_or_else(|| AppError::NotFound("Template not found".into()))?;
+    let _ = audit_service::log_action_with_metadata(
+        pool,
+        Some(company_id),
+        Some(updated_by),
+        "update_email_template",
+        "email_template",
+        Some(updated.id),
+        Some(serde_json::to_value(&existing).unwrap_or_default()),
+        Some(serde_json::to_value(&updated).unwrap_or_default()),
+        Some(&format!("Updated email template '{}'", updated.name)),
+        audit_meta,
+    )
+    .await;
+    Ok(updated)
 }
 
-pub async fn delete_template(pool: &PgPool, id: Uuid, company_id: Uuid) -> AppResult<()> {
+pub async fn delete_template(
+    pool: &PgPool,
+    id: Uuid,
+    company_id: Uuid,
+    actor_id: Uuid,
+    audit_meta: Option<&AuditRequestMeta>,
+) -> AppResult<()> {
+    let existing = email_templates::get(pool, id, company_id)
+        .await?
+        .ok_or_else(|| AppError::NotFound("Template not found".into()))?;
     if email_templates::delete(pool, id, company_id).await? == 0 {
         return Err(AppError::NotFound("Template not found".into()));
     }
+    let _ = audit_service::log_action_with_metadata(
+        pool,
+        Some(company_id),
+        Some(actor_id),
+        "delete_email_template",
+        "email_template",
+        Some(id),
+        Some(serde_json::to_value(&existing).unwrap_or_default()),
+        None,
+        Some(&format!("Deleted email template '{}'", existing.name)),
+        audit_meta,
+    )
+    .await;
     Ok(())
 }
 
@@ -64,8 +120,20 @@ pub async fn list_email_logs(
     limit: i64,
     offset: i64,
 ) -> AppResult<(Vec<EmailLogSummary>, i64)> {
-    let total = email_logs::count(pool, company_id, employee_id).await?;
-    let logs = email_logs::list(pool, company_id, employee_id, limit, offset).await?;
+    list_email_logs_scoped(pool, company_id, employee_id, true, limit, offset).await
+}
+
+pub async fn list_email_logs_scoped(
+    pool: &PgPool,
+    company_id: Uuid,
+    employee_id: Option<Uuid>,
+    hide_archived: bool,
+    limit: i64,
+    offset: i64,
+) -> AppResult<(Vec<EmailLogSummary>, i64)> {
+    let total = email_logs::count(pool, company_id, employee_id, hide_archived).await?;
+    let logs =
+        email_logs::list(pool, company_id, employee_id, hide_archived, limit, offset).await?;
     Ok((logs, total))
 }
 

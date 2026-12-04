@@ -1,7 +1,10 @@
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 import { useTranslation } from 'react-i18next';
+import { Moon, Sun } from 'lucide-react';
 import { LanguageSwitcher } from '@/components/ui/LanguageSwitcher';
+import { useAppearance } from '@/context/ThemeContext';
+import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 
 interface AuthLayoutProps {
   children: ReactNode;
@@ -19,10 +22,25 @@ export function AuthLayout({
   footerExtra,
 }: AuthLayoutProps) {
   const { t } = useTranslation();
+  const { resolvedTheme, toggleTheme } = useAppearance();
+  useDocumentTitle();
 
   return (
     <div className="relative flex min-h-[100dvh] flex-col justify-between overflow-x-hidden bg-[var(--background)] text-[var(--foreground)] px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))]">
-      <header className="mx-auto flex w-full max-w-[400px] items-center justify-end pb-4">
+      <header className="mx-auto flex w-full max-w-[400px] items-center justify-end gap-2 pb-4">
+        <button
+          type="button"
+          onClick={toggleTheme}
+          aria-label={t('ux.auth.toggleTheme')}
+          title={t('ux.auth.toggleTheme')}
+          className="inline-flex min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-md border border-[var(--border-strong)] bg-[var(--card)] text-[var(--muted-foreground)] transition-colors hover:border-[var(--muted-foreground)] hover:text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+        >
+          {resolvedTheme === 'dark' ? (
+            <Sun className="h-4 w-4" aria-hidden="true" />
+          ) : (
+            <Moon className="h-4 w-4" aria-hidden="true" />
+          )}
+        </button>
         <LanguageSwitcher />
       </header>
 

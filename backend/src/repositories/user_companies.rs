@@ -44,14 +44,17 @@ pub async fn insert_many(
     Ok(())
 }
 
-/// True if the user is linked to the given company.
+/// True if the user is linked to the given active company.
 pub async fn user_has_company(
     executor: impl Executor<'_, Database = Postgres>,
     user_id: Uuid,
     company_id: Uuid,
 ) -> AppResult<bool> {
     let found = sqlx::query_scalar!(
-        "SELECT user_id FROM user_companies WHERE user_id = $1 AND company_id = $2",
+        r#"SELECT uc.user_id
+           FROM user_companies uc
+           JOIN companies c ON c.id = uc.company_id
+           WHERE uc.user_id = $1 AND uc.company_id = $2 AND c.is_active = TRUE"#,
         user_id,
         company_id,
     )
@@ -60,13 +63,18 @@ pub async fn user_has_company(
     Ok(found.is_some())
 }
 
-/// First remaining company membership for `user_id` in deterministic order.
+/// First remaining active company membership for `user_id` in deterministic order.
 pub async fn first_company_for_user(
     executor: impl Executor<'_, Database = Postgres>,
     user_id: Uuid,
 ) -> AppResult<Option<Uuid>> {
     let cid = sqlx::query_scalar!(
-        "SELECT company_id FROM user_companies WHERE user_id = $1 ORDER BY company_id LIMIT 1",
+        r#"SELECT uc.company_id
+           FROM user_companies uc
+           JOIN companies c ON c.id = uc.company_id
+           WHERE uc.user_id = $1 AND c.is_active = TRUE
+           ORDER BY uc.company_id
+           LIMIT 1"#,
         user_id,
     )
     .fetch_optional(executor)

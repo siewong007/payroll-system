@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Clock } from 'lucide-react';
+import { ChevronDown, Clock } from 'lucide-react';
+import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { getPayrollRunAuditLogs } from '@/api/payroll';
 import { getErrorMessage } from '@/lib/utils';
 import { formatDateTime, formatNumber } from '@/lib/format';
@@ -22,20 +23,26 @@ export function PayrollAuditTimeline({
   onRetry: () => void;
 }) {
   const { t } = useTranslation();
+  const isSmUp = useMediaQuery('(min-width: 640px)', true);
   const [showAllLogs, setShowAllLogs] = useState(false);
   const visibleLogs = showAllLogs ? logs : logs.slice(0, 6);
 
   return (
-    <div className="card !p-4 mb-6">
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-sm font-semibold text-gray-900 dark:text-slate-100">{t('payroll.detail.auditTitle')}</h2>
-        <div className="flex items-center gap-3">
+    <details open={isSmUp} className="card !p-4 mb-6 group">
+      <summary className="min-h-11 sm:min-h-0 flex flex-wrap items-center justify-between gap-2 cursor-pointer list-none [&::-webkit-details-marker]:hidden">
+        <div className="flex flex-wrap items-center gap-2 min-w-0">
+          <h2 className="text-sm font-semibold text-gray-900 dark:text-slate-100">{t('payroll.detail.auditTitle')}</h2>
           {!isLoading && !isError && (
             <span className="text-xs text-gray-500 dark:text-slate-400 tabular-nums">
               {t('payroll.detail.auditRecords', { count: logs.length })}
             </span>
           )}
-          {!isLoading && !isError && logs.length > 6 && (
+        </div>
+        <ChevronDown className="w-4 h-4 shrink-0 text-[var(--muted-foreground)] transition-transform group-open:rotate-180 sm:hidden" aria-hidden="true" />
+      </summary>
+      <div className="mt-3">
+        {!isLoading && !isError && logs.length > 6 && (
+          <div className="mb-3 flex justify-end">
             <button
               type="button"
               onClick={() => setShowAllLogs((prev) => !prev)}
@@ -43,9 +50,8 @@ export function PayrollAuditTimeline({
             >
               {showAllLogs ? t('payroll.detail.showFewerLogs') : t('payroll.detail.showAllLogs', { count: formatNumber(logs.length) })}
             </button>
-          )}
-        </div>
-      </div>
+          </div>
+        )}
       {isLoading ? (
         <div role="status" aria-busy="true" aria-label={t('common.loading')} className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
           {[0, 1, 2].map((i) => (
@@ -81,13 +87,14 @@ export function PayrollAuditTimeline({
                   {formatDateTime(log.created_at)}
                 </span>
               </div>
-              <p className="truncate text-sm text-gray-700 dark:text-slate-200">{log.description || t('payroll.detail.auditEventFallback')}</p>
+              <p className="text-sm text-gray-700 dark:text-slate-200 break-words">{log.description || t('payroll.detail.auditEventFallback')}</p>
               <p className="mt-0.5 truncate text-xs text-gray-500 dark:text-slate-400">{log.user_full_name || log.user_email || t('payroll.detail.system')}</p>
             </div>
           ))}
         </div>
       )}
-    </div>
+      </div>
+    </details>
   );
 }
 

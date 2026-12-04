@@ -451,16 +451,18 @@ export function CheckInCard() {
     }
   };
 
+  const [rotateMenuOpen, setRotateMenuOpen] = useState(false);
+
   const handleCheckOutClick = () => {
+    if (photoMode !== 'none') {
+      setPendingPhoto({ kind: 'check_out' });
+      return;
+    }
     if (!confirmingOut) {
       setConfirmingOut(true);
       return;
     }
-    if (photoMode !== 'none') {
-      setPendingPhoto({ kind: 'check_out' });
-    } else {
-      checkOutMut.mutate(null);
-    }
+    checkOutMut.mutate(null);
   };
 
   // ── Blocking states ────────────────────────────────────────────────────────
@@ -551,11 +553,11 @@ export function CheckInCard() {
           >
             <AlertCircle className="w-4 h-4 mt-0.5 shrink-0 text-red-300" />
             <div className="flex-1 min-w-0">
-              <p>{feedback.text}</p>
+              <p className="break-words">{feedback.text}</p>
               {feedback.href && (
                 <Link
                   to={feedback.href}
-                  className="inline-block mt-1 font-semibold text-white underline underline-offset-2"
+                  className="inline-flex min-h-11 sm:min-h-0 items-center mt-1 font-semibold text-white underline underline-offset-2"
                 >
                   {feedback.hrefLabel}
                 </Link>
@@ -565,7 +567,7 @@ export function CheckInCard() {
               type="button"
               onClick={() => setFeedback(null)}
               aria-label={t('attendance.checkin.dismiss')}
-              className="p-1 -m-1 rounded-lg text-red-200 hover:text-white hover:bg-white/10"
+              className="min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 -mr-2 -my-2 inline-flex items-center justify-center rounded-lg text-red-200 hover:text-white hover:bg-white/10 shrink-0"
             >
               <X className="w-4 h-4" />
             </button>
@@ -575,19 +577,31 @@ export function CheckInCard() {
         {/* Action */}
         <div className="mt-5 space-y-2.5">
           {state === 'checked-in' ? (
-            <button
-              onClick={handleCheckOutClick}
-              disabled={submitting}
-              className={`w-full min-h-12 rounded-lg font-semibold flex items-center justify-center gap-2.5 transition-colors active:scale-[0.99] disabled:opacity-60 ${
-                confirmingOut ? 'bg-amber-300 text-amber-950' : 'bg-white/10 text-white border border-white/20 hover:bg-white/15'
-              }`}
-            >
-              {checkOutMut.isPending
-                ? <><Spinner /> {t('attendance.checkin.checkingOut')}</>
-                : confirmingOut
-                  ? <><LogOut className="w-5 h-5" /> {t('attendance.checkin.tapToConfirm')}</>
-                  : <><LogOut className="w-5 h-5" /> {t('attendance.checkin.checkOut')}</>}
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                onClick={handleCheckOutClick}
+                disabled={submitting}
+                className={`flex-1 min-h-12 rounded-lg font-semibold flex items-center justify-center gap-2.5 transition-colors active:scale-[0.99] disabled:opacity-60 ${
+                  confirmingOut ? 'bg-amber-300 text-amber-950' : 'bg-white/10 text-white border border-white/20 hover:bg-white/15'
+                }`}
+              >
+                {checkOutMut.isPending
+                  ? <><Spinner /> {t('attendance.checkin.checkingOut')}</>
+                  : confirmingOut
+                    ? <><LogOut className="w-5 h-5" /> {t('attendance.checkin.tapToConfirm')}</>
+                    : <><LogOut className="w-5 h-5" /> {t('attendance.checkin.checkOut')}</>}
+              </button>
+              {confirmingOut && !submitting && (
+                <button
+                  type="button"
+                  onClick={() => setConfirmingOut(false)}
+                  aria-label={t('common.cancel')}
+                  className="min-h-12 min-w-12 rounded-lg bg-white/10 hover:bg-white/20 border border-white/20 text-white flex items-center justify-center shrink-0"
+                >
+                  <X className="w-4 h-4" aria-hidden="true" />
+                </button>
+              )}
+            </div>
           ) : state === 'checked-out' ? (
             <div className="w-full min-h-12 rounded-lg bg-white/10 border border-white/15 flex items-center justify-center gap-2 text-sm font-medium text-white/90">
               <CheckCircle2 className="w-5 h-5 text-emerald-300" /> {t('attendance.checkin.allDone')}
@@ -615,7 +629,7 @@ export function CheckInCard() {
               type="button"
               onClick={() => setKioskPassOpen(true)}
               disabled={submitting}
-              className="w-full min-h-10 rounded-lg bg-white/10 hover:bg-white/15 border border-white/15 text-xs font-medium text-white/90 flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
+              className="w-full min-h-11 rounded-lg bg-white/10 hover:bg-white/15 border border-white/15 text-xs font-medium text-white/90 flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
             >
               <QrCode className="w-3.5 h-3.5" />
               {state === 'checked-in'
@@ -629,23 +643,27 @@ export function CheckInCard() {
         {state !== 'checked-out' && (needsLocation || showWifiHint || deviceMode !== 'none' || photoMode !== 'none') && (
           <div className="mt-3 space-y-2">
             {(needsLocation || showWifiHint || photoMode !== 'none') && (
-              <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-[11px] text-white/65">
+              <div className="flex flex-wrap items-center justify-center gap-1.5 sm:gap-x-4 sm:gap-y-1 text-[11px] text-white/75">
                 {needsLocation && (
-                  <span className="flex items-center gap-1.5">
+                  <span className="inline-flex items-center gap-1 rounded-full bg-white/10 sm:bg-transparent px-2 py-0.5 sm:p-0">
                     <MapPin className="w-3 h-3 shrink-0" />
-                    {method?.geofence_mode === 'enforce'
-                      ? t('attendance.checkin.locationEnforced')
-                      : t('attendance.checkin.locationRecorded')}
+                    <span className="sm:hidden">GPS</span>{/* i18n-ok: universal acronym */}
+                    <span className="hidden sm:inline">
+                      {method?.geofence_mode === 'enforce'
+                        ? t('attendance.checkin.locationEnforced')
+                        : t('attendance.checkin.locationRecorded')}
+                    </span>
                   </span>
                 )}
                 {showWifiHint && (
-                  <span className="flex items-center gap-1.5">
+                  <span className="inline-flex items-center gap-1 rounded-full bg-white/10 sm:bg-transparent px-2 py-0.5 sm:p-0">
                     <Wifi className="w-3 h-3 shrink-0" />
-                    {t('attendance.checkin.networkHint')}
+                    <span className="sm:hidden">{t('attendance.network.title')}</span>
+                    <span className="hidden sm:inline">{t('attendance.checkin.networkHint')}</span>
                   </span>
                 )}
                 {photoMode !== 'none' && (
-                  <span className="flex items-center gap-1.5">
+                  <span className="inline-flex items-center gap-1 rounded-full bg-white/10 sm:bg-transparent px-2 py-0.5 sm:p-0">
                     <Camera className="w-3 h-3 shrink-0" />
                     {photoMode === 'required'
                       ? t('attendance.photo.requiredHint')
@@ -656,55 +674,78 @@ export function CheckInCard() {
             )}
 
             {deviceMode !== 'none' && isDeviceKeySupported() && (
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-black/20 border border-white/10 px-3 py-2 text-xs">
+              <div className="rounded-xl bg-black/20 border border-white/10 px-3 py-2 text-xs">
                 {matchedDevice?.status === 'approved' ? (
-                  <>
-                    <span className="inline-flex items-center gap-1.5 text-emerald-200">
-                      <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-                      {t('attendance.device.trustedBadge', { label: matchedDevice.device_label })}
-                    </span>
-                    <button type="button" onClick={() => enrollMut.mutate(true)} disabled={enrollMut.isPending}
-                      className="font-semibold text-white underline underline-offset-2">
-                      {t('attendance.device.rotateKey')}
-                    </button>
-                  </>
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-emerald-200 min-w-0">
+                        <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                        <span className="break-words min-w-0">
+                          {t('attendance.device.trustedBadge', { label: matchedDevice.device_label })}
+                        </span>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setRotateMenuOpen((v) => !v)}
+                        aria-expanded={rotateMenuOpen}
+                        className="min-h-11 sm:min-h-8 px-2.5 -mr-1.5 rounded-lg text-white/80 hover:text-white hover:bg-white/10 font-medium shrink-0"
+                      >
+                        {t('common.more')}
+                      </button>
+                    </div>
+                    {rotateMenuOpen && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRotateMenuOpen(false);
+                          enrollMut.mutate(true);
+                        }}
+                        disabled={enrollMut.isPending}
+                        className="w-full min-h-11 sm:min-h-9 rounded-lg bg-white/10 hover:bg-white/15 px-3 font-semibold text-white text-center"
+                      >
+                        {t('attendance.device.rotateKey')}
+                      </button>
+                    )}
+                  </div>
                 ) : matchedDevice?.status === 'pending' ? (
-                  <span className="inline-flex items-center gap-1.5 text-amber-200">
+                  <span className="inline-flex items-center gap-1.5 text-amber-200 py-1">
                     <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
                     {t('attendance.device.pendingBadge')}
                   </span>
                 ) : matchedDevice?.status === 'revoked' ? (
-                  <>
-                    <span className="inline-flex items-center gap-1.5 text-red-200">
+                  <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-red-200 min-w-0">
                       <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
-                      {t('attendance.device.revokedBadge')}
+                      <span className="break-words">{t('attendance.device.revokedBadge')}</span>
                     </span>
                     <button
                       type="button"
                       onClick={() => enrollMut.mutate(true)}
                       disabled={enrollMut.isPending}
-                      className="font-semibold text-white underline underline-offset-2"
+                      className="min-h-11 sm:min-h-8 rounded-lg bg-white/15 hover:bg-white/25 px-3 font-semibold text-white shrink-0"
                     >
                       {t('attendance.device.reEnrollButton')}
                     </button>
-                  </>
+                  </div>
                 ) : (
-                  <>
-                    <span className="inline-flex items-center gap-1.5 text-white/80">
+                  <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-white/80 min-w-0">
                       <Smartphone className="w-3.5 h-3.5 shrink-0" />
-                      {deviceMode === 'enforce'
-                        ? t('attendance.device.unboundEnforced')
-                        : t('attendance.device.unboundWarn')}
+                      <span className="break-words">
+                        {deviceMode === 'enforce'
+                          ? t('attendance.device.unboundEnforced')
+                          : t('attendance.device.unboundWarn')}
+                      </span>
                     </span>
                     <button
                       type="button"
                       onClick={() => enrollMut.mutate(false)}
                       disabled={enrollMut.isPending}
-                      className="font-semibold text-white underline underline-offset-2"
+                      className="min-h-11 sm:min-h-8 rounded-lg bg-white/15 hover:bg-white/25 px-3 font-semibold text-white shrink-0"
                     >
                       {t('attendance.device.enrollButton')}
                     </button>
-                  </>
+                  </div>
                 )}
               </div>
             )}
@@ -718,13 +759,13 @@ export function CheckInCard() {
           role="status"
           className="animate-slide-up-sm fixed inset-x-4 z-[70] mx-auto max-w-md bottom-[calc(4.75rem+env(safe-area-inset-bottom))] md:bottom-6"
         >
-          <div className={`flex items-start gap-2.5 rounded-lg border border-black/10 px-4 py-3 text-sm text-white shadow-md ${
+          <div className={`flex items-center gap-2.5 rounded-lg border border-black/10 px-4 py-2.5 text-sm text-white shadow-md ${
             feedback.tone === 'success' ? 'bg-emerald-700' : 'bg-[#1B2E4B]'
           }`}>
-            <CheckCircle2 className="w-4 h-4 mt-0.5 shrink-0" />
-            <span className="flex-1">{feedback.text}</span>
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+            <span className="flex-1 min-w-0 break-words">{feedback.text}</span>
             {feedback.href && (
-              <Link to={feedback.href} className="font-semibold underline underline-offset-2 shrink-0">
+              <Link to={feedback.href} className="inline-flex min-h-11 sm:min-h-0 items-center px-1 font-semibold underline underline-offset-2 shrink-0">
                 {feedback.hrefLabel}
               </Link>
             )}

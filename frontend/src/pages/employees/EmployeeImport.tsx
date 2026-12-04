@@ -7,6 +7,7 @@ import { downloadImportTemplate, validateImport, confirmImport } from '@/api/emp
 import { getJob } from '@/api/jobs';
 import { triggerBlobDownload } from '@/lib/download';
 import { getErrorMessage, translateServerMessage } from '@/lib/utils';
+import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { useToast } from '@/lib/toast';
 import type { ImportValidationResponse, ImportConfirmResponse } from '@/types';
@@ -26,6 +27,8 @@ export function EmployeeImport() {
   const [result, setResult] = useState<ImportConfirmResponse | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const [downloadingFormat, setDownloadingFormat] = useState<'csv' | 'xlsx' | null>(null);
+  const [statusFilter, setStatusFilter] = useState<'all' | 'valid' | 'error' | 'duplicate'>('all');
+  const isDesktop = useMediaQuery('(min-width: 768px)', true);
 
   const validateMutation = useMutation({
     mutationFn: validateImport,
@@ -249,11 +252,11 @@ export function EmployeeImport() {
                 </button>
               </div>
             ) : (
-              <div className="flex flex-col items-center gap-3">
+              <label className="flex flex-col items-center gap-3 cursor-pointer py-2 focus-within:outline-none focus-within:ring-2 focus-within:ring-[var(--ring)] rounded-lg">
                 <Upload className="w-12 h-12 text-gray-400 dark:text-slate-500" aria-hidden="true" />
                 <div>
                   <p className="text-gray-600 dark:text-slate-300">{t('employees.import.dropPrompt')}</p>
-                  <label className="min-h-11 sm:min-h-0 inline-flex items-center mt-1 text-[var(--accent-1)] font-medium cursor-pointer hover:underline focus-within:outline-none focus-within:ring-2 focus-within:ring-[var(--ring)] rounded px-2 py-0.5">
+                  <span className="min-h-11 sm:min-h-0 inline-flex items-center mt-1 text-[var(--accent-1)] font-medium underline rounded px-2 py-0.5">
                     {t('employees.import.browse')}
                     <input
                       type="file"
@@ -265,10 +268,10 @@ export function EmployeeImport() {
                         if (picked) handleFileSelect(picked);
                       }}
                     />
-                  </label>
+                  </span>
                 </div>
                 <p className="text-xs text-gray-500 dark:text-slate-400">{t('employees.import.fileTypes')}</p>
-              </div>
+              </label>
             )}
           </div>
 
@@ -303,90 +306,181 @@ export function EmployeeImport() {
         <div className="card p-5 sm:p-6">
           <h2 className="text-lg font-semibold text-gray-900 dark:text-slate-100 mb-4">{t('employees.import.resultsTitle')}</h2>
 
-          {/* Summary */}
+          {/* Summary (tappable filters) */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-6">
-            <div className="bg-gray-50 dark:bg-slate-800/70 rounded-lg p-3 text-center">
-              <p className="text-2xl font-bold text-gray-900 dark:text-slate-100 tabular-nums">{validation.total_rows}</p>
-              <p className="text-xs text-gray-500 dark:text-slate-400">{t('employees.import.totalRows')}</p>
-            </div>
-            <div className="bg-green-50 dark:bg-emerald-500/15 rounded-lg p-3 text-center">
-              <p className="text-2xl font-bold text-green-700 dark:text-emerald-300 tabular-nums">{validation.valid_rows}</p>
-              <p className="text-xs text-green-600 dark:text-emerald-400">{t('employees.import.valid')}</p>
-            </div>
-            <div className="bg-red-50 dark:bg-red-500/15 rounded-lg p-3 text-center">
-              <p className="text-2xl font-bold text-red-700 dark:text-red-300 tabular-nums">{validation.error_rows}</p>
-              <p className="text-xs text-red-600 dark:text-red-400">{t('employees.import.errorsLabel')}</p>
-            </div>
-            <div className="bg-yellow-50 dark:bg-amber-500/15 rounded-lg p-3 text-center">
-              <p className="text-2xl font-bold text-yellow-700 dark:text-amber-300 tabular-nums">{validation.duplicate_rows}</p>
-              <p className="text-xs text-yellow-700 dark:text-amber-400">{t('employees.import.duplicates')}</p>
-            </div>
+            {(
+              [
+                {
+                  key: 'all' as const,
+                  count: validation.total_rows,
+                  label: t('employees.import.totalRows'),
+                  cardCls: 'bg-gray-50 dark:bg-slate-800/70',
+                  numCls: 'text-gray-900 dark:text-slate-100',
+                  subCls: 'text-gray-500 dark:text-slate-400',
+                },
+                {
+                  key: 'valid' as const,
+                  count: validation.valid_rows,
+                  label: t('employees.import.valid'),
+                  cardCls: 'bg-green-50 dark:bg-emerald-500/15',
+                  numCls: 'text-green-700 dark:text-emerald-300',
+                  subCls: 'text-green-600 dark:text-emerald-400',
+                },
+                {
+                  key: 'error' as const,
+                  count: validation.error_rows,
+                  label: t('employees.import.errorsLabel'),
+                  cardCls: 'bg-red-50 dark:bg-red-500/15',
+                  numCls: 'text-red-700 dark:text-red-300',
+                  subCls: 'text-red-600 dark:text-red-400',
+                },
+                {
+                  key: 'duplicate' as const,
+                  count: validation.duplicate_rows,
+                  label: t('employees.import.duplicates'),
+                  cardCls: 'bg-yellow-50 dark:bg-amber-500/15',
+                  numCls: 'text-yellow-700 dark:text-amber-300',
+                  subCls: 'text-yellow-700 dark:text-amber-400',
+                },
+              ]
+            ).map((tile) => {
+              const active = statusFilter === tile.key;
+              return (
+                <button
+                  key={tile.key}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => setStatusFilter((prev) => (prev === tile.key ? 'all' : tile.key))}
+                  className={`min-h-11 rounded-lg p-3 text-center transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] ${tile.cardCls} ${
+                    active ? 'ring-2 ring-[var(--accent-1)]' : 'opacity-85 hover:opacity-100'
+                  }`}
+                >
+                  <p className={`text-2xl font-bold tabular-nums ${tile.numCls}`}>{tile.count}</p>
+                  <p className={`text-xs ${tile.subCls}`}>{tile.label}</p>
+                </button>
+              );
+            })}
           </div>
 
           {/* Row details */}
           <div className="border border-gray-200 dark:border-slate-800 rounded-lg overflow-hidden mb-6">
-            <div className="max-h-96 overflow-auto">
-              <table className="w-full text-sm">
-                <thead className="bg-gray-50 dark:bg-slate-800 sticky top-0 z-10 border-b border-gray-200 dark:border-slate-700">
-                  <tr>
-                    <th className="px-3 py-2 text-left font-medium text-gray-600 dark:text-slate-300">{t('employees.import.colRow')}</th>
-                    <th className="px-3 py-2 text-left font-medium text-gray-600 dark:text-slate-300">{t('common.status')}</th>
-                    <th className="px-3 py-2 text-left font-medium text-gray-600 dark:text-slate-300">{t('employees.columns.employee')}</th>
-                    <th className="px-3 py-2 text-left font-medium text-gray-600 dark:text-slate-300">{t('common.details')}</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-gray-100 dark:divide-slate-800">
-                  {validation.rows.map((row) => (
-                    <tr key={row.row_number} className={
-                      row.status === 'valid'
-                        ? 'bg-green-50/50 dark:bg-emerald-500/5'
-                        : row.status === 'duplicate'
-                        ? 'bg-yellow-50/50 dark:bg-amber-500/5'
-                        : 'bg-red-50/50 dark:bg-red-500/5'
-                    }>
-                      <td className="px-3 py-2 text-gray-600 dark:text-slate-400 tabular-nums">{row.row_number}</td>
-                      <td className="px-3 py-2">
-                        {row.status === 'valid' && (
-                          <>
-                            <CheckCircle className="w-4 h-4 text-green-600 dark:text-emerald-400" aria-hidden="true" />
-                            <span className="sr-only">{t('employees.import.valid')}</span>
-                          </>
-                        )}
-                        {row.status === 'error' && (
-                          <>
-                            <XCircle className="w-4 h-4 text-red-600 dark:text-red-400" aria-hidden="true" />
-                            <span className="sr-only">{t('employees.import.errorsLabel')}</span>
-                          </>
-                        )}
-                        {row.status === 'duplicate' && (
-                          <>
-                            <AlertTriangle className="w-4 h-4 text-yellow-600 dark:text-amber-400" aria-hidden="true" />
-                            <span className="sr-only">{t('employees.import.duplicates')}</span>
-                          </>
-                        )}
-                      </td>
-                      <td className="px-3 py-2">
-                        <div className="font-medium text-gray-900 dark:text-slate-100">{row.data?.full_name || '\u2014'}</div>
-                        <div className="text-xs text-gray-500 dark:text-slate-400 tabular-nums">{row.data?.employee_number || '\u2014'}</div>
-                      </td>
-                      <td className="px-3 py-2">
-                        {row.errors.length > 0 ? (
-                          <ul className="text-xs space-y-0.5">
-                            {row.errors.map((err, i) => (
-                              <li key={i} className="text-red-600 dark:text-red-400">
-                                <span className="font-medium">{err.field}</span>: {err.message}
-                              </li>
-                            ))}
-                          </ul>
-                        ) : (
-                          <span className="text-xs text-green-600 dark:text-emerald-400">{t('employees.import.readyToImport')}</span>
-                        )}
-                      </td>
-                    </tr>
+            {(() => {
+              const filteredRows = statusFilter === 'all'
+                ? validation.rows
+                : validation.rows.filter((r) => r.status === statusFilter);
+              return isDesktop ? (
+                <div className="max-h-96 overflow-auto">
+                  <table className="w-full text-sm">
+                    <thead className="bg-gray-50 dark:bg-slate-800 sticky top-0 z-10 border-b border-gray-200 dark:border-slate-700">
+                      <tr>
+                        <th className="px-3 py-2 text-left font-medium text-gray-600 dark:text-slate-300">{t('employees.import.colRow')}</th>
+                        <th className="px-3 py-2 text-left font-medium text-gray-600 dark:text-slate-300">{t('common.status')}</th>
+                        <th className="px-3 py-2 text-left font-medium text-gray-600 dark:text-slate-300">{t('employees.columns.employee')}</th>
+                        <th className="px-3 py-2 text-left font-medium text-gray-600 dark:text-slate-300">{t('common.details')}</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-gray-100 dark:divide-slate-800">
+                      {filteredRows.map((row) => (
+                        <tr key={row.row_number} className={
+                          row.status === 'valid'
+                            ? 'bg-green-50/50 dark:bg-emerald-500/5'
+                            : row.status === 'duplicate'
+                            ? 'bg-yellow-50/50 dark:bg-amber-500/5'
+                            : 'bg-red-50/50 dark:bg-red-500/5'
+                        }>
+                          <td className="px-3 py-2 text-gray-600 dark:text-slate-400 tabular-nums">{row.row_number}</td>
+                          <td className="px-3 py-2">
+                            {row.status === 'valid' && (
+                              <>
+                                <CheckCircle className="w-4 h-4 text-green-600 dark:text-emerald-400" aria-hidden="true" />
+                                <span className="sr-only">{t('employees.import.valid')}</span>
+                              </>
+                            )}
+                            {row.status === 'error' && (
+                              <>
+                                <XCircle className="w-4 h-4 text-red-600 dark:text-red-400" aria-hidden="true" />
+                                <span className="sr-only">{t('employees.import.errorsLabel')}</span>
+                              </>
+                            )}
+                            {row.status === 'duplicate' && (
+                              <>
+                                <AlertTriangle className="w-4 h-4 text-yellow-600 dark:text-amber-400" aria-hidden="true" />
+                                <span className="sr-only">{t('employees.import.duplicates')}</span>
+                              </>
+                            )}
+                          </td>
+                          <td className="px-3 py-2">
+                            <div className="font-medium text-gray-900 dark:text-slate-100">{row.data?.full_name || '\u2014'}</div>
+                            <div className="text-xs text-gray-500 dark:text-slate-400 tabular-nums">{row.data?.employee_number || '\u2014'}</div>
+                          </td>
+                          <td className="px-3 py-2">
+                            {row.errors.length > 0 ? (
+                              <ul className="text-xs space-y-0.5">
+                                {row.errors.map((err, i) => (
+                                  <li key={i} className="text-red-600 dark:text-red-400">
+                                    <span className="font-medium">{err.field}</span>: {err.message}
+                                  </li>
+                                ))}
+                              </ul>
+                            ) : (
+                              <span className="text-xs text-green-600 dark:text-emerald-400">{t('employees.import.readyToImport')}</span>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <div className="max-h-96 overflow-y-auto divide-y divide-gray-100 dark:divide-slate-800">
+                  {filteredRows.map((row) => (
+                    <div
+                      key={row.row_number}
+                      className={`p-3 space-y-1.5 ${
+                        row.status === 'valid'
+                          ? 'bg-green-50/40 dark:bg-emerald-500/5'
+                          : row.status === 'duplicate'
+                            ? 'bg-yellow-50/40 dark:bg-amber-500/5'
+                            : 'bg-red-50/40 dark:bg-red-500/5'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <span className="font-medium text-sm text-gray-900 dark:text-slate-100 break-words">
+                            {row.data?.full_name || '\u2014'}
+                          </span>
+                          <span className="ml-2 text-xs text-gray-500 dark:text-slate-400 tabular-nums">
+                            #{row.row_number} · {row.data?.employee_number || '\u2014'}
+                          </span>
+                        </div>
+                        <span className="shrink-0">
+                          {row.status === 'valid' && (
+                            <CheckCircle className="w-4 h-4 text-green-600 dark:text-emerald-400" aria-label={t('employees.import.valid')} />
+                          )}
+                          {row.status === 'error' && (
+                            <XCircle className="w-4 h-4 text-red-600 dark:text-red-400" aria-label={t('employees.import.errorsLabel')} />
+                          )}
+                          {row.status === 'duplicate' && (
+                            <AlertTriangle className="w-4 h-4 text-yellow-600 dark:text-amber-400" aria-label={t('employees.import.duplicates')} />
+                          )}
+                        </span>
+                      </div>
+                      {row.errors.length > 0 ? (
+                        <ul className="text-xs space-y-0.5">
+                          {row.errors.map((err, i) => (
+                            <li key={i} className="text-red-600 dark:text-red-400 break-words">
+                              <span className="font-medium">{err.field}</span>: {err.message}
+                            </li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <p className="text-xs text-green-600 dark:text-emerald-400">{t('employees.import.readyToImport')}</p>
+                      )}
+                    </div>
                   ))}
-                </tbody>
-              </table>
-            </div>
+                </div>
+              );
+            })()}
           </div>
 
           {/* Options */}

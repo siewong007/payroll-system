@@ -31,12 +31,12 @@ fn the_state_is_a_stable_commitment_that_does_not_leak_the_binder() {
 fn the_binder_cookie_is_scoped_and_lax() {
     let (_, value) = cookie::set_oauth_state_cookie("b1nd3r", "https://payroll.example");
 
-    assert!(value.contains("oauth2_binder=b1nd3r"));
+    assert!(value.contains("__Host-oauth2_binder=b1nd3r"));
     assert!(value.contains("HttpOnly"));
     // Lax rather than Strict: the Google callback is a top-level cross-site
     // navigation, and a Strict cookie is simply not sent with it.
     assert!(value.contains("SameSite=Lax"));
-    assert!(value.contains("Path=/api/auth/oauth2"));
+    assert!(value.contains("Path=/;"));
     // Matches the ten-minute server-side state TTL.
     assert!(value.contains("Max-Age=600"));
     assert!(value.contains("Secure"));
@@ -49,7 +49,7 @@ fn the_binder_cookie_is_scoped_and_lax() {
 
     let (_, cleared) = cookie::clear_oauth_state_cookie("https://payroll.example");
     assert!(cleared.contains("Max-Age=0"));
-    assert!(cleared.contains("Path=/api/auth/oauth2"));
+    assert!(cleared.contains("Path=/;"));
 }
 
 #[test]
@@ -63,7 +63,7 @@ fn the_binder_is_read_back_alongside_the_refresh_cookie() {
     assert_eq!(binder.as_deref(), Some("b1nd3r"));
     assert_eq!(refresh.as_deref(), Some("rt_abc"));
 
-    // Over HTTPS only `__Secure-` cookies are accepted.
+    // Over HTTPS only `__Host-` cookies are accepted.
     assert_eq!(
         cookie::extract_oauth_state_binder(&headers, "https://payroll.example"),
         None

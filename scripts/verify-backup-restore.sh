@@ -25,6 +25,11 @@ PG_PORT="${PG_PORT:-${POSTGRES_PORT:-5434}}"
 PG_USER="${PG_USER:-${POSTGRES_USER:-payroll}}"
 PG_PASSWORD="${PG_PASSWORD:-${POSTGRES_PASSWORD:-payroll_secret_change_me}}"
 
+if [[ ! "$PG_USER" =~ ^[A-Za-z0-9_]+$ ]]; then
+  echo "ERROR: invalid PG_USER identifier" >&2
+  exit 1
+fi
+
 for tool in age age-keygen cargo; do
   if ! command -v "$tool" >/dev/null 2>&1; then
     echo "ERROR: required tool '$tool' not found in PATH" >&2
@@ -43,7 +48,7 @@ fi
 
 run_pg() {
   if [[ -n "$PG_CONTAINER" ]]; then
-    docker exec -i -e PGPASSWORD="$PG_PASSWORD" "$PG_CONTAINER" "$@"
+    PGPASSWORD="$PG_PASSWORD" docker exec -i -e PGPASSWORD "$PG_CONTAINER" "$@"
   else
     PGPASSWORD="$PG_PASSWORD" "$@" -h "$PG_HOST" -p "$PG_PORT"
   fi

@@ -502,6 +502,12 @@ pub async fn delete_company_data(
     .execute(&mut *conn)
     .await?;
 
+    sqlx::query!(
+        "DELETE FROM merit_entries WHERE company_id = $1",
+        company_id
+    )
+    .execute(&mut *conn)
+    .await?;
     sqlx::query!("DELETE FROM employees WHERE company_id = $1", company_id)
         .execute(&mut *conn)
         .await?;

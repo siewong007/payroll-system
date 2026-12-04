@@ -31,6 +31,14 @@ export async function getGoogleAuthorizeUrl(
     ...(flow ? { flow } : {}),
     ...(turnstileToken ? { turnstile_token: turnstileToken } : {}),
   });
+  const parsed = new URL(data.authorize_url);
+  if (
+    parsed.protocol !== 'https:' ||
+    parsed.origin !== 'https://accounts.google.com' ||
+    !parsed.pathname.startsWith('/o/oauth2/')
+  ) {
+    throw new Error('Untrusted OAuth2 authorization URL received from server');
+  }
   return data.authorize_url;
 }
 

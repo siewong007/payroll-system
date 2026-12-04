@@ -1,0 +1,45 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT 'claim'::text AS \"kind!\", c.employee_id AS \"employee_id?\", FALSE AS \"is_confidential!\",\n                  COALESCE(e.archived_at IS NOT NULL, FALSE) AS \"employee_archived!\"\n           FROM claims c\n           LEFT JOIN employees e ON e.id = c.employee_id\n           WHERE c.company_id = $1 AND c.receipt_url = $2\n        UNION ALL\n        SELECT 'leave_request'::text, lr.employee_id, FALSE,\n                  COALESCE(e.archived_at IS NOT NULL, FALSE)\n           FROM leave_requests lr\n           LEFT JOIN employees e ON e.id = lr.employee_id\n           WHERE lr.company_id = $1 AND lr.attachment_url = $2\n        UNION ALL\n        SELECT 'document'::text, d.employee_id, COALESCE(d.is_confidential, FALSE),\n                  COALESCE(e.archived_at IS NOT NULL, FALSE)\n           FROM documents d\n           LEFT JOIN employees e ON e.id = d.employee_id\n           WHERE d.company_id = $1 AND d.file_url = $2 AND d.deleted_at IS NULL\n        UNION ALL\n        SELECT 'company_logo'::text, NULL::uuid, FALSE, FALSE\n           FROM companies\n           WHERE id = $1 AND logo_url = $2\n        UNION ALL\n        SELECT 'attendance_photo'::text, ar.employee_id, FALSE,\n                  COALESCE(e.archived_at IS NOT NULL, FALSE)\n           FROM attendance_records ar\n           LEFT JOIN employees e ON e.id = ar.employee_id\n           WHERE ar.company_id = $1\n             AND (ar.check_in_photo_url = $2 OR ar.check_out_photo_url = $2)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "kind!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "employee_id?",
+        "type_info": "Uuid",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "is_confidential!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "employee_archived!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "9ddeb4dea62ca973701f2f9f2a39f352140f954b2b8714e8f2cb7701f6b5df41"
+}

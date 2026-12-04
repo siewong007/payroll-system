@@ -101,10 +101,10 @@ matches AS (
 SELECT
   m.id::text,
   m.email,
-  coalesce(m.full_name, ''),
+  replace(replace(replace(coalesce(m.full_name, ''), '|', ' '), E'\n', ' '), E'\r', ' '),
   coalesce(array_to_string(m.roles, ','), ''),
   CASE WHEN m.is_active AND m.archived_at IS NULL THEN 'yes' ELSE 'no' END,
-  coalesce((
+  replace(replace(replace(coalesce((
     SELECT string_agg(DISTINCT c.name, ', ' ORDER BY c.name)
     FROM (
       SELECT c.name FROM companies c WHERE c.id = m.company_id
@@ -113,7 +113,7 @@ SELECT
       JOIN companies c ON c.id = uc.company_id
       WHERE uc.user_id = m.id
     ) c
-  ), '(none)'),
+  ), '(none)'), '|', ' '), E'\n', ' '), E'\r', ' '),
   (SELECT count(*) FROM password_reset_requests r
     WHERE r.user_id = m.id AND r.requested_at >= now() - interval '14 days'
       AND r.status IS DISTINCT FROM 'completed'),
@@ -275,13 +275,18 @@ PY
 token_hash=$(cat "$tmpd/token_hash")
 expires_at_utc=$(cat "$tmpd/expires_at")
 [[ "$token_hash" =~ ^[0-9a-f]{64}$ ]] || die "unexpected token hash shape"
-expires_at_myt=$(python3 -c '
+[[ "$expires_at_utc" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] || die "unexpected expiry shape"
+expires_at_myt=$(python3 - "$tmpd/expires_at" <<'PY'
+import sys
 from datetime import datetime
 from zoneinfo import ZoneInfo
-s = open("'"$tmpd/expires_at"'").read().strip()
+with open(sys.argv[1], encoding="utf-8") as fh:
+    s = fh.read().strip()
 dt = datetime.strptime(s, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=ZoneInfo("UTC")).astimezone(ZoneInfo("Asia/Kuala_Lumpur"))
 print(dt.strftime("%Y-%m-%d %H:%M:%S %Z"))
-')
+PY
+)
+masked_sql=${masked//\'/\'\'}
 
 # Expire older unused tokens and insert the new approved hash in one statement.
 # Never select the raw token or write it to SQL (only the SHA-256 hash).
@@ -290,6 +295,12 @@ WITH locked AS (
   SELECT id, company_id FROM users
    WHERE id = '${user_id}'::uuid
      AND is_active = TRUE AND deleted_at IS NULL AND archived_at IS NULL
+     AND EXISTS (
+       SELECT 1 FROM password_reset_requests r
+       WHERE r.user_id = users.id
+         AND r.requested_at >= now() - interval '14 days'
+         AND r.status IS DISTINCT FROM 'completed'
+     )
    FOR UPDATE
 ),
 expired AS (
@@ -316,7 +327,7 @@ aud AS (
     id,
     NULL,
     jsonb_build_object(
-      'email', '${masked}',
+      'email', '${masked_sql}',
       'expires_at', '${expires_at_utc}',
       'source', 'host-ops smtp-reset-rurin'
     ),

@@ -7,6 +7,7 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { Modal } from '@/components/ui/Modal';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { Skeleton } from '@/components/ui/Skeleton';
+import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { formatDateTime } from '@/lib/format';
 import { getErrorMessage } from '@/lib/utils';
 import type { AuditLog } from '@/types';
@@ -142,29 +143,31 @@ export function AuditTrailPage() {
               ))}
             </select>
           </div>
-          <div>
-            <label htmlFor="audit-start-date" className="block text-xs font-medium text-gray-600 dark:text-slate-300 mb-1">
-              {t('common.from')}
-            </label>
-            <input
-              id="audit-start-date"
-              type="date"
-              value={startDate}
-              onChange={(e) => { setStartDate(e.target.value); setPage(1); }}
-              className="form-input min-h-11 sm:min-h-10"
-            />
-          </div>
-          <div>
-            <label htmlFor="audit-end-date" className="block text-xs font-medium text-gray-600 dark:text-slate-300 mb-1">
-              {t('common.to')}
-            </label>
-            <input
-              id="audit-end-date"
-              type="date"
-              value={endDate}
-              onChange={(e) => { setEndDate(e.target.value); setPage(1); }}
-              className="form-input min-h-11 sm:min-h-10"
-            />
+          <div className="grid grid-cols-2 sm:contents gap-3">
+            <div className="min-w-0">
+              <label htmlFor="audit-start-date" className="block text-xs font-medium text-gray-600 dark:text-slate-300 mb-1">
+                {t('common.from')}
+              </label>
+              <input
+                id="audit-start-date"
+                type="date"
+                value={startDate}
+                onChange={(e) => { setStartDate(e.target.value); setPage(1); }}
+                className="form-input w-full min-w-0 max-w-full min-h-11 sm:min-h-10"
+              />
+            </div>
+            <div className="min-w-0">
+              <label htmlFor="audit-end-date" className="block text-xs font-medium text-gray-600 dark:text-slate-300 mb-1">
+                {t('common.to')}
+              </label>
+              <input
+                id="audit-end-date"
+                type="date"
+                value={endDate}
+                onChange={(e) => { setEndDate(e.target.value); setPage(1); }}
+                className="form-input w-full min-w-0 max-w-full min-h-11 sm:min-h-10"
+              />
+            </div>
           </div>
         </div>
         {(hasFilters || entityId) && (
@@ -398,6 +401,7 @@ function AuditDetailModal({
   onClose: () => void;
 }) {
   const { t } = useTranslation();
+  const isDesktop = useMediaQuery('(min-width: 640px)', true);
   const hasOld = Boolean(log.old_values && Object.keys(log.old_values).length > 0);
   const hasNew = Boolean(log.new_values && Object.keys(log.new_values).length > 0);
   const diffRows = useMemo(() => {
@@ -478,53 +482,95 @@ function AuditDetailModal({
         {diffRows.length > 0 && (
           <div className="space-y-3">
             <h3 className="text-sm font-medium text-gray-700 dark:text-slate-300">{t('audit.changesTitle')}</h3>
-            <div className="border border-gray-200 dark:border-slate-700 rounded-xl overflow-x-auto">
-              <table className="w-full text-xs">
-                <thead>
-                  <tr className="bg-gray-50 dark:bg-slate-800/70 border-b border-gray-200 dark:border-slate-700">
-                    <th className="text-left px-3 py-2 font-medium text-gray-600 dark:text-slate-300">{t('audit.field')}</th>
-                    <th className="text-left px-3 py-2 font-medium text-gray-600 dark:text-slate-300">{t('audit.previousValues')}</th>
-                    <th className="text-left px-3 py-2 font-medium text-gray-600 dark:text-slate-300">{t('audit.newValues')}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {diffRows.map((row) => (
-                    <tr
-                      key={row.key}
-                      data-changed={row.changed ? 'true' : 'false'}
-                      className={`border-b border-gray-100 dark:border-slate-800 last:border-0 ${
-                        row.changed ? 'bg-amber-50/40 dark:bg-amber-500/5' : ''
-                      }`}
-                    >
-                      <td className="px-3 py-2 font-mono font-medium text-gray-800 dark:text-slate-200 align-top whitespace-nowrap">
-                        {row.key}
-                      </td>
-                      <td
-                        className={`px-3 py-2 font-mono break-all align-top ${
+            {!isDesktop ? (
+              <div className="border border-gray-200 dark:border-slate-700 rounded-xl divide-y divide-gray-100 dark:divide-slate-800 overflow-hidden">
+                {diffRows.map((row) => (
+                  <div
+                    key={row.key}
+                    data-changed={row.changed ? 'true' : 'false'}
+                    className={`p-3 space-y-1.5 text-xs ${row.changed ? 'bg-amber-50/40 dark:bg-amber-500/5' : ''}`}
+                  >
+                    <p className="font-mono font-semibold text-gray-900 dark:text-slate-100 break-words">
+                      {row.key}
+                    </p>
+                    <div className="space-y-1">
+                      <div
+                        className={`rounded-md px-2 py-1 font-mono break-all ${
                           row.changed && row.oldVal !== undefined
-                            ? 'text-red-700 dark:text-red-300 bg-red-50/60 dark:bg-red-500/10'
-                            : 'text-gray-500 dark:text-slate-400'
+                            ? 'text-red-700 dark:text-red-300 bg-red-50/70 dark:bg-red-500/10'
+                            : 'text-gray-500 dark:text-slate-400 bg-gray-50 dark:bg-slate-800/40'
                         }`}
                       >
+                        <span className="font-sans text-[10px] uppercase tracking-wider text-gray-500 dark:text-slate-400 block">
+                          {t('audit.previousValues')}
+                        </span>
                         {formatAuditValue(row.oldVal)}
-                      </td>
-                      <td
-                        className={`px-3 py-2 font-mono break-all align-top ${
+                      </div>
+                      <div
+                        className={`rounded-md px-2 py-1 font-mono break-all ${
                           row.changed && row.newVal !== undefined
-                            ? 'text-green-700 dark:text-emerald-300 bg-green-50/60 dark:bg-emerald-500/10'
-                            : 'text-gray-500 dark:text-slate-400'
+                            ? 'text-green-700 dark:text-emerald-300 bg-green-50/70 dark:bg-emerald-500/10'
+                            : 'text-gray-500 dark:text-slate-400 bg-gray-50 dark:bg-slate-800/40'
                         }`}
                       >
+                        <span className="font-sans text-[10px] uppercase tracking-wider text-gray-500 dark:text-slate-400 block">
+                          {t('audit.newValues')}
+                        </span>
                         {formatAuditValue(row.newVal)}
-                      </td>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="border border-gray-200 dark:border-slate-700 rounded-xl overflow-x-auto">
+                <table className="w-full text-xs">
+                  <thead>
+                    <tr className="bg-gray-50 dark:bg-slate-800/70 border-b border-gray-200 dark:border-slate-700">
+                      <th className="text-left px-3 py-2 font-medium text-gray-600 dark:text-slate-300">{t('audit.field')}</th>
+                      <th className="text-left px-3 py-2 font-medium text-gray-600 dark:text-slate-300">{t('audit.previousValues')}</th>
+                      <th className="text-left px-3 py-2 font-medium text-gray-600 dark:text-slate-300">{t('audit.newValues')}</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody>
+                    {diffRows.map((row) => (
+                      <tr
+                        key={row.key}
+                        data-changed={row.changed ? 'true' : 'false'}
+                        className={`border-b border-gray-100 dark:border-slate-800 last:border-0 ${
+                          row.changed ? 'bg-amber-50/40 dark:bg-amber-500/5' : ''
+                        }`}
+                      >
+                        <td className="px-3 py-2 font-mono font-medium text-gray-800 dark:text-slate-200 align-top whitespace-nowrap">
+                          {row.key}
+                        </td>
+                        <td
+                          className={`px-3 py-2 font-mono break-all align-top ${
+                            row.changed && row.oldVal !== undefined
+                              ? 'text-red-700 dark:text-red-300 bg-red-50/60 dark:bg-red-500/10'
+                              : 'text-gray-500 dark:text-slate-400'
+                          }`}
+                        >
+                          {formatAuditValue(row.oldVal)}
+                        </td>
+                        <td
+                          className={`px-3 py-2 font-mono break-all align-top ${
+                            row.changed && row.newVal !== undefined
+                              ? 'text-green-700 dark:text-emerald-300 bg-green-50/60 dark:bg-emerald-500/10'
+                              : 'text-gray-500 dark:text-slate-400'
+                          }`}
+                        >
+                          {formatAuditValue(row.newVal)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
 
             <details className="text-xs">
-              <summary className="cursor-pointer text-gray-500 dark:text-slate-400 hover:text-gray-800 dark:hover:text-slate-200 select-none">
+              <summary className="min-h-11 sm:min-h-0 flex items-center cursor-pointer text-gray-500 dark:text-slate-400 hover:text-gray-800 dark:hover:text-slate-200 select-none font-medium">
                 {t('audit.rawJson')}
               </summary>
               <div className="mt-2 space-y-2">

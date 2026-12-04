@@ -72,7 +72,7 @@ export const userGroupsApi = {
     await api.post(`/user-groups/${id}/members`, { user_id: userId, ...stepUp });
   },
 
-  removeMember: async (id: string, userId: string): Promise<void> => {
-    await api.delete(`/user-groups/${id}/members/${userId}`);
+  removeMember: async (id: string, userId: string, stepUp: StepUpCredentials): Promise<void> => {
+    await api.delete(`/user-groups/${id}/members/${userId}`, { data: stepUp });
   },
 };

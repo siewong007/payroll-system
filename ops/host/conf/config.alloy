@@ -44,7 +44,7 @@ prometheus.remote_write "grafana_cloud" {
 
 loki.source.journal "journal" {
   max_age       = "12h"
-  forward_to    = [loki.write.grafana_cloud.receiver]
+  forward_to    = [loki.process.redact.receiver]
   relabel_rules = loki.relabel.journal.rules
   labels        = { job = "journal", host = "vps-av1w" }
 }
@@ -78,6 +78,22 @@ loki.source.docker "containers" {
   host       = "unix:///var/run/docker.sock"
   targets    = discovery.relabel.containers.output
   labels     = { job = "docker", host = "vps-av1w" }
+  forward_to = [loki.process.redact.receiver]
+}
+
+loki.process "redact" {
+  stage.replace {
+    expression = "(?i)(authorization[:=\\s]+bearer\\s+|bearer\\s+)([A-Za-z0-9._~+/=-]+)"
+    replace    = "${1}<redacted>"
+  }
+  stage.replace {
+    expression = "(eyJ[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{8,})"
+    replace    = "<jwt>"
+  }
+  stage.replace {
+    expression = "(?i)((?:password|passwd|secret|token|api[_-]?key|totp_secret|backup_code)\\s*[:=]\\s*[\"']?)([^\\s\"',;}]+)"
+    replace    = "${1}<redacted>"
+  }
   forward_to = [loki.write.grafana_cloud.receiver]
 }
 

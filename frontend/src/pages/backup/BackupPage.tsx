@@ -10,6 +10,7 @@ import { useToast } from '@/lib/toast';
 import { getErrorMessage } from '@/lib/utils';
 import { formatDateTime, formatNumber } from '@/lib/format';
 import { useAuth } from '@/context/AuthContext';
+import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { hasAnyRole } from '@/lib/roles';
 import type { ImportResult, StepUpCredentials } from '@/types';
 
@@ -45,6 +46,8 @@ export function BackupPage() {
   const [createNewCompany, setCreateNewCompany] = useState(false);
   const [pendingAction, setPendingAction] = useState<'export' | 'import' | null>(null);
   const [stepUpError, setStepUpError] = useState('');
+  const isDesktop = useMediaQuery('(min-width: 1024px)', true);
+  const [mobileSection, setMobileSection] = useState<'export' | 'import'>('export');
   const fileInputRef = useRef<HTMLInputElement>(null);
   const fileReadSeqRef = useRef(0);
 
@@ -212,9 +215,43 @@ export function BackupPage() {
         </div>
       )}
 
+      {!isDesktop && (
+        <div
+          role="tablist"
+          aria-label={t('backup.title')}
+          className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-gray-100 dark:bg-slate-800/80"
+        >
+          {(
+            [
+              ['export', t('backup.exportTitle')],
+              ['import', t('backup.importTitle')],
+            ] as const
+          ).map(([key, label]) => {
+            const active = mobileSection === key;
+            return (
+              <button
+                key={key}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => setMobileSection(key)}
+                className={`min-h-11 px-3 py-2 rounded-lg text-xs font-medium transition-colors truncate focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] ${
+                  active
+                    ? 'bg-[var(--accent-1)] text-[var(--accent-fg)] shadow-sm'
+                    : 'text-gray-600 dark:text-slate-300 hover:text-gray-900 dark:hover:text-white'
+                }`}
+              >
+                {label}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
       {/* Export Section */}
-      <div className="card p-6">
+      {(isDesktop || mobileSection === 'export') && (
+      <div className="card p-4 sm:p-6">
         <div className="flex flex-col sm:flex-row sm:items-start gap-4">
           <div className="w-10 h-10 bg-blue-50 dark:bg-blue-500/15 rounded-xl flex items-center justify-center shrink-0">
             <Download className="w-5 h-5 text-blue-600 dark:text-blue-400" aria-hidden="true" />
@@ -275,9 +312,11 @@ export function BackupPage() {
           </div>
         </div>
       </div>
+      )}
 
       {/* Import Section */}
-      <div className="card p-6">
+      {(isDesktop || mobileSection === 'import') && (
+      <div className="card p-4 sm:p-6">
         <div className="flex flex-col sm:flex-row sm:items-start gap-4">
           <div className="w-10 h-10 bg-amber-50 dark:bg-amber-500/15 rounded-xl flex items-center justify-center shrink-0">
             <Upload className="w-5 h-5 text-amber-600 dark:text-amber-400" aria-hidden="true" />
@@ -310,7 +349,7 @@ export function BackupPage() {
                   {t('backup.overwriteExisting')}
                 </label>
                 {!createNewCompany && (
-                  <div className="space-y-2.5 pl-4">
+                  <div className="space-y-2.5 sm:pl-4">
                     <div>
                       <label htmlFor="import-target-select" className="sr-only">{t('backup.chooseTarget')}</label>
                       <select
@@ -348,7 +387,7 @@ export function BackupPage() {
                   {t('backup.createNew')}
                 </label>
                 {createNewCompany && (
-                  <p className="text-xs text-gray-600 dark:text-slate-400 pl-4">
+                  <p className="text-xs text-gray-600 dark:text-slate-400 sm:pl-4">
                     {t('backup.createNewNote')}
                   </p>
                 )}
@@ -521,6 +560,7 @@ export function BackupPage() {
           </div>
         </div>
       </div>
+      )}
       </div>
 
       <StepUpConfirmModal

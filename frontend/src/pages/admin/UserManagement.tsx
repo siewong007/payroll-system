@@ -290,6 +290,7 @@ export function UserManagement() {
           emptyMessage={t('users.empty')}
           emptyIcon={<Users className="w-10 h-10 opacity-40" aria-hidden="true" />}
           disableRowClick
+          mobileActionsLayout="footer"
           renderActions={(u) => (
             <div className="flex flex-wrap items-center justify-center gap-1">
               <button
@@ -390,7 +391,7 @@ export function UserManagement() {
         maxWidth="max-w-md"
         footer={
           <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-            <button type="button" disabled={reset2faMutation.isPending} onClick={closeReset2fa} className="btn-secondary">
+            <button type="button" disabled={reset2faMutation.isPending} onClick={closeReset2fa} className="btn-secondary w-full sm:w-auto">
               {t('common.cancel')}
             </button>
             <button
@@ -401,7 +402,7 @@ export function UserManagement() {
                 (actorTwoFactorEnabled && !reset2faTotpCode.trim()) ||
                 reset2faMutation.isPending
               }
-              className="inline-flex items-center justify-center gap-2 px-4 py-2 min-h-[44px] text-sm font-medium text-white bg-amber-600 hover:bg-amber-700 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 transition-colors disabled:opacity-50"
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2 min-h-[44px] text-sm font-medium text-white bg-amber-600 hover:bg-amber-700 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 transition-colors disabled:opacity-50"
             >
               {reset2faMutation.isPending ? (
                 <>
@@ -487,13 +488,13 @@ export function UserManagement() {
         footer={
           resetLinkResult ? (
             <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-              <button type="button" onClick={closeResetLink} className="btn-secondary">
+              <button type="button" onClick={closeResetLink} className="btn-secondary w-full sm:w-auto">
                 {t('common.done')}
               </button>
             </div>
           ) : (
             <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-              <button type="button" disabled={resetLinkMutation.isPending} onClick={closeResetLink} className="btn-secondary">
+              <button type="button" disabled={resetLinkMutation.isPending} onClick={closeResetLink} className="btn-secondary w-full sm:w-auto">
                 {t('common.cancel')}
               </button>
               <button
@@ -504,7 +505,7 @@ export function UserManagement() {
                   (actorTwoFactorEnabled && !resetLinkTotpCode.trim()) ||
                   resetLinkMutation.isPending
                 }
-                className="inline-flex items-center justify-center gap-2 px-4 py-2 min-h-[44px] text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition-colors disabled:opacity-50"
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2 min-h-[44px] text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition-colors disabled:opacity-50"
               >
                 {resetLinkMutation.isPending ? (
                   <>
@@ -527,19 +528,19 @@ export function UserManagement() {
             <p className="text-sm font-medium text-gray-900 dark:text-slate-100">
               {t('users.resetLinkExpires', { time: formatDateTime(resetLinkResult.expires_at) })}
             </p>
-            <div className="flex gap-2">
+            <div className="flex flex-col sm:flex-row gap-2">
               <input
                 type="text"
                 readOnly
                 value={resetLinkResult.reset_url}
                 aria-label={t('users.resetLinkReadyTitle')}
-                className="form-input font-mono text-xs"
+                className="form-input font-mono text-base sm:text-xs"
                 onFocus={(e) => e.currentTarget.select()}
               />
               <button
                 type="button"
                 onClick={() => void copyResetLink()}
-                className="inline-flex items-center justify-center gap-1.5 shrink-0 px-3 min-h-[44px] text-sm font-medium rounded-xl border border-gray-200 dark:border-slate-600 hover:bg-gray-50 dark:hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 shrink-0 px-3 min-h-[44px] text-sm font-medium rounded-xl border border-gray-200 dark:border-slate-600 hover:bg-gray-50 dark:hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
                 aria-label={resetLinkCopied ? t('common.copied') : t('common.copy')}
               >
                 {resetLinkCopied ? (

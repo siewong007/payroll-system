@@ -108,7 +108,7 @@ export function AttendanceSettings() {
 
         {/* Method Selection */}
         <div className="bg-[var(--card)] border border-[var(--border)] rounded-xl divide-y divide-[var(--border)]">
-          <div className="p-6">
+          <div className="p-4 sm:p-6">
             <h2 className="font-semibold text-[var(--foreground)] mb-1">{t('attendanceSettings.methodTitle')}</h2>
             <p className="text-sm text-[var(--muted-foreground)] mb-5">
               {t('attendanceSettings.methodDescription')}
@@ -215,7 +215,7 @@ export function AttendanceSettings() {
           </div>
 
           {/* Override Setting */}
-          <div className="p-6">
+          <div className="p-4 sm:p-6">
             <div className="flex items-start justify-between gap-4">
               <div className="flex items-start gap-3">
                 <div className="mt-0.5">
@@ -236,19 +236,24 @@ export function AttendanceSettings() {
                 aria-checked={allowOverride}
                 aria-labelledby={overrideHeadingId}
                 onClick={() => { setDraftOverride(!allowOverride); setSaved(false); }}
-                className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] transition-colors ${
-                  allowOverride ? 'bg-gray-900 dark:bg-[var(--accent-1)]' : 'bg-gray-300 dark:bg-slate-700'
-                }`}
+                className="relative inline-flex min-h-11 min-w-12 shrink-0 items-center justify-end rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
               >
-                <span className={`inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform ${
-                  allowOverride ? 'translate-x-6' : 'translate-x-1'
-                }`} />
+                <span
+                  aria-hidden="true"
+                  className={`relative inline-flex h-7 w-12 items-center rounded-full transition-colors ${
+                    allowOverride ? 'bg-gray-900 dark:bg-[var(--accent-1)]' : 'bg-gray-300 dark:bg-slate-700'
+                  }`}
+                >
+                  <span className={`inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform ${
+                    allowOverride ? 'translate-x-6' : 'translate-x-1'
+                  }`} />
+                </span>
               </button>
             </div>
           </div>
 
           {/* Save Bar */}
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 px-6 py-4 bg-[var(--surface-subtle)] rounded-b-xl">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 px-4 sm:px-6 py-4 bg-[var(--surface-subtle)] rounded-b-xl">
             <div className="min-h-5">
               {saved && (
                 <span role="status" className="flex items-center gap-1.5 text-sm text-emerald-700 dark:text-emerald-400 font-medium">

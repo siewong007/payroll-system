@@ -88,6 +88,7 @@ ensure_host_runtime() {
   command -v gzip >/dev/null 2>&1 || packages+=(gzip)
   command -v jq >/dev/null 2>&1 || packages+=(jq)
   command -v logrotate >/dev/null 2>&1 || packages+=(logrotate)
+  command -v age >/dev/null 2>&1 || packages+=(age)
 
   if (( ${#packages[@]} > 0 )); then
     log "Installing the Docker runtime prerequisites (first deployment only)"
@@ -331,7 +332,17 @@ backup_existing_database() {
   timestamp=$(date -u +%Y%m%dT%H%M%SZ)
   age_recipient=${BACKUP_AGE_RECIPIENT:-}
   if [[ -z "$age_recipient" && -r "$APP_DIR/backup.env" ]]; then
-    age_recipient=$(grep -m1 -E '^[[:space:]]*BACKUP_AGE_RECIPIENT=' "$APP_DIR/backup.env" 2>/dev/null | cut -d= -f2- | tr -d '\r"' | xargs || true)
+    raw_age=$(grep -m1 -E '^[[:space:]]*BACKUP_AGE_RECIPIENT=' "$APP_DIR/backup.env" 2>/dev/null | cut -d= -f2- || true)
+    raw_age=${raw_age%$'\r'}
+    raw_age="${raw_age#"${raw_age%%[![:space:]]*}"}"
+    raw_age="${raw_age%"${raw_age##*[![:space:]]}"}"
+    if [[ ( $raw_age == \"*\" && $raw_age == *\" ) || ( $raw_age == \'*\' && $raw_age == *\' ) ]]; then
+      raw_age=${raw_age:1:${#raw_age}-2}
+    fi
+    age_recipient=$raw_age
+  fi
+  if [[ -n "$age_recipient" ]] && ! command -v age >/dev/null 2>&1; then
+    die "BACKUP_AGE_RECIPIENT is set but 'age' is not installed; refusing plaintext pre-deploy backup"
   fi
   backup_tmp=$(mktemp "$BACKUP_DIR/.predeploy.XXXXXX")
   log "Creating local pre-deploy database backup"
@@ -339,7 +350,7 @@ backup_existing_database() {
     pg_dump --format=custom --no-owner --no-acl -U payroll payroll_db \
     > "$backup_tmp"; then
     chmod 0600 "$backup_tmp"
-    if [[ -n "$age_recipient" ]] && command -v age >/dev/null 2>&1; then
+    if [[ -n "$age_recipient" ]]; then
       PREDEPLOY_BACKUP="$BACKUP_DIR/predeploy-$timestamp.dump.age"
       local enc_tmp
       enc_tmp=$(mktemp "$BACKUP_DIR/.predeploy.age.XXXXXX")
@@ -408,13 +419,14 @@ configure_caddy() {
       | xargs -0 -r grep -lsE "$domain_re" || true
   )
   if [[ -n "$external_match" ]]; then
-    log "Host Caddy already serves ${API_DOMAIN} via $external_match; leaving it untouched."
-    if ! grep -Eq 'request_header[[:space:]]+.*-CF-Connecting-IP' "$external_match" 2>/dev/null; then
-      log "WARNING: $external_match is missing '@not_cloudflare / request_header -CF-Connecting-IP' — add Cloudflare origin header stripping to prevent IP spoofing!"
-    fi
-    if ! grep -Fq '/api/auth/*' "$external_match" 2>/dev/null; then
-      log "WARNING: $external_match does not exclude /api/auth/* from Caddy compression (BREACH hardening)."
-    fi
+    local ext_file
+    while IFS= read -r ext_file; do
+      [[ -n "$ext_file" ]] || continue
+      if ! grep -Eq 'respond[[:space:]]+@not_cloudflare[[:space:]]+403|request_header[[:space:]]+.*-CF-Connecting-IP' "$ext_file" 2>/dev/null; then
+        die "$ext_file serves ${API_DOMAIN} without Cloudflare origin restriction or IP header stripping; refusing deploy"
+      fi
+    done < <(printf '%s\n' "$external_match")
+    log "Host Caddy already serves ${API_DOMAIN}; existing hardened configuration validated."
     caddy validate --config "$CADDY_FILE" \
       || die "existing host Caddyfile failed validation; not reloading"
     return 0
@@ -440,10 +452,11 @@ configure_caddy() {
   # nothing to read. JSON format so a jail filter can anchor on remote_ip.
   cat > "$site_tmp" <<CADDY
 ${API_DOMAIN} {
-    @compressible not path /api/auth/*
-    encode @compressible zstd gzip
-
+    header -Server
     header ?Strict-Transport-Security "max-age=31536000; includeSubDomains"
+    header ?X-Content-Type-Options "nosniff"
+    header ?X-Frame-Options "DENY"
+    header ?Content-Security-Policy "default-src 'none'; frame-ancestors 'none'"
 
     log {
         output file /var/log/caddy/payroll-access.log {
@@ -455,8 +468,7 @@ ${API_DOMAIN} {
     }
 
     @not_cloudflare not remote_ip 173.245.48.0/20 103.21.244.0/22 103.22.200.0/22 103.31.4.0/22 141.101.64.0/18 108.162.192.0/18 190.93.240.0/20 188.114.96.0/20 197.234.240.0/22 198.41.128.0/17 162.158.0.0/15 104.16.0.0/13 104.24.0.0/14 172.64.0.0/13 131.0.72.0/22 2400:cb00::/32 2606:4700::/32 2803:f800::/32 2405:b500::/32 2405:8100::/32 2a06:98c0::/29 2c0f:f248::/32
-    request_header @not_cloudflare -CF-Connecting-IP
-    request_header @not_cloudflare -X-Real-IP
+    respond @not_cloudflare 403
 
     reverse_proxy 127.0.0.1:8080
 }

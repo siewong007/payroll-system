@@ -11,6 +11,7 @@ export function AttendanceScanStatusCard({
   record,
   userFullName,
   enrollingDevice,
+  enrollPending = false,
   portalOnly,
   attendanceHref,
   fallbackHref,
@@ -23,6 +24,7 @@ export function AttendanceScanStatusCard({
   record: { check_in_at: string } | null;
   userFullName: string | undefined;
   enrollingDevice: boolean;
+  enrollPending?: boolean;
   portalOnly: boolean;
   attendanceHref: string;
   fallbackHref: string;
@@ -44,27 +46,36 @@ export function AttendanceScanStatusCard({
                   <h1 className="text-xl font-bold text-[var(--foreground)] mb-1">
                     {t('attendance.device.blockedTitle')}
                   </h1>
-                  <p className="text-sm text-[var(--muted-foreground)]">{translateServerMessage(error)}</p>
+                  <p className="text-sm text-[var(--muted-foreground)] break-words">{translateServerMessage(error)}</p>
                 </div>
               </div>
-              {isDeviceKeySupported() && (
+              <div className="w-full space-y-2.5">
+                {!enrollPending && isDeviceKeySupported() && (
+                  <button
+                    type="button"
+                    disabled={enrollingDevice}
+                    onClick={() => void onEnrollDevice()}
+                    className="btn-primary w-full min-h-11 justify-center rounded-lg"
+                  >
+                    <Smartphone className="w-4 h-4" aria-hidden="true" />
+                    {enrollingDevice ? t('common.loading') : t('attendance.device.enrollButton')}
+                  </button>
+                )}
                 <button
                   type="button"
-                  disabled={enrollingDevice}
-                  onClick={() => void onEnrollDevice()}
-                  className="btn-primary w-full min-h-11 justify-center rounded-lg"
+                  onClick={retry}
+                  className={enrollPending ? 'btn-primary w-full min-h-11 justify-center rounded-lg' : 'btn-secondary w-full min-h-11 justify-center rounded-lg'}
                 >
-                  <Smartphone className="w-4 h-4" aria-hidden="true" />
-                  {enrollingDevice ? t('common.loading') : t('attendance.device.enrollButton')}
+                  <RefreshCw className="w-4 h-4" aria-hidden="true" /> {t('common.retry')}
                 </button>
-              )}
-              <button
-                type="button"
-                onClick={retry}
-                className="btn-secondary w-full min-h-11 justify-center rounded-lg"
-              >
-                <RefreshCw className="w-4 h-4" aria-hidden="true" /> {t('common.retry')}
-              </button>
+                <button
+                  type="button"
+                  onClick={() => onNavigate(attendanceHref)}
+                  className="btn-secondary w-full min-h-11 justify-center rounded-lg"
+                >
+                  {t('attendance.scan.goToPortal')}
+                </button>
+              </div>
             </>
           )}
 
@@ -104,11 +115,14 @@ export function AttendanceScanStatusCard({
                 <div>
                   <h1 className="text-xl font-bold text-[var(--foreground)] mb-1">{t('attendance.scan.checkedIn')}</h1>
                   {record && (
-                    <p className="text-sm text-[var(--muted-foreground)] tabular-nums">
-                      {t('attendance.scan.welcome', { name: userFullName })}
-                      <br />
-                      {t('attendance.scan.atTime', { time: formatTimeSeconds(record.check_in_at) })}
-                    </p>
+                    <div className="space-y-1">
+                      <p className="text-2xl font-bold text-[var(--foreground)] tabular-nums">
+                        {formatTimeSeconds(record.check_in_at)}
+                      </p>
+                      <p className="text-sm text-[var(--muted-foreground)]">
+                        {t('attendance.scan.welcome', { name: userFullName })}
+                      </p>
+                    </div>
                   )}
                 </div>
                 <div className="w-full bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200 dark:border-emerald-500/30 rounded-lg p-3.5 text-emerald-700 dark:text-emerald-200 text-sm">
@@ -158,23 +172,25 @@ export function AttendanceScanStatusCard({
                 </div>
                 <div>
                   <h1 className="text-xl font-bold text-[var(--foreground)] mb-1">{t('attendance.scan.locationNeeded')}</h1>
-                  <p className="text-sm text-[var(--muted-foreground)]">{translateServerMessage(error)}</p>
+                  <p className="text-sm text-[var(--muted-foreground)] break-words">{translateServerMessage(error)}</p>
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={retry}
-                className="btn-primary w-full min-h-11 justify-center rounded-lg"
-              >
-                <RefreshCw className="w-4 h-4" aria-hidden="true" /> {t('attendance.scan.enableLocationRetry')}
-              </button>
-              <button
-                type="button"
-                onClick={() => onNavigate(attendanceHref)}
-                className="btn-secondary w-full min-h-11 justify-center rounded-lg"
-              >
-                {t('attendance.scan.goToPortal')}
-              </button>
+              <div className="w-full space-y-2.5">
+                <button
+                  type="button"
+                  onClick={retry}
+                  className="btn-primary w-full min-h-11 justify-center rounded-lg"
+                >
+                  <RefreshCw className="w-4 h-4" aria-hidden="true" /> {t('attendance.scan.enableLocationRetry')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onNavigate(attendanceHref)}
+                  className="btn-secondary w-full min-h-11 justify-center rounded-lg"
+                >
+                  {t('attendance.scan.goToPortal')}
+                </button>
+              </div>
             </>
           )}
 
@@ -187,23 +203,25 @@ export function AttendanceScanStatusCard({
                 </div>
                 <div>
                   <h1 className="text-xl font-bold text-[var(--foreground)] mb-1">{t('attendance.scan.notAtLocation')}</h1>
-                  <p className="text-sm text-[var(--muted-foreground)]">{translateServerMessage(error)}</p>
+                  <p className="text-sm text-[var(--muted-foreground)] break-words">{translateServerMessage(error)}</p>
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={retry}
-                className="btn-primary w-full min-h-11 justify-center rounded-lg"
-              >
-                <RefreshCw className="w-4 h-4" aria-hidden="true" /> {t('attendance.scan.movedRetry')}
-              </button>
-              <button
-                type="button"
-                onClick={() => onNavigate(attendanceHref)}
-                className="btn-secondary w-full min-h-11 justify-center rounded-lg"
-              >
-                {t('attendance.scan.goToPortal')}
-              </button>
+              <div className="w-full space-y-2.5">
+                <button
+                  type="button"
+                  onClick={retry}
+                  className="btn-primary w-full min-h-11 justify-center rounded-lg"
+                >
+                  <RefreshCw className="w-4 h-4" aria-hidden="true" /> {t('attendance.scan.movedRetry')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onNavigate(attendanceHref)}
+                  className="btn-secondary w-full min-h-11 justify-center rounded-lg"
+                >
+                  {t('attendance.scan.goToPortal')}
+                </button>
+              </div>
             </>
           )}
 
@@ -216,25 +234,27 @@ export function AttendanceScanStatusCard({
                 </div>
                 <div>
                   <h1 className="text-xl font-bold text-[var(--foreground)] mb-1">{t('attendance.scan.offsiteTitle')}</h1>
-                  <p className="text-sm text-[var(--muted-foreground)]">
+                  <p className="text-sm text-[var(--muted-foreground)] break-words">
                     {t('attendance.checkin.offsiteSuffix', { message: translateServerMessage(error) })}
                   </p>
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={retry}
-                className="btn-primary w-full min-h-11 justify-center rounded-lg"
-              >
-                <RefreshCw className="w-4 h-4" aria-hidden="true" /> {t('common.retry')}
-              </button>
-              <button
-                type="button"
-                onClick={() => onNavigate(attendanceHref)}
-                className="btn-secondary w-full min-h-11 justify-center rounded-lg"
-              >
-                {t('attendance.scan.goToPortal')}
-              </button>
+              <div className="w-full space-y-2.5">
+                <button
+                  type="button"
+                  onClick={retry}
+                  className="btn-primary w-full min-h-11 justify-center rounded-lg"
+                >
+                  <RefreshCw className="w-4 h-4" aria-hidden="true" /> {t('common.retry')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onNavigate(attendanceHref)}
+                  className="btn-secondary w-full min-h-11 justify-center rounded-lg"
+                >
+                  {t('attendance.scan.goToPortal')}
+                </button>
+              </div>
             </>
           )}
 
@@ -313,23 +333,25 @@ export function AttendanceScanStatusCard({
                 </div>
                 <div>
                   <h1 className="text-xl font-bold text-[var(--foreground)] mb-1">{t('attendance.scan.failedTitle')}</h1>
-                  <p className="text-sm text-[var(--muted-foreground)]">{translateServerMessage(error)}</p>
+                  <p className="text-sm text-[var(--muted-foreground)] break-words">{translateServerMessage(error)}</p>
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={retry}
-                className="btn-primary w-full min-h-11 justify-center rounded-lg"
-              >
-                <RefreshCw className="w-4 h-4" aria-hidden="true" /> {t('common.retry')}
-              </button>
-              <button
-                type="button"
-                onClick={() => onNavigate(attendanceHref)}
-                className="btn-secondary w-full min-h-11 justify-center rounded-lg"
-              >
-                {t('attendance.scan.goToPortal')}
-              </button>
+              <div className="w-full space-y-2.5">
+                <button
+                  type="button"
+                  onClick={retry}
+                  className="btn-primary w-full min-h-11 justify-center rounded-lg"
+                >
+                  <RefreshCw className="w-4 h-4" aria-hidden="true" /> {t('common.retry')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onNavigate(attendanceHref)}
+                  className="btn-secondary w-full min-h-11 justify-center rounded-lg"
+                >
+                  {t('attendance.scan.goToPortal')}
+                </button>
+              </div>
             </>
           )}
 

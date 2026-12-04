@@ -31,7 +31,7 @@ export function holidayDotClass(type: string) {
   return 'bg-yellow-500 dark:bg-amber-400';
 }
 
-export function emptyHolidayForm(holiday: Holiday | null): CreateHolidayRequest {
+export function emptyHolidayForm(holiday: Holiday | null, defaultDate = ''): CreateHolidayRequest {
   return holiday
     ? {
         name: holiday.name,
@@ -43,7 +43,7 @@ export function emptyHolidayForm(holiday: Holiday | null): CreateHolidayRequest 
       }
     : {
         name: '',
-        date: '',
+        date: defaultDate,
         holiday_type: 'public_holiday',
         description: '',
         is_recurring: false,

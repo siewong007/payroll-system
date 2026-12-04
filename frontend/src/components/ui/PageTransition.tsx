@@ -1,5 +1,11 @@
 import type { ReactNode } from 'react';
+import { useLocation } from 'react-router';
 
 export function PageTransition({ children }: { children: ReactNode }) {
-  return <>{children}</>;
+  const { pathname } = useLocation();
+  return (
+    <div key={pathname} className="animate-fade-in">
+      {children}
+    </div>
+  );
 }

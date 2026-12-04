@@ -11,7 +11,7 @@ got=$(sha256_hex 'abc')
 secret=$(make_secret)
 [[ ${#secret} == 64 ]]
 [[ "$secret" =~ ^[0-9a-f]{64}$ ]]
-[[ "$(token_prefix_of "$secret")" == "${secret:0:8}" ]]
+[[ "$(token_prefix_of "$secret")" == "$(sha256_hex "$secret" | cut -c1-8)" ]]
 
 url=$(public_url_of 'https://payrollmy.com/' "$secret")
 [[ "$url" == "https://payrollmy.com/kiosk#$secret" ]]

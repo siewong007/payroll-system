@@ -36,17 +36,21 @@ pub async fn count_filtered(
     status: Option<&str>,
     search: Option<&str>,
     include_confidential: bool,
+    hide_archived: bool,
 ) -> AppResult<i64> {
     let escaped = search.map(crate::repositories::escape_like);
     let count = sqlx::query_scalar!(
-        r#"SELECT COUNT(*) AS "count!" FROM documents
-        WHERE company_id = $1 AND deleted_at IS NULL
-        AND ($2::uuid IS NULL OR employee_id = $2)
-        AND ($3::uuid IS NULL OR category_id = $3)
-        AND ($4::text IS NULL OR status::text = $4)
-        AND ($5::text IS NULL OR lower((title::text || ' ' || file_name::text)) LIKE '%' || lower($5) || '%' ESCAPE '\')
-        AND ($6::bool OR is_confidential IS NOT TRUE)
-        AND ($7::bool IS NULL OR ($7 = TRUE AND employee_id IS NULL) OR ($7 = FALSE AND employee_id IS NOT NULL))"#,
+        r#"SELECT COUNT(*) AS "count!"
+        FROM documents d
+        LEFT JOIN employees e ON d.employee_id = e.id
+        WHERE d.company_id = $1 AND d.deleted_at IS NULL
+        AND ($8::bool IS NOT TRUE OR e.id IS NULL OR e.archived_at IS NULL)
+        AND ($2::uuid IS NULL OR d.employee_id = $2)
+        AND ($3::uuid IS NULL OR d.category_id = $3)
+        AND ($4::text IS NULL OR d.status::text = $4)
+        AND ($5::text IS NULL OR lower((d.title::text || ' ' || d.file_name::text)) LIKE '%' || lower($5) || '%' ESCAPE '\')
+        AND ($6::bool OR d.is_confidential IS NOT TRUE)
+        AND ($7::bool IS NULL OR ($7 = TRUE AND d.employee_id IS NULL) OR ($7 = FALSE AND d.employee_id IS NOT NULL))"#,
         company_id,
         employee_id,
         category_id,
@@ -54,6 +58,7 @@ pub async fn count_filtered(
         escaped.as_deref(),
         include_confidential,
         company_wide,
+        hide_archived,
     )
     .fetch_one(executor)
     .await?;
@@ -71,6 +76,7 @@ pub async fn list_filtered(
     status: Option<&str>,
     search: Option<&str>,
     include_confidential: bool,
+    hide_archived: bool,
     limit: i64,
     offset: i64,
 ) -> AppResult<Vec<Document>> {
@@ -86,7 +92,7 @@ pub async fn list_filtered(
         FROM documents d
         LEFT JOIN employees e ON d.employee_id = e.id
         WHERE d.company_id = $1 AND d.deleted_at IS NULL
-        AND e.archived_at IS NULL
+        AND ($8::bool IS NOT TRUE OR e.id IS NULL OR e.archived_at IS NULL)
         AND ($2::uuid IS NULL OR d.employee_id = $2)
         AND ($3::uuid IS NULL OR d.category_id = $3)
         AND ($4::text IS NULL OR d.status::text = $4)
@@ -94,7 +100,7 @@ pub async fn list_filtered(
         AND ($6::bool OR d.is_confidential IS NOT TRUE)
         AND ($7::bool IS NULL OR ($7 = TRUE AND d.employee_id IS NULL) OR ($7 = FALSE AND d.employee_id IS NOT NULL))
         ORDER BY d.created_at DESC
-        LIMIT $8 OFFSET $9"#,
+        LIMIT $9 OFFSET $10"#,
         company_id,
         employee_id,
         category_id,
@@ -102,6 +108,7 @@ pub async fn list_filtered(
         escaped.as_deref(),
         include_confidential,
         company_wide,
+        hide_archived,
         limit,
         offset,
     )
@@ -115,6 +122,7 @@ pub async fn get(
     executor: impl Executor<'_, Database = Postgres>,
     id: Uuid,
     company_id: Uuid,
+    hide_archived: bool,
 ) -> AppResult<Option<Document>> {
     let doc = sqlx::query_as!(
         Document,
@@ -127,9 +135,10 @@ pub async fn get(
         FROM documents d
         LEFT JOIN employees e ON d.employee_id = e.id
         WHERE d.id = $1 AND d.company_id = $2 AND d.deleted_at IS NULL
-          AND e.archived_at IS NULL"#,
+          AND ($3::bool IS NOT TRUE OR e.id IS NULL OR e.archived_at IS NULL)"#,
         id,
         company_id,
+        hide_archived,
     )
     .fetch_optional(executor)
     .await?;
@@ -150,7 +159,7 @@ pub async fn insert(
                 id, company_id, employee_id, category_id, title, description,
                 file_name, file_url, file_size, mime_type,
                 issue_date, expiry_date, is_confidential, tags, created_by
-            ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+            ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, COALESCE($13, FALSE), $14, $15)
             RETURNING *
         )
         SELECT
@@ -286,6 +295,7 @@ pub async fn expiring(
     company_id: Uuid,
     days_ahead: i32,
     include_confidential: bool,
+    hide_archived: bool,
 ) -> AppResult<Vec<Document>> {
     let docs = sqlx::query_as!(
         Document,
@@ -298,7 +308,7 @@ pub async fn expiring(
         FROM documents d
         LEFT JOIN employees e ON d.employee_id = e.id
         WHERE d.company_id = $1 AND d.deleted_at IS NULL
-        AND e.archived_at IS NULL
+        AND ($4::bool IS NOT TRUE OR e.id IS NULL OR e.archived_at IS NULL)
         AND d.expiry_date IS NOT NULL
         AND d.expiry_date <= CURRENT_DATE + $2::int * INTERVAL '1 day'
         AND d.status::text != 'archived'
@@ -307,6 +317,7 @@ pub async fn expiring(
         company_id,
         days_ahead,
         include_confidential,
+        hide_archived,
     )
     .fetch_all(executor)
     .await?;

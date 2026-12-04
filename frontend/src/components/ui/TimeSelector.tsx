@@ -51,8 +51,8 @@ export function TimeSelector({
   // gets narrow — two of these sit side by side inside a card. `appearance-none`
   // plus a centred value keeps "09" readable at phone widths.
   const selectClass =
-    'flex-1 min-w-0 appearance-none bg-transparent py-1.5 text-center text-base sm:text-sm font-semibold ' +
-    'tabular-nums text-gray-900 dark:text-slate-100 outline-none disabled:text-gray-400 dark:disabled:text-slate-500 disabled:cursor-not-allowed [&>option]:bg-white dark:[&>option]:bg-slate-900';
+    'flex-1 min-w-0 min-h-11 sm:min-h-9 appearance-none bg-transparent py-2 sm:py-1.5 text-center text-base sm:text-sm font-semibold ' +
+    'tabular-nums text-[var(--foreground)] outline-none disabled:text-[var(--subtle-foreground)] disabled:cursor-not-allowed [&>option]:bg-[var(--card)]';
 
   return (
     <fieldset className="border-0 p-0 m-0 min-w-0">

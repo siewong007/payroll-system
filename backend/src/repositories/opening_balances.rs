@@ -103,6 +103,7 @@ pub async fn insert_employee_row(
     tp1_relief_ytd: i64,
     source_reference: Option<&str>,
     raw_source_json: &serde_json::Value,
+    staged_side_effects: Option<&serde_json::Value>,
 ) -> AppResult<()> {
     sqlx::query!(
         r#"INSERT INTO employee_opening_balances (
@@ -113,12 +114,12 @@ pub async fn insert_employee_row(
             socso_employee_ytd, socso_employer_ytd,
             eis_employee_ytd, eis_employer_ytd,
             lindung_24h_employee_ytd, pcb_ytd, cp38_ytd, zakat_ytd, net_ytd,
-            tp1_relief_ytd, source_reference, raw_source_json
+            tp1_relief_ytd, source_reference, raw_source_json, staged_side_effects
         ) VALUES (
             $1, $2, $3, $4, $5, $6, $7,
             $8, $9, $10, $11, $12, $13, $14, $15, $16,
             $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27,
-            $28, $29, $30
+            $28, $29, $30, $31
         )"#,
         id,
         batch_id,
@@ -150,6 +151,7 @@ pub async fn insert_employee_row(
         tp1_relief_ytd,
         source_reference,
         raw_source_json,
+        staged_side_effects,
     )
     .execute(executor)
     .await?;
@@ -565,4 +567,25 @@ pub async fn active_cp38_totals_for_period(
     .fetch_all(executor)
     .await?;
     Ok(rows.into_iter().map(|r| (r.employee_id, r.total)).collect())
+}
+
+pub async fn list_staged_side_effects_for_batch(
+    executor: impl Executor<'_, Database = Postgres>,
+    batch_id: Uuid,
+    company_id: Uuid,
+) -> AppResult<Vec<(Uuid, Option<serde_json::Value>)>> {
+    let rows = sqlx::query!(
+        r#"SELECT employee_id, staged_side_effects
+           FROM employee_opening_balances
+           WHERE batch_id = $1 AND company_id = $2
+           ORDER BY id"#,
+        batch_id,
+        company_id,
+    )
+    .fetch_all(executor)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|r| (r.employee_id, r.staged_side_effects))
+        .collect())
 }

@@ -32,6 +32,12 @@ const STATUS_STYLE: Record<string, string> = {
   half_day: 'bg-blue-100 text-blue-700 dark:bg-blue-500/20 dark:text-blue-300',
 };
 
+function shiftZonedDate(dateKey: string, deltaDays: number): string {
+  const [y, m, d] = dateKey.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + deltaDays));
+  return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}-${String(dt.getUTCDate()).padStart(2, '0')}`;
+}
+
 function HistoryList({
   records,
   activeOpenId,
@@ -127,11 +133,16 @@ function HistoryList({
           zonedDateKey(r.check_out_at as string, timeZone) > zonedDateKey(r.check_in_at, timeZone);
 
         return (
-          <div key={r.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-3.5 px-4 sm:px-5">
-            <div className="flex-1 min-w-[200px]">
-              <p className="text-sm font-medium text-gray-900 dark:text-slate-100 tabular-nums">
-                {formatDate(r.check_in_at, timeZone)}
-              </p>
+          <div key={r.id} className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between sm:gap-x-4 py-3.5 px-4 sm:px-5">
+            <div className="flex-1 min-w-0">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-sm font-medium text-gray-900 dark:text-slate-100 tabular-nums">
+                  {formatDate(r.check_in_at, timeZone)}
+                </p>
+                <span className={`sm:hidden px-2 py-0.5 rounded-full text-xs font-medium whitespace-nowrap ${STATUS_STYLE[r.status] ?? 'bg-gray-100 text-gray-600 dark:bg-slate-800 dark:text-slate-300'}`}>
+                  {t(`enums.attendanceStatus.${r.status}`, { defaultValue: r.status })}
+                </span>
+              </div>
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-0.5">
                 {/* An auto-absent placeholder carries a midnight timestamp that
                     never happened — showing "12:00 AM" reads as a real check-in. */}
@@ -174,22 +185,18 @@ function HistoryList({
             <div className="flex flex-wrap items-center gap-2 shrink-0">
               {r.is_outside_geofence && (
                 <span
-                  role="img"
-                  title={t('portal.myAttendance.outsideGeofence')}
-                  aria-label={t('portal.myAttendance.outsideGeofence')}
-                  className="text-amber-500 dark:text-amber-400 inline-flex items-center"
+                  className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300"
                 >
-                  <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" />
+                  <AlertTriangle className="w-3 h-3 shrink-0" aria-hidden="true" />
+                  <span>{t('portal.myAttendance.outsideGeofence')}</span>
                 </span>
               )}
               {r.is_offsite_network && (
                 <span
-                  role="img"
-                  title={t('portal.myAttendance.offsiteNetwork')}
-                  aria-label={t('portal.myAttendance.offsiteNetwork')}
-                  className="text-amber-600 dark:text-amber-400 inline-flex items-center"
+                  className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300"
                 >
-                  <WifiOff className="w-3.5 h-3.5" aria-hidden="true" />
+                  <WifiOff className="w-3 h-3 shrink-0" aria-hidden="true" />
+                  <span>{t('portal.myAttendance.offsiteNetwork')}</span>
                 </span>
               )}
               {r.latitude && r.longitude && (
@@ -218,7 +225,7 @@ function HistoryList({
                   <span>{t('attendance.records.checkOut')}</span>
                 </a>
               )}
-              <span className={`px-2 py-0.5 rounded-full text-xs font-medium whitespace-nowrap ${STATUS_STYLE[r.status] ?? 'bg-gray-100 text-gray-600 dark:bg-slate-800 dark:text-slate-300'}`}>
+              <span className={`hidden sm:inline-flex px-2 py-0.5 rounded-full text-xs font-medium whitespace-nowrap ${STATUS_STYLE[r.status] ?? 'bg-gray-100 text-gray-600 dark:bg-slate-800 dark:text-slate-300'}`}>
                 {t(`enums.attendanceStatus.${r.status}`, { defaultValue: r.status })}
               </span>
             </div>
@@ -235,6 +242,7 @@ export function MyAttendance() {
   const [page, setPage] = useState(1);
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
+  const [periodPreset, setPeriodPreset] = useState<'all' | 'week' | 'month' | 'custom'>('all');
   const perPage = 25;
 
   const hasEmployee = Boolean(user?.employee_id);
@@ -286,7 +294,7 @@ export function MyAttendance() {
         className="mb-0"
         title={t('portal.myAttendance.title')}
         subtitle={t('portal.myAttendance.subtitle')}
-        actions={<HelpArticleLink slug="check-in-and-out" />}
+        actions={<HelpArticleLink slug="check-in-and-out" compact />}
       />
 
       {/* The same card as the portal home — one implementation of check-in,
@@ -306,37 +314,82 @@ export function MyAttendance() {
                 {t('portal.myAttendance.completed', { count: completedCount })}
               </span>
             )}
-            <div className="w-full sm:w-auto sm:ml-auto flex flex-wrap items-end gap-2">
-              <label className="flex flex-col gap-1 flex-1 sm:flex-none min-w-[8.5rem]" htmlFor="my-att-from">
-                <span className="text-[11px] font-medium text-gray-500 dark:text-slate-400">{t('portal.myAttendance.filterFrom')}</span>
-                <input
-                  id="my-att-from"
-                  type="date"
-                  value={dateFrom}
-                  max={dateTo || undefined}
-                  onChange={(e) => { setDateFrom(e.target.value); setPage(1); }}
-                  className="form-input !w-auto min-h-11 sm:min-h-8 sm:!py-1 sm:text-xs tabular-nums"
-                />
-              </label>
-              <label className="flex flex-col gap-1 flex-1 sm:flex-none min-w-[8.5rem]" htmlFor="my-att-to">
-                <span className="text-[11px] font-medium text-gray-500 dark:text-slate-400">{t('portal.myAttendance.filterTo')}</span>
-                <input
-                  id="my-att-to"
-                  type="date"
-                  value={dateTo}
-                  min={dateFrom || undefined}
-                  onChange={(e) => { setDateTo(e.target.value); setPage(1); }}
-                  className="form-input !w-auto min-h-11 sm:min-h-8 sm:!py-1 sm:text-xs tabular-nums"
-                />
-              </label>
-              {hasFilters && (
-                <button
-                  type="button"
-                  onClick={() => { setDateFrom(''); setDateTo(''); setPage(1); }}
-                  className="min-h-11 sm:min-h-8 px-2.5 text-xs font-medium text-gray-600 dark:text-slate-300 hover:text-gray-900 dark:hover:text-slate-100 underline rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
-                >
-                  {t('common.clear')}
-                </button>
+            <div className="w-full sm:w-auto sm:ml-auto flex flex-col gap-2 sm:items-end">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(
+                  [
+                    { key: 'all', label: t('common.all') },
+                    { key: 'week', label: t('portal.myAttendance.presetWeek') },
+                    { key: 'month', label: t('portal.myAttendance.presetMonth') },
+                    { key: 'custom', label: t('portal.myAttendance.presetCustom') },
+                  ] as const
+                ).map((preset) => {
+                  const active = periodPreset === preset.key;
+                  return (
+                    <button
+                      key={preset.key}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => {
+                        const todayKey = zonedDateKey(new Date(), timeZone);
+                        setPeriodPreset(preset.key);
+                        setPage(1);
+                        if (preset.key === 'all') {
+                          setDateFrom('');
+                          setDateTo('');
+                        } else if (preset.key === 'week') {
+                          setDateFrom(shiftZonedDate(todayKey, -6));
+                          setDateTo(todayKey);
+                        } else if (preset.key === 'month') {
+                          setDateFrom(`${todayKey.slice(0, 7)}-01`);
+                          setDateTo(todayKey);
+                        }
+                      }}
+                      className={`min-h-11 sm:min-h-8 px-3 rounded-full text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] ${
+                        active
+                          ? 'bg-[var(--accent-1)] text-[var(--accent-fg)]'
+                          : 'bg-gray-100 dark:bg-slate-800 text-gray-700 dark:text-slate-300 hover:bg-gray-200 dark:hover:bg-slate-700'
+                      }`}
+                    >
+                      {preset.label}
+                    </button>
+                  );
+                })}
+              </div>
+              {periodPreset === 'custom' && (
+                <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-end gap-2 w-full sm:w-auto">
+                  <label className="flex flex-col gap-1 min-w-0 sm:w-36" htmlFor="my-att-from">
+                    <span className="text-[11px] font-medium text-gray-500 dark:text-slate-400">{t('portal.myAttendance.filterFrom')}</span>
+                    <input
+                      id="my-att-from"
+                      type="date"
+                      value={dateFrom}
+                      max={dateTo || undefined}
+                      onChange={(e) => { setDateFrom(e.target.value); setPage(1); }}
+                      className="form-input w-full min-w-0 min-h-11 sm:min-h-8 sm:!py-1 sm:text-xs tabular-nums"
+                    />
+                  </label>
+                  <label className="flex flex-col gap-1 min-w-0 sm:w-36" htmlFor="my-att-to">
+                    <span className="text-[11px] font-medium text-gray-500 dark:text-slate-400">{t('portal.myAttendance.filterTo')}</span>
+                    <input
+                      id="my-att-to"
+                      type="date"
+                      value={dateTo}
+                      min={dateFrom || undefined}
+                      onChange={(e) => { setDateTo(e.target.value); setPage(1); }}
+                      className="form-input w-full min-w-0 min-h-11 sm:min-h-8 sm:!py-1 sm:text-xs tabular-nums"
+                    />
+                  </label>
+                  {hasFilters && (
+                    <button
+                      type="button"
+                      onClick={() => { setDateFrom(''); setDateTo(''); setPeriodPreset('all'); setPage(1); }}
+                      className="col-span-2 sm:col-span-1 min-h-11 sm:min-h-8 px-2.5 text-xs font-medium text-gray-600 dark:text-slate-300 hover:text-gray-900 dark:hover:text-slate-100 underline rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+                    >
+                      {t('common.clear')}
+                    </button>
+                  )}
+                </div>
               )}
             </div>
           </div>
@@ -350,12 +403,12 @@ export function MyAttendance() {
             isError={historyError}
             error={historyErrorObj}
             hasFilters={hasFilters}
-            onClearFilters={() => { setDateFrom(''); setDateTo(''); setPage(1); }}
+            onClearFilters={() => { setDateFrom(''); setDateTo(''); setPeriodPreset('all'); setPage(1); }}
             onRetry={() => void refetchHistory()}
           />
 
           {totalPages > 1 && (
-            <div className="flex items-center justify-between gap-3 px-4 sm:px-5 py-3 border-t border-gray-100 dark:border-slate-800 text-xs text-gray-500 dark:text-slate-400">
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between px-4 sm:px-5 py-3 border-t border-gray-100 dark:border-slate-800 text-xs text-gray-500 dark:text-slate-400">
               <span className="tabular-nums">
                 {t('common.showing', {
                   from: (page - 1) * perPage + 1,

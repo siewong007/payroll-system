@@ -51,6 +51,13 @@ export function AddTeamMemberModal({
         }}
         title={t('teams.addMemberTo', { name: teamName || t('teams.title') })}
         maxWidth="max-w-lg"
+        footer={
+          <div className="flex justify-end">
+            <button type="button" onClick={onClose} className="btn-primary w-full sm:w-auto">
+              {t('common.done')}
+            </button>
+          </div>
+        }
       >
         <div className="space-y-3">
           <div className="relative">
@@ -79,7 +86,7 @@ export function AddTeamMemberModal({
               {t('employees.showingPartial', { shown: shownCount, total: employeeTotal })}
             </p>
           )}
-          <div className="max-h-80 overflow-y-auto divide-y divide-gray-100 dark:divide-slate-800 border border-gray-200 dark:border-slate-800 rounded-lg">
+          <div className="sm:max-h-80 sm:overflow-y-auto divide-y divide-gray-100 dark:divide-slate-800 border border-gray-200 dark:border-slate-800 rounded-lg">
             {!canViewEmployees ? (
               <div className="p-6 text-center text-sm text-gray-500 dark:text-slate-400">
                 {t('teams.employeeDirectoryRequired')}
@@ -127,14 +134,14 @@ export function AddTeamMemberModal({
                         {emp.designation ? ` \u2022 ${emp.designation}` : ''}
                       </p>
                     </div>
-                    <div className="flex items-center gap-2 shrink-0">
+                    <div className="grid grid-cols-2 sm:flex sm:items-center gap-2 shrink-0">
                       <button
                         type="button"
                         onClick={() => {
                           onAddMember(emp.id, 'lead');
                         }}
                         disabled={isBusy}
-                        className="min-h-11 sm:min-h-8 text-xs px-3 py-2 sm:py-1.5 rounded-lg border border-gray-200 dark:border-slate-700 text-gray-700 dark:text-slate-200 hover:bg-gray-100 dark:hover:bg-slate-800 disabled:opacity-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+                        className="min-h-11 sm:min-h-8 inline-flex items-center justify-center text-xs px-3 py-2 sm:py-1.5 rounded-lg border border-gray-200 dark:border-slate-700 text-gray-700 dark:text-slate-200 hover:bg-gray-100 dark:hover:bg-slate-800 disabled:opacity-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
                       >
                         {t('teams.addAsLead')}
                       </button>
@@ -144,7 +151,7 @@ export function AddTeamMemberModal({
                           onAddMember(emp.id, 'member');
                         }}
                         disabled={isBusy}
-                        className="min-h-11 sm:min-h-8 inline-flex items-center gap-1 text-xs px-3 py-2 sm:py-1.5 rounded-lg bg-gray-900 dark:bg-slate-100 text-white dark:text-slate-900 hover:bg-gray-800 dark:hover:bg-white disabled:opacity-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+                        className="min-h-11 sm:min-h-8 inline-flex items-center justify-center gap-1 text-xs px-3 py-2 sm:py-1.5 rounded-lg bg-gray-900 dark:bg-slate-100 text-white dark:text-slate-900 hover:bg-gray-800 dark:hover:bg-white disabled:opacity-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
                       >
                         {isBusy && <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" />}
                         {t('common.add')}

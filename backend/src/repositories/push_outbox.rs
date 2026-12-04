@@ -30,7 +30,22 @@ pub async fn enqueue_for_user(
           AND ps.revoked_at IS NULL
           AND u.is_active = TRUE
           AND u.deleted_at IS NULL
+          AND u.archived_at IS NULL
           AND (ps.session_id IS NULL OR (us.revoked_at IS NULL AND us.expires_at > NOW()))
+          AND (
+              $2::uuid IS NULL
+              OR EXISTS (
+                  SELECT 1 FROM user_companies uc
+                  JOIN companies c ON c.id = uc.company_id
+                  WHERE uc.user_id = ps.user_id
+                    AND uc.company_id = $2
+                    AND c.is_active = TRUE
+              )
+              OR (
+                  'super_admin' = ANY(u.roles)
+                  AND EXISTS (SELECT 1 FROM companies c WHERE c.id = $2 AND c.is_active = TRUE)
+              )
+          )
         ORDER BY ps.last_seen_at DESC NULLS LAST, ps.updated_at DESC, ps.id ASC
         LIMIT 20"#,
         user_id,
@@ -71,7 +86,21 @@ pub async fn enqueue_for_notifications(
             WHERE ps.revoked_at IS NULL
               AND u.is_active = TRUE
               AND u.deleted_at IS NULL
+              AND u.archived_at IS NULL
               AND (ps.session_id IS NULL OR (us.revoked_at IS NULL AND us.expires_at > NOW()))
+              AND (
+                  EXISTS (
+                      SELECT 1 FROM user_companies uc
+                      JOIN companies c ON c.id = uc.company_id
+                      WHERE uc.user_id = ps.user_id
+                        AND uc.company_id = $1
+                        AND c.is_active = TRUE
+                  )
+                  OR (
+                      'super_admin' = ANY(u.roles)
+                      AND EXISTS (SELECT 1 FROM companies c WHERE c.id = $1 AND c.is_active = TRUE)
+                  )
+              )
         )
         INSERT INTO push_outbox (
             subscription_id, user_id, company_id, notification_id, title, body, url, tag
@@ -142,7 +171,22 @@ pub async fn claim_pending_batch(pool: &PgPool, limit: i64) -> AppResult<Vec<Pus
                    OR ps.user_id <> l.user_id
                    OR u.is_active IS NOT TRUE
                    OR u.deleted_at IS NOT NULL
+                   OR u.archived_at IS NOT NULL
                    OR (ps.session_id IS NOT NULL AND (us.revoked_at IS NOT NULL OR us.expires_at <= NOW()))
+                   OR (
+                       l.company_id IS NOT NULL
+                       AND NOT EXISTS (
+                           SELECT 1 FROM user_companies uc
+                           JOIN companies c ON c.id = uc.company_id
+                           WHERE uc.user_id = l.user_id
+                             AND uc.company_id = l.company_id
+                             AND c.is_active = TRUE
+                       )
+                       AND NOT (
+                           'super_admin' = ANY(u.roles)
+                           AND EXISTS (SELECT 1 FROM companies c WHERE c.id = l.company_id AND c.is_active = TRUE)
+                       )
+                   )
                    AS "is_revoked!",
                (SELECT COUNT(*) FROM notifications n
                 WHERE n.user_id = l.user_id

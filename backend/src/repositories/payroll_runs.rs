@@ -693,7 +693,7 @@ pub async fn get_status_locked(
 ) -> AppResult<Option<RunStatusRow>> {
     let row = sqlx::query_as!(
         RunStatusRow,
-        r#"SELECT status::text AS "status!", period_year, period_month, tax_year
+        r#"SELECT status::text AS "status!", calculation_mode, period_year, period_month, tax_year
         FROM payroll_runs
         WHERE id = $1 AND company_id = $2
         FOR UPDATE"#,

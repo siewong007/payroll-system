@@ -18,7 +18,7 @@ export function LanguageSwitcher({ dark = false }: { dark?: boolean }) {
   return (
     <span
       title={tooltip}
-      className={`relative inline-flex min-h-10 min-w-10 sm:min-h-8 sm:min-w-8 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-md border transition-colors focus-within:ring-2 focus-within:ring-[var(--ring)] ${
+      className={`relative inline-flex min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-md border transition-colors focus-within:ring-2 focus-within:ring-[var(--ring)] ${
         dark
           ? 'border-white/15 bg-white/5 text-zinc-200 hover:bg-white/10'
           : 'border-[var(--border-strong)] bg-[var(--card)] text-[var(--muted-foreground)] hover:border-[var(--muted-foreground)] hover:text-[var(--foreground)]'
@@ -31,7 +31,7 @@ export function LanguageSwitcher({ dark = false }: { dark?: boolean }) {
         title={tooltip}
         value={currentLocale}
         onChange={(e) => void i18n.changeLanguage(e.target.value as AppLocale)}
-        className="absolute inset-0 h-full w-full cursor-pointer appearance-none opacity-0"
+        className="absolute inset-0 h-full w-full cursor-pointer appearance-none opacity-0 text-base sm:text-sm"
       >
         {SUPPORTED_LOCALES.map((locale) => (
           <option

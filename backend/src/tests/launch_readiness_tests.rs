@@ -617,18 +617,18 @@ async fn opening_balances_dec2026_payroll_annual_reporting_and_cross_year_reset(
     assert_eq!(detail.batch.status, "draft");
     assert_eq!(detail.rows.len(), 2);
 
-    // Leave balance migration persisted.
-    let lb_days: (Decimal, Decimal, Decimal) = sqlx::query_as(
+    // Leave balance migration is staged on the draft row and NOT yet applied before reconciliation.
+    let pre_rec_lb: Option<(Decimal, Decimal, Decimal)> = sqlx::query_as(
         "SELECT entitled_days, taken_days, carried_forward FROM leave_balances WHERE employee_id = $1 AND leave_type_id = $2 AND year = 2026",
     )
     .bind(emp_active)
     .bind(annual_leave_id)
-    .fetch_one(&pool)
+    .fetch_optional(&pool)
     .await
-    .expect("leave balance created by opening import");
-    assert_eq!(
-        lb_days,
-        (Decimal::new(14, 0), Decimal::new(6, 0), Decimal::new(2, 0))
+    .expect("query leave balance before reconciliation");
+    assert!(
+        pre_rec_lb.is_none(),
+        "leave balance must not be mutated before draft batch reconciliation"
     );
 
     // 3. Unreconciled draft blocks Dec 2026 preview and process.
@@ -703,6 +703,20 @@ async fn opening_balances_dec2026_payroll_annual_reporting_and_cross_year_reset(
     .await
     .expect("second-reviewer reconcile batch");
     assert_eq!(reconciled.status, "reconciled");
+
+    // Staged leave balance migration is now persisted upon four-eyes reconciliation.
+    let lb_days: (Decimal, Decimal, Decimal) = sqlx::query_as(
+        "SELECT entitled_days, taken_days, carried_forward FROM leave_balances WHERE employee_id = $1 AND leave_type_id = $2 AND year = 2026",
+    )
+    .bind(emp_active)
+    .bind(annual_leave_id)
+    .fetch_one(&pool)
+    .await
+    .expect("leave balance created upon opening reconciliation");
+    assert_eq!(
+        lb_days,
+        (Decimal::new(14, 0), Decimal::new(6, 0), Decimal::new(2, 0))
+    );
 
     // 5. Add Dec TP1 claim and active Dec CP38 directive.
     opening_balance_service::create_tp1_claim(

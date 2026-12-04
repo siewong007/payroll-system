@@ -80,7 +80,7 @@ export function EmployeeDocumentsModal({
         title={dialogTitle}
         maxWidth="max-w-4xl"
         footer={
-          <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-3">
             <span className="text-sm text-gray-500 dark:text-slate-400 tabular-nums">
               {totalCount > 0 ? t('documents.count', { count: totalCount }) : ''}
             </span>
@@ -112,7 +112,7 @@ export function EmployeeDocumentsModal({
                 <button
                   type="button"
                   onClick={() => setShowCreate(true)}
-                  className="btn-primary min-h-11 sm:!min-h-9 !py-2"
+                  className="btn-primary w-full sm:w-auto min-h-11 sm:!min-h-9 !py-2"
                 >
                   <Plus className="w-3.5 h-3.5" aria-hidden="true" />
                   {t('documents.add')}
@@ -200,9 +200,9 @@ export function EmployeeDocumentsModal({
                     <div className="flex items-center justify-between gap-2 pt-2 border-t border-gray-200/70 dark:border-slate-700/70">
                       <AttachmentLink
                         url={doc.file_url}
-                        className="text-sm text-gray-900 dark:text-slate-100 hover:underline truncate min-w-0"
+                        className="min-h-11 sm:min-h-0 flex items-center text-sm text-gray-900 dark:text-slate-100 hover:underline truncate min-w-0"
                       >
-                        {doc.file_name}
+                        <span className="truncate">{doc.file_name}</span>
                       </AttachmentLink>
                       {canManageDocs && (
                         <button

@@ -55,21 +55,42 @@ pub struct PasswordResetRequest {
 
 // ─── Request/Response DTOs ───
 
-#[derive(Debug, Serialize)]
+#[derive(Serialize)]
 pub struct LoginResponseWithRefresh {
     pub token: String,
     pub refresh_token: String,
     pub user: super::user::UserResponse,
 }
 
+impl std::fmt::Debug for LoginResponseWithRefresh {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LoginResponseWithRefresh")
+            .field("token", &"***")
+            .field("refresh_token", &"***")
+            .field("user", &self.user.id)
+            .finish()
+    }
+}
+
 /// Result of a primary authentication step (password, passkey, or Google
 /// OAuth). When the account has TOTP 2FA enabled, no JWT is issued yet —
 /// callers must complete the second factor via `/auth/2fa/verify` before a
 /// real session is minted.
-#[derive(Debug)]
 pub enum LoginOutcome {
     Session(LoginResponseWithRefresh),
     MfaRequired { mfa_token: String },
+}
+
+impl std::fmt::Debug for LoginOutcome {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Session(s) => f.debug_tuple("Session").field(&s.user.id).finish(),
+            Self::MfaRequired { .. } => f
+                .debug_struct("MfaRequired")
+                .field("mfa_token", &"***")
+                .finish(),
+        }
+    }
 }
 
 #[derive(Debug, Deserialize, validator::Validate)]
@@ -80,18 +101,35 @@ pub struct ForgotPasswordRequest {
     pub turnstile_token: Option<String>,
 }
 
-#[derive(Debug, Deserialize, validator::Validate)]
+#[derive(Deserialize, validator::Validate)]
 pub struct ResetPasswordRequest {
     #[validate(length(min = 1, message = "token is required"))]
     pub token: String,
-    #[validate(length(min = 8, message = "must be at least 8 characters"))]
+    #[validate(length(min = 8, max = 72, message = "must be between 8 and 72 characters"))]
     pub new_password: String,
     #[serde(default)]
     pub turnstile_token: Option<String>,
 }
 
-#[derive(Debug, Deserialize, validator::Validate)]
+impl std::fmt::Debug for ResetPasswordRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ResetPasswordRequest")
+            .field("token", &"***")
+            .field("new_password", &"***")
+            .finish()
+    }
+}
+
+#[derive(Deserialize, validator::Validate)]
 pub struct ValidateResetTokenRequest {
     #[validate(length(min = 1, message = "Token is required"))]
     pub token: String,
+}
+
+impl std::fmt::Debug for ValidateResetTokenRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ValidateResetTokenRequest")
+            .field("token", &"***")
+            .finish()
+    }
 }

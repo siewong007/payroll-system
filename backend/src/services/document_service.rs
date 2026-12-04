@@ -7,7 +7,8 @@ use crate::models::document::{
     CreateDocumentCategoryRequest, CreateDocumentRequest, Document, DocumentCategory,
     UpdateDocumentRequest,
 };
-use crate::repositories::documents as document_repo;
+use crate::repositories::{documents as document_repo, employees};
+use crate::services::audit_service::{self, AuditRequestMeta};
 
 #[allow(clippy::too_many_arguments)]
 pub async fn list_documents(
@@ -19,6 +20,7 @@ pub async fn list_documents(
     status: Option<&str>,
     search: Option<&str>,
     include_confidential: bool,
+    hide_archived: bool,
     limit: i64,
     offset: i64,
 ) -> AppResult<(Vec<Document>, i64)> {
@@ -31,6 +33,7 @@ pub async fn list_documents(
         status,
         search,
         include_confidential,
+        hide_archived,
     )
     .await?;
 
@@ -43,6 +46,7 @@ pub async fn list_documents(
         status,
         search,
         include_confidential,
+        hide_archived,
         limit,
         offset,
     )
@@ -56,8 +60,9 @@ pub async fn get_document(
     id: Uuid,
     company_id: Uuid,
     can_view_confidential: bool,
+    hide_archived: bool,
 ) -> AppResult<Document> {
-    let doc = document_repo::get(pool, id, company_id)
+    let doc = document_repo::get(pool, id, company_id, hide_archived)
         .await?
         .ok_or_else(|| AppError::NotFound("Document not found".into()))?;
     if doc.is_confidential == Some(true) && !can_view_confidential {
@@ -72,12 +77,18 @@ pub async fn create_document(
     req: CreateDocumentRequest,
     created_by: Uuid,
     access: &crate::models::upload::UploadAccess,
+    audit_meta: Option<&AuditRequestMeta>,
 ) -> AppResult<Document> {
     let is_confidential = req.is_confidential == Some(true);
     if is_confidential && !access.can_view_confidential {
         return Err(AppError::Forbidden(
             "Managing employees or payroll permission required for confidential documents".into(),
         ));
+    }
+    if let Some(emp_id) = req.employee_id
+        && !employees::exists_in_company(pool, emp_id, company_id).await?
+    {
+        return Err(AppError::NotFound("Employee not found".into()));
     }
     // `file_url` is free text from the client and ends up joined onto a
     // filesystem path by the delete and backup paths, so the shape is settled
@@ -93,9 +104,24 @@ pub async fn create_document(
     .await?;
 
     let id = Uuid::now_v7();
-    document_repo::insert(pool, id, company_id, &req, created_by).await
+    let doc = document_repo::insert(pool, id, company_id, &req, created_by).await?;
+    let _ = audit_service::log_action_with_metadata(
+        pool,
+        Some(company_id),
+        Some(created_by),
+        "create_document",
+        "document",
+        Some(doc.id),
+        None,
+        Some(serde_json::to_value(&doc).unwrap_or_default()),
+        Some(&format!("Created document '{}'", doc.title)),
+        audit_meta,
+    )
+    .await;
+    Ok(doc)
 }
 
+#[allow(clippy::too_many_arguments)]
 pub async fn update_document(
     pool: &PgPool,
     id: Uuid,
@@ -103,8 +129,10 @@ pub async fn update_document(
     req: UpdateDocumentRequest,
     updated_by: Uuid,
     can_view_confidential: bool,
+    hide_archived: bool,
+    audit_meta: Option<&AuditRequestMeta>,
 ) -> AppResult<Document> {
-    let existing = document_repo::get(pool, id, company_id)
+    let existing = document_repo::get(pool, id, company_id, hide_archived)
         .await?
         .ok_or_else(|| AppError::NotFound("Document not found".into()))?;
     if existing.is_confidential == Some(true) && !can_view_confidential {
@@ -116,9 +144,23 @@ pub async fn update_document(
         ));
     }
 
-    document_repo::update(pool, id, company_id, &req, updated_by)
+    let updated = document_repo::update(pool, id, company_id, &req, updated_by)
         .await?
-        .ok_or_else(|| AppError::NotFound("Document not found".into()))
+        .ok_or_else(|| AppError::NotFound("Document not found".into()))?;
+    let _ = audit_service::log_action_with_metadata(
+        pool,
+        Some(company_id),
+        Some(updated_by),
+        "update_document",
+        "document",
+        Some(updated.id),
+        Some(serde_json::to_value(&existing).unwrap_or_default()),
+        Some(serde_json::to_value(&updated).unwrap_or_default()),
+        Some(&format!("Updated document '{}'", updated.title)),
+        audit_meta,
+    )
+    .await;
+    Ok(updated)
 }
 
 pub async fn soft_delete_document(
@@ -126,18 +168,34 @@ pub async fn soft_delete_document(
     id: Uuid,
     company_id: Uuid,
     can_view_confidential: bool,
+    hide_archived: bool,
+    actor_id: Uuid,
+    audit_meta: Option<&AuditRequestMeta>,
 ) -> AppResult<()> {
-    let existing = document_repo::get(pool, id, company_id)
+    let existing = document_repo::get(pool, id, company_id, hide_archived)
         .await?
         .ok_or_else(|| AppError::NotFound("Document not found".into()))?;
     if existing.is_confidential == Some(true) && !can_view_confidential {
         return Err(AppError::NotFound("Document not found".into()));
     }
     // Fetch the file_url before deleting so we can remove the file from disk
-    let file_url = existing.file_url;
+    let file_url = existing.file_url.clone();
 
     // Hard delete the record
     document_repo::delete(pool, id, company_id).await?;
+    let _ = audit_service::log_action_with_metadata(
+        pool,
+        Some(company_id),
+        Some(actor_id),
+        "delete_document",
+        "document",
+        Some(id),
+        Some(serde_json::to_value(&existing).unwrap_or_default()),
+        None,
+        Some(&format!("Deleted document '{}'", existing.title)),
+        audit_meta,
+    )
+    .await;
 
     // Only unlink the file from disk when no other claim, leave, document, or
     // company logo still references it.
@@ -186,8 +244,10 @@ pub async fn create_category(
     pool: &PgPool,
     company_id: Uuid,
     req: CreateDocumentCategoryRequest,
+    actor_id: Uuid,
+    audit_meta: Option<&AuditRequestMeta>,
 ) -> AppResult<DocumentCategory> {
-    document_repo::insert_category(pool, company_id, &req)
+    let category = document_repo::insert_category(pool, company_id, &req)
         .await
         .map_err(|e| {
             if let AppError::Database(sqlx::Error::Database(ref db_err)) = e
@@ -196,7 +256,21 @@ pub async fn create_category(
                 return AppError::Conflict("Category with this name already exists".into());
             }
             e
-        })
+        })?;
+    let _ = audit_service::log_action_with_metadata(
+        pool,
+        Some(company_id),
+        Some(actor_id),
+        "create_document_category",
+        "document_category",
+        Some(category.id),
+        None,
+        Some(serde_json::to_value(&category).unwrap_or_default()),
+        Some(&format!("Created document category '{}'", category.name)),
+        audit_meta,
+    )
+    .await;
+    Ok(category)
 }
 
 pub async fn get_expiring_documents(
@@ -204,6 +278,14 @@ pub async fn get_expiring_documents(
     company_id: Uuid,
     days_ahead: i32,
     include_confidential: bool,
+    hide_archived: bool,
 ) -> AppResult<Vec<Document>> {
-    document_repo::expiring(pool, company_id, days_ahead, include_confidential).await
+    document_repo::expiring(
+        pool,
+        company_id,
+        days_ahead,
+        include_confidential,
+        hide_archived,
+    )
+    .await
 }

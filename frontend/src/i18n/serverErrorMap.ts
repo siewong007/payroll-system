@@ -517,6 +517,19 @@ export const SERVER_ERROR_KEYS: Record<string, string> = {
   'Shift settings changed. Preview the workbook again.': 'serverErrors.rosterStale',
   'Schedules changed since this preview. Review the batch again.': 'serverErrors.bulkShiftStale',
   'Shift template not found': 'serverErrors.shiftTemplateNotFound',
+  'An identical background job is already queued or running for this company.': 'serverErrors.identicalBackgroundJobAlreadyQueued',
+  'Daily attendance photo limit reached.': 'serverErrors.dailyAttendancePhotoLimitReached',
+  'Employee account is inactive or archived.': 'serverErrors.employeeAccountIsInactiveOrArchived',
+  'Employee profile linkage has changed; please sign in again': 'serverErrors.employeeProfileLinkageHasChangedPleaseSign',
+  'Kiosk camera check-in requires attendance photo verification to be enabled.': 'serverErrors.kioskCameraCheckInRequiresPhotoVerification',
+  'PCB cannot be edited on an external-verified payroll run': 'serverErrors.pcbCannotBeEditedOnExternalVerifiedRun',
+  'Payroll diff overflow': 'serverErrors.payrollDiffOverflow',
+  'Payroll group not found': 'serverErrors.payrollGroupNotFound',
+  'This passkey is already registered': 'serverErrors.thisPasskeyIsAlreadyRegistered',
+  'Unpaid leave divisor must be between 1 and 31': 'serverErrors.unpaidLeaveDivisorMustBeBetween1And31',
+  'You cannot delete a merit entry on your own employee record': 'serverErrors.cannotDeleteMeritEntryOnOwnRecord',
+  'You cannot record a merit entry on your own employee record': 'serverErrors.cannotRecordMeritEntryOnOwnRecord',
+  'Your network uses an IPv6 transition tunnel that cannot verify an approved office network.': 'serverErrors.ipv6TransitionTunnelCannotVerifyNetwork',
 };
 
 export const SERVER_ERROR_PATTERNS: ServerErrorPattern[] = [

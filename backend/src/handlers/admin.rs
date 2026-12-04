@@ -53,11 +53,13 @@ pub async fn list_companies(
 pub async fn create_company(
     State(state): State<AppState>,
     auth: AuthUser,
+    meta: AuditRequestMeta,
     Json(req): Json<CreateCompanyRequest>,
 ) -> AppResult<Json<Company>> {
     auth.require_permission(Permission::ManageCompanies)?;
     require_super_admin(&auth)?;
-    let company = company_service::create_company(&state.pool, req, auth.0.sub).await?;
+    let company =
+        company_service::create_company(&state.pool, req, auth.0.sub, Some(&meta)).await?;
     Ok(Json(company))
 }
 
@@ -100,7 +102,7 @@ pub async fn delete_company(
         Some(&meta),
     )
     .await?;
-    company_service::delete_company(&state.pool, company_id, auth.0.sub).await?;
+    company_service::delete_company(&state.pool, company_id, auth.0.sub, Some(&meta)).await?;
 
     if auth.0.company_id == Some(company_id) {
         let user = auth_service::get_user_by_id(&state.pool, auth.0.sub).await?;

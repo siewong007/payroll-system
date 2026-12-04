@@ -14,6 +14,7 @@ pub use system_emails::{
     password_reset_html, send_welcome_email, welcome_log_html,
 };
 pub use templates::{
-    create_template, delete_template, escape_html, get_template, list_email_logs, list_templates,
-    sanitize_email_html, substitute_variables, substitute_variables_html, update_template,
+    create_template, delete_template, escape_html, get_template, list_email_logs,
+    list_email_logs_scoped, list_templates, sanitize_email_html, substitute_variables,
+    substitute_variables_html, update_template,
 };

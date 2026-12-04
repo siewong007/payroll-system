@@ -10,30 +10,10 @@ import { PageHeader } from '@/components/ui/PageHeader';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { useAuth } from '@/context/AuthContext';
 import { formatDateTime } from '@/lib/format';
+import { notificationTarget } from '@/lib/notifications';
 import { useToast } from '@/lib/toast';
 import { userCan } from '@/hooks/usePermissions';
 import { getErrorMessage } from '@/lib/utils';
-
-function notificationTarget(
-  n: Notification,
-  canOpenApprovals: boolean,
-  hasEmployee: boolean,
-): string | null {
-  const nType = (n.notification_type || '').toLowerCase();
-  if (canOpenApprovals) {
-    if (nType === 'leave_submitted') return '/approvals?tab=leave';
-    if (nType === 'claim_submitted') return '/approvals?tab=claims';
-    if (nType === 'overtime_submitted') return '/approvals?tab=overtime';
-  }
-  if (!hasEmployee) return null;
-  const kind = (n.entity_type || n.notification_type || '').toLowerCase();
-  if (kind.includes('leave')) return '/portal/leave';
-  if (kind.includes('claim') || kind.includes('expense')) return '/portal/claims';
-  if (kind.includes('overtime') || kind.includes('ot_')) return '/portal/overtime';
-  if (kind.includes('payroll') || kind.includes('payslip')) return '/portal/payslips';
-  if (kind.includes('attendance')) return '/portal/attendance';
-  return null;
-}
 
 export function Notifications() {
   const { t } = useTranslation();
@@ -126,7 +106,7 @@ export function Notifications() {
             : undefined
         }
         actions={
-          <>
+          <div className="flex flex-wrap items-center justify-between gap-2 w-full sm:w-auto">
             <div className="inline-flex rounded-xl border border-gray-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-0.5">
               <button
                 type="button"
@@ -134,7 +114,7 @@ export function Notifications() {
                 aria-pressed={filter === 'all'}
                 className={`min-h-11 sm:min-h-9 px-3 rounded-lg text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] ${
                   filter === 'all'
-                    ? 'bg-[var(--accent-1)] text-white'
+                    ? 'bg-[var(--accent-1)] text-[var(--accent-fg)]'
                     : 'text-gray-600 dark:text-slate-300 hover:text-gray-900 dark:hover:text-white'
                 }`}
               >
@@ -146,7 +126,7 @@ export function Notifications() {
                 aria-pressed={filter === 'unread'}
                 className={`min-h-11 sm:min-h-9 px-3 rounded-lg text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] ${
                   filter === 'unread'
-                    ? 'bg-[var(--accent-1)] text-white'
+                    ? 'bg-[var(--accent-1)] text-[var(--accent-fg)]'
                     : 'text-gray-600 dark:text-slate-300 hover:text-gray-900 dark:hover:text-white'
                 }`}
               >
@@ -158,7 +138,7 @@ export function Notifications() {
                 <CheckCheck className="w-4 h-4" aria-hidden="true" /> {t('portal.notifications.markAllRead')}
               </button>
             )}
-          </>
+          </div>
         }
       />
 
@@ -259,7 +239,7 @@ export function Notifications() {
                     {content}
                   </div>
                 )}
-                {!n.is_read && (
+                {!n.is_read && Boolean(target) && (
                   <button
                     type="button"
                     disabled={markingId === n.id && markReadM.isPending}

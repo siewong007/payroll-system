@@ -37,6 +37,7 @@ export const payrollColumns = (t: TFunction): Column<PayrollSummaryRow>[] => [
   },
   {
     key: 'epf_ee',
+    hideOnMobile: true,
     header: t('reports.cols.epfEe'),
     align: 'right',
     sortValue: (r) => r.total_epf_employee,
@@ -44,6 +45,7 @@ export const payrollColumns = (t: TFunction): Column<PayrollSummaryRow>[] => [
   },
   {
     key: 'epf_er',
+    hideOnMobile: true,
     header: t('reports.cols.epfEr'),
     align: 'right',
     sortValue: (r) => r.total_epf_employer,
@@ -51,6 +53,7 @@ export const payrollColumns = (t: TFunction): Column<PayrollSummaryRow>[] => [
   },
   {
     key: 'socso',
+    hideOnMobile: true,
     header: t('reports.cols.socso'),
     align: 'right',
     sortValue: (r) => r.total_socso_employee + r.total_socso_employer,
@@ -62,6 +65,7 @@ export const payrollColumns = (t: TFunction): Column<PayrollSummaryRow>[] => [
   },
   {
     key: 'pcb',
+    hideOnMobile: true,
     header: t('reports.cols.pcb'),
     align: 'right',
     sortValue: (r) => r.total_pcb,
@@ -141,6 +145,7 @@ export const statutoryColumns = (t: TFunction): Column<StatutoryReportRow>[] => 
   },
   {
     key: 'epf_no',
+    hideOnMobile: true,
     header: t('reports.cols.epfNo'),
     sortValue: (r) => r.epf_number ?? '',
     render: (r) => (
@@ -165,6 +170,7 @@ export const statutoryColumns = (t: TFunction): Column<StatutoryReportRow>[] => 
   },
   {
     key: 'epf_er',
+    hideOnMobile: true,
     header: t('reports.cols.epfEr'),
     align: 'right',
     sortValue: (r) => r.epf_employer,
@@ -172,6 +178,7 @@ export const statutoryColumns = (t: TFunction): Column<StatutoryReportRow>[] => 
   },
   {
     key: 'socso_ee',
+    hideOnMobile: true,
     header: t('reports.cols.socsoEe'),
     align: 'right',
     sortValue: (r) => r.socso_employee,
@@ -179,6 +186,7 @@ export const statutoryColumns = (t: TFunction): Column<StatutoryReportRow>[] => 
   },
   {
     key: 'socso_er',
+    hideOnMobile: true,
     header: t('reports.cols.socsoEr'),
     align: 'right',
     sortValue: (r) => r.socso_employer,
@@ -186,6 +194,7 @@ export const statutoryColumns = (t: TFunction): Column<StatutoryReportRow>[] => 
   },
   {
     key: 'eis',
+    hideOnMobile: true,
     header: t('reports.cols.eis'),
     align: 'right',
     sortValue: (r) => r.eis_employee + r.eis_employer,
@@ -202,6 +211,7 @@ export const statutoryColumns = (t: TFunction): Column<StatutoryReportRow>[] => 
   },
   {
     key: 'zakat',
+    hideOnMobile: true,
     header: t('reports.cols.zakat'),
     align: 'right',
     sortValue: (r) => r.zakat_amount,

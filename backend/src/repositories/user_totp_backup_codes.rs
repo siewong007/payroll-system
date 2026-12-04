@@ -25,19 +25,21 @@ pub async fn insert_many(
     Ok(())
 }
 
-pub async fn find_unused_by_lookup(
+pub async fn find_unused_by_lookups(
     executor: impl Executor<'_, Database = Postgres>,
     user_id: Uuid,
-    lookup_hash: &str,
+    lookup_v2: &str,
+    lookup_v1: &str,
 ) -> AppResult<Option<TotpBackupCode>> {
     let row = sqlx::query_as!(
         TotpBackupCode,
         "SELECT id, user_id, code_hash, code_lookup_hash, used_at, created_at
          FROM user_totp_backup_codes
-         WHERE user_id = $1 AND code_lookup_hash = $2 AND used_at IS NULL
+         WHERE user_id = $1 AND code_lookup_hash IN ($2, $3) AND used_at IS NULL
          LIMIT 1",
         user_id,
-        lookup_hash,
+        lookup_v2,
+        lookup_v1,
     )
     .fetch_optional(executor)
     .await?;

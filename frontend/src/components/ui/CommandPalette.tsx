@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router';
+import { useLocation, useNavigate } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import {
@@ -15,6 +15,8 @@ import {
   DatabaseBackup,
   FileText,
   Globe,
+  History,
+  Keyboard,
   LayoutDashboard,
   Loader2,
   Mail,
@@ -36,17 +38,22 @@ import {
   Users2,
   X,
 } from 'lucide-react';
+import * as adminApi from '@/api/admin';
 import { getEmployees } from '@/api/employees';
 import { useAuth } from '@/context/AuthContext';
 import { useAppearance } from '@/context/ThemeContext';
 import { subscribeCommandPalette } from '@/lib/commandPalette';
+import { getRecentPages } from '@/lib/recentPages';
 import { canUseAdminConsole, hasAnyRole, type AppRole } from '@/lib/roles';
+import { openShortcutsModal } from '@/lib/shortcuts';
+import { toast } from '@/lib/toast';
+import { getErrorMessage } from '@/lib/utils';
 import { userCan, userCanAny } from '@/hooks/usePermissions';
 import type { PermissionKey } from '@/api/permissions';
 
 interface PaletteItem {
   id: string;
-  group: 'employees' | 'pages' | 'actions' | 'preferences';
+  group: 'employees' | 'recent' | 'pages' | 'actions' | 'companies' | 'preferences';
   label: string;
   sublabel?: string;
   icon: typeof Search;
@@ -56,9 +63,10 @@ interface PaletteItem {
 
 export function CommandPalette({ defaultOpen = false }: { defaultOpen?: boolean }) {
   const { t, i18n } = useTranslation();
-  const { user, isAuthenticated } = useAuth();
+  const { user, isAuthenticated, switchCompany } = useAuth();
   const { resolvedTheme, toggleTheme } = useAppearance();
   const navigate = useNavigate();
+  const location = useLocation();
 
   const [open, setOpen] = useState(defaultOpen);
   const [query, setQuery] = useState('');
@@ -155,6 +163,28 @@ export function CommandPalette({ defaultOpen = false }: { defaultOpen?: boolean 
     queryFn: () => getEmployees({ search: debouncedQuery, page: 1, per_page: 5 }),
     enabled: open && canSearchEmployees && debouncedQuery.length >= 2,
     staleTime: 30_000,
+  });
+
+  const getMyCompaniesFn = (() => {
+    try {
+      const fn = adminApi.getMyCompanies;
+      return typeof fn === 'function' ? fn : null;
+    } catch {
+      return null;
+    }
+  })();
+
+  const canFetchCompanies =
+    open &&
+    Boolean(user) &&
+    typeof switchCompany === 'function' &&
+    Boolean(getMyCompaniesFn);
+
+  const { data: companies = [] } = useQuery({
+    queryKey: ['my-companies'],
+    queryFn: () => getMyCompaniesFn!(),
+    enabled: canFetchCompanies,
+    staleTime: 60_000,
   });
 
   const staticItems = useMemo<PaletteItem[]>(() => {
@@ -312,6 +342,17 @@ export function CommandPalette({ defaultOpen = false }: { defaultOpen?: boolean 
     }
 
     list.push({
+      id: 'pref-shortcuts',
+      group: 'preferences',
+      label: t('ux.commandPalette.shortcuts'),
+      icon: Keyboard,
+      onSelect: () => {
+        close();
+        openShortcutsModal();
+      },
+    });
+
+    list.push({
       id: 'pref-theme',
       group: 'preferences',
       label: resolvedTheme === 'dark' ? t('ux.commandPalette.switchToLight') : t('ux.commandPalette.switchToDark'),
@@ -341,6 +382,51 @@ export function CommandPalette({ defaultOpen = false }: { defaultOpen?: boolean 
     return list;
   }, [close, i18n, navigate, resolvedTheme, t, toggleTheme, user]);
 
+  const companyItems = useMemo<PaletteItem[]>(() => {
+    if (!switchCompany || companies.length <= 1) return [];
+    return companies
+      .filter((c) => c.id !== user?.company_id)
+      .map((c) => ({
+        id: `company-${c.id}`,
+        group: 'companies' as const,
+        label: c.name,
+        icon: Building2,
+        keywords: `company switch ${c.name}`,
+        onSelect: () => {
+          close();
+          void switchCompany(c.id)
+            .then(() => {
+              navigate('/', { replace: true });
+            })
+            .catch((err) => {
+              toast.error(getErrorMessage(err));
+            });
+        },
+      }));
+  }, [close, companies, navigate, switchCompany, user?.company_id]);
+
+  const recentItems = useMemo<PaletteItem[]>(() => {
+    if (!open || query.trim() !== '') return [];
+    const allowedPageMap = new Map<string, PaletteItem>();
+    staticItems.forEach((item) => {
+      if (item.group === 'pages' && item.keywords) {
+        allowedPageMap.set(item.keywords, item);
+      }
+    });
+    return getRecentPages()
+      .filter((entry) => entry.path !== location.pathname && allowedPageMap.has(entry.path))
+      .map((entry) => {
+        const match = allowedPageMap.get(entry.path)!;
+        return {
+          id: `recent-${entry.path}`,
+          group: 'recent' as const,
+          label: match.label,
+          icon: History,
+          onSelect: match.onSelect,
+        };
+      });
+  }, [location.pathname, open, query, staticItems]);
+
   const employeeItems = useMemo<PaletteItem[]>(() => {
     if (!debouncedQuery || !employeeHits?.data) return [];
     return employeeHits.data.map((emp) => ({
@@ -358,15 +444,16 @@ export function CommandPalette({ defaultOpen = false }: { defaultOpen?: boolean 
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
+    const allStatic = [...staticItems, ...companyItems];
     const matchedStatic = !q
-      ? staticItems
-      : staticItems.filter(
+      ? [...recentItems, ...allStatic]
+      : allStatic.filter(
           (item) =>
             item.label.toLowerCase().includes(q) ||
             (item.keywords && item.keywords.toLowerCase().includes(q)),
         );
     return [...employeeItems, ...matchedStatic];
-  }, [employeeItems, query, staticItems]);
+  }, [companyItems, employeeItems, query, recentItems, staticItems]);
 
   const clampedIndex = Math.min(activeIndex, Math.max(0, filtered.length - 1));
 
@@ -390,8 +477,10 @@ export function CommandPalette({ defaultOpen = false }: { defaultOpen?: boolean 
 
   const groups: { key: PaletteItem['group']; title: string }[] = [
     { key: 'employees', title: t('ux.employeesSearch.groupTitle') },
+    { key: 'recent', title: t('ux.commandPalette.groupRecent') },
     { key: 'pages', title: t('ux.commandPalette.groupPages') },
     { key: 'actions', title: t('ux.commandPalette.groupActions') },
+    { key: 'companies', title: t('ux.commandPalette.groupCompanies') },
     { key: 'preferences', title: t('ux.commandPalette.groupPreferences') },
   ];
 

@@ -15,12 +15,18 @@ pub async fn count(
     executor: impl Executor<'_, Database = Postgres>,
     company_id: Uuid,
     employee_id: Option<Uuid>,
+    hide_archived: bool,
 ) -> AppResult<i64> {
     let total = sqlx::query_scalar!(
-        r#"SELECT COUNT(*) AS "count!" FROM email_logs
-        WHERE company_id = $1 AND ($2::uuid IS NULL OR employee_id = $2)"#,
+        r#"SELECT COUNT(*) AS "count!"
+        FROM email_logs el
+        LEFT JOIN employees e ON e.id = el.employee_id
+        WHERE el.company_id = $1
+          AND ($2::uuid IS NULL OR el.employee_id = $2)
+          AND ($3::bool IS NOT TRUE OR e.id IS NULL OR e.archived_at IS NULL)"#,
         company_id,
         employee_id,
+        hide_archived,
     )
     .fetch_one(executor)
     .await?;
@@ -36,20 +42,25 @@ pub async fn list(
     executor: impl Executor<'_, Database = Postgres>,
     company_id: Uuid,
     employee_id: Option<Uuid>,
+    hide_archived: bool,
     limit: i64,
     offset: i64,
 ) -> AppResult<Vec<EmailLogSummary>> {
     let logs = sqlx::query_as!(
         EmailLogSummary,
-        r#"SELECT id, company_id, employee_id, template_id, letter_type,
-            recipient_email, recipient_name, subject, status, error_message,
-            sent_at, created_at, created_by
-        FROM email_logs
-        WHERE company_id = $1 AND ($2::uuid IS NULL OR employee_id = $2)
-        ORDER BY created_at DESC
-        LIMIT $3 OFFSET $4"#,
+        r#"SELECT el.id, el.company_id, el.employee_id, el.template_id, el.letter_type,
+            el.recipient_email, el.recipient_name, el.subject, el.status, el.error_message,
+            el.sent_at, el.created_at, el.created_by
+        FROM email_logs el
+        LEFT JOIN employees e ON e.id = el.employee_id
+        WHERE el.company_id = $1
+          AND ($2::uuid IS NULL OR el.employee_id = $2)
+          AND ($3::bool IS NOT TRUE OR e.id IS NULL OR e.archived_at IS NULL)
+        ORDER BY el.created_at DESC
+        LIMIT $4 OFFSET $5"#,
         company_id,
         employee_id,
+        hide_archived,
         limit,
         offset,
     )

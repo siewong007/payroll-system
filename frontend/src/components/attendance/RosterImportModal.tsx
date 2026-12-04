@@ -146,7 +146,7 @@ export function RosterImportModal({
               )}
               <input
                 type="date"
-                className="form-input mt-1"
+                className="form-input mt-1 w-full min-w-0 max-w-full"
                 min={today}
                 required
                 value={effectiveFrom}
@@ -368,14 +368,14 @@ export function RosterImportModal({
             <div className="flex flex-wrap justify-between gap-2">
               <button
                 type="button"
-                className="btn-secondary min-h-11"
+                className="btn-secondary min-h-11 flex-1 sm:flex-none"
                 onClick={() => setStage('upload')}
               >
                 {t('common.back')}
               </button>
               <button
                 type="button"
-                className="btn-primary min-h-11"
+                className="btn-primary min-h-11 flex-1 sm:flex-none"
                 disabled={(!included.length && !settings.length) || unresolved}
                 onClick={() => {
                   publish.reset();
@@ -404,7 +404,7 @@ export function RosterImportModal({
             <div className="flex flex-wrap justify-between gap-2">
               <button
                 type="button"
-                className="btn-secondary min-h-11"
+                className="btn-secondary min-h-11 flex-1 sm:flex-none"
                 disabled={busy}
                 onClick={() => setStage('review')}
               >
@@ -413,7 +413,7 @@ export function RosterImportModal({
               {publish.isError ? (
                 <button
                   type="button"
-                  className="btn-primary min-h-11"
+                  className="btn-primary min-h-11 flex-1 sm:flex-none"
                   disabled={busy}
                   onClick={() => setStage('upload')}
                 >
@@ -422,7 +422,7 @@ export function RosterImportModal({
               ) : (
                 <button
                   type="button"
-                  className="btn-primary min-h-11"
+                  className="btn-primary min-h-11 flex-1 sm:flex-none"
                   disabled={busy}
                   onClick={() => publish.mutate(review)}
                 >

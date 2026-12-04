@@ -13,7 +13,7 @@ case "$1" in
   ps) echo payroll-db ;;
   exec)
     query=${!#}
-    if grep -Ei 'bank_account|ic_number|basic_salary|password_hash|passport_number|photo_url|token_hash|secret_hash|account_number|secret_encrypted|reset_token_hash' <<< "$query"; then
+    if grep -Eiq 'bank_account|ic_number|basic_salary|password_hash|passport_number|photo_url|token_hash|secret_hash|account_number|secret_encrypted|reset_token_hash' <<< "$query"; then
       # The mint path INSERTs reset_token_hash (a SHA-256 hex, not the raw
       # token). Allow that write; still reject SELECTing it back.
       if grep -qiE 'SELECT[[:space:]]+.*reset_token_hash' <<< "$query"; then
@@ -123,5 +123,14 @@ if grep -Fq 'rurin@example.test' "$tmp/public"; then
 fi
 # Full login stays in the mailed report only (never the token).
 grep -Fq 'login_email=rurin@example.test' "$tmp/private"
+
+# --- DETAIL_SQL sanitizes pipe/newline delimiters and MINT_SQL safely quotes single quotes ---
+grep -Fq "replace(replace(replace(coalesce(m.full_name" "$here/bin/smtp-reset-rurin.sh"
+unset SMTP_RESET_SKIP_DB
+COUNTS_FIXTURE=1 DETAIL_FIXTURE=$'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb|\'rurin@example.test|Rurin Quote|employee|yes|Ekoway Hardware|1|0|expired' MINT_FIXTURE=1 \
+  bash "$tmp/smtp-reset-rurin.sh" >"$tmp/public" 2>&1
+grep -Fxq 'match_count=1' "$tmp/public"
+grep -Fxq "login_email_masked='***@example.test" "$tmp/public"
+grep -Fq "login_email='rurin@example.test" "$tmp/private"
 
 echo 'smtp-reset-rurin tests passed'

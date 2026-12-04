@@ -47,6 +47,20 @@ sys.stdout.write("".join(text.split()))
 ' "$f"
 }
 
+read_from_name_file() {
+  local f=$1
+  [[ -f "$f" ]] || return 1
+  python3 -c '
+import sys
+with open(sys.argv[1], "rb") as fh:
+    raw = fh.read()
+text = raw.decode("utf-8", "replace").strip()
+if any(ord(c) < 32 or ord(c) == 127 for c in text):
+    sys.exit(1)
+sys.stdout.write(text)
+' "$f"
+}
+
 [[ $EUID -eq 0 || -n "${SMTP_INSTALL_ALLOW_NONROOT:-}" ]] || die "must run as root"
 
 host_path=$(bundle_secret SMTP_HOST) || die "missing bundle secret SMTP_HOST"
@@ -60,7 +74,7 @@ host=$(read_secret_file "$host_path")
 port=$(read_secret_file "$port_path")
 user=$(read_secret_file "$user_path")
 from=$(read_secret_file "$from_path")
-name=$(read_secret_file "$name_path")
+name=$(read_from_name_file "$name_path") || die "SMTP_FROM_NAME contains invalid characters"
 # Keep the password only in a 0600 file under tmpd, never in a printed variable path.
 umask 077
 read_secret_file "$pass_path" >"$tmpd/password"
@@ -71,7 +85,7 @@ pass_len=$(wc -c <"$tmpd/password" | tr -d ' ')
 [[ "$port" == "587" ]] || die "SMTP_PORT must be 587"
 [[ "$user" == "$from" ]] || die "SMTP_USERNAME and SMTP_FROM_EMAIL must match"
 [[ "$from" =~ ^[A-Za-z0-9._%+-]+@gmail\.com$ ]] || die "SMTP_FROM_EMAIL must be a gmail.com address"
-[[ -n "$name" && ${#name} -le 80 ]] || die "SMTP_FROM_NAME is missing or too long"
+[[ "$name" =~ ^[A-Za-z0-9\ ._-]{1,80}$ ]] || die "SMTP_FROM_NAME contains invalid characters or length"
 [[ "$pass_len" == "16" ]] || die "SMTP_PASSWORD must be 16 characters after removing spaces"
 python3 -c 'import sys; v=open(sys.argv[1]).read(); sys.exit(0 if v.isalnum() else 1)' "$tmpd/password" \
   || die "SMTP_PASSWORD must be alphanumeric after removing spaces"
@@ -124,13 +138,18 @@ from pathlib import Path
 
 src, dest, pw_path, host, port, user, from_email, from_name = sys.argv[1:9]
 password = Path(pw_path).read_text(encoding="utf-8")
+def format_env_value(val: str) -> str:
+    if any(ch.isspace() for ch in val):
+        return f'"{val}"'
+    return val
+
 values = {
     "SMTP_HOST": host,
     "SMTP_PORT": port,
     "SMTP_USERNAME": user,
     "SMTP_PASSWORD": password,
     "SMTP_FROM_EMAIL": from_email,
-    "SMTP_FROM_NAME": from_name,
+    "SMTP_FROM_NAME": format_env_value(from_name),
 }
 order = list(values.keys())
 text = Path(src).read_text(encoding="utf-8")
@@ -181,6 +200,8 @@ for line in Path(path).read_text(encoding="utf-8").splitlines():
     if not s or s.startswith("#") or "=" not in s:
         continue
     k, v = s.split("=", 1)
+    if len(v) >= 2 and v[0] == v[-1] and v[0] in ('"', "'"):
+        v = v[1:-1]
     vals[k] = v
 assert vals.get("SMTP_HOST") == "smtp.gmail.com"
 assert vals.get("SMTP_PORT") == "587"
@@ -211,18 +232,9 @@ if [[ -z "${SMTP_INSTALL_SKIP_RECREATE:-}" ]]; then
   if [[ -e "$APP_DIR/deploy.lock" ]] && ! flock -n "$APP_DIR/deploy.lock" -c true; then
     die "a payroll deploy is running (deploy.lock is held); not recreating the backend"
   fi
-  # Source secrets for compose interpolation. Never enable xtrace.
-  set +x
-  set -a
-  # shellcheck disable=SC1090
-  source "$SECRETS_FILE"
-  set +a
-  export IMAGE_TAG="$image_tag"
-  docker compose --project-name payroll --file "$COMPOSE_FILE" \
+  # Pass secrets.env via Docker Compose --env-file instead of sourcing into root shell.
+  IMAGE_TAG="$image_tag" docker compose --env-file "$SECRETS_FILE" --project-name payroll --file "$COMPOSE_FILE" \
     up --detach --no-deps --force-recreate backend
-  # Drop sourced secrets from this shell as soon as compose has started.
-  unset SMTP_PASSWORD POSTGRES_PASSWORD JWT_SECRET TOTP_ENCRYPTION_KEY \
-        GOOGLE_CLIENT_SECRET TURNSTILE_SECRET_KEY VAPID_PRIVATE_KEY || true
   backend_recreated=yes
   deadline=$((SECONDS + 180))
   backend_health=unknown

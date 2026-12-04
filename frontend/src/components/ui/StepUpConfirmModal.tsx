@@ -1,6 +1,6 @@
 import { useEffect, useId, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Loader2 } from 'lucide-react';
+import { Eye, EyeOff, Loader2 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { FormField } from '@/components/ui/FormField';
 import { Modal } from '@/components/ui/Modal';
@@ -35,12 +35,14 @@ export function StepUpConfirmModal({
   const { user } = useAuth();
   const twoFactorEnabled = Boolean(user?.two_factor_enabled);
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [totpCode, setTotpCode] = useState('');
   const formId = useId();
 
   useEffect(() => {
     if (!open) {
       setPassword('');
+      setShowPassword(false);
       setTotpCode('');
     }
   }, [open]);
@@ -102,19 +104,30 @@ export function StepUpConfirmModal({
             {error}
           </div>
         )}
-        {description && <div className="text-sm text-gray-600 dark:text-slate-300">{description}</div>}
+        {description && <div className="text-sm text-[var(--muted-foreground)]">{description}</div>}
         <FormField label={t('users.confirmWithYourPassword')} required>
           {(aria) => (
-            <input
-              {...aria}
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder={t('auth.twoFactor.currentPasswordPlaceholder')}
-              className="form-input"
-              autoComplete="current-password"
-              required
-            />
+            <div className="relative">
+              <input
+                {...aria}
+                type={showPassword ? 'text' : 'password'}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder={t('auth.twoFactor.currentPasswordPlaceholder')}
+                className="form-input pr-11"
+                autoComplete="current-password"
+                required
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword((v) => !v)}
+                aria-label={showPassword ? t('a11y.hidePassword') : t('a11y.showPassword')}
+                aria-pressed={showPassword}
+                className="absolute inset-y-0 right-0 flex items-center px-3 min-w-11 justify-center text-[var(--muted-foreground)] hover:text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] rounded-r-md transition-colors"
+              >
+                {showPassword ? <EyeOff className="w-4 h-4" aria-hidden="true" /> : <Eye className="w-4 h-4" aria-hidden="true" />}
+              </button>
+            </div>
           )}
         </FormField>
         {twoFactorEnabled && (
@@ -125,6 +138,8 @@ export function StepUpConfirmModal({
                 type="text"
                 inputMode="text"
                 autoComplete="one-time-code"
+                autoCapitalize="none"
+                spellCheck={false}
                 value={totpCode}
                 onChange={(e) => setTotpCode(e.target.value)}
                 placeholder="123456"

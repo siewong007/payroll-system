@@ -153,7 +153,7 @@ export function ManualEntryModal({
               required
               value={form.check_in_at}
               onChange={(e) => setForm((p) => ({ ...p, check_in_at: e.target.value }))}
-              className="form-input"
+              className="form-input w-full min-w-0 max-w-full"
             />
           )}
         </FormField>
@@ -165,7 +165,7 @@ export function ManualEntryModal({
               min={form.check_in_at || undefined}
               value={form.check_out_at}
               onChange={(e) => setForm((p) => ({ ...p, check_out_at: e.target.value }))}
-              className="form-input"
+              className="form-input w-full min-w-0 max-w-full"
             />
           )}
         </FormField>
@@ -310,7 +310,7 @@ export function EditAttendanceModal({
               required
               value={form.check_in_at}
               onChange={(e) => setForm((p) => ({ ...p, check_in_at: e.target.value }))}
-              className="form-input"
+              className="form-input w-full min-w-0 max-w-full"
             />
           )}
         </FormField>
@@ -324,7 +324,7 @@ export function EditAttendanceModal({
                   value={form.check_out_at}
                   min={form.check_in_at || undefined}
                   onChange={(e) => setForm((p) => ({ ...p, check_out_at: e.target.value }))}
-                  className="form-input flex-1 min-w-0"
+                  className="form-input flex-1 w-full min-w-0 max-w-full"
                 />
                 {form.check_out_at && (
                   <button
@@ -439,14 +439,28 @@ export function RecordCard({
 
   return (
     <div className="p-4">
-      <div className="flex items-start justify-between gap-3">
+      <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <p className="font-medium text-gray-900 dark:text-slate-100 line-clamp-2">{r.full_name}</p>
           <p className="text-xs text-gray-500 dark:text-slate-400 truncate">
             {r.employee_number} · {formatDate(r.check_in_at, timeZone)}
           </p>
         </div>
-        <div className="flex flex-wrap items-center justify-end gap-1.5 shrink-0">
+        {canEdit && (
+          <button
+            type="button"
+            onClick={onEdit}
+            className="-mr-1 -mt-1 min-h-11 min-w-11 shrink-0 flex items-center justify-center rounded-lg text-gray-500 dark:text-slate-400 hover:text-gray-700 dark:hover:text-slate-200 hover:bg-gray-100 dark:hover:bg-slate-800 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+            title={t('attendance.records.editRecord')}
+            aria-label={`${t('attendance.records.editRecord')} \u2014 ${r.full_name}`}
+          >
+            <Pencil className="w-4 h-4" aria-hidden="true" />
+          </button>
+        )}
+      </div>
+
+      {(statusCfg || r.is_outside_geofence || r.is_offsite_network || (r.anomaly_flags?.length ?? 0) > 0) && (
+        <div className="mt-2 flex flex-wrap items-center gap-1.5">
           {statusCfg && (
             <span className={`px-2.5 py-0.5 rounded-full text-xs font-medium ${statusCfg}`}>
               {attStatusLabel(r.status)}
@@ -479,19 +493,8 @@ export function RecordCard({
               <span>{t(`attendance.anomalies.flags.${flag}`, { defaultValue: flag })}</span>
             </span>
           ))}
-          {canEdit && (
-            <button
-              type="button"
-              onClick={onEdit}
-              className="-mr-1 min-h-11 min-w-11 flex items-center justify-center rounded-lg text-gray-500 dark:text-slate-400 hover:text-gray-700 dark:hover:text-slate-200 hover:bg-gray-100 dark:hover:bg-slate-800 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
-              title={t('attendance.records.editRecord')}
-              aria-label={`${t('attendance.records.editRecord')} \u2014 ${r.full_name}`}
-            >
-              <Pencil className="w-4 h-4" aria-hidden="true" />
-            </button>
-          )}
         </div>
-      </div>
+      )}
 
       <div className="mt-3 grid grid-cols-2 gap-3">
         <div>
@@ -544,7 +547,7 @@ export function RecordCard({
             href={`https://maps.google.com/?q=${r.latitude},${r.longitude}`}
             target="_blank"
             rel="noopener noreferrer"
-            className="min-h-9 inline-flex items-center gap-1 text-sky-600 dark:text-sky-400 hover:text-sky-700 dark:hover:text-sky-300 hover:underline"
+            className="min-h-11 sm:min-h-9 inline-flex items-center gap-1 text-sky-600 dark:text-sky-400 hover:text-sky-700 dark:hover:text-sky-300 hover:underline"
           >
             <MapPin className="w-3.5 h-3.5" aria-hidden="true" />
             {t('attendance.records.checkInLocation')}
@@ -555,7 +558,7 @@ export function RecordCard({
             href={`https://maps.google.com/?q=${r.checkout_latitude},${r.checkout_longitude}`}
             target="_blank"
             rel="noopener noreferrer"
-            className="min-h-9 inline-flex items-center gap-1 text-[var(--accent-1)] hover:underline"
+            className="min-h-11 sm:min-h-9 inline-flex items-center gap-1 text-[var(--accent-1)] hover:underline"
           >
             <MapPin className="w-3.5 h-3.5" aria-hidden="true" />
             {t('attendance.records.checkOutLocation')}
@@ -571,7 +574,7 @@ export function RecordCard({
           <button
             type="button"
             onClick={onViewPhotos}
-            className="inline-flex items-center gap-1 text-[var(--accent-1)] hover:underline font-medium"
+            className="min-h-11 sm:min-h-9 inline-flex items-center gap-1 text-[var(--accent-1)] hover:underline font-medium"
           >
             <Camera className="w-3.5 h-3.5" aria-hidden="true" />
             {t('attendance.photo.viewPhotos')}

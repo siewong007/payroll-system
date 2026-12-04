@@ -243,14 +243,11 @@ ORDER BY class, email;
 SQL
 } > "$tmpd/apply.sql"
 
-remote_sql="/tmp/ekoway-test-pw.$$.sql"
-if ! docker cp "$tmpd/apply.sql" "payroll-db:$remote_sql" 2>/dev/null; then
-  die "could not stage password apply script"
-fi
+# Stream SQL over stdin rather than copying a file with credentials/emails into container /tmp.
 # shellcheck disable=SC2016
-if ! apply_out=$(docker exec payroll-db sh -c \
-  'psql -X -U "${POSTGRES_USER:-postgres}" -d "${POSTGRES_DB:-${POSTGRES_USER:-postgres}}" -At -F "|" -v ON_ERROR_STOP=1 -f "$0"; ec=$?; rm -f "$0"; exit $ec' \
-  "$remote_sql" 2>/dev/null); then
+if ! apply_out=$(docker exec -i payroll-db sh -c \
+  'psql -X -U "${POSTGRES_USER:-postgres}" -d "${POSTGRES_DB:-${POSTGRES_USER:-postgres}}" -At -F "|" -v ON_ERROR_STOP=1 -f -' \
+  < "$tmpd/apply.sql" 2>/dev/null); then
   die "password apply failed"
 fi
 

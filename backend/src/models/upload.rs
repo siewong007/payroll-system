@@ -50,6 +50,7 @@ pub struct UploadReference {
     /// the documents permission.
     pub employee_id: Option<Uuid>,
     pub is_confidential: bool,
+    pub employee_archived: bool,
 }
 
 /// What the caller is entitled to, lifted out of `AuthUser` so the authorization
@@ -66,4 +67,5 @@ pub struct UploadAccess {
     pub can_view_documents: bool,
     pub can_view_confidential: bool,
     pub can_view_attendance: bool,
+    pub hide_archived: bool,
 }

@@ -2,6 +2,7 @@ use std::fmt::Write as _;
 
 use aes_gcm::aead::{Aead, Generate, Payload};
 use aes_gcm::{Aes256Gcm, KeyInit, Nonce};
+use aws_lc_rs::hkdf;
 use aws_lc_rs::rand::{SecureRandom, SystemRandom};
 use base64::Engine;
 use base64::engine::general_purpose::{STANDARD as BASE64, URL_SAFE_NO_PAD};
@@ -37,20 +38,44 @@ pub fn random_token_b64url(num_bytes: usize) -> String {
 
 const NONCE_LEN: usize = 12;
 const V3_PREFIX: &str = "v3:";
+const V4_PREFIX: &str = "v4:";
 
-/// Domain string for the current derivation, from `TOTP_ENCRYPTION_KEY`.
+/// Domain string for the legacy SHA-256 v2/v3 derivation, from `TOTP_ENCRYPTION_KEY`.
 const KEY_DOMAIN: &[u8] = b"totp-secret-encryption-key:v2:";
+/// Domain string for HKDF-SHA256 v4 derivation, from `TOTP_ENCRYPTION_KEY`.
+const V4_HKDF_SALT: &[u8] = b"payroll-system-totp-salt-v4";
+const V4_HKDF_INFO: &[u8] = b"totp-secret-encryption-key:v4:";
 /// Domain string of the pre-v2 derivation, which keyed off `JWT_SECRET`.
 /// Kept only so [`decrypt_with_legacy_jwt_derivation`] can migrate rows that
 /// were written before the dedicated key existed.
 const LEGACY_KEY_DOMAIN: &[u8] = b"totp-secret-encryption-key:";
 
-/// Derives a symmetric key from key material, scoped by domain.
+/// Derives a symmetric key from key material, scoped by domain (v2/v3 compatibility).
 fn derive_key(domain: &[u8], material: &str) -> [u8; 32] {
     let mut hasher = Sha256::new();
     hasher.update(domain);
     hasher.update(material.as_bytes());
     hasher.finalize().into()
+}
+
+struct HkdfLen32;
+impl hkdf::KeyType for HkdfLen32 {
+    fn len(&self) -> usize {
+        32
+    }
+}
+
+/// Derives a 256-bit key using HKDF-SHA256 (RFC 5869) scoped to v4.
+fn derive_v4_key(material: &str) -> AppResult<[u8; 32]> {
+    let salt = hkdf::Salt::new(hkdf::HKDF_SHA256, V4_HKDF_SALT);
+    let prk = salt.extract(material.as_bytes());
+    let okm = prk
+        .expand(&[V4_HKDF_INFO], HkdfLen32)
+        .map_err(|_| AppError::Internal("HKDF key expansion failed".into()))?;
+    let mut out = [0u8; 32];
+    okm.fill(&mut out)
+        .map_err(|_| AppError::Internal("HKDF key fill failed".into()))?;
+    Ok(out)
 }
 
 /// Fills all 12 bytes straight from the OS CSPRNG. This used to truncate a
@@ -69,33 +94,35 @@ pub fn encrypt_secret(plaintext: &str, totp_encryption_key: &str) -> AppResult<S
     encrypt_with_domain(KEY_DOMAIN, plaintext, totp_encryption_key)
 }
 
-/// Encrypts a secret at rest (AES-256-GCM) bound to `user_id` via AAD (`v3:`
-/// envelope), preventing ciphertext swapping across `user_totp` rows.
+/// Encrypts a secret at rest (AES-256-GCM with HKDF-SHA256 key) bound to
+/// `user_id` via AAD (`v4:` envelope), preventing ciphertext swapping across rows.
 pub fn encrypt_secret_for_user(
     plaintext: &str,
     totp_encryption_key: &str,
     user_id: Uuid,
 ) -> AppResult<String> {
-    let encoded = encrypt_with_domain_and_aad(
-        KEY_DOMAIN,
-        plaintext,
-        totp_encryption_key,
-        user_id.as_bytes(),
-    )?;
-    Ok(format!("{V3_PREFIX}{encoded}"))
+    let key = derive_v4_key(totp_encryption_key)?;
+    let encoded = encrypt_with_raw_key_and_aad(&key, plaintext, user_id.as_bytes())?;
+    Ok(format!("{V4_PREFIX}{encoded}"))
 }
 
-/// Reverses [`encrypt_secret_for_user`] (and falls back to unprefixed v2
-/// ciphertext when reading pre-v3 rows prior to startup migration).
+/// Reverses [`encrypt_secret_for_user`] (`v4:` HKDF + AAD, or `v3:` legacy
+/// SHA-256 + AAD). Unbound `v2` ciphertexts without `user_id` AAD are rejected
+/// on live paths; startup `reencrypt_all` migrates them to `v4:`.
 pub fn decrypt_secret_for_user(
     encoded: &str,
     totp_encryption_key: &str,
     user_id: Uuid,
 ) -> AppResult<String> {
-    if let Some(rest) = encoded.strip_prefix(V3_PREFIX) {
+    if let Some(rest) = encoded.strip_prefix(V4_PREFIX) {
+        let key = derive_v4_key(totp_encryption_key)?;
+        decrypt_with_raw_key_and_aad(&key, rest, user_id.as_bytes())
+    } else if let Some(rest) = encoded.strip_prefix(V3_PREFIX) {
         decrypt_with_domain_and_aad(KEY_DOMAIN, rest, totp_encryption_key, user_id.as_bytes())
     } else {
-        decrypt_secret(encoded, totp_encryption_key)
+        Err(AppError::Internal(
+            "TOTP secret envelope lacks user-bound AAD".into(),
+        ))
     }
 }
 
@@ -131,7 +158,12 @@ fn encrypt_with_domain_and_aad(
     key_material: &str,
     aad: &[u8],
 ) -> AppResult<String> {
-    let cipher = Aes256Gcm::new_from_slice(&derive_key(domain, key_material))
+    let key = derive_key(domain, key_material);
+    encrypt_with_raw_key_and_aad(&key, plaintext, aad)
+}
+
+fn encrypt_with_raw_key_and_aad(key: &[u8; 32], plaintext: &str, aad: &[u8]) -> AppResult<String> {
+    let cipher = Aes256Gcm::new_from_slice(key)
         .map_err(|e| AppError::Internal(format!("Failed to init cipher: {e}")))?;
 
     let nonce_bytes = random_nonce();
@@ -162,7 +194,12 @@ fn decrypt_with_domain_and_aad(
     key_material: &str,
     aad: &[u8],
 ) -> AppResult<String> {
-    let cipher = Aes256Gcm::new_from_slice(&derive_key(domain, key_material))
+    let key = derive_key(domain, key_material);
+    decrypt_with_raw_key_and_aad(&key, encoded, aad)
+}
+
+fn decrypt_with_raw_key_and_aad(key: &[u8; 32], encoded: &str, aad: &[u8]) -> AppResult<String> {
+    let cipher = Aes256Gcm::new_from_slice(key)
         .map_err(|e| AppError::Internal(format!("Failed to init cipher: {e}")))?;
 
     let combined = BASE64

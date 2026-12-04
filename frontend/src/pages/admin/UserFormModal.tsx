@@ -235,14 +235,14 @@ export function UserFormModal({
             </p>
           )}
           <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-            <button type="button" disabled={mutation.isPending} onClick={onClose} className="btn-secondary">
+            <button type="button" disabled={mutation.isPending} onClick={onClose} className="btn-secondary w-full sm:w-auto">
               {t('common.cancel')}
             </button>
             <button
               type="submit"
               form="user-form"
               disabled={submitDisabled}
-              className="btn-primary inline-flex items-center justify-center gap-2 disabled:opacity-50"
+              className="btn-primary w-full sm:w-auto inline-flex items-center justify-center gap-2 disabled:opacity-50"
             >
               {mutation.isPending ? (
                 <>
@@ -351,7 +351,7 @@ export function UserFormModal({
           required
           note={hasEmployeeLink ? t('users.employeeCompanyLocked') : isSingleCompany ? t('users.maxOne') : undefined}
         >
-          <div className="space-y-2 mt-2 max-h-48 overflow-y-auto">
+          <div className="space-y-2 mt-2 sm:max-h-48 sm:overflow-y-auto">
             {companiesLoading ? (
               <div role="status" className="space-y-2">
                 <span className="sr-only">{t('users.loadingCompanies')}</span>
@@ -362,7 +362,7 @@ export function UserFormModal({
               <div role="alert" className="text-sm text-red-700 dark:text-red-300 flex items-center justify-between gap-2">
                 <span>{t('users.companiesLoadFailed')}</span>
                 {onRetryCompanies && (
-                  <button type="button" onClick={onRetryCompanies} className="btn-secondary min-h-9 px-3 py-1 text-xs shrink-0">
+                  <button type="button" onClick={onRetryCompanies} className="btn-secondary min-h-11 sm:min-h-9 px-3 py-1 text-xs shrink-0">
                     {t('common.retry')}
                   </button>
                 )}

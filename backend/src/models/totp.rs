@@ -30,25 +30,52 @@ pub struct TotpBackupCode {
 
 /// Returned when starting enrollment. The raw secret and QR are only ever
 /// shown at this step — nothing after confirmation can retrieve them again.
-#[derive(Debug, Serialize)]
+#[derive(Serialize)]
 pub struct TotpSetupResponse {
     pub secret: String,
     pub otpauth_url: String,
     pub qr_code_base64: String,
 }
 
-#[derive(Debug, Deserialize, validator::Validate)]
+impl std::fmt::Debug for TotpSetupResponse {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TotpSetupResponse")
+            .field("secret", &"***")
+            .field("otpauth_url", &"***")
+            .field("qr_code_base64", &"***")
+            .finish()
+    }
+}
+
+#[derive(Deserialize, validator::Validate)]
 pub struct TotpConfirmRequest {
     #[validate(length(min = 6, max = 8, message = "code must be 6-8 characters"))]
     pub code: String,
-    #[validate(length(min = 1, message = "password is required"))]
+    #[validate(length(min = 1, max = 72, message = "password is required"))]
     pub password: String,
 }
 
+impl std::fmt::Debug for TotpConfirmRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TotpConfirmRequest")
+            .field("code", &"***")
+            .field("password", &"***")
+            .finish()
+    }
+}
+
 /// One-time reveal of the backup codes generated at successful setup.
-#[derive(Debug, Serialize)]
+#[derive(Serialize)]
 pub struct TotpConfirmResponse {
     pub backup_codes: Vec<String>,
+}
+
+impl std::fmt::Debug for TotpConfirmResponse {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TotpConfirmResponse")
+            .field("backup_codes_count", &self.backup_codes.len())
+            .finish()
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -56,7 +83,7 @@ pub struct TotpStatusResponse {
     pub enabled: bool,
 }
 
-#[derive(Debug, Deserialize, validator::Validate)]
+#[derive(Deserialize, validator::Validate)]
 pub struct TotpVerifyLoginRequest {
     #[validate(length(min = 1, message = "mfa_token is required"))]
     pub mfa_token: String,
@@ -64,6 +91,15 @@ pub struct TotpVerifyLoginRequest {
     pub code: String,
     #[serde(default)]
     pub turnstile_token: Option<String>,
+}
+
+impl std::fmt::Debug for TotpVerifyLoginRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TotpVerifyLoginRequest")
+            .field("mfa_token", &"***")
+            .field("code", &"***")
+            .finish()
+    }
 }
 
 #[derive(Deserialize, validator::Validate)]

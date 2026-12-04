@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT uc.user_id\n           FROM user_companies uc\n           JOIN companies c ON c.id = uc.company_id\n           WHERE uc.user_id = $1 AND uc.company_id = $2 AND c.is_active = TRUE",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "user_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "user_companies",
+            "name": "user_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "b3ff1bf8fc184a3e25a9ad7ab6ac03d0054efc32e7683a9b85212e298cb9a1d7"
+}

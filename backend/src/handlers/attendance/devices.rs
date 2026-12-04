@@ -11,9 +11,9 @@ use crate::core::auth::{AuthUser, Permission};
 use crate::core::error::AppResult;
 use crate::models::attendance::{
     AttendanceAnomaliesQuery, AttendanceAnomaliesReport, AttendanceSecuritySettings,
-    CreatePersonalQrRequest, DeviceChallengeRequest, DeviceChallengeResponse,
-    EmployeeAttendanceDevice, EmployeeAttendanceDeviceWithEmployee, EnrollDeviceRequest,
-    RevokeDeviceRequest, UpdateAttendanceSecuritySettingsRequest,
+    CreatePersonalQrRequest, DeviceChallengeRequest, EmployeeAttendanceDevice,
+    EmployeeAttendanceDeviceWithEmployee, EnrollDeviceRequest, RevokeDeviceRequest,
+    UpdateAttendanceSecuritySettingsRequest,
 };
 use crate::services::attendance_service::CheckInContext;
 use crate::services::{
@@ -25,19 +25,23 @@ use crate::services::{
 pub async fn create_device_challenge(
     State(state): State<AppState>,
     auth: AuthUser,
+    headers: HeaderMap,
     Json(req): Json<DeviceChallengeRequest>,
-) -> AppResult<Json<DeviceChallengeResponse>> {
+) -> AppResult<axum::response::Response> {
     let employee_id = auth.employee_id()?;
     let company_id = auth.company_id()?;
-    let resp = attendance_device_service::issue_challenge(
+    let (cookie_id, set_cookie, _user_agent) = extract_device_cookie_and_ua(&headers, &state);
+    let resp = attendance_device_service::issue_challenge_with_context(
         &state.pool,
         company_id,
         auth.0.sub,
         employee_id,
         &req.purpose,
+        Some(auth.0.sid),
+        Some(cookie_id),
     )
     .await?;
-    Ok(Json(resp))
+    Ok(json_with_cookie(resp, set_cookie))
 }
 
 pub async fn enroll_device(

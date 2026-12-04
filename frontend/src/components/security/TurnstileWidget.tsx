@@ -71,8 +71,14 @@ export function TurnstileWidget({ onVerify, onExpire, onError, action, ref }: Tu
       if (cancelled || widgetId.current != null || !containerRef.current || !window.turnstile) {
         return;
       }
+      const isDark =
+        typeof document !== 'undefined' && document.documentElement.classList.contains('dark');
+      const isNarrowViewport =
+        typeof window !== 'undefined' && window.innerWidth > 0 && window.innerWidth < 380;
       widgetId.current = window.turnstile.render(containerRef.current, {
         sitekey,
+        theme: isDark ? 'dark' : 'light',
+        size: isNarrowViewport ? 'compact' : 'flexible',
         ...(action ? { action } : {}),
         callback: (token: string) => callbacks.current.onVerify(token),
         'expired-callback': () => callbacks.current.onExpire?.(),
@@ -123,5 +129,9 @@ export function TurnstileWidget({ onVerify, onExpire, onError, action, ref }: Tu
   }, [sitekey, action]);
 
   if (!sitekey) return null;
-  return <div ref={containerRef} className="min-h-[65px]" />;
+  return (
+    <div className="w-full max-w-full overflow-hidden flex justify-center">
+      <div ref={containerRef} className="min-h-[65px] max-w-full" />
+    </div>
+  );
 }

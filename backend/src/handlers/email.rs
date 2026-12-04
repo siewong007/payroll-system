@@ -122,6 +122,7 @@ pub async fn get_template(
 pub async fn create_template(
     State(state): State<AppState>,
     auth: AuthUser,
+    audit_meta: AuditRequestMeta,
     Json(req): Json<CreateEmailTemplateRequest>,
 ) -> AppResult<Json<EmailTemplate>> {
     auth.require_permission(Permission::ManageEmailTemplates)?;
@@ -137,13 +138,16 @@ pub async fn create_template(
         )));
     }
 
-    let template = email_service::create_template(&state.pool, company_id, req, auth.0.sub).await?;
+    let template =
+        email_service::create_template(&state.pool, company_id, req, auth.0.sub, Some(&audit_meta))
+            .await?;
     Ok(Json(template))
 }
 
 pub async fn update_template(
     State(state): State<AppState>,
     auth: AuthUser,
+    audit_meta: AuditRequestMeta,
     Path(id): Path<Uuid>,
     Json(req): Json<UpdateEmailTemplateRequest>,
 ) -> AppResult<Json<EmailTemplate>> {
@@ -153,14 +157,22 @@ pub async fn update_template(
         .company_id
         .ok_or_else(|| AppError::Forbidden("No company assigned".into()))?;
 
-    let template =
-        email_service::update_template(&state.pool, id, company_id, req, auth.0.sub).await?;
+    let template = email_service::update_template(
+        &state.pool,
+        id,
+        company_id,
+        req,
+        auth.0.sub,
+        Some(&audit_meta),
+    )
+    .await?;
     Ok(Json(template))
 }
 
 pub async fn delete_template(
     State(state): State<AppState>,
     auth: AuthUser,
+    audit_meta: AuditRequestMeta,
     Path(id): Path<Uuid>,
 ) -> AppResult<Json<serde_json::Value>> {
     auth.require_permission(Permission::ManageEmailTemplates)?;
@@ -169,7 +181,8 @@ pub async fn delete_template(
         .company_id
         .ok_or_else(|| AppError::Forbidden("No company assigned".into()))?;
 
-    email_service::delete_template(&state.pool, id, company_id).await?;
+    email_service::delete_template(&state.pool, id, company_id, auth.0.sub, Some(&audit_meta))
+        .await?;
     Ok(Json(serde_json::json!({"message": "Template deleted"})))
 }
 
@@ -422,10 +435,12 @@ pub async fn list_email_logs(
     let per_page = query.per_page.unwrap_or(20).clamp(1, 100);
     let offset = (page - 1).saturating_mul(per_page);
 
-    let (logs, total) = email_service::list_email_logs(
+    let hide_archived = crate::services::user_service::hides_privileged_users(&auth);
+    let (logs, total) = email_service::list_email_logs_scoped(
         &state.pool,
         company_id,
         query.employee_id,
+        hide_archived,
         per_page,
         offset,
     )

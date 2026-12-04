@@ -53,20 +53,22 @@ pub fn forwarded_ip_with_header(
 
 /// Right-most entry of `X-Forwarded-For`, i.e. the address appended by the
 /// closest (trusted) proxy. Taking the left-most instead would read whatever
-/// the client sent, which is exactly the value an attacker controls.
+/// the client sent, which is exactly the value an attacker controls. Never skips
+/// leftward past unparseable tokens — if the closest proxy wrote an invalid
+/// token, fall back to `peer` rather than trusting a client-supplied entry.
 ///
 /// Only meaningful when a trusted proxy is the sole path to the API; callers
 /// gate this on `trust_forwarded`.
 pub fn forwarded_ip(headers: &HeaderMap) -> Option<IpAddr> {
-    if let Some(ip) = headers
+    if let Some(last_header) = headers
         .get_all("x-forwarded-for")
         .iter()
         .rev()
         .filter_map(|v| v.to_str().ok())
-        .flat_map(|xff| xff.split(',').rev())
-        .find_map(|part| part.trim().parse::<IpAddr>().ok())
+        .find(|v| !v.trim().is_empty())
+        && let Some(rightmost) = last_header.split(',').next_back()
     {
-        return Some(ip);
+        return rightmost.trim().parse::<IpAddr>().ok();
     }
     headers
         .get_all("x-real-ip")
@@ -160,12 +162,12 @@ mod tests {
     }
 
     #[test]
-    fn garbage_forwarded_entries_are_skipped_not_trusted() {
-        let headers = headers_with(Some("not-an-ip, 203.0.113.10, also-garbage"), None);
+    fn garbage_rightmost_forwarded_entry_falls_back_to_peer() {
+        let headers = headers_with(Some("1.2.3.4, 203.0.113.10, also-garbage"), None);
         assert_eq!(
             client_ip(&headers, Some(ip("10.0.0.7")), true),
-            Some(ip("203.0.113.10")),
-            "unparseable entries must be skipped, right-to-left"
+            Some(ip("10.0.0.7")),
+            "unparseable right-most entry must fall back to peer, never walk leftward into client-supplied entries"
         );
     }
 

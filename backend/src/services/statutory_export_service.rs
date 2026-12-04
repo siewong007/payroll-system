@@ -274,11 +274,21 @@ pub async fn get_form_e_summary(
     let mut total_cp38 = 0i64;
     let mut total_zakat = 0i64;
     for r in &rows {
-        total_gross_remuneration += r.gross_remuneration;
-        total_epf_employee += r.epf_employee;
-        total_pcb += r.pcb_amount;
-        total_cp38 += r.cp38_amount;
-        total_zakat += r.zakat_amount;
+        total_gross_remuneration = total_gross_remuneration
+            .checked_add(r.gross_remuneration)
+            .ok_or_else(|| AppError::Internal("Form E gross remuneration overflow".into()))?;
+        total_epf_employee = total_epf_employee
+            .checked_add(r.epf_employee)
+            .ok_or_else(|| AppError::Internal("Form E EPF total overflow".into()))?;
+        total_pcb = total_pcb
+            .checked_add(r.pcb_amount)
+            .ok_or_else(|| AppError::Internal("Form E PCB total overflow".into()))?;
+        total_cp38 = total_cp38
+            .checked_add(r.cp38_amount)
+            .ok_or_else(|| AppError::Internal("Form E CP38 total overflow".into()))?;
+        total_zakat = total_zakat
+            .checked_add(r.zakat_amount)
+            .ok_or_else(|| AppError::Internal("Form E zakat total overflow".into()))?;
     }
 
     Ok(FormESummary {

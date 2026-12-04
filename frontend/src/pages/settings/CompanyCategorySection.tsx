@@ -1,6 +1,8 @@
+import { useEffect } from 'react';
 import { Loader2, Save } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { CompanySetting } from '@/types';
+import { saveShortcutLabel } from '@/lib/shortcuts';
 
 export function CompanyCategorySection({
   title,
@@ -24,13 +26,25 @@ export function CompanyCategorySection({
   const { t } = useTranslation();
   const dirtyCount = settings.filter((s) => `${s.category}/${s.key}` in edits).length;
 
+  useEffect(() => {
+    if (dirtyCount === 0 || saving) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        onSave();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [dirtyCount, onSave, saving]);
+
   return (
     <div className="card !p-0 overflow-x-clip">
-      <div className="p-6 pb-0">
+      <div className="p-4 sm:p-6 pb-0">
         <h2 className="section-title">{title}</h2>
         <p className="text-sm text-gray-600 dark:text-slate-300 mt-1 mb-4">{description}</p>
       </div>
-      <div className="px-6 divide-y divide-gray-100 dark:divide-slate-800 [&>*]:py-4">
+      <div className="px-4 sm:px-6 divide-y divide-gray-100 dark:divide-slate-800 [&>*]:py-4">
         {settings.map((s) => (
           <SettingField
             key={s.key}
@@ -41,7 +55,7 @@ export function CompanyCategorySection({
         ))}
       </div>
       {dirtyCount > 0 && (
-        <div className="sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-3 px-6 py-3.5 rounded-b-xl border-t border-[var(--border)] bg-[var(--card)]">
+        <div className="sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-3 px-4 sm:px-6 py-3.5 rounded-b-xl border-t border-[var(--border)] bg-[var(--card)]">
           <span className="text-sm text-gray-600 dark:text-slate-300">
             {t('settings.unsavedChanges', { count: dirtyCount })}
           </span>
@@ -59,13 +73,20 @@ export function CompanyCategorySection({
               className="btn-primary flex-1 sm:flex-initial min-h-11 sm:min-h-9 !py-2 inline-flex items-center justify-center gap-2"
               onClick={onSave}
               disabled={saving}
+              aria-label={saving ? t('common.saving') : t('settings.saveChanges')}
             >
               {saving ? (
                 <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
               ) : (
                 <Save className="w-4 h-4" aria-hidden="true" />
               )}
-              {saving ? t('common.saving') : t('settings.saveChanges')}
+              <span>{saving ? t('common.saving') : t('settings.saveChanges')}</span>
+              <kbd
+                aria-hidden="true"
+                className="hidden sm:inline-flex rounded border border-current/25 px-1 py-0.2 text-[10px] font-medium opacity-80"
+              >
+                {saveShortcutLabel()}
+              </kbd>
             </button>
           </div>
         </div>
@@ -108,6 +129,7 @@ function SettingField({
             id={inputId}
             aria-describedby={descId}
             type="number"
+            inputMode="numeric"
             value={String(value ?? '')}
             onChange={(e) => onChange(e.target.value)}
             min="0"
@@ -134,6 +156,7 @@ function SettingField({
             id={inputId}
             aria-describedby={descId}
             type="number"
+            inputMode="decimal"
             value={String(value ?? '')}
             onChange={(e) => onChange(e.target.value)}
             min="1"
@@ -237,6 +260,7 @@ function SettingField({
           id={inputId}
           aria-describedby={descId}
           type="number"
+          inputMode="decimal"
           value={String(value ?? '')}
           onChange={(e) => onChange(e.target.value)}
           step="any"

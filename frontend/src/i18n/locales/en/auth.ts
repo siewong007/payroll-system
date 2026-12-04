@@ -37,6 +37,7 @@ export const enAuth = {
       submit: 'Request Password Reset',
       sentBody: "If an account exists with that email, we've sent a password reset link. Please check your inbox and spam folder.",
       failed: 'Something went wrong. Please try again.',
+      tryAnother: 'Try another email',
     },
     reset: {
       title: 'Reset Password',
@@ -71,6 +72,7 @@ export const enAuth = {
       mismatch: 'New passwords do not match',
       tooShort: 'Password must be at least 10 characters',
       failed: 'Failed to change password',
+      success: 'Password changed successfully',
     },
     oauth: {
       completing: 'Completing sign in…',

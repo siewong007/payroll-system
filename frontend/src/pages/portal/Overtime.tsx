@@ -266,7 +266,7 @@ export function Overtime() {
               }}
               className={`shrink-0 min-h-11 sm:min-h-9 px-4 py-1.5 rounded-full text-sm font-medium transition-all-fast focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] ${
                 isActive
-                  ? 'bg-[var(--accent-1)] text-white'
+                  ? 'bg-[var(--accent-1)] text-[var(--accent-fg)]'
                   : 'bg-white dark:bg-slate-900 text-gray-600 dark:text-slate-300 border border-gray-200 dark:border-slate-800 hover:border-gray-300 dark:hover:border-slate-700 hover:text-gray-900 dark:hover:text-white'
               }`}
             >
@@ -415,9 +415,9 @@ export function Overtime() {
                         {app.start_time?.slice(0, 5)} — {app.end_time?.slice(0, 5)}
                         <span className="ml-2 font-medium text-gray-700 dark:text-slate-200">{t('attendance.hoursShort', { value: Number(app.hours) })}</span>
                       </p>
-                      {app.reason && <p className="text-sm text-gray-500 dark:text-slate-400">{app.reason}</p>}
+                      {app.reason && <p className="text-sm text-gray-500 dark:text-slate-400 break-words">{app.reason}</p>}
                       {app.review_notes && (
-                        <p className="text-sm text-amber-600 dark:text-amber-400 mt-1">{t('portal.overtime.reviewNote', { notes: app.review_notes })}</p>
+                        <p className="text-sm text-amber-600 dark:text-amber-400 mt-1 break-words">{t('portal.overtime.reviewNote', { notes: app.review_notes })}</p>
                       )}
                     </div>
                   </div>
@@ -460,7 +460,7 @@ export function Overtime() {
         onClose={() => { if (!createMutation.isPending) setShowModal(false); }}
         title={t('portal.overtime.modalTitle')}
         footer={
-          <div className="flex flex-col-reverse sm:flex-row justify-end gap-3">
+          <div className="grid grid-cols-2 sm:flex sm:flex-row sm:justify-end gap-3">
             <button
               type="button"
               onClick={() => setShowModal(false)}
@@ -497,16 +497,16 @@ export function Overtime() {
               required
               value={form.ot_date}
               onChange={(e) => setForm({ ...form, ot_date: e.target.value })}
-              className="form-input tabular-nums"
+              className="form-input min-w-0 max-w-full tabular-nums"
             />
           </div>
 
           <FieldGroup legend={t('portal.overtime.otType')} required>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <div className="grid grid-cols-3 gap-2">
               {(['normal', 'rest_day', 'public_holiday'] as const).map((otType) => (
                 <label
                   key={otType}
-                  className={`min-h-11 flex sm:flex-col items-center justify-between sm:justify-center gap-1 px-3 py-3 rounded-lg border-2 cursor-pointer transition-all text-center focus-within:ring-2 focus-within:ring-[var(--ring)] focus-within:ring-offset-1 ${
+                  className={`min-h-11 flex flex-col items-center justify-center gap-0.5 px-2 py-2.5 sm:px-3 sm:py-3 rounded-lg border-2 cursor-pointer transition-all text-center focus-within:ring-2 focus-within:ring-[var(--ring)] focus-within:ring-offset-1 ${
                     form.ot_type === otType
                       ? otType === 'public_holiday'
                         ? 'border-red-400 dark:border-red-500 bg-red-50 dark:bg-red-500/15 text-red-900 dark:text-red-200'
@@ -524,14 +524,14 @@ export function Overtime() {
                     onChange={() => setForm({ ...form, ot_type: otType })}
                     className="sr-only"
                   />
-                  <span className="text-xs font-medium">{otTypeLabel(otType)}</span>
+                  <span className="text-xs font-medium leading-tight">{otTypeLabel(otType)}</span>
                   <span className="text-xs text-gray-500 dark:text-slate-400 tabular-nums">{otTypeMultiplier(otType)}</span>
                 </label>
               ))}
             </div>
           </FieldGroup>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="grid grid-cols-2 gap-3 sm:gap-4">
             <TimeSelector
               label={t('portal.overtime.startTime').replace(/\s*\*$/, '')}
               required

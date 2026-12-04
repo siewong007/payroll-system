@@ -439,6 +439,7 @@ pub async fn count_flagged_records_in_range(
     let count = sqlx::query_scalar!(
         r#"SELECT COUNT(*) AS "count!"
            FROM attendance_records ar
+           JOIN employees e ON e.id = ar.employee_id AND e.company_id = ar.company_id AND e.archived_at IS NULL
            WHERE ar.company_id = $1
              AND cardinality(ar.anomaly_flags) > 0
              AND ar.check_in_at >= ($2::date)::timestamp AT TIME ZONE $4

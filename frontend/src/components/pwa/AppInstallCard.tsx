@@ -47,12 +47,12 @@ export function AppInstallCard() {
             <button
               type="button"
               onClick={() => void triggerInstall()}
-              className="btn-primary whitespace-nowrap"
+              className="btn-primary w-full @lg:w-auto"
             >
               {canPromptInstall ? (
-                <Download className="h-4 w-4" aria-hidden="true" />
+                <Download className="h-4 w-4 shrink-0" aria-hidden="true" />
               ) : (
-                <Smartphone className="h-4 w-4" aria-hidden="true" />
+                <Smartphone className="h-4 w-4 shrink-0" aria-hidden="true" />
               )}
               {canPromptInstall
                 ? t('pwa.actions.installApp')

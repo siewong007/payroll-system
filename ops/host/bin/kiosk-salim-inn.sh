@@ -31,7 +31,7 @@ make_secret() {
 }
 
 token_prefix_of() {
-  printf '%s' "$1" | cut -c1-8
+  sha256_hex "$1" | cut -c1-8
 }
 
 public_url_of() {
@@ -57,16 +57,20 @@ default_wrap_pub() {
 }
 
 wrap_url() {
-  local url=${1:?} pub=${2:?} bin b64
+  local url=${1:?} pub=${2:?}
   [[ -f "$pub" ]] || die "wrap public key missing"
-  bin=$(mktemp)
-  printf '%s' "$url" > "$bin.in"
-  openssl pkeyutl -encrypt -pubin -inkey "$pub" \
-    -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 \
-    -in "$bin.in" -out "$bin" || { rm -f "$bin" "$bin.in"; die "url wrap failed"; }
-  b64=$(base64 -w0 < "$bin")
-  rm -f "$bin" "$bin.in"
-  printf 'WRAP:v1:%s\n' "$b64"
+  (
+    local work b64
+    umask 077
+    work=$(mktemp -d) || die "mktemp failed"
+    trap 'rm -rf -- "$work"' EXIT
+    printf '%s' "$url" > "$work/plain.txt"
+    openssl pkeyutl -encrypt -pubin -inkey "$pub" \
+      -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 \
+      -in "$work/plain.txt" -out "$work/cipher.bin" || die "url wrap failed"
+    b64=$(base64 -w0 < "$work/cipher.bin" 2>/dev/null || base64 < "$work/cipher.bin" | tr -d '\n')
+    printf 'WRAP:v1:%s\n' "$b64"
+  )
 }
 
 # ── the rest of this file talks to the host and is skipped by unit tests ──

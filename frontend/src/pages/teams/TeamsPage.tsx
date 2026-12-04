@@ -1,13 +1,14 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, ChevronRight, Loader2, Plus, Tag, UserPlus, Users } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, ChevronRight, Loader2, Plus, Tag, UserPlus, Users } from 'lucide-react';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { FormField } from '@/components/ui/FormField';
 import { Modal } from '@/components/ui/Modal';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { useConfirm } from '@/lib/confirm';
+import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { usePermissions } from '@/hooks/usePermissions';
 import { useToast } from '@/lib/toast';
 import { getErrorMessage } from '@/lib/utils';
@@ -27,6 +28,7 @@ export function TeamsPage() {
   const canManageTeams = can('manage_teams');
   const canViewEmployees = can('view_employees');
   const queryClient = useQueryClient();
+  const isLargeScreen = useMediaQuery('(min-width: 1024px)', true);
   const createFormId = useId();
   const editFormId = useId();
   const detailRef = useRef<HTMLDivElement>(null);
@@ -171,9 +173,9 @@ export function TeamsPage() {
 
   const handleSelectTeam = (teamId: string) => {
     setSelectedTeamId(teamId);
-    if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+    if (!isLargeScreen && typeof window !== 'undefined') {
       window.setTimeout(() => {
-        detailRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        detailRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
       }, 40);
     }
   };
@@ -268,6 +270,7 @@ export function TeamsPage() {
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           {/* Teams List */}
+          {(isLargeScreen || !selectedTeam) && (
           <div className="lg:col-span-1">
             <div className="card !p-0 overflow-hidden">
               <div className="px-5 py-4 border-b border-gray-100 dark:border-slate-800">
@@ -338,11 +341,23 @@ export function TeamsPage() {
               )}
             </div>
           </div>
+          )}
 
           {/* Team Detail & Members */}
+          {(isLargeScreen || Boolean(selectedTeam)) && (
           <div ref={detailRef} className="lg:col-span-2">
             {selectedTeam ? (
               <div className="space-y-4">
+                {!isLargeScreen && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedTeamId(null)}
+                    className="btn-secondary min-h-11 w-full justify-start"
+                  >
+                    <ArrowLeft className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    <span className="truncate">{t('teams.allTeams', { count: teams.length })}</span>
+                  </button>
+                )}
                 {/* Team Info */}
                 <div className="card">
                   <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
@@ -485,6 +500,7 @@ export function TeamsPage() {
               </div>
             )}
           </div>
+          )}
         </div>
       )}
 
@@ -561,7 +577,7 @@ export function TeamsPage() {
               )}
             </FormField>
             {existingTags.length > 0 && (
-              <div className="flex flex-wrap gap-1.5 mt-2">
+              <div className="flex gap-1.5 mt-2 overflow-x-auto pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0 scrollbar-thin">
                 {existingTags.map((tag) => {
                   const style = getTagStyle(tag);
                   return (
@@ -570,7 +586,7 @@ export function TeamsPage() {
                       type="button"
                       aria-pressed={teamTag === tag}
                       onClick={() => setTeamTag(tag)}
-                      className={`min-h-11 sm:min-h-0 text-xs px-3 py-1.5 sm:py-1 rounded-full font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] ${
+                      className={`shrink-0 min-h-11 sm:min-h-0 text-xs px-3 py-1.5 sm:py-1 rounded-full font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] ${
                         teamTag === tag ? `${style.bg} ${style.text} ring-2 ring-offset-1 dark:ring-offset-slate-900 ring-gray-400 dark:ring-slate-500` : `${style.bg} ${style.text} opacity-75 hover:opacity-100`
                       }`}
                     >

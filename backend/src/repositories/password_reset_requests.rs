@@ -65,7 +65,18 @@ pub async fn find_user_id_by_valid_token(
             AND prr.status = 'approved'
             AND prr.reset_token_expires_at > NOW()
             AND u.is_active = TRUE
-            AND u.deleted_at IS NULL"#,
+            AND u.deleted_at IS NULL
+            AND u.archived_at IS NULL
+            AND (
+                u.employee_id IS NULL
+                OR EXISTS (
+                    SELECT 1 FROM employees e
+                    WHERE e.id = u.employee_id
+                      AND e.is_active = TRUE
+                      AND e.deleted_at IS NULL
+                      AND e.archived_at IS NULL
+                )
+            )"#,
         reset_token_hash,
     )
     .fetch_optional(executor)
@@ -86,7 +97,18 @@ pub async fn find_by_valid_token(
             AND prr.status = 'approved'
             AND prr.reset_token_expires_at > NOW()
             AND u.is_active = TRUE
-            AND u.deleted_at IS NULL"#,
+            AND u.deleted_at IS NULL
+            AND u.archived_at IS NULL
+            AND (
+                u.employee_id IS NULL
+                OR EXISTS (
+                    SELECT 1 FROM employees e
+                    WHERE e.id = u.employee_id
+                      AND e.is_active = TRUE
+                      AND e.deleted_at IS NULL
+                      AND e.archived_at IS NULL
+                )
+            )"#,
         reset_token_hash,
     )
     .fetch_optional(executor)
@@ -123,6 +145,17 @@ pub async fn consume_valid_token(
              AND prr.reset_token_expires_at > NOW()
              AND u.is_active = TRUE
              AND u.deleted_at IS NULL
+             AND u.archived_at IS NULL
+             AND (
+                 u.employee_id IS NULL
+                 OR EXISTS (
+                     SELECT 1 FROM employees e
+                     WHERE e.id = u.employee_id
+                       AND e.is_active = TRUE
+                       AND e.deleted_at IS NULL
+                       AND e.archived_at IS NULL
+                 )
+             )
            RETURNING prr.*"#,
         reset_token_hash,
     )

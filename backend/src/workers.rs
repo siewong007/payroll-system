@@ -90,7 +90,7 @@ fn spawn_retention_cleanup(
                 _ = cleanup_shutdown.changed() => break,
                 _ = interval.tick() => {}
             }
-            let Some(lock_conn) = try_advisory_lock_guard(&cleanup_pool, CLEANUP_LOCK_KEY).await
+            let Some(lock_guard) = try_advisory_lock_guard(&cleanup_pool, CLEANUP_LOCK_KEY).await
             else {
                 tracing::info!("retention cleanup: another instance holds lock; skipping tick");
                 continue;
@@ -389,7 +389,7 @@ fn spawn_retention_cleanup(
             )
             .await;
 
-            release_advisory_lock(lock_conn, CLEANUP_LOCK_KEY).await;
+            lock_guard.release().await;
         }
     })
 }
@@ -405,7 +405,8 @@ fn spawn_auto_absent(
         const RUN_MINUTE_UTC: u32 = 30;
         const AUTO_ABSENT_LOCK_KEY: i64 = 7_492_026_102;
 
-        if let Some(lock_conn) = try_advisory_lock_guard(&absent_pool, AUTO_ABSENT_LOCK_KEY).await {
+        if let Some(lock_guard) = try_advisory_lock_guard(&absent_pool, AUTO_ABSENT_LOCK_KEY).await
+        {
             match attendance_service::run_auto_absent_catchup_with_health(&absent_pool).await {
                 Ok((count, 0)) => {
                     tracing::info!(marked = count, "auto-absent: startup catch-up completed");
@@ -447,7 +448,7 @@ fn spawn_auto_absent(
                     .await;
                 }
             }
-            release_advisory_lock(lock_conn, AUTO_ABSENT_LOCK_KEY).await;
+            lock_guard.release().await;
         } else {
             tracing::info!("auto-absent: another instance holds lock; skipping startup catch-up");
         }
@@ -469,7 +470,7 @@ fn spawn_auto_absent(
                 _ = tokio::time::sleep(delay) => {}
             }
 
-            if let Some(lock_conn) =
+            if let Some(lock_guard) =
                 try_advisory_lock_guard(&absent_pool, AUTO_ABSENT_LOCK_KEY).await
             {
                 tracing::info!("auto-absent: tick fired; marking absentees");
@@ -514,7 +515,7 @@ fn spawn_auto_absent(
                         .await;
                     }
                 }
-                release_advisory_lock(lock_conn, AUTO_ABSENT_LOCK_KEY).await;
+                lock_guard.release().await;
             } else {
                 tracing::info!("auto-absent: another instance holds lock; skipping tick");
             }
@@ -652,7 +653,7 @@ fn spawn_orphan_upload_sweep(
                 _ = orphan_upload_shutdown.changed() => break,
                 _ = interval.tick() => {}
             }
-            let Some(lock_conn) =
+            let Some(lock_guard) =
                 try_advisory_lock_guard(&orphan_upload_pool, ORPHAN_UPLOAD_LOCK_KEY).await
             else {
                 continue;
@@ -666,15 +667,52 @@ fn spawn_orphan_upload_sweep(
                     tracing::error!("Periodic unreferenced upload purge failed: {}", e);
                 }
             }
-            release_advisory_lock(lock_conn, ORPHAN_UPLOAD_LOCK_KEY).await;
+            lock_guard.release().await;
         }
     })
 }
 
-async fn try_advisory_lock_guard(
-    pool: &PgPool,
+struct AdvisoryLockGuard {
+    conn: Option<sqlx::pool::PoolConnection<sqlx::Postgres>>,
     lock_key: i64,
-) -> Option<sqlx::pool::PoolConnection<sqlx::Postgres>> {
+}
+
+impl AdvisoryLockGuard {
+    async fn release(mut self) {
+        let Some(mut conn) = self.conn.take() else {
+            return;
+        };
+        if let Err(e) = sqlx::query("SELECT pg_advisory_unlock($1)")
+            .bind(self.lock_key)
+            .execute(&mut *conn)
+            .await
+        {
+            tracing::warn!(
+                lock_key = self.lock_key,
+                "Failed to release advisory lock cleanly; closing connection: {}",
+                e
+            );
+            // Never return a connection still holding a session-level advisory lock to the pool.
+            let _ = conn.detach().close().await;
+        }
+    }
+}
+
+impl Drop for AdvisoryLockGuard {
+    fn drop(&mut self) {
+        if let Some(conn) = self.conn.take() {
+            if let Ok(handle) = tokio::runtime::Handle::try_current() {
+                handle.spawn(async move {
+                    let _ = conn.detach().close().await;
+                });
+            } else {
+                std::mem::drop(conn.detach());
+            }
+        }
+    }
+}
+
+async fn try_advisory_lock_guard(pool: &PgPool, lock_key: i64) -> Option<AdvisoryLockGuard> {
     let mut conn = match pool.acquire().await {
         Ok(conn) => conn,
         Err(e) => {
@@ -691,30 +729,14 @@ async fn try_advisory_lock_guard(
         .fetch_one(&mut *conn)
         .await
     {
-        Ok(true) => Some(conn),
+        Ok(true) => Some(AdvisoryLockGuard {
+            conn: Some(conn),
+            lock_key,
+        }),
         Ok(false) => None,
         Err(e) => {
             tracing::error!(lock_key, "Failed to acquire advisory lock: {}", e);
             None
         }
-    }
-}
-
-async fn release_advisory_lock(
-    mut conn: sqlx::pool::PoolConnection<sqlx::Postgres>,
-    lock_key: i64,
-) {
-    if let Err(e) = sqlx::query("SELECT pg_advisory_unlock($1)")
-        .bind(lock_key)
-        .execute(&mut *conn)
-        .await
-    {
-        tracing::warn!(
-            lock_key,
-            "Failed to release advisory lock cleanly; closing connection: {}",
-            e
-        );
-        // Never return a connection still holding a session-level advisory lock to the pool.
-        let _ = conn.detach().close().await;
     }
 }

@@ -23,16 +23,21 @@ PG_PORT="${POSTGRES_PORT:-5434}"
 PG_CONTAINER="${PG_CONTAINER:-payroll-system-db-1}"
 
 if [[ -n "${DATABASE_URL:-}" ]]; then
-  parsed_host="$(node -e 'const u = new URL(process.argv[1]); console.log(u.hostname);' "$DATABASE_URL" 2>/dev/null || true)"
-  parsed_port="$(node -e 'const u = new URL(process.argv[1]); console.log(u.port || "5432");' "$DATABASE_URL" 2>/dev/null || true)"
-  parsed_db="$(node -e 'const u = new URL(process.argv[1]); console.log(u.pathname.replace(/^\//, ""));' "$DATABASE_URL" 2>/dev/null || true)"
-  parsed_user="$(node -e 'const u = new URL(process.argv[1]); console.log(decodeURIComponent(u.username || ""));' "$DATABASE_URL" 2>/dev/null || true)"
-  parsed_pass="$(node -e 'const u = new URL(process.argv[1]); console.log(decodeURIComponent(u.password || ""));' "$DATABASE_URL" 2>/dev/null || true)"
+  parsed_host="$(DATABASE_URL="$DATABASE_URL" node -e 'const u = new URL(process.env.DATABASE_URL); console.log(u.hostname);' 2>/dev/null || true)"
+  parsed_port="$(DATABASE_URL="$DATABASE_URL" node -e 'const u = new URL(process.env.DATABASE_URL); console.log(u.port || "5432");' 2>/dev/null || true)"
+  parsed_db="$(DATABASE_URL="$DATABASE_URL" node -e 'const u = new URL(process.env.DATABASE_URL); console.log(u.pathname.replace(/^\//, ""));' 2>/dev/null || true)"
+  parsed_user="$(DATABASE_URL="$DATABASE_URL" node -e 'const u = new URL(process.env.DATABASE_URL); console.log(decodeURIComponent(u.username || ""));' 2>/dev/null || true)"
+  parsed_pass="$(DATABASE_URL="$DATABASE_URL" node -e 'const u = new URL(process.env.DATABASE_URL); console.log(decodeURIComponent(u.password || ""));' 2>/dev/null || true)"
   [[ -n "$parsed_host" ]] && PG_HOST="$parsed_host"
   [[ -n "$parsed_port" ]] && PG_PORT="$parsed_port"
   [[ -n "$parsed_db" ]] && PG_DB="$parsed_db"
   [[ -n "$parsed_user" ]] && PG_USER="$parsed_user"
   [[ -n "$parsed_pass" ]] && PG_PASSWORD="$parsed_pass"
+fi
+
+if [[ ! "$PG_DB" =~ ^[A-Za-z0-9_]+$ || ! "$PG_USER" =~ ^[A-Za-z0-9_]+$ ]]; then
+  echo "ERROR: invalid database or user identifier" >&2
+  exit 1
 fi
 
 if [[ "$PG_HOST" != "127.0.0.1" && "$PG_HOST" != "localhost" && "$PG_HOST" != "::1" ]]; then
@@ -49,7 +54,7 @@ TARGET_URL="postgres://${PG_USER}:${PG_PASSWORD}@${PG_HOST}:${PG_PORT}/${PG_DB}"
 
 run_psql() {
   if docker ps --format '{{.Names}}' 2>/dev/null | grep -qx "$PG_CONTAINER"; then
-    docker exec -i -e PGPASSWORD="$PG_PASSWORD" "$PG_CONTAINER" psql "$@"
+    PGPASSWORD="$PG_PASSWORD" docker exec -i -e PGPASSWORD "$PG_CONTAINER" psql "$@"
   else
     PGPASSWORD="$PG_PASSWORD" psql -h "$PG_HOST" -p "$PG_PORT" "$@"
   fi

@@ -1,21 +1,42 @@
-import { useEffect, useRef, useState } from 'react';
-import { Link, Outlet, Navigate, useLocation } from 'react-router';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Link, Outlet, Navigate, useLocation, useNavigate } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
-import { Bell, Download, Menu, Search, Shield, SlidersHorizontal, Smartphone } from 'lucide-react';
+import {
+  Bell,
+  Calculator,
+  Download,
+  FilePlus2,
+  Keyboard,
+  MailPlus,
+  Menu,
+  Plus,
+  Search,
+  Shield,
+  SlidersHorizontal,
+  Smartphone,
+  UserPlus,
+} from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { usePwa } from '@/context/PwaContext';
 import { useTranslation } from 'react-i18next';
+import { useDocumentTitle } from '@/hooks/useDocumentTitle';
+import { useGlobalShortcuts } from '@/hooks/useGlobalShortcuts';
+import { userCan } from '@/hooks/usePermissions';
 import { getNotificationCount } from '@/api/notifications';
 import { Sidebar } from './Sidebar';
 import { CompanySwitcher } from './CompanySwitcher';
+import { NotificationPopover } from './NotificationPopover';
 import { BrandLogo } from '@/components/ui/BrandLogo';
 import { PageTransition } from '@/components/ui/PageTransition';
+import { KeyboardShortcutsModal } from '@/components/ui/KeyboardShortcutsModal';
 import { PwaInstallBanner } from '@/components/pwa/PwaInstallBanner';
 import { AppearanceSwitcher } from '@/components/ui/AppearanceSwitcher';
 import { LanguageSwitcher } from '@/components/ui/LanguageSwitcher';
 import { openCommandPalette } from '@/lib/commandPalette';
-import { canUseAdminConsole } from '@/lib/roles';
+import { recordRecentPage } from '@/lib/recentPages';
+import { canUseAdminConsole, hasAnyRole } from '@/lib/roles';
 import { ROUTES } from '@/lib/routes';
+import { openShortcutsModal, searchShortcutLabel } from '@/lib/shortcuts';
 
 export function AppLayout() {
   const { user, isAuthenticated, isLoading } = useAuth();
@@ -29,9 +50,13 @@ export function AppLayout() {
   } = usePwa();
   const { t } = useTranslation();
   const location = useLocation();
+  const navigate = useNavigate();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [prefsOpen, setPrefsOpen] = useState(false);
+  const [quickCreateOpen, setQuickCreateOpen] = useState(false);
   const prefsRef = useRef<HTMLDivElement>(null);
+  const quickCreateRef = useRef<HTMLDivElement>(null);
+  const mainRef = useRef<HTMLElement>(null);
 
   const { data: notifCount } = useQuery({
     queryKey: ['notification-count'],
@@ -40,11 +65,40 @@ export function AppLayout() {
     refetchInterval: 60_000,
     enabled: isAuthenticated && Boolean(user?.company_id) && !user?.must_change_password,
   });
-  const hasUnread = Boolean(notifCount && notifCount.unread > 0);
+  const unreadCount = notifCount?.unread ?? 0;
   const hasPwaAction =
     canShowInstallGuide ||
     notificationStatus === 'default' ||
     notificationStatus === 'ios-install-required';
+
+  useDocumentTitle(unreadCount);
+  useGlobalShortcuts(Boolean(isAuthenticated && user && canUseAdminConsole(user) && !user.must_change_password));
+
+  const quickCreateItems = useMemo(() => {
+    if (!user?.company_id) return [];
+    const notSuperAdmin = !hasAnyRole(user, ['super_admin']);
+    const items: { id: string; label: string; href: string; icon: typeof UserPlus }[] = [];
+    if (notSuperAdmin && userCan(user, 'manage_employees')) {
+      items.push({ id: 'employee', label: t('ux.quickCreate.addEmployee'), href: ROUTES.EMPLOYEES_NEW, icon: UserPlus });
+    }
+    if (userCan(user, 'manage_payroll_draft')) {
+      items.push({ id: 'payroll', label: t('ux.quickCreate.processPayroll'), href: ROUTES.PAYROLL_PROCESS, icon: Calculator });
+    }
+    if (notSuperAdmin && userCan(user, 'manage_documents')) {
+      items.push({ id: 'document', label: t('ux.quickCreate.uploadDocument'), href: ROUTES.DOCUMENTS, icon: FilePlus2 });
+    }
+    if (notSuperAdmin && userCan(user, 'send_letters')) {
+      items.push({ id: 'letter', label: t('ux.quickCreate.composeLetter'), href: ROUTES.LETTERS, icon: MailPlus });
+    }
+    return items;
+  }, [t, user]);
+
+  useEffect(() => {
+    mainRef.current?.scrollTo?.({ top: 0 });
+    if (isAuthenticated && user && canUseAdminConsole(user) && !user.must_change_password) {
+      recordRecentPage(location.pathname);
+    }
+  }, [isAuthenticated, location.pathname, user]);
 
   // Sync shell accent class to <html> so portaled modals, ConfirmDialog, and
   // CommandPalette inherit --accent-1/--ring in both light and dark modes.
@@ -62,10 +116,14 @@ export function AppLayout() {
       if (prefsRef.current && !prefsRef.current.contains(e.target as Node)) {
         setPrefsOpen(false);
       }
+      if (quickCreateRef.current && !quickCreateRef.current.contains(e.target as Node)) {
+        setQuickCreateOpen(false);
+      }
     };
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setPrefsOpen(false);
+        setQuickCreateOpen(false);
       }
     };
     document.addEventListener('mousedown', handleMouseDown);
@@ -121,8 +179,9 @@ export function AppLayout() {
             >
               <Menu className="w-5 h-5" />
             </button>
-            <BrandLogo variant="lockup-auto" priority className="md:hidden h-6 w-auto shrink-0" />
-            <div className="md:hidden flex-1 min-w-0 max-w-[11rem] sm:max-w-[16rem]">
+            <BrandLogo variant="icon-auto" priority className="sm:hidden h-6 w-6 shrink-0" />
+            <BrandLogo variant="lockup-auto" priority className="hidden sm:block md:hidden h-6 w-auto shrink-0" />
+            <div className="md:hidden flex-1 min-w-0 sm:max-w-[16rem]">
               <CompanySwitcher variant="header" />
             </div>
             <span className="hidden md:inline-flex items-center rounded border border-[var(--border)] bg-[var(--surface-subtle)] px-2 py-0.5 text-[11px] font-medium text-[var(--muted-foreground)]">
@@ -130,6 +189,52 @@ export function AppLayout() {
             </span>
 
             <div className="ml-auto flex items-center gap-1 sm:gap-1.5">
+              {quickCreateItems.length > 0 && (
+                <div ref={quickCreateRef} className="hidden md:block relative">
+                  <button
+                    type="button"
+                    onClick={() => setQuickCreateOpen((prev) => !prev)}
+                    aria-expanded={quickCreateOpen}
+                    aria-haspopup="menu"
+                    aria-label={t('ux.quickCreate.label')}
+                    title={t('ux.quickCreate.label')}
+                    className={`h-8 w-8 inline-flex items-center justify-center rounded-md border transition-all-fast ${
+                      quickCreateOpen
+                        ? 'bg-[var(--surface-subtle)] text-[var(--foreground)] border-[var(--border-strong)]'
+                        : 'border-[var(--border)] bg-[var(--card)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:border-[var(--border-strong)]'
+                    }`}
+                  >
+                    <Plus className="w-4 h-4" aria-hidden="true" />
+                  </button>
+                  {quickCreateOpen && (
+                    <div
+                      role="menu"
+                      aria-label={t('ux.quickCreate.label')}
+                      className="animate-drop-in absolute right-0 mt-1.5 w-52 rounded-lg border border-[var(--border)] bg-[var(--card)] shadow-md z-40 py-1 overflow-hidden"
+                    >
+                      <p className="px-3 py-1 text-[10px] font-medium uppercase tracking-[0.06em] text-[var(--subtle-foreground)]">
+                        {t('ux.quickCreate.label')}
+                      </p>
+                      {quickCreateItems.map((item) => (
+                        <button
+                          key={item.id}
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setQuickCreateOpen(false);
+                            navigate(item.href);
+                          }}
+                          className="flex items-center gap-2.5 w-full px-3 py-2 text-[13px] text-[var(--muted-foreground)] hover:bg-[var(--surface-subtle)] hover:text-[var(--foreground)] transition-colors text-left"
+                        >
+                          <item.icon className="w-4 h-4 shrink-0 text-[var(--accent-1)]" aria-hidden="true" />
+                          <span className="truncate">{item.label}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
               <button
                 type="button"
                 onClick={openCommandPalette}
@@ -141,28 +246,16 @@ export function AppLayout() {
                   <span className="hidden md:inline truncate">{t('nav.quickSearch')}</span>
                 </span>
                 <kbd className="hidden md:inline-flex rounded border border-[var(--border)] bg-[var(--card)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--subtle-foreground)] shrink-0">
-                  ⌘K
+                  {searchShortcutLabel()}
                 </kbd>
               </button>
 
               {Boolean(user?.company_id) && (
-                <Link
-                  to={ROUTES.NOTIFICATIONS}
-                  aria-label={t('nav.portal.notifications')}
-                  title={t('nav.portal.notifications')}
-                  className={`relative min-h-11 min-w-11 md:min-h-8 md:min-w-8 md:h-8 md:w-8 inline-flex items-center justify-center rounded-md transition-all-fast ${
-                    onNotificationsRoute
-                      ? 'bg-[var(--surface-subtle)] text-[var(--foreground)] border border-[var(--border)]'
-                      : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--surface-subtle)]'
-                  }`}
-                >
-                  <Bell className="w-4 h-4" aria-hidden="true" />
-                  {hasUnread && (
-                    <span className="absolute top-1.5 right-1.5 md:top-0.5 md:right-0.5 min-w-[15px] h-[15px] px-1 text-[9px] font-semibold bg-red-600 text-white rounded-full flex items-center justify-center leading-none tabular-nums">
-                      {notifCount!.unread > 99 ? '99+' : notifCount!.unread}
-                    </span>
-                  )}
-                </Link>
+                <NotificationPopover
+                  notificationsHref={ROUTES.NOTIFICATIONS}
+                  unreadCount={unreadCount}
+                  isOnNotificationsRoute={onNotificationsRoute}
+                />
               )}
 
               <div ref={prefsRef} className="relative">
@@ -189,12 +282,15 @@ export function AppLayout() {
                 </button>
 
                 {prefsOpen && (
-                  <div className="animate-drop-in absolute right-0 mt-1.5 w-64 rounded-lg border border-[var(--border)] bg-[var(--card)] shadow-md z-40 py-1 overflow-hidden">
-                    <div className="flex items-center gap-2 px-3.5 py-2.5 border-b border-[var(--border)]">
-                      <div className="min-w-0 flex-1">
-                        <AppearanceSwitcher />
+                  <div className="animate-drop-in absolute right-0 mt-1.5 w-[min(17.5rem,calc(100vw-2rem))] rounded-lg border border-[var(--border)] bg-[var(--card)] shadow-md z-40 py-1 overflow-hidden">
+                    <div className="space-y-2 px-3.5 py-2.5 border-b border-[var(--border)]">
+                      <AppearanceSwitcher />
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-medium text-[var(--muted-foreground)]">
+                          {t('language.label')}
+                        </span>
+                        <LanguageSwitcher />
                       </div>
-                      <LanguageSwitcher />
                     </div>
                     {hasPwaAction && (
                       <div className="border-b border-[var(--border)] py-1">
@@ -205,7 +301,7 @@ export function AppLayout() {
                               setPrefsOpen(false);
                               void triggerInstall();
                             }}
-                            className="flex items-center gap-2.5 w-full px-3.5 py-2 text-[13px] text-[var(--muted-foreground)] hover:bg-[var(--surface-subtle)] hover:text-[var(--foreground)] transition-all-fast"
+                            className="flex items-center gap-2.5 w-full min-h-11 sm:min-h-9 px-3.5 py-2 text-[13px] text-[var(--muted-foreground)] hover:bg-[var(--surface-subtle)] hover:text-[var(--foreground)] transition-all-fast"
                           >
                             {canPromptInstall ? (
                               <Download className="w-4 h-4 shrink-0" aria-hidden="true" />
@@ -228,7 +324,7 @@ export function AppLayout() {
                               setPrefsOpen(false);
                               void enableNotifications();
                             }}
-                            className="flex items-center gap-2.5 w-full px-3.5 py-2 text-[13px] text-[var(--muted-foreground)] hover:bg-[var(--surface-subtle)] hover:text-[var(--foreground)] transition-all-fast disabled:opacity-50"
+                            className="flex items-center gap-2.5 w-full min-h-11 sm:min-h-9 px-3.5 py-2 text-[13px] text-[var(--muted-foreground)] hover:bg-[var(--surface-subtle)] hover:text-[var(--foreground)] transition-all-fast disabled:opacity-50"
                           >
                             <Bell className="w-4 h-4 shrink-0" aria-hidden="true" />
                             <span className="truncate">{t('pwa.actions.allowNotifications')}</span>
@@ -236,10 +332,21 @@ export function AppLayout() {
                         )}
                       </div>
                     )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPrefsOpen(false);
+                        openShortcutsModal();
+                      }}
+                      className="flex items-center gap-2.5 w-full min-h-11 sm:min-h-9 px-3.5 py-2 text-[13px] text-[var(--muted-foreground)] hover:bg-[var(--surface-subtle)] hover:text-[var(--foreground)] transition-all-fast"
+                    >
+                      <Keyboard className="w-4 h-4 shrink-0" aria-hidden="true" />
+                      <span>{t('ux.shortcuts.title')}</span>
+                    </button>
                     <Link
                       to={ROUTES.ACCOUNT}
                       onClick={() => setPrefsOpen(false)}
-                      className="flex items-center gap-2.5 w-full px-3.5 py-2.5 text-[13px] text-[var(--muted-foreground)] hover:bg-[var(--surface-subtle)] hover:text-[var(--foreground)] transition-all-fast"
+                      className="flex items-center gap-2.5 w-full min-h-11 sm:min-h-9 px-3.5 py-2.5 text-[13px] text-[var(--muted-foreground)] hover:bg-[var(--surface-subtle)] hover:text-[var(--foreground)] transition-all-fast"
                     >
                       <Shield className="w-4 h-4 shrink-0" aria-hidden="true" />
                       <span>{t('nav.accountSecurity')}</span>
@@ -251,7 +358,7 @@ export function AppLayout() {
           </div>
         </header>
 
-        <main id="main-content" tabIndex={-1} className="flex-1 overflow-auto focus:outline-none">
+        <main ref={mainRef} id="main-content" tabIndex={-1} className="flex-1 overflow-auto focus:outline-none">
           <div className="max-w-[1360px] mx-auto px-4 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] md:px-6 md:py-5">
             <PwaInstallBanner />
             <PageTransition>
@@ -279,6 +386,7 @@ export function AppLayout() {
           </div>
         </main>
       </div>
+      <KeyboardShortcutsModal />
     </div>
   );
 }

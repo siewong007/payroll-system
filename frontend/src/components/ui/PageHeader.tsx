@@ -34,7 +34,7 @@ export function PageHeader({
               {crumb.href ? (
                 <Link
                   to={crumb.href}
-                  className="font-medium text-[var(--muted-foreground)] transition-colors hover:text-[var(--foreground)]"
+                  className="inline-flex items-center min-h-11 sm:min-h-0 -my-2.5 sm:my-0 py-1 px-1 -ml-1 rounded-md font-medium text-[var(--muted-foreground)] transition-colors hover:text-[var(--foreground)]"
                 >
                   {crumb.label}
                 </Link>
@@ -52,7 +52,7 @@ export function PageHeader({
             <div className="page-subtitle">{subtitle}</div>
           )}
         </div>
-        {actions && <div className="flex flex-wrap items-center gap-2 shrink-0">{actions}</div>}
+        {actions && <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto shrink-0">{actions}</div>}
       </div>
     </div>
   );

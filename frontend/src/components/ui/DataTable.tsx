@@ -18,6 +18,8 @@ export interface Column<T> {
   hideInSummary?: boolean;
   /** Show this column prominently in mobile card view (first 2-3 columns recommended) */
   primary?: boolean;
+  /** Hide this column from the compact mobile card view while keeping it in desktop table & summary modal */
+  hideOnMobile?: boolean;
 }
 
 interface DataTableProps<T> {
@@ -32,6 +34,8 @@ interface DataTableProps<T> {
   /** Rows per page. Defaults to 10. */
   perPage?: number;
   isLoading?: boolean;
+  /** Shows a subtle top indeterminate bar while background/page refetches run. */
+  isFetching?: boolean;
   emptyMessage?: string;
   /** Custom icon shown when the table is empty */
   emptyIcon?: React.ReactNode;
@@ -49,6 +53,8 @@ interface DataTableProps<T> {
   disableRowClick?: boolean;
   /** Extra action column rendered after all columns */
   renderActions?: (row: T) => React.ReactNode;
+  /** Where to render `renderActions` in mobile card view ('header' beside primary text or 'footer' row below) */
+  mobileActionsLayout?: 'header' | 'footer';
   /** Show row selection checkboxes and a select-all checkbox for the current page. */
   selectable?: boolean;
   /** Controlled list of selected row keys. */
@@ -67,6 +73,7 @@ export function DataTable<T>({
   onPageChange,
   perPage = 10,
   isLoading,
+  isFetching = false,
   emptyMessage,
   emptyIcon,
   emptyAction,
@@ -76,6 +83,7 @@ export function DataTable<T>({
   renderSummaryFooter,
   disableRowClick = false,
   renderActions,
+  mobileActionsLayout = 'header',
   selectable = false,
   selectedRowKeys = [],
   onSelectedRowKeysChange,
@@ -237,11 +245,12 @@ export function DataTable<T>({
     : (resolvedSummaryTitle as string);
 
   const { mobilePrimary, mobileSecondary } = useMemo(() => {
-    const primaryCols = columns.filter((col) => col.primary);
-    const secondaryCols = columns.filter((col) => !col.primary);
+    const mobileCols = columns.filter((col) => !col.hideOnMobile);
+    const primaryCols = mobileCols.filter((col) => col.primary);
+    const secondaryCols = mobileCols.filter((col) => !col.primary);
     return {
-      mobilePrimary: primaryCols.length > 0 ? primaryCols : columns.slice(0, 2),
-      mobileSecondary: primaryCols.length > 0 ? secondaryCols : columns.slice(2),
+      mobilePrimary: primaryCols.length > 0 ? primaryCols : mobileCols.slice(0, 2),
+      mobileSecondary: primaryCols.length > 0 ? secondaryCols : mobileCols.slice(2),
     };
   }, [columns]);
 
@@ -278,7 +287,12 @@ export function DataTable<T>({
 
   return (
     <>
-      <div className="surface-panel overflow-hidden">
+      <div className="surface-panel relative overflow-hidden">
+        {isFetching && !isLoading && (
+          <div aria-hidden="true" className="absolute inset-x-0 top-0 z-20 h-0.5 overflow-hidden bg-transparent pointer-events-none">
+            <div className="h-full w-2/5 rounded-full bg-[var(--accent-1)] animate-top-progress" />
+          </div>
+        )}
         {!isDesktop ? (
         /* Mobile card view */
         <div className="md:hidden">
@@ -305,7 +319,7 @@ export function DataTable<T>({
                   aria-label={t('ux.table.sortLabel')}
                   value={mobileSortValue}
                   onChange={(e) => handleMobileSortChange(e.target.value)}
-                  className="min-h-10 rounded-md border border-[var(--border-strong)] bg-[var(--card)] px-2.5 py-1 text-xs font-medium text-[var(--foreground)] focus:outline-none focus:ring-2 focus:ring-[var(--ring)]"
+                  className="min-h-11 max-w-full rounded-md border border-[var(--border-strong)] bg-[var(--card)] px-2.5 py-1.5 text-base sm:text-xs font-medium text-[var(--foreground)] focus:outline-none focus:ring-2 focus:ring-[var(--ring)]"
                 >
                   <option value="">{t('ux.table.sortDefault')}</option>
                   {sortableColumns.map((col) => (
@@ -346,6 +360,8 @@ export function DataTable<T>({
                   tabIndex={!disableRowClick ? 0 : undefined}
                   onKeyDown={(e) => handleRowKeyDown(e, row, idx)}
                   className={`px-4 py-3 transition-colors ${
+                    selectable && selectedKeySet.has(getKey(row, idx)) ? 'bg-[var(--accent-soft)]' : ''
+                  } ${
                     !disableRowClick
                       ? 'cursor-pointer active:bg-[var(--surface-subtle)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--ring)]'
                       : ''
@@ -355,7 +371,10 @@ export function DataTable<T>({
                   {/* Primary fields */}
                   <div className="flex items-start justify-between gap-3">
                     {selectable && (
-                      <div className="-m-2 inline-flex min-h-11 min-w-11 items-center justify-center shrink-0" onClick={(e) => e.stopPropagation()}>
+                      <label
+                        className="-m-2 inline-flex min-h-11 min-w-11 items-center justify-center shrink-0 cursor-pointer"
+                        onClick={(e) => e.stopPropagation()}
+                      >
                         <input
                           type="checkbox"
                           checked={selectedKeySet.has(getKey(row, idx))}
@@ -364,16 +383,16 @@ export function DataTable<T>({
                           className="h-4 w-4 rounded border-[var(--border-strong)] accent-[var(--accent-1)] focus:ring-[var(--ring)] disabled:opacity-40"
                           aria-label={t('common.selectRow')}
                         />
-                      </div>
+                      </label>
                     )}
                     <div className="flex-1 min-w-0 space-y-0.5">
                       {mobilePrimary.map((col) => (
-                        <div key={col.key} className="text-[13px] text-[var(--foreground)]">
+                        <div key={col.key} className="text-[13px] text-[var(--foreground)] min-w-0 break-words">
                           {col.render(row)}
                         </div>
                       ))}
                     </div>
-                    {renderActions && (
+                    {renderActions && mobileActionsLayout === 'header' && (
                       <div className="flex-shrink-0" onClick={(e) => e.stopPropagation()}>
                         {renderActions(row)}
                       </div>
@@ -385,9 +404,17 @@ export function DataTable<T>({
                       {mobileSecondary.map((col) => (
                         <div key={col.key} className="min-w-0">
                           <span className="text-[10px] font-medium text-[var(--subtle-foreground)] uppercase tracking-[0.05em]">{col.header}</span>
-                          <div className="text-xs text-[var(--muted-foreground)] truncate">{col.render(row)}</div>
+                          <div className="text-xs text-[var(--muted-foreground)] break-words">{col.render(row)}</div>
                         </div>
                       ))}
+                    </div>
+                  )}
+                  {renderActions && mobileActionsLayout === 'footer' && (
+                    <div
+                      className="mt-2.5 pt-2.5 border-t border-[var(--border)] flex flex-wrap items-center gap-2"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      {renderActions(row)}
                     </div>
                   )}
                 </div>
@@ -399,7 +426,7 @@ export function DataTable<T>({
         /* Desktop table view */
         <div className="hidden md:block overflow-x-auto">
           <table className="w-full">
-            <thead className="bg-[var(--surface-subtle)] text-left border-b border-[var(--border)]">
+            <thead className="sticky top-0 z-10 bg-[var(--surface-subtle)] text-left border-b border-[var(--border)]">
               <tr>
                 {selectable && (
                   <th className="w-10 px-4 py-2">
@@ -491,7 +518,11 @@ export function DataTable<T>({
                     key={getKey(row, idx)}
                     tabIndex={!disableRowClick ? 0 : undefined}
                     onKeyDown={(e) => handleRowKeyDown(e, row, idx)}
-                    className={`hover:bg-[var(--surface-subtle)]/70 transition-colors ${
+                    className={`transition-colors ${
+                      selectable && selectedKeySet.has(getKey(row, idx))
+                        ? 'bg-[var(--accent-soft)] hover:bg-[var(--accent-soft)]'
+                        : 'hover:bg-[var(--surface-subtle)]/70'
+                    } ${
                       !disableRowClick
                         ? 'cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--ring)]'
                         : ''

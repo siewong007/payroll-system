@@ -255,14 +255,14 @@ fn missing_company_and_employee_context_is_forbidden() {
 }
 
 #[test]
-fn refresh_cookie_has_security_attributes_and_narrow_path() {
+fn refresh_cookie_has_security_attributes_and_host_lock() {
     let (name, production) = set_refresh_cookie("opaque-token", "https://payroll.example");
     assert_eq!(name, header::SET_COOKIE);
-    assert!(production.starts_with("__Secure-refresh_token=opaque-token;"));
+    assert!(production.starts_with("__Host-refresh_token=opaque-token;"));
     assert!(production.contains("; HttpOnly"));
     assert!(production.contains("; Secure"));
     assert!(production.contains("; SameSite=Strict"));
-    assert!(production.contains("; Path=/api/auth"));
+    assert!(production.contains("; Path=/;"));
     assert!(production.contains("; Max-Age=2592000"));
 
     let (_, local) = set_refresh_cookie("opaque-token", "http://localhost:5173");
@@ -271,8 +271,8 @@ fn refresh_cookie_has_security_attributes_and_narrow_path() {
     assert!(!local.contains("; Secure"));
 
     let (_, cleared) = clear_refresh_cookie("https://payroll.example");
-    assert!(cleared.starts_with("__Secure-refresh_token=;"));
-    assert!(cleared.contains("; Path=/api/auth"));
+    assert!(cleared.starts_with("__Host-refresh_token=;"));
+    assert!(cleared.contains("; Path=/;"));
     assert!(cleared.contains("; Max-Age=0"));
     assert!(cleared.contains("; Secure"));
 }
@@ -298,7 +298,7 @@ fn refresh_cookie_extraction_matches_exact_non_empty_cookie() {
 
     headers.insert(
         header::COOKIE,
-        HeaderValue::from_static("session=abc; __Secure-refresh_token=prod=token; theme=dark"),
+        HeaderValue::from_static("session=abc; __Host-refresh_token=prod=token; theme=dark"),
     );
     assert_eq!(
         extract_refresh_token(&headers, "https://payroll.example").as_deref(),
@@ -309,9 +309,19 @@ fn refresh_cookie_extraction_matches_exact_non_empty_cookie() {
         Some("prod=token")
     );
 
+    // Duplicate cookies with the same name must fail closed.
     headers.insert(
         header::COOKIE,
-        HeaderValue::from_static("session=abc; refresh_token=; __Secure-refresh_token="),
+        HeaderValue::from_static("__Host-refresh_token=tossed; __Host-refresh_token=real"),
+    );
+    assert_eq!(
+        extract_refresh_token(&headers, "https://payroll.example"),
+        None
+    );
+
+    headers.insert(
+        header::COOKIE,
+        HeaderValue::from_static("session=abc; refresh_token=; __Host-refresh_token="),
     );
     assert_eq!(
         extract_refresh_token(&headers, "http://localhost:5173"),

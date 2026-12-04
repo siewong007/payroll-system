@@ -1,4 +1,4 @@
-import { Fragment } from 'react';
+import { Fragment, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery } from '@tanstack/react-query';
 import { AlertTriangle, Check, X } from 'lucide-react';
@@ -6,6 +6,7 @@ import { permissionsApi, type PermissionDescriptor, type RoleDescriptor } from '
 import { EmptyState } from '@/components/ui/EmptyState';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { Skeleton } from '@/components/ui/Skeleton';
+import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { ROLE_META, SINGLE_COMPANY_ROLES, roleBadgeClass, roleLabel } from '@/lib/roles';
 import { getErrorMessage } from '@/lib/utils';
 import type { AppRole } from '@/types';
@@ -43,6 +44,8 @@ function groupOrder(permissions: PermissionDescriptor[]): string[] {
 
 export function RoleManagement() {
   const { t } = useTranslation();
+  const isDesktop = useMediaQuery('(min-width: 768px)', true);
+  const [selectedRoleKey, setSelectedRoleKey] = useState<string>('super_admin');
   const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['auth', 'permissions', 'matrix'],
     queryFn: permissionsApi.matrix,
@@ -95,11 +98,104 @@ export function RoleManagement() {
   const roles: RoleDescriptor[] = data.roles;
   const grantedBy = new Map(roles.map((role) => [role.key, new Set(role.permissions)]));
   const groups = groupOrder(data.permissions);
+  const activeRole = roles.find((r) => r.key === selectedRoleKey) ?? roles[0];
+  const activeMultiCompany = activeRole ? !SINGLE_COMPANY_ROLES.includes(activeRole.key) : false;
 
   return (
     <div className="space-y-6">
       <PageHeader title={t('roles.title')} subtitle={t('roles.subtitle')} />
 
+      {!isDesktop && activeRole ? (
+        <div className="space-y-4">
+          <div className="flex gap-1.5 overflow-x-auto pb-1 scrollbar-thin">
+            {roles.map((role) => {
+              const active = role.key === activeRole.key;
+              return (
+                <button
+                  key={role.key}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => setSelectedRoleKey(role.key)}
+                  className={`min-h-11 shrink-0 px-3.5 py-2 rounded-full text-xs font-medium whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] ${
+                    active
+                      ? 'bg-[var(--accent-1)] text-[var(--accent-fg)] shadow-sm'
+                      : 'bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-700 text-gray-700 dark:text-slate-300'
+                  }`}
+                >
+                  {roleLabel(role.key)}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="card p-4 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className={`text-xs px-2.5 py-1 rounded-full font-medium ${roleBadgeClass(activeRole.key)}`}>
+                {roleLabel(activeRole.key)}
+              </span>
+              <span
+                className={`text-[11px] uppercase tracking-wider font-semibold ${
+                  activeMultiCompany ? 'text-green-700 dark:text-emerald-400' : 'text-gray-600 dark:text-slate-400'
+                }`}
+              >
+                {activeMultiCompany ? t('roles.multiCompany') : t('roles.singleCompany')}
+              </span>
+            </div>
+            <p className="text-sm text-gray-600 dark:text-slate-300">
+              {ROLE_DESCRIPTION_KEYS[activeRole.key] ? t(ROLE_DESCRIPTION_KEYS[activeRole.key]) : ''}
+            </p>
+            <p className="text-xs text-gray-600 dark:text-slate-400">
+              {activeRole.permissions.length === 0
+                ? t('roles.noPermissions')
+                : t('roles.permissionCount', { count: activeRole.permissions.length })}
+            </p>
+          </div>
+
+          <div className="card !p-0 overflow-hidden">
+            <div className="p-4 border-b border-gray-100 dark:border-slate-800">
+              <h2 className="text-base font-semibold text-gray-900 dark:text-slate-100">{t('roles.matrixTitle')}</h2>
+            </div>
+            <div className="divide-y divide-gray-100 dark:divide-slate-800">
+              {groups.map((group) => (
+                <div key={group}>
+                  <div className="bg-gray-50 dark:bg-slate-800 px-4 py-2 text-xs font-semibold uppercase tracking-wider text-gray-600 dark:text-slate-300">
+                    {t(`permissions.groups.${groupKey(group)}`, { defaultValue: group })}
+                  </div>
+                  <ul className="divide-y divide-gray-100 dark:divide-slate-800/70">
+                    {data.permissions
+                      .filter((permission) => permission.group === group)
+                      .map((permission) => {
+                        const permLabel = t(`permissions.labels.${permission.key}`, { defaultValue: permission.label });
+                        const has = Boolean(grantedBy.get(activeRole.key)?.has(permission.key));
+                        return (
+                          <li key={permission.key} className="flex items-center justify-between gap-3 px-4 py-3 text-sm">
+                            <span className={has ? 'text-gray-900 dark:text-slate-100 font-medium' : 'text-gray-500 dark:text-slate-400'}>
+                              {permLabel}
+                            </span>
+                            {has ? (
+                              <Check className="w-4 h-4 text-green-600 dark:text-emerald-400 shrink-0" aria-label={t('common.yes')} />
+                            ) : (
+                              <X className="w-4 h-4 text-gray-300 dark:text-slate-600 shrink-0" aria-label={t('common.no')} />
+                            )}
+                          </li>
+                        );
+                      })}
+                  </ul>
+                </div>
+              ))}
+              <div className="flex items-center justify-between gap-3 px-4 py-3 text-sm bg-gray-50/60 dark:bg-slate-900/40">
+                <span className="font-medium text-gray-900 dark:text-slate-100">{t('roles.multiCompany')}</span>
+                {activeMultiCompany ? (
+                  <Check className="w-4 h-4 text-green-600 dark:text-emerald-400 shrink-0" aria-label={t('common.yes')} />
+                ) : (
+                  <X className="w-4 h-4 text-gray-300 dark:text-slate-600 shrink-0" aria-label={t('common.no')} />
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : (
+      <>
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
         {roles.map((role) => {
           const multiCompany = !SINGLE_COMPANY_ROLES.includes(role.key);
@@ -228,6 +324,8 @@ export function RoleManagement() {
           </table>
         </div>
       </div>
+      </>
+      )}
 
       {Object.keys(ROLE_META).length !== roles.length && (
         <p className="text-xs text-amber-700 dark:text-amber-400">

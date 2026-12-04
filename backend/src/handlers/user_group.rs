@@ -182,8 +182,17 @@ pub async fn remove_member(
     auth: AuthUser,
     Path((group_id, member_id)): Path<(Uuid, Uuid)>,
     audit_meta: AuditRequestMeta,
+    ValidatedJson(req): ValidatedJson<StepUpConfirmRequest>,
 ) -> AppResult<Json<serde_json::Value>> {
     let company_id = auth.authorize(Permission::ManageUsers)?;
+    crate::handlers::auth::require_step_up(
+        &state,
+        &auth,
+        Some(&req.actor_password),
+        req.actor_totp_code.as_deref(),
+        Some(&audit_meta),
+    )
+    .await?;
     user_group_service::remove_member(
         &state.pool,
         company_id,

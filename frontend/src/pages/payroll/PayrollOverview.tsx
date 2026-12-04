@@ -1,8 +1,9 @@
 import { Link } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { useQuery } from '@tanstack/react-query';
-import { AlertTriangle, ArrowRight, Ban, Info } from 'lucide-react';
+import { AlertTriangle, ArrowRight, Ban, ChevronDown, Info } from 'lucide-react';
 import { getPayrollOverview } from '@/api/payroll';
+import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { usePermissions } from '@/hooks/usePermissions';
 import { formatMYR, getErrorMessage } from '@/lib/utils';
 import { formatNumber, formatPeriod } from '@/lib/format';
@@ -20,15 +21,15 @@ const SEVERITY_STYLES: Record<string, { badge: string; icon: typeof AlertTriangl
 
 function KpiCard({ label, value, sub }: { label: string; value: string; sub?: string }) {
   return (
-    <div className="kpi-card min-w-0">
-      <p className="text-xs text-[var(--muted-foreground)] truncate">{label}</p>
+    <div className="kpi-card !p-3.5 sm:!p-5 min-w-0">
+      <p className="text-xs text-[var(--muted-foreground)] break-words">{label}</p>
       <p
         title={value}
-        className="text-lg font-bold mt-1 truncate tabular-nums text-gray-900 dark:text-slate-100"
+        className="text-base sm:text-lg font-bold mt-1 break-words tabular-nums text-gray-900 dark:text-slate-100"
       >
         {value}
       </p>
-      {sub && <p className="text-xs text-gray-500 dark:text-slate-400 mt-0.5 truncate">{sub}</p>}
+      {sub && <p className="text-xs text-gray-500 dark:text-slate-400 mt-0.5 break-words">{sub}</p>}
     </div>
   );
 }
@@ -75,6 +76,7 @@ function ActionRow({ item, canManageDraft }: { item: PayrollActionItem; canManag
 
 export function PayrollOverview() {
   const { t } = useTranslation();
+  const isDesktop = useMediaQuery('(min-width: 768px)', true);
   const { can } = usePermissions();
   const canManageDraft = can('manage_payroll_draft');
   const { data, isLoading, error, refetch } = useQuery({
@@ -149,7 +151,7 @@ export function PayrollOverview() {
       ) : (
         <>
           {/* KPI cards — all figures committed, never estimated */}
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4 mb-3 sm:mb-4">
             <KpiCard
               label={t('payroll.overview.kpi.employeesPaid')}
               value={formatNumber(current.employee_count)}
@@ -175,16 +177,24 @@ export function PayrollOverview() {
                 : undefined}
             />
             <KpiCard label={t('payroll.overview.kpi.totalLabourCost')} value={formatMYR(current.total_employer_cost)} />
-            <KpiCard label={t('payroll.overview.kpi.overtime')} value={formatMYR(current.total_overtime)} />
-            <KpiCard label={t('payroll.overview.kpi.employeeDeductions')} value={formatMYR(current.total_deductions)} />
-            <KpiCard
-              label={t('payroll.overview.kpi.employerStatutory')}
-              value={formatMYR(
-                current.total_epf_employer + current.total_socso_employer + current.total_eis_employer,
-              )}
-            />
-            <KpiCard label={t('payroll.overview.kpi.pcbWithheld')} value={formatMYR(current.total_pcb)} />
           </div>
+          <details open={isDesktop} className="mb-6 group">
+            <summary className="md:hidden min-h-11 inline-flex items-center gap-1.5 text-xs font-medium text-[var(--accent-1)] cursor-pointer list-none [&::-webkit-details-marker]:hidden mb-1">
+              <span>{t('common.view')} (+4)</span>
+              <ChevronDown className="w-4 h-4 transition-transform group-open:rotate-180" aria-hidden="true" />
+            </summary>
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4">
+              <KpiCard label={t('payroll.overview.kpi.overtime')} value={formatMYR(current.total_overtime)} />
+              <KpiCard label={t('payroll.overview.kpi.employeeDeductions')} value={formatMYR(current.total_deductions)} />
+              <KpiCard
+                label={t('payroll.overview.kpi.employerStatutory')}
+                value={formatMYR(
+                  current.total_epf_employer + current.total_socso_employer + current.total_eis_employer,
+                )}
+              />
+              <KpiCard label={t('payroll.overview.kpi.pcbWithheld')} value={formatMYR(current.total_pcb)} />
+            </div>
+          </details>
         </>
       )}
 
@@ -234,8 +244,8 @@ export function PayrollOverview() {
           )}
         </div>
 
-        {/* Action queue */}
-        <div className="card !p-5">
+        {/* Action queue (surfaced first on mobile) */}
+        <div className="card !p-5 order-first lg:order-last">
           <h2 className="text-sm font-semibold text-gray-900 dark:text-slate-100 mb-3">
             {t('payroll.overview.attentionTitle')}
           </h2>
@@ -261,7 +271,7 @@ export function PayrollOverview() {
           </h2>
           {data.trend.length === 0 ? (
             <p className="text-sm text-gray-500 dark:text-slate-400">{t('payroll.overview.trendEmpty')}</p>
-          ) : (
+          ) : isDesktop ? (
             <div className="overflow-x-auto">
               <table className="w-full text-sm text-gray-900 dark:text-slate-100">
                 <thead>
@@ -291,6 +301,35 @@ export function PayrollOverview() {
                 </tbody>
               </table>
             </div>
+          ) : (
+            <div className="divide-y divide-gray-100 dark:divide-slate-800">
+              {data.trend.map((period) => (
+                <div key={`${period.period_year}-${period.period_month}`} className="py-3 first:pt-0 last:pb-0 space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm font-medium text-gray-900 dark:text-slate-100">
+                      {formatPeriod(period.period_year, period.period_month)}
+                    </span>
+                    <span className="text-xs text-gray-500 dark:text-slate-400 tabular-nums">
+                      {formatNumber(period.employee_count)} {t('payroll.columns.employees')}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2 text-xs tabular-nums">
+                    <div>
+                      <span className="text-gray-500 dark:text-slate-400 block">{t('payroll.columns.gross')}</span>
+                      <span className="font-medium text-gray-900 dark:text-slate-100">{formatMYR(period.total_gross)}</span>
+                    </div>
+                    <div>
+                      <span className="text-gray-500 dark:text-slate-400 block">{t('payroll.columns.net')}</span>
+                      <span className="font-medium text-gray-900 dark:text-slate-100">{formatMYR(period.total_net)}</span>
+                    </div>
+                    <div className="text-right">
+                      <span className="text-gray-500 dark:text-slate-400 block">{t('payroll.columns.employerCost')}</span>
+                      <span className="font-medium text-gray-900 dark:text-slate-100">{formatMYR(period.total_employer_cost)}</span>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
           )}
         </div>
 
@@ -306,7 +345,7 @@ export function PayrollOverview() {
           </h2>
           {data.departments.length === 0 ? (
             <p className="text-sm text-gray-500 dark:text-slate-400">{t('payroll.overview.deptEmpty')}</p>
-          ) : (
+          ) : isDesktop ? (
             <div className="overflow-x-auto">
               <table className="w-full text-sm text-gray-900 dark:text-slate-100">
                 <thead>
@@ -328,6 +367,29 @@ export function PayrollOverview() {
                   ))}
                 </tbody>
               </table>
+            </div>
+          ) : (
+            <div className="divide-y divide-gray-100 dark:divide-slate-800">
+              {data.departments.map((row) => (
+                <div key={row.department ?? '—'} className="py-3 first:pt-0 last:pb-0 space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm font-medium text-gray-900 dark:text-slate-100 truncate">
+                      {row.department ?? t('payroll.overview.unassigned')}
+                    </span>
+                    <span className="text-xs text-gray-500 dark:text-slate-400 tabular-nums shrink-0">
+                      {formatNumber(row.employee_count)} {t('payroll.columns.employees')}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-4 text-xs tabular-nums">
+                    <span className="text-gray-500 dark:text-slate-400">
+                      {t('payroll.columns.gross')}: <strong className="text-gray-900 dark:text-slate-100 font-medium">{formatMYR(row.total_gross)}</strong>
+                    </span>
+                    <span className="text-gray-500 dark:text-slate-400">
+                      {t('payroll.columns.employerCost')}: <strong className="text-gray-900 dark:text-slate-100 font-medium">{formatMYR(row.total_employer_cost)}</strong>
+                    </span>
+                  </div>
+                </div>
+              ))}
             </div>
           )}
         </div>

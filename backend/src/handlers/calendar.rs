@@ -12,6 +12,7 @@ use crate::models::calendar::{
     CreateHolidayRequest, Holiday, ImportIcsRequest, MonthCalendar, MonthQuery,
     UpdateHolidayRequest, UpdateWorkingDaysRequest, WorkingDayConfig, YearQuery,
 };
+use crate::services::audit_service::AuditRequestMeta;
 use crate::services::calendar_service;
 
 /// Largest ICS file this endpoint will accept.
@@ -51,6 +52,7 @@ pub async fn get_holiday(
 pub async fn create_holiday(
     State(state): State<AppState>,
     auth: AuthUser,
+    audit_meta: AuditRequestMeta,
     Json(req): Json<CreateHolidayRequest>,
 ) -> AppResult<Json<Holiday>> {
     let company_id = auth.authorize(Permission::ManageCalendar)?;
@@ -64,6 +66,7 @@ pub async fn create_holiday(
         req.is_recurring.unwrap_or(false),
         req.state.as_deref(),
         auth.0.sub,
+        Some(&audit_meta),
     )
     .await?;
     Ok(Json(holiday))
@@ -72,6 +75,7 @@ pub async fn create_holiday(
 pub async fn update_holiday(
     State(state): State<AppState>,
     auth: AuthUser,
+    audit_meta: AuditRequestMeta,
     Path(id): Path<Uuid>,
     Json(req): Json<UpdateHolidayRequest>,
 ) -> AppResult<Json<Holiday>> {
@@ -87,6 +91,7 @@ pub async fn update_holiday(
         req.is_recurring,
         req.state.as_deref(),
         auth.0.sub,
+        Some(&audit_meta),
     )
     .await?;
     Ok(Json(holiday))
@@ -95,10 +100,12 @@ pub async fn update_holiday(
 pub async fn delete_holiday(
     State(state): State<AppState>,
     auth: AuthUser,
+    audit_meta: AuditRequestMeta,
     Path(id): Path<Uuid>,
 ) -> AppResult<Json<serde_json::Value>> {
     let company_id = auth.authorize(Permission::ManageCalendar)?;
-    calendar_service::delete_holiday(&state.pool, company_id, id).await?;
+    calendar_service::delete_holiday(&state.pool, company_id, id, auth.0.sub, Some(&audit_meta))
+        .await?;
     Ok(Json(serde_json::json!({"success": true})))
 }
 
@@ -116,6 +123,7 @@ pub async fn get_working_days(
 pub async fn update_working_days(
     State(state): State<AppState>,
     auth: AuthUser,
+    audit_meta: AuditRequestMeta,
     Json(req): Json<UpdateWorkingDaysRequest>,
 ) -> AppResult<Json<Vec<WorkingDayConfig>>> {
     let company_id = auth.authorize(Permission::ManageCalendar)?;
@@ -124,7 +132,14 @@ pub async fn update_working_days(
         .iter()
         .map(|d| (d.day_of_week, d.is_working_day))
         .collect();
-    let config = calendar_service::update_working_days(&state.pool, company_id, &days).await?;
+    let config = calendar_service::update_working_days_audited(
+        &state.pool,
+        company_id,
+        &days,
+        Some(auth.0.sub),
+        Some(&audit_meta),
+    )
+    .await?;
     Ok(Json(config))
 }
 
@@ -148,11 +163,18 @@ use chrono::Datelike;
 pub async fn import_ics(
     State(state): State<AppState>,
     auth: AuthUser,
+    audit_meta: AuditRequestMeta,
     Json(req): Json<ImportIcsRequest>,
 ) -> AppResult<Json<Vec<Holiday>>> {
     let company_id = auth.authorize(Permission::ManageCalendar)?;
-    let holidays =
-        calendar_service::import_from_ics(&state.pool, company_id, &req.url, auth.0.sub).await?;
+    let holidays = calendar_service::import_from_ics(
+        &state.pool,
+        company_id,
+        &req.url,
+        auth.0.sub,
+        Some(&audit_meta),
+    )
+    .await?;
     Ok(Json(holidays))
 }
 
@@ -161,6 +183,7 @@ pub async fn import_ics(
 pub async fn import_ics_file(
     State(state): State<AppState>,
     auth: AuthUser,
+    audit_meta: AuditRequestMeta,
     mut multipart: Multipart,
 ) -> AppResult<Json<Vec<Holiday>>> {
     let company_id = auth.authorize(Permission::ManageCalendar)?;
@@ -194,8 +217,14 @@ pub async fn import_ics_file(
     let ics_text = String::from_utf8(data.to_vec())
         .map_err(|_| AppError::BadRequest("File is not valid UTF-8 text".into()))?;
 
-    let holidays =
-        calendar_service::import_from_ics_text(&state.pool, company_id, &ics_text, auth.0.sub)
-            .await?;
+    let holidays = calendar_service::import_from_ics_text(
+        &state.pool,
+        company_id,
+        &ics_text,
+        auth.0.sub,
+        "file",
+        Some(&audit_meta),
+    )
+    .await?;
     Ok(Json(holidays))
 }

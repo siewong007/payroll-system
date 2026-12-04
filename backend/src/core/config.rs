@@ -145,7 +145,10 @@ impl AppConfig {
     /// Fail closed on weak or placeholder secrets when running with an HTTPS
     /// origin or explicit production environment.
     pub fn validate_production_secrets(&self) -> Result<(), String> {
-        let is_prod = self.frontend_url.starts_with("https://")
+        let is_prod = self
+            .frontend_url
+            .to_ascii_lowercase()
+            .starts_with("https://")
             || std::env::var("RUST_ENV").as_deref() == Ok("production");
         if !is_prod {
             return Ok(());

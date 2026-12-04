@@ -337,7 +337,7 @@ function EmployeeFormContent({
         title={mode === 'create' ? t('employees.createTitle') : t('employees.editTitle')}
         maxWidth="max-w-3xl"
         footer={
-          <div className="flex flex-col-reverse sm:flex-row justify-end gap-3">
+          <div className="grid grid-cols-2 sm:flex sm:flex-row sm:justify-end gap-3">
             <button
               type="button"
               onClick={handleRequestClose}
@@ -365,6 +365,27 @@ function EmployeeFormContent({
         }
       >
         <form id={formId} onSubmit={handleSubmit} className="space-y-6">
+          {/* Mobile section jump bar */}
+          <div className="md:hidden flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-thin">
+            {[
+              { id: `${formId}-personal`, label: t('employees.sections.personal') },
+              { id: `${formId}-address`, label: t('employees.sections.address') },
+              { id: `${formId}-employment`, label: t('employees.sections.employment') },
+              ...(canViewPayroll
+                ? [{ id: `${formId}-statutory`, label: t('employees.sections.statutory') }]
+                : []),
+            ].map((s) => (
+              <button
+                key={s.id}
+                type="button"
+                onClick={() => document.getElementById(s.id)?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })}
+                className="shrink-0 min-h-11 px-3 rounded-full text-xs font-medium bg-[var(--surface-subtle)] border border-[var(--border)] text-[var(--foreground)] hover:bg-[var(--card)]"
+              >
+                {s.label}
+              </button>
+            ))}
+          </div>
+
           {mutation.isError && (
             <div
               ref={errorRef}
@@ -379,7 +400,7 @@ function EmployeeFormContent({
           )}
 
         {/* Personal Information */}
-        <section className={sectionClass}>
+        <section id={`${formId}-personal`} className={sectionClass}>
           <h3 className={sectionTitleClass}>{t('employees.form.personalInfo')}</h3>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-4">
             <FormField
@@ -417,9 +438,10 @@ function EmployeeFormContent({
                 <input
                   {...aria}
                   type="text"
+                  inputMode="numeric"
                   value={form.ic_number || ''}
                   onChange={(e) => updateField('ic_number', e.target.value || undefined)}
-                  className="form-input"
+                  className="form-input tabular-nums"
                   placeholder={t('employees.form.icNumberPlaceholder')}
                 />
               )}
@@ -431,7 +453,7 @@ function EmployeeFormContent({
                   type="date"
                   value={form.date_of_birth || ''}
                   onChange={(e) => updateField('date_of_birth', e.target.value || undefined)}
-                  className="form-input"
+                  className="form-input min-w-0 max-w-full tabular-nums"
                 />
               )}
             </FormField>
@@ -519,7 +541,7 @@ function EmployeeFormContent({
         </section>
 
         {/* Address */}
-        <section className={sectionClass}>
+        <section id={`${formId}-address`} className={sectionClass}>
           <h3 className={sectionTitleClass}>{t('employees.sections.address')}</h3>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-4">
             <div className="md:col-span-2">
@@ -575,9 +597,10 @@ function EmployeeFormContent({
                 <input
                   {...aria}
                   type="text"
+                  inputMode="numeric"
                   value={form.postcode || ''}
                   onChange={(e) => updateField('postcode', e.target.value || undefined)}
-                  className="form-input"
+                  className="form-input tabular-nums"
                 />
               )}
             </FormField>
@@ -599,6 +622,8 @@ function EmployeeFormContent({
           handlePtptnChange={handlePtptnChange}
           sectionClass={sectionClass}
           sectionTitleClass={sectionTitleClass}
+          employmentSectionId={`${formId}-employment`}
+          statutorySectionId={`${formId}-statutory`}
         />
       </form>
     </Modal>

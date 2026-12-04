@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE users\n           SET failed_login_attempts = $2,\n               login_locked_until = CASE\n                   WHEN $3 THEN NOW() + ($4 * INTERVAL '1 minute')\n                   ELSE NULL\n               END,\n               updated_at = NOW()\n           WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int4",
+        "Bool",
+        "Float8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "04ddc3640c1dee3f6c0d9f52e8b1eaa9efeb98697eb6ee09f6fa5ad1a4782714"
+}

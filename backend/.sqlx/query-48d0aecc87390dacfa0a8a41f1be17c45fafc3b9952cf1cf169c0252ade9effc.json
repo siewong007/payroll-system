@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT COUNT(*) AS \"count!\"\n           FROM employee_attendance_devices d\n           JOIN employees e ON e.id = d.employee_id AND e.company_id = d.company_id AND e.archived_at IS NULL\n           WHERE d.company_id = $1 AND d.status = 'pending'",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "count!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "48d0aecc87390dacfa0a8a41f1be17c45fafc3b9952cf1cf169c0252ade9effc"
+}

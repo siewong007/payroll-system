@@ -37,7 +37,7 @@ export function LetterPreviewModal({
             type="button"
             onClick={onClose}
             disabled={isSending}
-            className="btn-secondary"
+            className="btn-secondary w-full sm:w-auto"
           >
             {t('common.cancel')}
           </button>
@@ -46,7 +46,7 @@ export function LetterPreviewModal({
               type="button"
               onClick={onSend}
               disabled={isSending}
-              className="btn-primary"
+              className="btn-primary w-full sm:w-auto"
             >
               {isSending ? (
                 <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />

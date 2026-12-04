@@ -383,13 +383,18 @@ pub fn generate_ea_form_pdf(data: &EaFormData) -> AppResult<Vec<u8>> {
     y -= 2.0;
     draw_line(&mut ops, mid + 20.0, right, y + 1.0);
     y -= 5.0;
-    let total_deductions = data.ytd_epf_employee
-        + data.ytd_socso_employee
-        + data.ytd_eis_employee
-        + data.ytd_lindung_24h_employee
-        + data.ytd_pcb
-        + data.ytd_cp38
-        + data.ytd_zakat;
+    let total_deductions = [
+        data.ytd_epf_employee,
+        data.ytd_socso_employee,
+        data.ytd_eis_employee,
+        data.ytd_lindung_24h_employee,
+        data.ytd_pcb,
+        data.ytd_cp38,
+        data.ytd_zakat,
+    ]
+    .into_iter()
+    .try_fold(0i64, i64::checked_add)
+    .ok_or_else(|| AppError::Internal("EA deduction total overflow".into()))?;
     add_text(&mut ops, &bold, 9.0, left + 3.0, y, "TOTAL DEDUCTIONS");
     add_text_right(
         &mut ops,
@@ -418,7 +423,10 @@ pub fn generate_ea_form_pdf(data: &EaFormData) -> AppResult<Vec<u8>> {
         ),
     );
     y -= 5.0;
-    let net = data.ytd_gross - total_deductions;
+    let net = data
+        .ytd_gross
+        .checked_sub(total_deductions)
+        .ok_or_else(|| AppError::Internal("EA net remuneration overflow".into()))?;
     add_text(&mut ops, &bold, 9.0, left + 3.0, y, "Net Remuneration:");
     add_text_right(
         &mut ops,

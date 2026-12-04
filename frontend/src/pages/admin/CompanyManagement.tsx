@@ -9,6 +9,7 @@ import { FormField } from '@/components/ui/FormField';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { useAuth } from '@/context/AuthContext';
+import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { hasAnyRole } from '@/lib/roles';
 import { useToast } from '@/lib/toast';
 import { getErrorMessage } from '@/lib/utils';
@@ -335,7 +336,7 @@ export function CompanyManagement() {
               type="button"
               disabled={createMutation.isPending}
               onClick={() => { setShowCreate(false); setForm({ name: '' }); setError(''); }}
-              className="btn-secondary"
+              className="btn-secondary w-full sm:w-auto"
             >
               {t('common.cancel')}
             </button>
@@ -343,7 +344,7 @@ export function CompanyManagement() {
               type="submit"
               form="create-company-form"
               disabled={createMutation.isPending}
-              className="btn-primary inline-flex items-center justify-center gap-2"
+              className="btn-primary w-full sm:w-auto inline-flex items-center justify-center gap-2"
             >
               {createMutation.isPending ? (
                 <>
@@ -447,7 +448,7 @@ export function CompanyManagement() {
                 setDeleteActorTotpCode('');
                 setError('');
               }}
-              className="btn-secondary"
+              className="btn-secondary w-full sm:w-auto"
             >
               {t('common.cancel')}
             </button>
@@ -472,7 +473,7 @@ export function CompanyManagement() {
                 (actorTwoFactorEnabled && !deleteActorTotpCode.trim()) ||
                 deleteMutation.isPending
               }
-              className="inline-flex items-center justify-center gap-2 px-4 py-2 min-h-[44px] text-sm font-semibold text-white bg-red-600 rounded-xl hover:bg-red-700 disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500 transition-colors"
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2 min-h-[44px] text-sm font-semibold text-white bg-red-600 rounded-xl hover:bg-red-700 disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500 transition-colors"
             >
               {deleteMutation.isPending ? (
                 <>
@@ -589,6 +590,8 @@ function EditCompanyModal({
   });
   const { t } = useTranslation();
   const [error, setError] = useState('');
+  const isDesktop = useMediaQuery('(min-width: 640px)', true);
+  const [sectionTab, setSectionTab] = useState<'basic' | 'statutory' | 'address'>('basic');
 
   const mutation = useMutation({
     mutationFn: () => updateCompanyAdmin(company.id, form),
@@ -609,14 +612,14 @@ function EditCompanyModal({
       maxWidth="max-w-2xl"
       footer={
         <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-          <button type="button" disabled={mutation.isPending} onClick={onClose} className="btn-secondary">
+          <button type="button" disabled={mutation.isPending} onClick={onClose} className="btn-secondary w-full sm:w-auto">
             {t('common.cancel')}
           </button>
           <button
             type="submit"
             form="edit-company-form"
             disabled={mutation.isPending}
-            className="btn-primary inline-flex items-center justify-center gap-2"
+            className="btn-primary w-full sm:w-auto inline-flex items-center justify-center gap-2"
           >
             {mutation.isPending ? (
               <>
@@ -636,6 +639,7 @@ function EditCompanyModal({
           e.preventDefault();
           if (!form.name?.trim()) {
             setError(t('companies.nameRequired'));
+            setSectionTab('basic');
             return;
           }
           setError('');
@@ -645,74 +649,106 @@ function EditCompanyModal({
       >
         {error && <div role="alert" className="p-3 bg-red-50 dark:bg-red-500/10 text-red-700 dark:text-red-300 text-sm rounded-lg border border-red-100 dark:border-red-500/25">{error}</div>}
 
+        {!isDesktop && (
+          <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-gray-100 dark:bg-slate-800/80">
+            {(
+              [
+                ['basic', t('companies.basicInfo')],
+                ['statutory', t('companies.statutoryNumbers')],
+                ['address', t('portal.profile.address')],
+              ] as const
+            ).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                aria-pressed={sectionTab === key}
+                onClick={() => setSectionTab(key)}
+                className={`min-h-11 px-2 py-2 rounded-lg text-xs font-medium transition-colors truncate focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] ${
+                  sectionTab === key
+                    ? 'bg-[var(--accent-1)] text-[var(--accent-fg)] shadow-sm'
+                    : 'text-gray-600 dark:text-slate-300 hover:text-gray-900 dark:hover:text-white'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
+
         {/* Basic Info */}
-        <div>
-          <h3 className="text-sm font-semibold text-gray-900 dark:text-slate-100 mb-3">{t('companies.basicInfo')}</h3>
-          <div className="space-y-4">
-            <FormField label={t('companies.name')} required>
-              {(aria) => <input {...aria} value={form.name || ''} onChange={(e) => set('name', e.target.value)} className="form-input" />}
-            </FormField>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <FormField label={t('companies.regNoSsm')}>
-                {(aria) => <input {...aria} value={form.registration_number || ''} onChange={(e) => set('registration_number', e.target.value)} className="form-input" />}
+        {(isDesktop || sectionTab === 'basic') && (
+          <div>
+            <h3 className="text-sm font-semibold text-gray-900 dark:text-slate-100 mb-3">{t('companies.basicInfo')}</h3>
+            <div className="space-y-4">
+              <FormField label={t('companies.name')} required>
+                {(aria) => <input {...aria} value={form.name || ''} onChange={(e) => set('name', e.target.value)} className="form-input" />}
               </FormField>
-              <FormField label={t('companies.taxNoLhdn')}>
-                {(aria) => <input {...aria} value={form.tax_number || ''} onChange={(e) => set('tax_number', e.target.value)} className="form-input" />}
-              </FormField>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <FormField label={t('common.email')}>
-                {(aria) => <input {...aria} value={form.email || ''} onChange={(e) => set('email', e.target.value)} className="form-input" />}
-              </FormField>
-              <FormField label={t('companies.phone')}>
-                {(aria) => <input {...aria} value={form.phone || ''} onChange={(e) => set('phone', e.target.value)} className="form-input" />}
-              </FormField>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <FormField label={t('companies.regNoSsm')}>
+                  {(aria) => <input {...aria} value={form.registration_number || ''} onChange={(e) => set('registration_number', e.target.value)} className="form-input" />}
+                </FormField>
+                <FormField label={t('companies.taxNoLhdn')}>
+                  {(aria) => <input {...aria} value={form.tax_number || ''} onChange={(e) => set('tax_number', e.target.value)} className="form-input" />}
+                </FormField>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <FormField label={t('common.email')}>
+                  {(aria) => <input {...aria} value={form.email || ''} onChange={(e) => set('email', e.target.value)} className="form-input" />}
+                </FormField>
+                <FormField label={t('companies.phone')}>
+                  {(aria) => <input {...aria} value={form.phone || ''} onChange={(e) => set('phone', e.target.value)} className="form-input" />}
+                </FormField>
+              </div>
             </div>
           </div>
-        </div>
+        )}
 
         {/* Statutory */}
-        <div>
-          <h3 className="text-sm font-semibold text-gray-900 dark:text-slate-100 mb-3">{t('companies.statutoryNumbers')}</h3>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <FormField label={t('employees.fields.epfNumber')}>
-              {(aria) => <input {...aria} value={form.epf_number || ''} onChange={(e) => set('epf_number', e.target.value)} className="form-input" />}
-            </FormField>
-            <FormField label={t('companies.socsoCode')}>
-              {(aria) => <input {...aria} value={form.socso_code || ''} onChange={(e) => set('socso_code', e.target.value)} className="form-input" />}
-            </FormField>
-            <FormField label={t('companies.eisCode')}>
-              {(aria) => <input {...aria} value={form.eis_code || ''} onChange={(e) => set('eis_code', e.target.value)} className="form-input" />}
-            </FormField>
-            <FormField label={t('companies.hrdfNumber')}>
-              {(aria) => <input {...aria} value={form.hrdf_number || ''} onChange={(e) => set('hrdf_number', e.target.value)} className="form-input" />}
-            </FormField>
-          </div>
-        </div>
-
-        {/* Address */}
-        <div>
-          <h3 className="text-sm font-semibold text-gray-900 dark:text-slate-100 mb-3">{t('portal.profile.address')}</h3>
-          <div className="space-y-4">
-            <FormField label={t('employees.form.addressLine1')}>
-              {(aria) => <input {...aria} value={form.address_line1 || ''} onChange={(e) => set('address_line1', e.target.value)} className="form-input" />}
-            </FormField>
-            <FormField label={t('employees.form.addressLine2')}>
-              {(aria) => <input {...aria} value={form.address_line2 || ''} onChange={(e) => set('address_line2', e.target.value)} className="form-input" />}
-            </FormField>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <FormField label={t('employees.form.city')}>
-                {(aria) => <input {...aria} value={form.city || ''} onChange={(e) => set('city', e.target.value)} className="form-input" />}
+        {(isDesktop || sectionTab === 'statutory') && (
+          <div>
+            <h3 className="text-sm font-semibold text-gray-900 dark:text-slate-100 mb-3">{t('companies.statutoryNumbers')}</h3>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <FormField label={t('employees.fields.epfNumber')}>
+                {(aria) => <input {...aria} value={form.epf_number || ''} onChange={(e) => set('epf_number', e.target.value)} className="form-input" />}
               </FormField>
-              <FormField label={t('employees.form.state')}>
-                {(aria) => <input {...aria} value={form.state || ''} onChange={(e) => set('state', e.target.value)} className="form-input" />}
+              <FormField label={t('companies.socsoCode')}>
+                {(aria) => <input {...aria} value={form.socso_code || ''} onChange={(e) => set('socso_code', e.target.value)} className="form-input" />}
               </FormField>
-              <FormField label={t('employees.form.postcode')}>
-                {(aria) => <input {...aria} value={form.postcode || ''} onChange={(e) => set('postcode', e.target.value)} className="form-input" />}
+              <FormField label={t('companies.eisCode')}>
+                {(aria) => <input {...aria} value={form.eis_code || ''} onChange={(e) => set('eis_code', e.target.value)} className="form-input" />}
+              </FormField>
+              <FormField label={t('companies.hrdfNumber')}>
+                {(aria) => <input {...aria} value={form.hrdf_number || ''} onChange={(e) => set('hrdf_number', e.target.value)} className="form-input" />}
               </FormField>
             </div>
           </div>
-        </div>
+        )}
+
+        {/* Address */}
+        {(isDesktop || sectionTab === 'address') && (
+          <div>
+            <h3 className="text-sm font-semibold text-gray-900 dark:text-slate-100 mb-3">{t('portal.profile.address')}</h3>
+            <div className="space-y-4">
+              <FormField label={t('employees.form.addressLine1')}>
+                {(aria) => <input {...aria} value={form.address_line1 || ''} onChange={(e) => set('address_line1', e.target.value)} className="form-input" />}
+              </FormField>
+              <FormField label={t('employees.form.addressLine2')}>
+                {(aria) => <input {...aria} value={form.address_line2 || ''} onChange={(e) => set('address_line2', e.target.value)} className="form-input" />}
+              </FormField>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <FormField label={t('employees.form.city')}>
+                  {(aria) => <input {...aria} value={form.city || ''} onChange={(e) => set('city', e.target.value)} className="form-input" />}
+                </FormField>
+                <FormField label={t('employees.form.state')}>
+                  {(aria) => <input {...aria} value={form.state || ''} onChange={(e) => set('state', e.target.value)} className="form-input" />}
+                </FormField>
+                <FormField label={t('employees.form.postcode')}>
+                  {(aria) => <input {...aria} value={form.postcode || ''} onChange={(e) => set('postcode', e.target.value)} className="form-input" />}
+                </FormField>
+              </div>
+            </div>
+          </div>
+        )}
       </form>
     </Modal>
   );

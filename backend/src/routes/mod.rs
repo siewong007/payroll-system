@@ -68,6 +68,18 @@ fn with_no_store_headers(
         ))
 }
 
+fn with_default_no_store_headers(router: Router<AppState>) -> Router<AppState> {
+    router
+        .layer(SetResponseHeaderLayer::if_not_present(
+            header::CACHE_CONTROL,
+            HeaderValue::from_static("no-store, private, no-transform"),
+        ))
+        .layer(SetResponseHeaderLayer::if_not_present(
+            header::PRAGMA,
+            HeaderValue::from_static("no-cache"),
+        ))
+}
+
 pub fn create_router(state: AppState) -> Router {
     let ip_key = ClientIpKeyExtractor::with_header(
         state.config.trust_proxy_headers,
@@ -312,13 +324,16 @@ pub fn create_router(state: AppState) -> Router {
         .merge(rate_limited_uploads)
         .merge(rate_limited_imports)
         .merge(auth_unthrottled)
-        .merge(admin::routes())
-        .merge(employees::routes())
-        .merge(merit::routes())
-        .merge(payroll::routes())
-        .merge(portal::routes())
-        .merge(approvals::routes())
-        .merge(attendance::routes());
+        .merge(with_default_no_store_headers(
+            Router::new()
+                .merge(admin::routes())
+                .merge(employees::routes())
+                .merge(merit::routes())
+                .merge(payroll::routes())
+                .merge(portal::routes())
+                .merge(approvals::routes())
+                .merge(attendance::routes()),
+        ));
 
     Router::new().nest("/api", api).with_state(state)
 }

@@ -114,7 +114,7 @@ function AddLocationForm({ onClose }: { onClose: () => void }) {
           type="button"
           onClick={onClose}
           aria-label={t('common.close')}
-          className="text-gray-400 dark:text-slate-400 hover:text-gray-600 dark:hover:text-slate-200 text-lg leading-none px-1.5"
+          className="min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 flex items-center justify-center text-gray-400 dark:text-slate-400 hover:text-gray-600 dark:hover:text-slate-200 text-lg leading-none rounded-lg"
         >
           &times;
         </button>
@@ -148,7 +148,7 @@ function AddLocationForm({ onClose }: { onClose: () => void }) {
         type="button"
         onClick={handleUseCurrentLocation}
         disabled={locating}
-        className="text-xs text-sky-600 dark:text-sky-400 hover:text-sky-700 dark:hover:text-sky-300 font-medium disabled:opacity-50"
+        className="min-h-11 sm:min-h-8 inline-flex items-center text-xs text-sky-600 dark:text-sky-400 hover:text-sky-700 dark:hover:text-sky-300 font-medium disabled:opacity-50"
       >
         {locating ? t('attendance.geofence.locating') : t('attendance.geofence.useCurrent')}
       </button>
@@ -156,11 +156,12 @@ function AddLocationForm({ onClose }: { onClose: () => void }) {
         <label className="block text-xs text-gray-500 dark:text-slate-400 mb-1">{t('attendance.geofence.radius')}</label>
         <input
           type="number"
+          inputMode="numeric"
           min={10}
           max={10000}
           value={form.radius_meters}
           onChange={e => setForm(p => ({ ...p, radius_meters: e.target.value }))}
-          className="form-input !w-32"
+          className="form-input !w-full sm:!w-32"
         />
       </div>
       {error && (
@@ -258,6 +259,7 @@ function LocationRow({ loc }: { loc: CompanyLocation }) {
           />
           <input
             type="number"
+            inputMode="numeric"
             min={10}
             max={10000}
             value={form.radius_meters}
@@ -284,7 +286,7 @@ function LocationRow({ loc }: { loc: CompanyLocation }) {
                 radius_meters: String(loc.radius_meters),
               });
             }}
-            className="btn-secondary !py-1.5 !min-h-9"
+            className="btn-secondary flex-1 sm:flex-none !py-1.5 min-h-11 sm:!min-h-9"
           >
             {t('common.cancel')}
           </button>
@@ -292,7 +294,7 @@ function LocationRow({ loc }: { loc: CompanyLocation }) {
             type="button"
             onClick={handleSave}
             disabled={!form.name.trim() || !form.latitude.trim() || !form.longitude.trim() || updateMut.isPending}
-            className="btn-primary !py-1.5 !min-h-9"
+            className="btn-primary flex-1 sm:flex-none !py-1.5 min-h-11 sm:!min-h-9"
           >
             {updateMut.isPending ? t('common.saving') : t('common.save')}
           </button>
@@ -323,7 +325,7 @@ function LocationRow({ loc }: { loc: CompanyLocation }) {
             setError('');
             setEditing(true);
           }}
-          className="text-gray-400 dark:text-slate-500 hover:text-gray-700 dark:hover:text-slate-200 p-2 rounded-lg transition-colors"
+          className="min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 flex items-center justify-center text-gray-400 dark:text-slate-500 hover:text-gray-700 dark:hover:text-slate-200 rounded-lg transition-colors"
           title={t('attendance.geofence.editLocation')}
           aria-label={t('attendance.geofence.editLocation')}
         >
@@ -341,7 +343,7 @@ function LocationRow({ loc }: { loc: CompanyLocation }) {
             }
           }}
           disabled={deleteMut.isPending}
-          className="text-gray-400 dark:text-slate-500 hover:text-red-500 dark:hover:text-red-400 p-2 rounded-lg transition-colors disabled:opacity-50"
+          className="min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 flex items-center justify-center text-gray-400 dark:text-slate-500 hover:text-red-500 dark:hover:text-red-400 rounded-lg transition-colors disabled:opacity-50"
           title={t('attendance.geofence.remove')}
           aria-label={t('attendance.geofence.remove')}
         >
@@ -441,7 +443,7 @@ export function GeofenceCard() {
             <button
               type="button"
               onClick={() => setShowAdd(true)}
-              className="btn-secondary !py-1.5 !px-2.5 !min-h-8 text-xs"
+              className="btn-secondary !py-1.5 !px-3 min-h-11 sm:!min-h-8 sm:text-xs"
             >
               <Plus className="w-3.5 h-3.5" /> {t('common.add')}
             </button>
@@ -461,7 +463,7 @@ export function GeofenceCard() {
               <button
                 type="button"
                 onClick={() => { void refetchLocations(); void refetchMode(); }}
-                className="inline-flex items-center gap-1 text-xs font-medium text-gray-700 dark:text-slate-300 hover:underline"
+                className="min-h-11 sm:min-h-0 inline-flex items-center gap-1 text-xs font-medium text-gray-700 dark:text-slate-300 hover:underline"
               >
                 <RefreshCw className="w-3 h-3" /> {t('common.retry')}
               </button>

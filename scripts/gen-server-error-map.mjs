@@ -7,9 +7,10 @@
  *
  * Writes:
  *   frontend/src/i18n/serverErrorMap.ts   (literal map + regex patterns)
- *   /tmp/serverErrors.en.ts               (paste into locales/en/serverErrors.ts)
+ *   <tmpdir>/serverErrors.en.ts           (paste into locales/en/serverErrors.ts)
  */
-import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -141,6 +142,8 @@ for (const [k, v] of [...enEntries.entries()].sort()) {
   en += `    ${JSON.stringify(k)}: ${esc(v)},\n`;
 }
 en += '  },\n';
-writeFileSync('/tmp/serverErrors.en.ts', en);
+const outDir = mkdtempSync(join(tmpdir(), 'payroll-i18n-'));
+const enOutPath = join(outDir, 'serverErrors.en.ts');
+writeFileSync(enOutPath, en);
 console.log(`literals: ${literalEntries.length}, patterns: ${patterns.length}, en entries: ${enEntries.size}`);
-console.log('wrote frontend/src/i18n/serverErrorMap.ts and /tmp/serverErrors.en.ts');
+console.log(`wrote frontend/src/i18n/serverErrorMap.ts and ${enOutPath}`);

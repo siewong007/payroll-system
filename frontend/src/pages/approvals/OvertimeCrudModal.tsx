@@ -188,7 +188,7 @@ export function OvertimeCrudModal({
             type="button"
             onClick={onClose}
             disabled={isSubmitting}
-            className="btn-secondary"
+            className="btn-secondary w-full sm:w-auto"
           >
             {t('common.cancel')}
           </button>
@@ -196,7 +196,7 @@ export function OvertimeCrudModal({
             type="submit"
             form={formId}
             disabled={isSubmitting}
-            className="btn-primary"
+            className="btn-primary w-full sm:w-auto"
           >
             {isSubmitting ? (
               <>
@@ -252,14 +252,14 @@ export function OvertimeCrudModal({
               type="date"
               value={form.ot_date}
               onChange={(event) => setForm((prev) => ({ ...prev, ot_date: event.target.value }))}
-              className="form-input"
+              className="form-input w-full min-w-0 max-w-full"
               required
             />
           )}
         </FormField>
 
         <FieldGroup legend={t('approvals.otType')} required>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+          <div className="grid grid-cols-3 gap-2">
             {(['normal', 'rest_day', 'public_holiday'] as const).map((type) => (
               <label
                 key={type}

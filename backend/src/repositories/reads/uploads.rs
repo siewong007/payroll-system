@@ -29,26 +29,34 @@ pub async fn find_references(
     // The literals are cast explicitly: an uncast string literal is `unknown` to
     // Postgres, which the query macro cannot map to a Rust type.
     let rows = sqlx::query!(
-        r#"SELECT 'claim'::text AS "kind!", employee_id AS "employee_id?", FALSE AS "is_confidential!"
-           FROM claims
-           WHERE company_id = $1 AND receipt_url = $2
+        r#"SELECT 'claim'::text AS "kind!", c.employee_id AS "employee_id?", FALSE AS "is_confidential!",
+                  COALESCE(e.archived_at IS NOT NULL, FALSE) AS "employee_archived!"
+           FROM claims c
+           LEFT JOIN employees e ON e.id = c.employee_id
+           WHERE c.company_id = $1 AND c.receipt_url = $2
         UNION ALL
-        SELECT 'leave_request'::text, employee_id, FALSE
-           FROM leave_requests
-           WHERE company_id = $1 AND attachment_url = $2
+        SELECT 'leave_request'::text, lr.employee_id, FALSE,
+                  COALESCE(e.archived_at IS NOT NULL, FALSE)
+           FROM leave_requests lr
+           LEFT JOIN employees e ON e.id = lr.employee_id
+           WHERE lr.company_id = $1 AND lr.attachment_url = $2
         UNION ALL
-        SELECT 'document'::text, employee_id, COALESCE(is_confidential, FALSE)
-           FROM documents
-           WHERE company_id = $1 AND file_url = $2 AND deleted_at IS NULL
+        SELECT 'document'::text, d.employee_id, COALESCE(d.is_confidential, FALSE),
+                  COALESCE(e.archived_at IS NOT NULL, FALSE)
+           FROM documents d
+           LEFT JOIN employees e ON e.id = d.employee_id
+           WHERE d.company_id = $1 AND d.file_url = $2 AND d.deleted_at IS NULL
         UNION ALL
-        SELECT 'company_logo'::text, NULL::uuid, FALSE
+        SELECT 'company_logo'::text, NULL::uuid, FALSE, FALSE
            FROM companies
            WHERE id = $1 AND logo_url = $2
         UNION ALL
-        SELECT 'attendance_photo'::text, employee_id, FALSE
-           FROM attendance_records
-           WHERE company_id = $1
-             AND (check_in_photo_url = $2 OR check_out_photo_url = $2)"#,
+        SELECT 'attendance_photo'::text, ar.employee_id, FALSE,
+                  COALESCE(e.archived_at IS NOT NULL, FALSE)
+           FROM attendance_records ar
+           LEFT JOIN employees e ON e.id = ar.employee_id
+           WHERE ar.company_id = $1
+             AND (ar.check_in_photo_url = $2 OR ar.check_out_photo_url = $2)"#,
         company_id,
         file_url,
     )
@@ -62,6 +70,7 @@ pub async fn find_references(
                 kind,
                 employee_id: row.employee_id,
                 is_confidential: row.is_confidential,
+                employee_archived: row.employee_archived,
             })
         })
         .collect())

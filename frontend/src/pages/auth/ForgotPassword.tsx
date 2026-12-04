@@ -48,7 +48,7 @@ export function ForgotPassword() {
 
   return (
     <AuthLayout>
-      <div className="bg-[var(--card)] border border-[var(--border)] rounded-xl shadow-sm p-6 sm:p-7">
+      <div className="bg-[var(--card)] border border-[var(--border)] rounded-xl shadow-sm p-4 sm:p-7">
         <div className="text-center mb-6">
           <BrandLogo variant="lockup-auto" priority className="h-10 w-auto mx-auto mb-3 rounded-lg" />
           <h1 className="text-xl font-semibold text-[var(--foreground)]">{t('auth.forgot.title')}</h1>
@@ -64,17 +64,30 @@ export function ForgotPassword() {
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
               </svg>
             </div>
-            <div>
+            <div className="space-y-1.5">
+              <p className="text-sm font-medium text-[var(--foreground)] break-all">{email}</p>
               <p className="text-sm text-[var(--muted-foreground)]">
                 {t('auth.forgot.sentBody')}
               </p>
             </div>
-            <Link
-              to="/login"
-              className="inline-flex min-h-11 items-center justify-center px-3 text-sm text-[var(--accent-1)] font-medium hover:underline rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
-            >
-              {t('auth.backToLogin')}
-            </Link>
+            <div className="space-y-2.5 pt-1">
+              <Link
+                to="/login"
+                className="btn-primary w-full"
+              >
+                {t('auth.backToLogin')}
+              </Link>
+              <button
+                type="button"
+                onClick={() => {
+                  resetTurnstileWidget();
+                  setSubmitted(false);
+                }}
+                className="btn-secondary w-full"
+              >
+                {t('auth.forgot.tryAnother')}
+              </button>
+            </div>
           </div>
         ) : (
           <form onSubmit={handleSubmit} className="space-y-5">

@@ -425,6 +425,24 @@ pub struct PayrollRunExport {
     pub cancel_reason: Option<String>,
     #[serde(default)]
     pub calculation_snapshot: Option<serde_json::Value>,
+    #[serde(default)]
+    pub tax_year: Option<i32>,
+    #[serde(default)]
+    pub contribution_year: Option<i32>,
+    #[serde(default)]
+    pub contribution_month: Option<i32>,
+    #[serde(default)]
+    pub total_lindung_24h_employee: i64,
+    #[serde(default)]
+    pub total_cp38: i64,
+    #[serde(default)]
+    pub calculation_mode: Option<String>,
+    #[serde(default)]
+    pub external_source_system: Option<String>,
+    #[serde(default)]
+    pub external_source_sha256: Option<String>,
+    #[serde(default)]
+    pub external_review_notes: Option<String>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
@@ -449,7 +467,11 @@ pub struct PayrollItemExport {
     pub socso_employer: i64,
     pub eis_employee: i64,
     pub eis_employer: i64,
+    #[serde(default)]
+    pub lindung_24h_employee: i64,
     pub pcb_amount: i64,
+    #[serde(default)]
+    pub cp38_amount: i64,
     pub zakat_amount: i64,
     pub ptptn_amount: i64,
     pub tabung_haji_amount: i64,
@@ -463,8 +485,12 @@ pub struct PayrollItemExport {
     pub ytd_gross: i64,
     pub ytd_epf_employee: i64,
     pub ytd_pcb: i64,
+    #[serde(default)]
+    pub ytd_cp38: i64,
     pub ytd_socso_employee: i64,
     pub ytd_eis_employee: i64,
+    #[serde(default)]
+    pub ytd_lindung_24h_employee: i64,
     pub ytd_zakat: i64,
     pub ytd_net: i64,
     pub working_days: Option<i32>,

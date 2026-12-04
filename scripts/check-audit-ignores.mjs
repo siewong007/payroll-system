@@ -114,7 +114,7 @@ for (const match of ciYaml.matchAll(/--ignore\s+([A-Za-z0-9_-]+)/g)) {
 
 const denyToml = readFileSync(DENY_PATH, 'utf8');
 const denyIds = new Set();
-for (const match of denyToml.matchAll(/"(RUSTSEC-\d{4}-\d+)"/g)) {
+for (const match of denyToml.matchAll(/["'](RUSTSEC-\d{4}-\d+)["']/g)) {
   denyIds.add(match[1]);
 }
 

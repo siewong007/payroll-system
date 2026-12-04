@@ -98,4 +98,13 @@ if grep -Fq "$SECRET_VALUE" "$tmp/public"; then
   exit 1
 fi
 
+# Shell metacharacters in SMTP_FROM_NAME must be rejected before writing secrets.env.
+printf '%s\n' 'payrollmy996@gmail.com' >"$tmp/bundle/secrets/SMTP_USERNAME"
+printf '%s\n' 'Payroll$(id)' >"$tmp/bundle/secrets/SMTP_FROM_NAME"
+if bash "$tmp/smtp-install.sh" >"$tmp/public" 2>&1; then
+  echo 'shell metacharacters in SMTP_FROM_NAME should fail' >&2
+  exit 1
+fi
+grep -Fq 'SMTP_FROM_NAME' "$tmp/public"
+
 echo 'smtp-install tests passed'

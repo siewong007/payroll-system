@@ -77,6 +77,20 @@ pub async fn list_filtered_scoped(
                     SELECT 1 FROM employees ae
                     WHERE ae.id = al.entity_id AND ae.archived_at IS NOT NULL
                 )
+                OR (
+                    (al.old_values->>'employee_id') ~ '^[0-9a-fA-F-]{36}$'
+                    AND EXISTS (
+                        SELECT 1 FROM employees ae
+                        WHERE ae.id = (al.old_values->>'employee_id')::uuid AND ae.archived_at IS NOT NULL
+                    )
+                )
+                OR (
+                    (al.new_values->>'employee_id') ~ '^[0-9a-fA-F-]{36}$'
+                    AND EXISTS (
+                        SELECT 1 FROM employees ae
+                        WHERE ae.id = (al.new_values->>'employee_id')::uuid AND ae.archived_at IS NOT NULL
+                    )
+                )
                 OR EXISTS (
                     SELECT 1 FROM users au
                     WHERE au.id = al.entity_id AND au.archived_at IS NOT NULL
@@ -134,6 +148,29 @@ pub async fn distinct_entity_types(
                AND NOT (
                    $2::bool AND (
                        (u.id IS NOT NULL AND u.roles && ARRAY['admin', 'super_admin']::varchar[])
+                       OR u.archived_at IS NOT NULL
+                       OR EXISTS (
+                           SELECT 1 FROM employees ae
+                           WHERE ae.id = al.entity_id AND ae.archived_at IS NOT NULL
+                       )
+                       OR (
+                           (al.old_values->>'employee_id') ~ '^[0-9a-fA-F-]{36}$'
+                           AND EXISTS (
+                               SELECT 1 FROM employees ae
+                               WHERE ae.id = (al.old_values->>'employee_id')::uuid AND ae.archived_at IS NOT NULL
+                           )
+                       )
+                       OR (
+                           (al.new_values->>'employee_id') ~ '^[0-9a-fA-F-]{36}$'
+                           AND EXISTS (
+                               SELECT 1 FROM employees ae
+                               WHERE ae.id = (al.new_values->>'employee_id')::uuid AND ae.archived_at IS NOT NULL
+                           )
+                       )
+                       OR EXISTS (
+                           SELECT 1 FROM users au
+                           WHERE au.id = al.entity_id AND au.archived_at IS NOT NULL
+                       )
                        OR (
                            al.entity_type = 'user' AND (
                                (al.old_values->'roles') ?| ARRAY['admin', 'super_admin']
@@ -151,6 +188,29 @@ pub async fn distinct_entity_types(
                       AND NOT (
                           $2::bool AND (
                               (u.id IS NOT NULL AND u.roles && ARRAY['admin', 'super_admin']::varchar[])
+                              OR u.archived_at IS NOT NULL
+                              OR EXISTS (
+                                  SELECT 1 FROM employees ae
+                                  WHERE ae.id = al.entity_id AND ae.archived_at IS NOT NULL
+                              )
+                              OR (
+                                  (al.old_values->>'employee_id') ~ '^[0-9a-fA-F-]{36}$'
+                                  AND EXISTS (
+                                      SELECT 1 FROM employees ae
+                                      WHERE ae.id = (al.old_values->>'employee_id')::uuid AND ae.archived_at IS NOT NULL
+                                  )
+                              )
+                              OR (
+                                  (al.new_values->>'employee_id') ~ '^[0-9a-fA-F-]{36}$'
+                                  AND EXISTS (
+                                      SELECT 1 FROM employees ae
+                                      WHERE ae.id = (al.new_values->>'employee_id')::uuid AND ae.archived_at IS NOT NULL
+                                  )
+                              )
+                              OR EXISTS (
+                                  SELECT 1 FROM users au
+                                  WHERE au.id = al.entity_id AND au.archived_at IS NOT NULL
+                              )
                               OR (
                                   al.entity_type = 'user' AND (
                                       (al.old_values->'roles') ?| ARRAY['admin', 'super_admin']
@@ -191,6 +251,29 @@ pub async fn distinct_actions(
                AND NOT (
                    $2::bool AND (
                        (u.id IS NOT NULL AND u.roles && ARRAY['admin', 'super_admin']::varchar[])
+                       OR u.archived_at IS NOT NULL
+                       OR EXISTS (
+                           SELECT 1 FROM employees ae
+                           WHERE ae.id = al.entity_id AND ae.archived_at IS NOT NULL
+                       )
+                       OR (
+                           (al.old_values->>'employee_id') ~ '^[0-9a-fA-F-]{36}$'
+                           AND EXISTS (
+                               SELECT 1 FROM employees ae
+                               WHERE ae.id = (al.old_values->>'employee_id')::uuid AND ae.archived_at IS NOT NULL
+                           )
+                       )
+                       OR (
+                           (al.new_values->>'employee_id') ~ '^[0-9a-fA-F-]{36}$'
+                           AND EXISTS (
+                               SELECT 1 FROM employees ae
+                               WHERE ae.id = (al.new_values->>'employee_id')::uuid AND ae.archived_at IS NOT NULL
+                           )
+                       )
+                       OR EXISTS (
+                           SELECT 1 FROM users au
+                           WHERE au.id = al.entity_id AND au.archived_at IS NOT NULL
+                       )
                        OR (
                            al.entity_type = 'user' AND (
                                (al.old_values->'roles') ?| ARRAY['admin', 'super_admin']
@@ -208,6 +291,29 @@ pub async fn distinct_actions(
                       AND NOT (
                           $2::bool AND (
                               (u.id IS NOT NULL AND u.roles && ARRAY['admin', 'super_admin']::varchar[])
+                              OR u.archived_at IS NOT NULL
+                              OR EXISTS (
+                                  SELECT 1 FROM employees ae
+                                  WHERE ae.id = al.entity_id AND ae.archived_at IS NOT NULL
+                              )
+                              OR (
+                                  (al.old_values->>'employee_id') ~ '^[0-9a-fA-F-]{36}$'
+                                  AND EXISTS (
+                                      SELECT 1 FROM employees ae
+                                      WHERE ae.id = (al.old_values->>'employee_id')::uuid AND ae.archived_at IS NOT NULL
+                                  )
+                              )
+                              OR (
+                                  (al.new_values->>'employee_id') ~ '^[0-9a-fA-F-]{36}$'
+                                  AND EXISTS (
+                                      SELECT 1 FROM employees ae
+                                      WHERE ae.id = (al.new_values->>'employee_id')::uuid AND ae.archived_at IS NOT NULL
+                                  )
+                              )
+                              OR EXISTS (
+                                  SELECT 1 FROM users au
+                                  WHERE au.id = al.entity_id AND au.archived_at IS NOT NULL
+                              )
                               OR (
                                   al.entity_type = 'user' AND (
                                       (al.old_values->'roles') ?| ARRAY['admin', 'super_admin']

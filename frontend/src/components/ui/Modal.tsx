@@ -25,6 +25,17 @@ function syncBodyScrollLock() {
   document.body.style.overflow = openModalStack.length > 0 ? 'hidden' : '';
 }
 
+const SM_MAX_WIDTH: Record<string, string> = {
+  'max-w-sm': 'sm:max-w-sm',
+  'max-w-md': 'sm:max-w-md',
+  'max-w-lg': 'sm:max-w-lg',
+  'max-w-xl': 'sm:max-w-xl',
+  'max-w-2xl': 'sm:max-w-2xl',
+  'max-w-3xl': 'sm:max-w-3xl',
+  'max-w-4xl': 'sm:max-w-4xl',
+  'max-w-5xl': 'sm:max-w-5xl',
+};
+
 export function Modal({ open, onClose, title, children, footer, maxWidth = 'max-w-2xl' }: ModalProps) {
   const { t } = useTranslation();
   const overlayRef = useRef<HTMLDivElement>(null);
@@ -137,7 +148,7 @@ export function Modal({ open, onClose, title, children, footer, maxWidth = 'max-
       <div
         ref={containerRef}
         style={{ zIndex: zIndex + 1 }}
-        className="fixed top-0 left-0 w-screen h-[100dvh] grid place-items-end sm:place-items-center p-0 sm:p-4 pointer-events-none"
+        className="fixed top-0 left-0 w-screen h-[100dvh] grid items-end justify-items-center sm:place-items-center p-0 sm:p-4 pointer-events-none"
       >
         {/* Modal panel */}
         <div
@@ -147,7 +158,7 @@ export function Modal({ open, onClose, title, children, footer, maxWidth = 'max-
           aria-labelledby={title ? titleId : undefined}
           tabIndex={-1}
           className={`
-            animate-scale-in relative bg-[var(--card)] border border-[var(--border)] w-full ${maxWidth} outline-none flex flex-col
+            animate-scale-in relative bg-[var(--card)] border border-[var(--border)] w-full ${SM_MAX_WIDTH[maxWidth] ?? maxWidth} outline-none flex flex-col
             shadow-lg pointer-events-auto
             rounded-t-xl sm:rounded-xl
             max-h-[95dvh] sm:max-h-[85vh]
@@ -156,7 +167,7 @@ export function Modal({ open, onClose, title, children, footer, maxWidth = 'max-
         >
           {/* Header */}
           {title && (
-            <div className="flex items-center justify-between px-5 py-3.5 border-b border-[var(--border)] shrink-0">
+            <div className="flex items-center justify-between px-4 sm:px-5 py-3.5 border-b border-[var(--border)] shrink-0">
               <div className="absolute top-2 left-1/2 -translate-x-1/2 w-10 h-1 rounded-full bg-[var(--border-strong)] sm:hidden" />
               <h2 id={titleId} className="text-base font-semibold tracking-[-0.01em] text-[var(--foreground)] pr-8">
                 {title}
@@ -174,7 +185,7 @@ export function Modal({ open, onClose, title, children, footer, maxWidth = 'max-
 
           {/* Scrollable content */}
           <div
-            className={`overflow-y-auto flex-1 px-5 overscroll-contain ${
+            className={`overflow-y-auto flex-1 px-4 sm:px-5 overscroll-contain ${
               footer ? 'py-4' : 'pt-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-4'
             }`}
           >
@@ -183,7 +194,7 @@ export function Modal({ open, onClose, title, children, footer, maxWidth = 'max-
 
           {/* Sticky footer */}
           {footer && (
-            <div className="px-5 py-3 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:pb-3 border-t border-[var(--border)] shrink-0 bg-[var(--surface-subtle)]/60 sm:rounded-b-xl">
+            <div className="px-4 sm:px-5 py-3 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:pb-3 border-t border-[var(--border)] shrink-0 bg-[var(--surface-subtle)]/60 sm:rounded-b-xl">
               {footer}
             </div>
           )}

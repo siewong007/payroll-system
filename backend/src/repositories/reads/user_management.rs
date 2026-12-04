@@ -211,7 +211,7 @@ pub async fn list_companies_for_user(
         r#"SELECT c.id, c.name
         FROM user_companies uc
         JOIN companies c ON uc.company_id = c.id
-        WHERE uc.user_id = $1
+        WHERE uc.user_id = $1 AND c.is_active = TRUE
         ORDER BY c.name ASC"#,
         user_id,
     )

@@ -1,0 +1,176 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT el.id, el.company_id, el.employee_id, el.template_id, el.letter_type,\n            el.recipient_email, el.recipient_name, el.subject, el.status, el.error_message,\n            el.sent_at, el.created_at, el.created_by\n        FROM email_logs el\n        LEFT JOIN employees e ON e.id = el.employee_id\n        WHERE el.company_id = $1\n          AND ($2::uuid IS NULL OR el.employee_id = $2)\n          AND ($3::bool IS NOT TRUE OR e.id IS NULL OR e.archived_at IS NULL)\n        ORDER BY el.created_at DESC\n        LIMIT $4 OFFSET $5",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "email_logs",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "company_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "email_logs",
+            "name": "company_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "employee_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "email_logs",
+            "name": "employee_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "template_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "email_logs",
+            "name": "template_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "letter_type",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "email_logs",
+            "name": "letter_type"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "recipient_email",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "email_logs",
+            "name": "recipient_email"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "recipient_name",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "email_logs",
+            "name": "recipient_name"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "subject",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "email_logs",
+            "name": "subject"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "status",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "email_logs",
+            "name": "status"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "error_message",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "email_logs",
+            "name": "error_message"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "sent_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "email_logs",
+            "name": "sent_at"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "email_logs",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "created_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "email_logs",
+            "name": "created_by"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Bool",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      true,
+      false,
+      false,
+      true,
+      false,
+      false,
+      true,
+      true,
+      false,
+      true
+    ]
+  },
+  "hash": "c3a661e105ee6adc9ca74383e32f434ae45aab547159a142d88c8b3775af1b09"
+}

@@ -129,7 +129,7 @@ function WhoamiPanel({ enabled }: { enabled: boolean }) {
               type="button"
               onClick={() => approve.mutate()}
               disabled={!label.trim() || approve.isPending}
-              className="btn-primary !py-2 !min-h-9 shrink-0"
+              className="btn-primary !py-2 min-h-11 sm:!min-h-9 shrink-0"
             >
               {approve.isPending ? t('attendance.network.approving') : t('attendance.network.approveThis')}
             </button>
@@ -171,7 +171,7 @@ function AddNetworkForm({ onClose }: { onClose: () => void }) {
           type="button"
           onClick={onClose}
           aria-label={t('common.close')}
-          className="text-gray-400 dark:text-slate-400 hover:text-gray-600 dark:hover:text-slate-200 text-lg leading-none px-1.5"
+          className="min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 flex items-center justify-center text-gray-400 dark:text-slate-400 hover:text-gray-600 dark:hover:text-slate-200 text-lg leading-none rounded-lg"
         >
           &times;
         </button>
@@ -258,7 +258,7 @@ function NetworkRow({ net }: { net: CompanyNetwork }) {
           if (ok) deleteMut.mutate();
         }}
         disabled={deleteMut.isPending}
-        className="text-gray-400 dark:text-slate-500 hover:text-red-500 dark:hover:text-red-400 p-2 rounded-lg transition-colors disabled:opacity-50"
+        className="min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 flex items-center justify-center text-gray-400 dark:text-slate-500 hover:text-red-500 dark:hover:text-red-400 rounded-lg transition-colors disabled:opacity-50"
         title={t('attendance.network.remove')}
         aria-label={t('attendance.network.remove')}
       >
@@ -320,7 +320,7 @@ function CandidateRow({ candidate }: { candidate: NetworkCandidate }) {
           <button
             type="button"
             onClick={() => setApproving(true)}
-            className="text-xs font-medium text-gray-700 dark:text-slate-200 hover:text-black dark:hover:text-white bg-gray-100 dark:bg-slate-800 hover:bg-gray-200 dark:hover:bg-slate-700 px-2.5 py-1.5 rounded-lg shrink-0"
+            className="min-h-11 sm:min-h-9 text-xs font-medium text-gray-700 dark:text-slate-200 hover:text-black dark:hover:text-white bg-gray-100 dark:bg-slate-800 hover:bg-gray-200 dark:hover:bg-slate-700 px-3 py-1.5 rounded-lg shrink-0"
           >
             {t('attendance.network.approve')}
           </button>
@@ -335,7 +335,7 @@ function CandidateRow({ candidate }: { candidate: NetworkCandidate }) {
             if (ok) dismiss.mutate();
           }}
           disabled={dismiss.isPending}
-          className="text-xs text-gray-500 dark:text-slate-400 hover:text-gray-800 dark:hover:text-slate-200 px-1.5 py-1.5 shrink-0"
+          className="min-h-11 sm:min-h-9 text-xs text-gray-500 dark:text-slate-400 hover:text-gray-800 dark:hover:text-slate-200 px-2.5 py-1.5 shrink-0"
           title={t('attendance.network.dismissTitle')}
         >
           {t('attendance.network.dismiss')}
@@ -343,19 +343,19 @@ function CandidateRow({ candidate }: { candidate: NetworkCandidate }) {
       </div>
 
       {approving && (
-        <div className="flex flex-wrap gap-2 pl-7">
+        <div className="flex flex-wrap gap-2 sm:pl-7">
           <input
             autoFocus
             value={label}
             onChange={e => setLabel(e.target.value)}
             placeholder={t('attendance.network.nameThis')}
             aria-label={t('attendance.network.nameThis')}
-            className="form-input flex-1 min-w-[160px]"
+            className="form-input flex-1 w-full sm:w-auto min-w-[160px]"
           />
           <button
             type="button"
             onClick={() => { setApproving(false); setLabel(''); setError(''); }}
-            className="btn-secondary !py-2 !min-h-9 shrink-0"
+            className="btn-secondary !py-2 min-h-11 sm:!min-h-9 flex-1 sm:flex-none shrink-0"
           >
             {t('common.cancel')}
           </button>
@@ -363,7 +363,7 @@ function CandidateRow({ candidate }: { candidate: NetworkCandidate }) {
             type="button"
             onClick={() => approve.mutate()}
             disabled={!label.trim() || approve.isPending}
-            className="btn-primary !py-2 !min-h-9 shrink-0"
+            className="btn-primary !py-2 min-h-11 sm:!min-h-9 flex-1 sm:flex-none shrink-0"
           >
             {approve.isPending ? t('common.saving') : t('common.save')}
           </button>
@@ -495,7 +495,7 @@ export function NetworkCard({ enabled = true }: { enabled?: boolean }) {
             <button
               type="button"
               onClick={() => setShowAdd(true)}
-              className="btn-secondary !py-1.5 !px-2.5 !min-h-8 text-xs"
+              className="btn-secondary !py-1.5 !px-3 min-h-11 sm:!min-h-8 sm:text-xs"
             >
               <Plus className="w-3.5 h-3.5" /> {t('common.add')}
             </button>
@@ -515,7 +515,7 @@ export function NetworkCard({ enabled = true }: { enabled?: boolean }) {
               <button
                 type="button"
                 onClick={() => { void refetchNetworks(); void refetchMode(); }}
-                className="inline-flex items-center gap-1 text-xs font-medium text-gray-700 dark:text-slate-300 hover:underline"
+                className="min-h-11 sm:min-h-0 inline-flex items-center gap-1 text-xs font-medium text-gray-700 dark:text-slate-300 hover:underline"
               >
                 <RefreshCw className="w-3 h-3" /> {t('common.retry')}
               </button>

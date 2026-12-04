@@ -340,6 +340,9 @@ pub async fn get_employee_shifts(
     company_id: Uuid,
     employee_id: Uuid,
 ) -> AppResult<EmployeeShiftDetail> {
+    if !employees::exists_in_company(pool, employee_id, company_id).await? {
+        return Err(AppError::NotFound("Employee not found".into()));
+    }
     let (full_name, employee_number) = employees::name_and_number(pool, employee_id, company_id)
         .await?
         .ok_or_else(|| AppError::NotFound("Employee not found".into()))?;
@@ -662,13 +665,14 @@ pub async fn overview(
     pool: &PgPool,
     company_id: Uuid,
     date: Option<NaiveDate>,
+    hide_archived: bool,
 ) -> AppResult<ShiftOverviewResponse> {
     let date = match date {
         Some(d) => d,
         None => company_today(pool, company_id).await?,
     };
     let default = company_default(pool, company_id).await?;
-    let rows = shift_reads::overview_for_date(pool, company_id, date).await?;
+    let rows = shift_reads::overview_for_date(pool, company_id, date, hide_archived).await?;
     let employees = rows
         .into_iter()
         .map(|r| {

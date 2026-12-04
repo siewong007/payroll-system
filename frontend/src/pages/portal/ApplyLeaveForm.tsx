@@ -35,6 +35,7 @@ export function ApplyLeaveForm({
   const [attachmentFile, setAttachmentFile] = useState<File | null>(null);
   const [attachmentPreview, setAttachmentPreview] = useState('');
   const [error, setError] = useState('');
+  const errorRef = useRef<HTMLDivElement>(null);
   const [success, setSuccess] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -98,6 +99,12 @@ export function ApplyLeaveForm({
     };
   }, [attachmentPreview]);
 
+  useEffect(() => {
+    if (error) {
+      errorRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
+    }
+  }, [error]);
+
   const currentYear = new Date().getFullYear();
   const { data: yearBalances } = useQuery({
     queryKey: ['leave-balances', startYear],
@@ -154,7 +161,11 @@ export function ApplyLeaveForm({
     },
   });
 
-  const syncDatesAndDays = (start: string, end: string) => {
+  const syncDatesAndDays = (start: string, rawEnd: string) => {
+    const end =
+      start && (!rawEnd || parseLocalDate(rawEnd) < parseLocalDate(start))
+        ? start
+        : rawEnd;
     setDaysManuallyEdited(false);
     const working = countWorkingDaysBetween(start, end, holidayDates);
     if (working !== 1) {
@@ -197,15 +208,15 @@ export function ApplyLeaveForm({
       }}
       className="space-y-6"
     >
-      <div className="flex items-center gap-4">
+      <div className="flex items-center gap-3 sm:gap-4">
         <button type="button" onClick={onClose} aria-label={t('common.goBack')} className="btn-secondary min-h-11 min-w-11 !px-3 !py-2 shrink-0">
           <ArrowLeft className="w-4 h-4" aria-hidden="true" />
         </button>
-        <PageHeader className="mb-0" title={t('portal.leave.apply')} subtitle={t('portal.leave.applySubtitle')} />
+        <PageHeader className="mb-0 flex-1 min-w-0" title={t('portal.leave.apply')} subtitle={t('portal.leave.applySubtitle')} />
       </div>
 
       {error && (
-        <div role="alert" className="p-4 bg-red-50 dark:bg-red-500/10 text-red-700 dark:text-red-300 text-sm rounded-xl border border-red-100 dark:border-red-500/30">
+        <div ref={errorRef} role="alert" className="p-4 bg-red-50 dark:bg-red-500/10 text-red-700 dark:text-red-300 text-sm rounded-xl border border-red-100 dark:border-red-500/30">
           {error}
         </div>
       )}
@@ -216,7 +227,7 @@ export function ApplyLeaveForm({
       )}
 
       <div className="card !p-0 divide-y divide-gray-100 dark:divide-slate-800">
-        <div className="p-5 sm:p-6 lg:p-8">
+        <div className="p-4 sm:p-6 lg:p-8">
           <div className="section-header">
             <span className="section-number">1</span>
             <span className="section-title">{t('portal.leave.sections.type')}</span>
@@ -232,9 +243,17 @@ export function ApplyLeaveForm({
                 className="form-input"
               >
                 <option value="">{t('portal.leave.chooseType')}</option>
-                {leaveTypes.map((lt) => (
-                  <option key={lt.id} value={lt.id}>{lt.name}</option>
-                ))}
+                {leaveTypes.map((lt) => {
+                  const b = effectiveBalances.find((row) => row.leave_type_id === lt.id);
+                  const rem = b
+                    ? Number(b.entitled_days) + Number(b.carried_forward) - Number(b.taken_days) - Number(b.pending_days)
+                    : null;
+                  return (
+                    <option key={lt.id} value={lt.id}>
+                      {rem !== null ? `${lt.name} (${rem})` : lt.name}
+                    </option>
+                  );
+                })}
               </select>
             </div>
             {selectedType && !eligibility.eligible && (
@@ -251,13 +270,13 @@ export function ApplyLeaveForm({
           </div>
         </div>
 
-        <div className="p-5 sm:p-6 lg:p-8">
+        <div className="p-4 sm:p-6 lg:p-8">
           <div className="section-header">
             <span className="section-number">2</span>
             <span className="section-title">{t('portal.leave.sections.period')}</span>
           </div>
           <div className="space-y-4 max-w-2xl">
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-6">
               <div>
                 <label className="form-label" htmlFor="leave-start">{t('portal.leave.fields.startDate')} *</label>
                 <input
@@ -266,7 +285,7 @@ export function ApplyLeaveForm({
                   required
                   value={form.start_date}
                   onChange={(e) => syncDatesAndDays(e.target.value, form.end_date)}
-                  className="form-input tabular-nums"
+                  className="form-input min-w-0 max-w-full tabular-nums"
                 />
               </div>
               <div>
@@ -277,7 +296,7 @@ export function ApplyLeaveForm({
                   required
                   value={form.end_date}
                   onChange={(e) => syncDatesAndDays(form.start_date, e.target.value)}
-                  className="form-input tabular-nums"
+                  className="form-input min-w-0 max-w-full tabular-nums"
                 />
               </div>
               <div>
@@ -285,6 +304,7 @@ export function ApplyLeaveForm({
                 <input
                   id="leave-days"
                   type="number"
+                  inputMode="decimal"
                   step="0.5"
                   min="0.5"
                   value={form.days}
@@ -321,7 +341,7 @@ export function ApplyLeaveForm({
           </div>
         </div>
 
-        <div className="p-5 sm:p-6 lg:p-8">
+        <div className="p-4 sm:p-6 lg:p-8">
           <div className="section-header">
             <span className="section-number">3</span>
             <span className="section-title">{t('portal.leave.sections.details')}</span>
@@ -340,10 +360,10 @@ export function ApplyLeaveForm({
             </div>
             <div>
               <span className="form-label">{t('common.attachment')}</span>
-              <div className="flex items-center gap-3">
-                <label className="min-h-11 sm:min-h-10 flex items-center gap-2 px-4 py-2.5 bg-gray-50 dark:bg-slate-800 border border-gray-200 dark:border-slate-700 rounded-lg text-sm text-gray-600 dark:text-slate-200 hover:bg-gray-100 dark:hover:bg-slate-700 cursor-pointer transition-all-fast focus-within:ring-2 focus-within:ring-[var(--ring)]">
+              <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+                <label className="min-h-11 sm:min-h-10 min-w-0 flex-1 flex items-center gap-2 px-3 sm:px-4 py-2.5 bg-gray-50 dark:bg-slate-800 border border-gray-200 dark:border-slate-700 rounded-lg text-sm text-gray-600 dark:text-slate-200 hover:bg-gray-100 dark:hover:bg-slate-700 cursor-pointer transition-all-fast focus-within:ring-2 focus-within:ring-[var(--ring)]">
                   <Paperclip className="w-4 h-4 shrink-0" aria-hidden="true" />
-                  <span className="truncate max-w-[220px]">{form.attachment_name || t('common.chooseFile')}</span>
+                  <span className="truncate min-w-0 flex-1">{form.attachment_name || t('common.chooseFile')}</span>
                   <input ref={fileInputRef} id="leave-attachment" type="file" onChange={handleFileChange} accept=".pdf,.jpg,.jpeg,.png,.doc,.docx" className="sr-only" />
                 </label>
                 {form.attachment_name && (
@@ -359,7 +379,7 @@ export function ApplyLeaveForm({
                         setAttachmentPreview('');
                       }
                     }}
-                    className="min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 inline-flex items-center justify-center text-gray-500 dark:text-slate-400 hover:text-red-600 dark:hover:text-red-400 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+                    className="shrink-0 min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 inline-flex items-center justify-center text-gray-500 dark:text-slate-400 hover:text-red-600 dark:hover:text-red-400 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
                   >
                     <X className="w-4 h-4" aria-hidden="true" />
                   </button>

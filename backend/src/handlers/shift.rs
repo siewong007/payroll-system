@@ -101,8 +101,9 @@ pub async fn overview(
 ) -> AppResult<Json<ShiftOverviewResponse>> {
     let company_id = auth.company_id()?;
     auth.require_permission(Permission::ManageWorkSchedules)?;
+    let hide_archived = crate::services::user_service::hides_privileged_users(&auth);
     Ok(Json(
-        shift_schedule_service::overview(&state.pool, company_id, q.date).await?,
+        shift_schedule_service::overview(&state.pool, company_id, q.date, hide_archived).await?,
     ))
 }
 

@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT u.email FROM users u\n           WHERE (\n                 u.roles && $1::varchar(50)[]\n                 OR EXISTS (\n                     SELECT 1\n                     FROM user_group_members ugm\n                     JOIN user_groups ug ON ug.id = ugm.group_id AND ug.is_active = TRUE\n                     JOIN user_group_permissions ugp ON ugp.group_id = ug.id\n                     WHERE ugm.user_id = u.id\n                       AND ugp.permission = ANY($2::varchar(80)[])\n                 )\n             )\n             AND u.is_active AND u.deleted_at IS NULL AND u.archived_at IS NULL\n             AND NOT EXISTS (\n                 SELECT 1 FROM user_totp t WHERE t.user_id = u.id AND t.enabled\n             )\n           ORDER BY u.email",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "email",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "email"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "VarcharArray",
+        "VarcharArray"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "3fcad77045a2db0b1b996d73fa4da760aa34106af2573dd62367f4633618a763"
+}

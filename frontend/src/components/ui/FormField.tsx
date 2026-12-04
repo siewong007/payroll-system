@@ -41,7 +41,7 @@ export function FormField({ label, required, hint, error, children }: FormFieldP
         'aria-invalid': error ? true : undefined,
       })}
       {hint && (
-        <p id={hintId} className="mt-1 text-xs text-gray-500 dark:text-slate-400">
+        <p id={hintId} className="mt-1 text-xs text-[var(--muted-foreground)]">
           {hint}
         </p>
       )}
@@ -69,12 +69,12 @@ interface FieldsetProps {
 export function FieldGroup({ legend, required, note, children }: FieldsetProps) {
   const { t } = useTranslation();
   return (
-    <fieldset className="border-0 p-0 m-0">
+    <fieldset className="border-0 p-0 m-0 min-w-0 w-full">
       <legend className="form-label p-0">
         {legend}
         {required && <span aria-hidden="true"> *</span>}
         {required && <span className="sr-only"> ({t('common.required')})</span>}
-        {note && <span className="text-gray-500 dark:text-slate-400 font-normal"> {note}</span>}
+        {note && <span className="text-[var(--muted-foreground)] font-normal"> {note}</span>}
       </legend>
       {children}
     </fieldset>

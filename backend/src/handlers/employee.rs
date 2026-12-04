@@ -28,6 +28,7 @@ fn redact_payroll_fields(employee: &mut Employee) {
     employee.socso_number = None;
     employee.eis_number = None;
     employee.working_spouse = None;
+    employee.num_children = None;
     employee.epf_category = None;
     employee.lindung_24h_opted_out = false;
     employee.is_muslim = None;
@@ -79,6 +80,7 @@ fn create_request_touches_payroll_fields(req: &CreateEmployeeRequest) -> bool {
         || req.socso_number.is_some()
         || req.eis_number.is_some()
         || req.working_spouse.is_some()
+        || req.num_children.is_some()
         || req.epf_category.is_some()
         || req.lindung_24h_opted_out.is_some()
         || req.is_muslim.is_some()
@@ -104,6 +106,7 @@ fn update_request_touches_payroll_fields(req: &UpdateEmployeeRequest) -> bool {
         || req.socso_number.is_some()
         || req.eis_number.is_some()
         || req.working_spouse.is_some()
+        || req.num_children.is_some()
         || req.epf_category.is_some()
         || req.lindung_24h_opted_out.is_some()
         || req.is_muslim.is_some()
@@ -281,15 +284,8 @@ pub async fn update(
     employee_service::get_visible_employee(&state.pool, id, company_id, hide_archived(&auth))
         .await?;
 
-    if req.is_active == Some(false) {
-        employee_service::ensure_may_revoke_linked_logins(
-            &state.pool,
-            id,
-            company_id,
-            &auth.0.roles,
-        )
+    employee_service::ensure_may_revoke_linked_logins(&state.pool, id, company_id, &auth.0.roles)
         .await?;
-    }
 
     let mut emp = employee_service::update_employee(
         &state.pool,
@@ -371,6 +367,7 @@ pub async fn create_tp3(
 pub async fn initialize_balances(
     State(state): State<AppState>,
     auth: AuthUser,
+    audit_meta: AuditRequestMeta,
     Path(id): Path<Uuid>,
     Query(q): Query<InitBalancesQuery>,
 ) -> AppResult<Json<serde_json::Value>> {
@@ -384,12 +381,14 @@ pub async fn initialize_balances(
         employee_service::get_visible_employee(&state.pool, id, company_id, hide_archived(&auth))
             .await?;
     let year = q.year.unwrap_or_else(|| chrono::Utc::now().year());
-    let balances = portal_service::initialize_leave_balances(
+    let balances = portal_service::initialize_leave_balances_audited(
         &state.pool,
         id,
         company_id,
         emp.date_joined,
         year,
+        Some(auth.0.sub),
+        Some(&audit_meta),
     )
     .await?;
 
@@ -402,6 +401,7 @@ pub async fn initialize_balances(
 pub async fn process_carry_forward(
     State(state): State<AppState>,
     auth: AuthUser,
+    audit_meta: AuditRequestMeta,
     Json(req): Json<CarryForwardRequest>,
 ) -> AppResult<Json<serde_json::Value>> {
     auth.require_permission(Permission::ManageEmployees)?;
@@ -410,11 +410,13 @@ pub async fn process_carry_forward(
         .company_id
         .ok_or_else(|| AppError::Forbidden("No company assigned".into()))?;
 
-    let count = portal_service::process_year_end_carry_forward(
+    let count = portal_service::process_year_end_carry_forward_audited(
         &state.pool,
         company_id,
         req.from_year,
         req.to_year,
+        Some(auth.0.sub),
+        Some(&audit_meta),
     )
     .await?;
 

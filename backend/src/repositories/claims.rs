@@ -307,7 +307,10 @@ pub async fn set_approved(
         WHERE c.id = $1 AND c.company_id = $2 AND c.status = 'pending'
           AND EXISTS (
               SELECT 1 FROM employees e
-              WHERE e.id = c.employee_id AND e.company_id = $2 AND e.deleted_at IS NULL
+              WHERE e.id = c.employee_id
+                AND e.company_id = $2
+                AND e.deleted_at IS NULL
+                AND e.archived_at IS NULL
           )
         RETURNING c.*"#,
         claim_id,
@@ -334,6 +337,13 @@ pub async fn set_rejected(
             status = 'rejected', reviewed_by = $3, reviewed_at = NOW(),
             review_notes = $4, updated_at = NOW()
         WHERE id = $1 AND company_id = $2 AND status = 'pending'
+          AND EXISTS (
+              SELECT 1 FROM employees e
+              WHERE e.id = claims.employee_id
+                AND e.company_id = $2
+                AND e.deleted_at IS NULL
+                AND e.archived_at IS NULL
+          )
         RETURNING *"#,
         claim_id,
         company_id,

@@ -76,12 +76,15 @@ notify_webhook() {
     escaped=$(json_escape_string "$message")
     payload="{\"service\":\"payroll-backend\",\"text\":\"${escaped}\"}"
   fi
-  if ! curl --fail --silent --show-error --max-time 10 \
+  local escaped_url
+  escaped_url=${ALERT_WEBHOOK_URL//\\/\\\\}
+  escaped_url=${escaped_url//\"/\\\"}
+  if ! printf 'url = "%s"\n' "$escaped_url" | curl --fail --silent --show-error --max-time 10 \
     --proto =https --proto-redir =https --max-redirs 0 \
     -X POST \
     -H 'content-type: application/json' \
     --data-raw "$payload" \
-    -- "$ALERT_WEBHOOK_URL" >/dev/null 2>&1; then
+    -K - >/dev/null 2>&1; then
     log_msg WARN "Failed to deliver watchdog webhook alert"
   fi
 }

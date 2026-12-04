@@ -1,5 +1,6 @@
 import { AlertTriangle, CheckCircle2, Info, Loader2, XCircle } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { formatMYR } from '@/lib/utils';
 import { formatDate, formatNumber } from '@/lib/format';
 import { payrollDiagnosticText } from './statusMeta';
@@ -27,6 +28,7 @@ export function PayrollPreviewPanel({
   processingNote?: string;
 }) {
   const { t } = useTranslation();
+  const isDesktop = useMediaQuery('(min-width: 768px)', true);
   const failedCount = preview.employee_count - preview.payable_count;
 
   return (
@@ -70,7 +72,7 @@ export function PayrollPreviewPanel({
       />
       <DiagnosticList title={t('payroll.preview.warningsTitle')} diagnostics={preview.warnings} tone="warning" />
 
-      <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-4">
         <TotalCard label={t('payroll.preview.employees')} value={formatNumber(preview.employee_count)} />
         <TotalCard label={t('payroll.totals.gross')} value={formatMYR(preview.total_gross)} />
         <TotalCard label={t('payroll.totals.net')} value={formatMYR(preview.total_net)} emphasis />
@@ -94,12 +96,13 @@ export function PayrollPreviewPanel({
       </div>
 
       <div className="card overflow-hidden !p-0">
-        <div className="border-b border-gray-100 dark:border-slate-800 px-6 py-4">
+        <div className="border-b border-gray-100 dark:border-slate-800 px-4 sm:px-6 py-4">
           <h2 className="font-semibold text-gray-900 dark:text-slate-100">{t('payroll.preview.projectedTitle')}</h2>
           <p className="text-sm text-gray-500 dark:text-slate-400">
             {t('payroll.preview.projectedBody')}
           </p>
         </div>
+        {isDesktop ? (
         <div className="overflow-x-auto">
           <table className="w-full">
             <thead className="bg-gray-50 dark:bg-slate-950/70 text-left">
@@ -180,14 +183,75 @@ export function PayrollPreviewPanel({
             </tbody>
           </table>
         </div>
+        ) : (
+        <div className="divide-y divide-gray-100 dark:divide-slate-800">
+          {preview.employees.map((employee) => (
+            <div
+              key={employee.employee_id}
+              className={`p-4 space-y-2 ${employee.error ? 'bg-red-50/70 dark:bg-[#2a1216]' : ''}`}
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="text-sm font-medium text-gray-900 dark:text-slate-100 truncate">
+                    {employee.employee_name}
+                  </div>
+                  <div className="text-xs text-gray-500 dark:text-slate-400 truncate">
+                    {employee.employee_number}
+                  </div>
+                </div>
+                {!employee.error && (
+                  <span className="text-sm font-bold tabular-nums shrink-0 text-emerald-700 dark:text-emerald-400">
+                    {formatMYR(employee.net_salary)}
+                  </span>
+                )}
+              </div>
+              {employee.is_prorated && !employee.error && (
+                <div className="inline-flex rounded-full bg-amber-50 dark:bg-amber-950/50 px-2 py-0.5 text-xs text-amber-700 dark:text-amber-300">
+                  {t('payroll.preview.prorated', { worked: employee.days_worked, total: employee.working_days })}
+                </div>
+              )}
+              {employee.error ? (
+                <p className="text-xs text-red-700 dark:text-red-300 break-words">
+                  {translateServerMessage(employee.error)}
+                </p>
+              ) : (
+                <div className="grid grid-cols-3 gap-2 text-xs tabular-nums">
+                  <div>
+                    <span className="text-gray-500 dark:text-slate-400 block">{t('payroll.cols.gross')}</span>
+                    <span className="font-medium text-gray-900 dark:text-slate-100">{formatMYR(employee.gross_salary)}</span>
+                  </div>
+                  <div>
+                    <span className="text-gray-500 dark:text-slate-400 block">EPF/SOCSO/EIS</span>
+                    <span className="font-medium text-gray-900 dark:text-slate-100">
+                      {formatMYR(employee.epf_employee + employee.socso_employee + employee.eis_employee)}
+                    </span>
+                  </div>
+                  <div className="text-right">
+                    <span className="text-gray-500 dark:text-slate-400 block">PCB</span>
+                    <span className="font-medium text-gray-900 dark:text-slate-100">{formatMYR(employee.pcb_amount)}</span>
+                  </div>
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+        )}
       </div>
 
-      <div className="flex flex-col gap-3 sm:flex-row">
+      <div className="sticky bottom-0 z-20 -mx-4 px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] bg-[var(--background)]/95 backdrop-blur-xs border-t border-[var(--border)] sm:static sm:mx-0 sm:px-0 sm:py-0 sm:bg-transparent sm:border-0 grid grid-cols-2 sm:flex sm:flex-row gap-3">
+        <button
+          type="button"
+          onClick={onBack}
+          disabled={isProcessing}
+          className="btn-secondary min-h-11 justify-center px-4 sm:px-6 w-full sm:w-auto sm:order-2"
+        >
+          {t('payroll.preview.backToAdjustments')}
+        </button>
         <button
           type="button"
           onClick={onProcess}
           disabled={!preview.can_process || isProcessing}
-          className="btn-primary min-h-11 justify-center px-6 w-full sm:w-auto"
+          className="btn-primary min-h-11 justify-center px-4 sm:px-6 w-full sm:w-auto sm:order-1"
         >
           {isProcessing ? (
             <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
@@ -197,16 +261,8 @@ export function PayrollPreviewPanel({
           {isProcessing ? t('payroll.preview.processing') : t('payroll.preview.confirmButton')}
         </button>
         {isProcessing && processingNote && (
-          <p className="self-center text-sm text-gray-500 dark:text-slate-400">{processingNote}</p>
+          <p className="col-span-2 sm:col-span-1 sm:order-3 self-center text-sm text-gray-500 dark:text-slate-400">{processingNote}</p>
         )}
-        <button
-          type="button"
-          onClick={onBack}
-          disabled={isProcessing}
-          className="btn-secondary min-h-11 justify-center px-6 w-full sm:w-auto"
-        >
-          {t('payroll.preview.backToAdjustments')}
-        </button>
       </div>
     </div>
   );
@@ -274,10 +330,10 @@ function TotalCard({
   small?: boolean;
 }) {
   return (
-    <div className="card !p-4">
+    <div className="card !p-3.5 sm:!p-4 min-w-0">
       <p className="text-xs text-gray-500 dark:text-slate-400">{label}</p>
       <p
-        className={`mt-1 font-bold tabular-nums ${small ? 'text-sm' : 'text-lg'} ${
+        className={`mt-1 font-bold tabular-nums break-words ${small ? 'text-xs sm:text-sm' : 'text-base sm:text-lg'} ${
           emphasis ? 'text-emerald-700 dark:text-emerald-400' : 'text-gray-900 dark:text-slate-100'
         }`}
       >

@@ -50,6 +50,7 @@ const buildColumns = (groupName: (id: string) => string, t: TFunction): Column<P
   },
   {
     key: 'employees',
+    hideOnMobile: true,
     header: t('payroll.columns.employees'),
     align: 'center',
     sortValue: (run) => run.employee_count,
@@ -57,6 +58,7 @@ const buildColumns = (groupName: (id: string) => string, t: TFunction): Column<P
   },
   {
     key: 'gross',
+    hideOnMobile: true,
     header: t('payroll.columns.gross'),
     align: 'right',
     sortValue: (run) => run.total_gross,
@@ -75,6 +77,7 @@ const buildColumns = (groupName: (id: string) => string, t: TFunction): Column<P
   },
   {
     key: 'employer_cost',
+    hideOnMobile: true,
     header: t('payroll.columns.employerCost'),
     align: 'right',
     sortValue: (run) => run.total_employer_cost,
@@ -199,11 +202,11 @@ export function PayrollList() {
       />
 
       <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center">
-        <div className="grid flex-1 grid-cols-1 gap-3 sm:grid-cols-3">
+        <div className="grid flex-1 grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-3">
           <select
             value={groupFilter}
             onChange={(e) => updateFilter('group', e.target.value)}
-            className="form-input min-h-11 sm:min-h-10"
+            className="form-input col-span-2 sm:col-span-1 min-h-11 sm:min-h-10"
             aria-label={t('payroll.filterByGroup')}
           >
             <option value="">{t('payroll.allGroups')}</option>
@@ -263,6 +266,7 @@ export function PayrollList() {
           columns={columns}
           data={visibleRuns}
           perPage={10}
+          mobileActionsLayout="footer"
           isLoading={isLoading}
           emptyMessage={
             runs?.length
@@ -372,9 +376,9 @@ export function PayrollList() {
 
 function SummaryField({ label, value }: { label: string; value: string }) {
   return (
-    <div>
+    <div className="min-w-0">
       <p className="text-xs text-gray-500 dark:text-slate-400 uppercase tracking-wide">{label}</p>
-      <p className="text-sm font-medium text-gray-900 dark:text-slate-100 mt-0.5 tabular-nums">{value}</p>
+      <p className="text-sm font-medium text-gray-900 dark:text-slate-100 mt-0.5 tabular-nums break-words">{value}</p>
     </div>
   );
 }

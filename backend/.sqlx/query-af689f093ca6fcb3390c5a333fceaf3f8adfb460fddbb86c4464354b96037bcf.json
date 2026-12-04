@@ -1,0 +1,44 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO employee_opening_balances (\n            id, batch_id, company_id, employee_id, tax_year, as_of_month, months_worked,\n            basic_ytd, allowances_ytd, bonus_ytd, commission_ytd, overtime_ytd,\n            unpaid_leave_ytd, non_taxable_ytd, gross_ytd, taxable_gross_ytd,\n            epf_employee_ytd, epf_employer_ytd,\n            socso_employee_ytd, socso_employer_ytd,\n            eis_employee_ytd, eis_employer_ytd,\n            lindung_24h_employee_ytd, pcb_ytd, cp38_ytd, zakat_ytd, net_ytd,\n            tp1_relief_ytd, source_reference, raw_source_json, staged_side_effects\n        ) VALUES (\n            $1, $2, $3, $4, $5, $6, $7,\n            $8, $9, $10, $11, $12, $13, $14, $15, $16,\n            $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27,\n            $28, $29, $30, $31\n        )",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Int4",
+        "Int4",
+        "Int4",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Text",
+        "Jsonb",
+        "Jsonb"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "af689f093ca6fcb3390c5a333fceaf3f8adfb460fddbb86c4464354b96037bcf"
+}

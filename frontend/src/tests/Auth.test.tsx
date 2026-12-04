@@ -206,4 +206,23 @@ describe('AuthProvider', () => {
     expect(apiMocks.setAccessToken).toHaveBeenLastCalledWith(null);
     expect(queryClient.getQueryData(['my-payslips'])).toBeUndefined();
   });
+
+  it('clears stale localStorage.user on /kiosk without refreshing, and clears kiosk_secret_v1 on login', async () => {
+    localStorage.setItem('user', JSON.stringify(user));
+    sessionStorage.setItem('kiosk_secret_v1', 'kiosk-secret-abc');
+    window.history.replaceState(null, '', '/kiosk');
+
+    const { result, unmount } = renderAuth();
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    expect(apiMocks.post).not.toHaveBeenCalled();
+    expect(localStorage.getItem('user')).toBeNull();
+    expect(sessionStorage.getItem('kiosk_secret_v1')).toBe('kiosk-secret-abc');
+    unmount();
+
+    window.history.replaceState(null, '', '/login');
+    const loginHook = renderAuth();
+    await waitFor(() => expect(loginHook.result.current.isLoading).toBe(false));
+    act(() => loginHook.result.current.setSession('fresh-jwt', user));
+    expect(sessionStorage.getItem('kiosk_secret_v1')).toBeNull();
+  });
 });

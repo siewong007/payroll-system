@@ -211,9 +211,11 @@ describe('UserGroups member management', () => {
         ];
       }
     });
-    userGroupsMocks.removeMember.mockImplementation(async (_groupId: string, userId: string) => {
-      currentMembers = currentMembers.filter((m) => m.user_id !== userId);
-    });
+    userGroupsMocks.removeMember.mockImplementation(
+      async (_groupId: string, userId: string) => {
+        currentMembers = currentMembers.filter((m) => m.user_id !== userId);
+      },
+    );
 
     renderWithQuery(<UserGroups />);
 
@@ -237,7 +239,17 @@ describe('UserGroups member management', () => {
 
     const removeBtn = await within(dialog).findByRole('button', { name: 'Remove Hafiz Noor' });
     await user.click(removeBtn);
-    await waitFor(() => expect(userGroupsMocks.removeMember).toHaveBeenCalledWith('g-1', 'u-2'));
+    const removeStepUpDialog = await screen.findByRole('dialog', { name: 'Remove member' });
+    await user.type(
+      within(removeStepUpDialog).getByLabelText(/confirm with your password/i),
+      'SuperSecret123!',
+    );
+    await user.click(within(removeStepUpDialog).getByRole('button', { name: 'Remove' }));
+    await waitFor(() =>
+      expect(userGroupsMocks.removeMember).toHaveBeenCalledWith('g-1', 'u-2', {
+        actor_password: 'SuperSecret123!',
+      }),
+    );
     await waitFor(() =>
       expect(within(dialog).queryByRole('button', { name: 'Remove Hafiz Noor' })).not.toBeInTheDocument(),
     );
