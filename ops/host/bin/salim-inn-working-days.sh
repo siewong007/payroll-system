@@ -14,7 +14,6 @@
 set -Eeuo pipefail
 umask 077
 
-COMPANY_NAME='Salim Inn'
 LOOKBACK_DAYS=90
 ACTION=${1:-status}
 
@@ -44,7 +43,7 @@ pattern_from_rows() {
         t|true|TRUE|1) bit=1 ;;
       esac
     done <<<"$rows"
-    out+=$bit
+    out+="$bit"
   done
   printf '%s\n' "$out"
 }
