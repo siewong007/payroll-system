@@ -118,7 +118,7 @@ pattern_before=$(pattern_from_rows "$days_before")
 label_before=$(pattern_label "$pattern_before")
 
 counts_sql=$(cat <<SQL
-WITH window AS (
+WITH lookback AS (
   SELECT (date_trunc('day', now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '${LOOKBACK_DAYS} days')
          AT TIME ZONE 'Asia/Kuala_Lumpur' AS start_ts,
          (date_trunc('day', now() AT TIME ZONE 'Asia/Kuala_Lumpur') + interval '1 day')
@@ -128,7 +128,7 @@ rec AS (
   SELECT ar.status, ar.method, ar.created_by, ar.notes, ar.employee_id,
          EXTRACT(DOW FROM (ar.check_in_at AT TIME ZONE 'Asia/Kuala_Lumpur'))::int AS dow
   FROM attendance_records ar
-  CROSS JOIN window w
+  CROSS JOIN lookback w
   WHERE ar.company_id = '${company_id}'::uuid
     AND ar.check_in_at >= w.start_ts
     AND ar.check_in_at < w.end_ts
@@ -165,9 +165,11 @@ SELECT
 SQL
 )
 
+counts_row=$(payroll_psql "$counts_sql")
+[[ -n "$counts_row" ]] || die "weekend attendance counts query returned no row"
 IFS='|' read -r weekend_auto_absent weekend_late weekend_present weekend_other weekend_records \
   staff_active staff_with_own staff_without_own staff_weekend_off \
-  <<<"$(payroll_psql "$counts_sql")"
+  <<<"$counts_row"
 
 review_sql=$(cat <<SQL
 SELECT e.employee_number, count(*)::text
