@@ -744,6 +744,8 @@ export const msAttendance: typeof enAttendance = {
       'Syarikat ini beroperasi kesemua 7 hari. Setiap staf tetap memerlukan hari rehat — tetapkan sebagai Cuti rehat di Kehadiran → Syif. Semakan lewat dan ketiadaan automatik sudah menghormati hari rehat itu.',
     hotelPayrollHint:
       'Hari cuti dan potongan cuti tanpa gaji mengikut hari bekerja syarikat ini (dan cuti umum), bukan Cuti rehat staf. Lebih masa hari rehat (2×) hanya ditawarkan pada hari bukan bekerja syarikat, jadi dengan 7 hari dibuka ia tidak lagi dikenakan pada Sabtu atau Ahad. Pembahagi gaji bulanan tidak berubah jika pembahagi cuti tanpa gaji kontrak telah ditetapkan; jika tidak, pembahagi menjadi bilangan hari bekerja dalam bulan itu (termasuk hujung minggu).',
+    hotelAutoAbsentHint:
+      'Ketidakhadiran automatik hanya dijalankan untuk staf yang mempunyai syif sendiri (termasuk Cuti rehat di Kehadiran → Syif). Sehingga syif ditetapkan, mereka tidak ditanda tidak hadir secara automatik. Ia dihidupkan semula untuk setiap orang sebaik sahaja syif mereka disimpan.',
     namePlaceholder: 'cth. Hari Raya Aidilfitri',
     type: 'Jenis',
     stateOptional: 'Negeri (pilihan)',

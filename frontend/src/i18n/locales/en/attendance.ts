@@ -719,6 +719,8 @@ export const enAttendance = {
       'This company is open all 7 days. Each staff member still needs rest days — set them as Day off under Attendance → Shifts. Late checks and automatic absences already honour those rest days.',
     hotelPayrollHint:
       'Leave days and unpaid-leave deductions follow these company working days (and public holidays), not each staff member’s Day off. Rest-day overtime (2×) is only offered on a company non-working day, so with all 7 days open it will no longer apply to Saturday or Sunday. The monthly salary divisor is unchanged if a contractual unpaid-leave divisor is set; if it is not, the divisor becomes the number of working days in the month (weekends included).',
+    hotelAutoAbsentHint:
+      'Automatic absences only run for staff who have their own shift (including Day off under Attendance → Shifts). Until a shift is set, they are not auto-marked absent. This turns back on for each person as soon as their shift is saved.',
     namePlaceholder: 'e.g. Hari Raya Aidilfitri',
     type: 'Type',
     stateOptional: 'State (optional)',
