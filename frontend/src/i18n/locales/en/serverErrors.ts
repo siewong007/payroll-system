@@ -450,7 +450,7 @@ export const enServerErrors = {
     "theCorrectedTimesProduceAnImplausibleNumberOf": 'The corrected times produce an implausible number of hours worked. Check the check-in and check-out dates.',
     "theLetterWasNotSentX": 'The letter was not sent: {{arg0}}',
     "theOvertimeApplicationForXCannotBeApproved": 'The overtime application for {{arg0}} cannot be approved. {{detail}}. Edit the hours or the times, then approve it again.',
-    "theSelectedDatesContainNoWorkingDays": 'The selected dates contain no working days',
+    "theSelectedDatesContainNoWorkingDays": 'The selected dates fall only on company rest days or public holidays, so they contain no working days. For a hotel or 7-day shift operation, set Saturday and Sunday as working days under Attendance → Settings or Calendar → Working Days.',
     "theStartDateXMustNotBeAfter": 'The start date ({{date_from}}) must not be after the end date ({{date_to}})',
     "theVerifiedEpfScheduleForXContainsNo": 'The verified EPF schedule for {{arg0}} contains no Part {{arg1}} band covering a wage of {{arg2}} sen. Part {{arg3}} is what applies here ({{arg4}}); load an EPF rule set that carries that part, or set an explicit EPF category on the employee record.',
     "thisClaimChangedStateWhileItWasBeing": 'This claim changed state while it was being deleted. Reload and try again.',

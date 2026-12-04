@@ -709,9 +709,16 @@ export const enAttendance = {
     deleteConfirm: 'Delete "{{name}}"?',
     workingDaysTitle: 'Working Day Configuration',
     workingDaysDescription:
-      'Configure which days of the week are working days. This affects payroll calculations for unpaid leave deductions.',
+      'Choose which weekdays the company is open. Hotels and other shift operations typically use all 7 days. Public holidays are set on the Holidays tab.',
     working: 'Working',
     off: 'Off',
+    allSevenDays: 'All 7 days (hotel / shift operation)',
+    weekdaysOnly: 'Weekdays only (Mon–Fri)',
+    toggleDay: 'Toggle {{day}} as a working day',
+    hotelRestDaysHint:
+      'This company is open all 7 days. Each staff member still needs rest days — set them as Day off under Attendance → Shifts. Late checks and automatic absences already honour those rest days.',
+    hotelPayrollHint:
+      'Leave days and unpaid-leave deductions follow these company working days (and public holidays), not each staff member’s Day off. Rest-day overtime (2×) is only offered on a company non-working day, so with all 7 days open it will no longer apply to Saturday or Sunday. The monthly salary divisor is unchanged if a contractual unpaid-leave divisor is set; if it is not, the divisor becomes the number of working days in the month (weekends included).',
     namePlaceholder: 'e.g. Hari Raya Aidilfitri',
     type: 'Type',
     stateOptional: 'State (optional)',

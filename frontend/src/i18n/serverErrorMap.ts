@@ -391,6 +391,7 @@ export const SERVER_ERROR_KEYS: Record<string, string> = {
   'The corrected times fail an attendance consistency rule (hours worked and overtime must both be plausible). Check the check-in and check-out dates.': 'serverErrors.theCorrectedTimesFailAnAttendanceConsistencyRule',
   'The corrected times produce an implausible number of hours worked. Check the check-in and check-out dates.': 'serverErrors.theCorrectedTimesProduceAnImplausibleNumberOf',
   'The employee role can only be assigned to accounts linked to an employee record': 'serverErrors.theEmployeeRoleCanOnlyBeAssignedTo',
+  'The selected dates contain no working days (company rest days and public holidays are excluded). For a 7-day hotel or shift operation, set Saturday and Sunday as working days under Attendance → Settings or Calendar → Working Days.': 'serverErrors.theSelectedDatesContainNoWorkingDays',
   'The selected dates contain no working days': 'serverErrors.theSelectedDatesContainNoWorkingDays',
   'This account is archived. Restore the employee before activating the login.': 'serverErrors.thisAccountIsArchivedRestoreTheEmployeeBefore',
   'This Google account is already linked to another user': 'serverErrors.thisGoogleAccountIsAlreadyLinkedToAnother',

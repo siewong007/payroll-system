@@ -691,9 +691,16 @@ export const zhCNAttendance: typeof enAttendance = {
     recurring: '每年重复',
     deleteConfirm: '删除 "{{name}}"？',
     workingDaysTitle: '工作日配置',
-    workingDaysDescription: '配置一周中哪些天是工作日。这会影响无薪假扣款的工资计算。',
+    workingDaysDescription: '选择公司每周哪几天营业。酒店和其他轮班业务通常使用全部 7 天。公共假期在“假期”标签页设置。',
     working: '工作日',
     off: '休息',
+    allSevenDays: '全部 7 天（酒店 / 轮班运营）',
+    weekdaysOnly: '仅工作日（周一至周五）',
+    toggleDay: '将{{day}}切换为工作日',
+    hotelRestDaysHint:
+      '本公司一周 7 天都营业。每位员工仍需要休息日 — 请在考勤 → 排班中将其设为休息日。迟到判定和自动缺勤已尊重这些休息日。',
+    hotelPayrollHint:
+      '请假天数和无薪假扣款按这些公司工作日（及公共假期）计算，而不是按每位员工的休息日。休息日加班（2 倍）仅适用于公司非工作日，因此在全部 7 天营业时，周六或周日将不再按休息日加班计算。如果已设置合同约定的无薪假除数，月薪除数不变；若未设置，除数将变为该月工作日数（含周末）。',
     namePlaceholder: '例如 开斋节',
     type: '类型',
     stateOptional: '州属（可选）',

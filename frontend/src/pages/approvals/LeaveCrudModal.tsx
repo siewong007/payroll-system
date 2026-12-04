@@ -7,25 +7,17 @@ import {
   updateLeaveRequest,
   type LeaveRequestWithEmployee,
 } from '@/api/approvals';
-import { getPortalWorkingDays, uploadFile } from '@/api/portal';
+import { getPortalWorkingDays, getPortalWorkingDayConfig, uploadFile } from '@/api/portal';
 import { EmployeePicker } from '@/components/employees/EmployeePicker';
 import { FormField } from '@/components/ui/FormField';
 import { Modal } from '@/components/ui/Modal';
 import { formatEmployeeLabel } from '@/lib/employeeFields';
 import { getErrorMessage } from '@/lib/utils';
+import { countWorkingDaysBetween, syncLeaveEndDate, workingDaysOfWeekFromConfig } from '@/pages/portal/leaveUtils';
 import type { AdminCreateLeaveRequest, LeaveType, UpdateLeaveRequest } from '@/types';
 
 const ALLOWED_UPLOAD_ACCEPT = '.jpg,.jpeg,.png,.gif,.webp,.pdf,.doc,.docx,.xls,.xlsx';
 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
-
-function inclusiveDaysBetween(start: string, end: string): number | null {
-  if (!start || !end || end < start) return null;
-  const [sy, sm, sd] = start.split('-').map(Number);
-  const [ey, em, ed] = end.split('-').map(Number);
-  if (!sy || !sm || !sd || !ey || !em || !ed) return null;
-  const diff = Math.round((Date.UTC(ey, em - 1, ed) - Date.UTC(sy, sm - 1, sd)) / 86_400_000) + 1;
-  return diff >= 1 ? diff : null;
-}
 
 export function LeaveCrudModal({
   open,
@@ -112,6 +104,13 @@ export function LeaveCrudModal({
     }
   }, [form.leave_type_id, item, leaveTypes, open]);
 
+  const { data: workingDayConfig = [] } = useQuery({
+    queryKey: ['portal-working-day-config'],
+    queryFn: getPortalWorkingDayConfig,
+    enabled: open,
+  });
+  const workingDaysOfWeek = workingDaysOfWeekFromConfig(workingDayConfig);
+
   const validDateRange = Boolean(
     form.start_date && form.end_date && form.end_date >= form.start_date,
   );
@@ -146,13 +145,19 @@ export function LeaveCrudModal({
     setDatesDirty(true);
     setDaysManuallyEdited(false);
     setForm((prev) => {
-      const next = { ...prev, [field]: value };
-      const computed = inclusiveDaysBetween(next.start_date, next.end_date);
-      if (computed !== null) {
-        next.days = computed;
-        setDaysInput(String(computed));
-      }
-      return next;
+      const synced = syncLeaveEndDate(
+        field === 'start_date' ? value : prev.start_date,
+        field === 'end_date' ? value : prev.end_date,
+        field === 'start_date' ? 'start' : 'end',
+      );
+      const computed = countWorkingDaysBetween(
+        synced.start,
+        synced.end,
+        new Set(),
+        workingDaysOfWeek,
+      );
+      setDaysInput(String(computed));
+      return { ...prev, start_date: synced.start, end_date: synced.end, days: computed };
     });
   };
 
@@ -193,6 +198,14 @@ export function LeaveCrudModal({
 
     if (form.end_date < form.start_date) {
       setError(t('approvals.endBeforeStart'));
+      return;
+    }
+
+    const countedDays =
+      serverWorkingDays?.working_days ??
+      countWorkingDaysBetween(form.start_date, form.end_date, new Set(), workingDaysOfWeek);
+    if (countedDays === 0 && !daysManuallyEdited) {
+      setError(t('portal.leave.noWorkingDays'));
       return;
     }
 
@@ -377,6 +390,14 @@ export function LeaveCrudModal({
             />
           )}
         </FormField>
+        {validDateRange && (
+          <p className="text-xs text-gray-500 dark:text-slate-400 -mt-2">
+            {t('portal.leave.workingDaysHint', {
+              count: serverWorkingDays?.working_days
+                ?? countWorkingDaysBetween(form.start_date, form.end_date, new Set(), workingDaysOfWeek),
+            })}
+          </p>
+        )}
 
         <FormField label={t('common.reason')}>
           {(aria) => (

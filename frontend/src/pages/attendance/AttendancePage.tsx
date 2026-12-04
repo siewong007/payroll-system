@@ -18,6 +18,9 @@ import { AttendanceRecordsSection } from './AttendanceRecordsSection';
 const WorkScheduleCard = lazy(() =>
   import('@/components/attendance/WorkScheduleCard').then((m) => ({ default: m.WorkScheduleCard }))
 );
+const WorkingDaysEditor = lazy(() =>
+  import('@/components/calendar/WorkingDaysEditor').then((m) => ({ default: m.WorkingDaysEditor }))
+);
 const ShiftsTab = lazy(() =>
   import('@/components/attendance/ShiftsTab').then((m) => ({ default: m.ShiftsTab }))
 );
@@ -71,9 +74,10 @@ export function AttendancePage() {
   const canGenerateQr = can('generate_attendance_qr');
   const canManageKiosks = can('manage_kiosks');
   const canManageSchedule = can('manage_work_schedules');
+  const canManageCalendar = can('manage_calendar');
   const canManageGeofence = can('manage_geofence');
   const canManageNetworks = can('manage_attendance_networks');
-  const canConfigure = canManageSchedule || canManageGeofence || canManageNetworks || canEdit;
+  const canConfigure = canManageSchedule || canManageCalendar || canManageGeofence || canManageNetworks || canEdit;
 
   const initialTab: AttendanceTab =
     urlTab === 'settings' && canConfigure
@@ -412,7 +416,12 @@ export function AttendancePage() {
       ) : tab === 'settings' && canConfigure ? (
         <Suspense fallback={null}>
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            {canManageSchedule && <WorkScheduleCard />}
+            {(canManageSchedule || canManageCalendar) && (
+              <div className="space-y-6">
+                {canManageSchedule && <WorkScheduleCard />}
+                {canManageCalendar && <WorkingDaysEditor canManage={canManageCalendar} />}
+              </div>
+            )}
             {canManageGeofence && <GeofenceCard />}
             {(canEdit || canView) && <AttendanceSecurityCard canManage={canEdit} />}
             {canManageNetworks && (
