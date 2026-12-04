@@ -3245,6 +3245,53 @@ async fn auto_absent_respects_day_offs_weekend_shifts_and_defers_night_shifts() 
     assert_eq!(absent_on(sat).await, vec![emp_weekend]);
 }
 
+/// A 7-day (hotel) company calendar marks weekend no-shows absent, except
+/// staff whose own shift that day is a rest day. Does not change payroll.
+#[tokio::test]
+async fn auto_absent_on_a_seven_day_calendar_still_honours_staff_day_off() {
+    let _absent_guard = GLOBAL_ABSENT_TEST_LOCK.lock().await;
+    let Some(pool) = skip_if_no_db().await else {
+        return;
+    };
+    let (company_id, emp_default) = seed_company_and_employee(&pool).await;
+    let emp_off = seed_employee(&pool, company_id, None, 300_000).await;
+    let emp_shift = seed_employee(&pool, company_id, None, 300_000).await;
+    seed_all_working_days(&pool, company_id).await;
+
+    let sat = d(2026, 6, 6);
+    let epoch = d(1970, 1, 1);
+    insert_shift_row(
+        &pool, company_id, emp_off, 6, epoch, true, true, "00:00", "00:00",
+    )
+    .await;
+    insert_shift_row(
+        &pool, company_id, emp_shift, 6, epoch, true, false, "09:00", "18:00",
+    )
+    .await;
+
+    attendance_service::mark_absent_for_date(&pool, KL, sat, Some(company_id))
+        .await
+        .expect("saturday pass on a 7-day calendar");
+
+    let mut ids: Vec<uuid::Uuid> = sqlx::query_scalar(
+        "SELECT employee_id FROM attendance_records
+         WHERE company_id = $1 AND status = 'absent' AND created_by IS NULL
+           AND (check_in_at AT TIME ZONE 'Asia/Kuala_Lumpur')::date = $2",
+    )
+    .bind(company_id)
+    .bind(sat)
+    .fetch_all(&pool)
+    .await
+    .expect("query absent rows");
+    ids.sort();
+    let mut expected = vec![emp_default, emp_shift];
+    expected.sort();
+    assert_eq!(
+        ids, expected,
+        "default and scheduled weekend staff are absent; Day off is not"
+    );
+}
+
 #[tokio::test]
 async fn saving_open_attendance_today_clears_only_the_current_automatic_absence() {
     use crate::models::shift::{SaveEmployeeShiftsRequest, ShiftDayInput, ShiftDayMode};

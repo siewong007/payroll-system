@@ -2,7 +2,8 @@ import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { keepPreviousData, useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, CalendarDays, ChevronLeft, ChevronRight, Download, Loader2, Plus } from 'lucide-react';
-import { getHolidays, createHoliday, updateHoliday, deleteHoliday, getWorkingDays, updateWorkingDays, getMonthCalendar } from '@/api/calendar';
+import { getHolidays, createHoliday, updateHoliday, deleteHoliday, getWorkingDays, getMonthCalendar } from '@/api/calendar';
+import { WorkingDaysEditor } from '@/components/calendar/WorkingDaysEditor';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { Skeleton } from '@/components/ui/Skeleton';
@@ -46,13 +47,7 @@ export function CalendarPage() {
     queryFn: () => getHolidays(selectedYear),
   });
 
-  const {
-    data: workingDays = [],
-    isLoading: loadingWorkingDays,
-    isError: workingDaysError,
-    error: workingDaysErrorObj,
-    refetch: refetchWorkingDays,
-  } = useQuery({
+  const { data: workingDays = [] } = useQuery({
     queryKey: ['working-days'],
     queryFn: getWorkingDays,
   });
@@ -107,27 +102,6 @@ export function CalendarPage() {
     onError: (err) => toast.error(getErrorMessage(err, t('calendar.holidayDeleteFailed'))),
     onSettled: () => setDeletingHolidayId(null),
   });
-
-  const workingDaysMutation = useMutation({
-    mutationFn: updateWorkingDays,
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['working-days'] });
-      queryClient.invalidateQueries({ queryKey: ['month-calendar'] });
-      toast.success(t('calendar.workingDaysSaved'));
-    },
-    onError: (err) => toast.error(getErrorMessage(err, t('calendar.workingDaysSaveFailed'))),
-  });
-
-  const toggleWorkingDay = (dayOfWeek: number) => {
-    if (!canManageCalendar || workingDaysMutation.isPending) return;
-    const current = workingDays.find((d) => d.day_of_week === dayOfWeek);
-    const isWorking = current ? !current.is_working_day : !(dayOfWeek >= 1 && dayOfWeek <= 5);
-    const days = DAY_INDICES.map((i) => ({
-      day_of_week: i,
-      is_working_day: i === dayOfWeek ? isWorking : (workingDays.find((d) => d.day_of_week === i)?.is_working_day ?? (i >= 1 && i <= 5)),
-    }));
-    workingDaysMutation.mutate({ days });
-  };
 
   const holidayMap = useMemo(() => {
     const map = new Map<number, Holiday[]>();
@@ -650,65 +624,7 @@ export function CalendarPage() {
 
       {activeTab === 'working-days' && (
         <div className="card p-5 sm:p-6">
-          <h2 className="text-sm font-semibold text-gray-900 dark:text-slate-100 mb-2">
-            {t('calendar.workingDaysTitle')}
-          </h2>
-          <p className="text-xs text-gray-500 dark:text-slate-400 mb-6">
-            {t('calendar.workingDaysDescription')}
-          </p>
-          {loadingWorkingDays ? (
-            <div role="status" aria-label={t('common.loading')} className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-7 gap-3">
-              {DAY_INDICES.map((i) => (
-                <Skeleton key={i} className="h-20 w-full rounded-xl" />
-              ))}
-            </div>
-          ) : workingDaysError ? (
-            <EmptyState
-              icon={AlertTriangle}
-              title={t('calendar.loadFailed')}
-              description={getErrorMessage(workingDaysErrorObj, t('calendar.loadFailed'))}
-              action={
-                <button type="button" onClick={() => refetchWorkingDays()} className="btn-primary">
-                  {t('common.retry')}
-                </button>
-              }
-            />
-          ) : (
-            <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-7 gap-3">
-              {DAY_INDICES.map((i) => {
-                const config = workingDays.find((d) => d.day_of_week === i);
-                const isWorking = config ? config.is_working_day : i >= 1 && i <= 5;
-                const cardStyle = isWorking
-                  ? 'border-black dark:border-slate-200 bg-gray-900 dark:bg-slate-100 text-white dark:text-slate-900'
-                  : 'border-gray-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-gray-500 dark:text-slate-400';
-
-                if (!canManageCalendar) {
-                  return (
-                    <div key={i} className={`p-4 rounded-xl border-2 text-center ${cardStyle}`}>
-                      <div className="text-sm font-semibold">{weekdayName(i)}</div>
-                      <div className="text-xs mt-1">{isWorking ? t('calendar.working') : t('calendar.off')}</div>
-                    </div>
-                  );
-                }
-
-                return (
-                  <button
-                    type="button"
-                    key={i}
-                    aria-pressed={isWorking}
-                    disabled={workingDaysMutation.isPending}
-                    onClick={() => toggleWorkingDay(i)}
-                    className={`min-h-11 p-4 rounded-xl border-2 text-center transition-all disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] focus-visible:ring-offset-1 ${cardStyle} ${
-                      !isWorking ? 'hover:border-gray-300 dark:hover:border-slate-600' : ''
-                    }`}
-                  >
-                    <div className="text-sm font-semibold">{weekdayName(i)}</div>
-                    <div className="text-xs mt-1">{isWorking ? t('calendar.working') : t('calendar.off')}</div>
-                  </button>
-                );
-              })}
-            </div>
-          )}
+          <WorkingDaysEditor canManage={canManageCalendar} variant="plain" />
         </div>
       )}
 

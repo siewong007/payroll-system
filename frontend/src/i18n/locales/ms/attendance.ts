@@ -734,9 +734,16 @@ export const msAttendance: typeof enAttendance = {
     deleteConfirm: 'Padam "{{name}}"?',
     workingDaysTitle: 'Konfigurasi Hari Bekerja',
     workingDaysDescription:
-      'Konfigurasikan hari-hari dalam minggu yang merupakan hari bekerja. Ini menjejaskan pengiraan gaji untuk potongan cuti tanpa gaji.',
+      'Pilih hari dalam minggu syarikat beroperasi. Hotel dan operasi syif biasanya menggunakan kesemua 7 hari. Cuti umum ditetapkan pada tab Cuti.',
     working: 'Bekerja',
     off: 'Cuti',
+    allSevenDays: 'Kesemua 7 hari (hotel / operasi syif)',
+    weekdaysOnly: 'Hari minggu sahaja (Isnin–Jumaat)',
+    toggleDay: 'Togol {{day}} sebagai hari bekerja',
+    hotelRestDaysHint:
+      'Syarikat ini beroperasi kesemua 7 hari. Setiap staf tetap memerlukan hari rehat — tetapkan sebagai Cuti rehat di Kehadiran → Syif. Semakan lewat dan ketiadaan automatik sudah menghormati hari rehat itu.',
+    hotelPayrollHint:
+      'Hari cuti dan potongan cuti tanpa gaji mengikut hari bekerja syarikat ini (dan cuti umum), bukan Cuti rehat staf. Lebih masa hari rehat (2×) hanya ditawarkan pada hari bukan bekerja syarikat, jadi dengan 7 hari dibuka ia tidak lagi dikenakan pada Sabtu atau Ahad. Pembahagi gaji bulanan tidak berubah jika pembahagi cuti tanpa gaji kontrak telah ditetapkan; jika tidak, pembahagi menjadi bilangan hari bekerja dalam bulan itu (termasuk hujung minggu).',
     namePlaceholder: 'cth. Hari Raya Aidilfitri',
     type: 'Jenis',
     stateOptional: 'Negeri (pilihan)',

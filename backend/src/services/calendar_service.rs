@@ -160,6 +160,47 @@ pub async fn get_month_calendar(
     })
 }
 
+/// Sunday-first lookup. An empty config is Monday–Friday, matching auto-absence.
+fn working_week(config: &[WorkingDayConfig]) -> [bool; 7] {
+    let mut days = [false; 7];
+    if config.is_empty() {
+        days[1..=5].fill(true);
+    } else {
+        for c in config {
+            if (0..=6).contains(&c.day_of_week) {
+                days[c.day_of_week as usize] = c.is_working_day;
+            }
+        }
+    }
+    days
+}
+
+/// Inclusive count of company working days in `start..=end`, excluding holidays.
+fn count_working_days_in_range(
+    start: chrono::NaiveDate,
+    end: chrono::NaiveDate,
+    config: &[WorkingDayConfig],
+    holidays: &std::collections::HashSet<chrono::NaiveDate>,
+) -> i32 {
+    if end < start {
+        return 0;
+    }
+    let week = working_week(config);
+    let mut count = 0;
+    let mut d = start;
+    while d <= end {
+        let dow = d.weekday().num_days_from_sunday() as usize;
+        if week[dow] && !holidays.contains(&d) {
+            count += 1;
+        }
+        match d.succ_opt() {
+            Some(next) => d = next,
+            None => break,
+        }
+    }
+    count
+}
+
 /// Count working days in a month, excluding holidays
 fn count_working_days_in_month(
     year: i32,
@@ -181,33 +222,7 @@ fn count_working_days_in_month(
 
     let holiday_dates: std::collections::HashSet<NaiveDate> =
         holidays.iter().map(|h| h.date).collect();
-
-    // Build working day lookup (default: Mon-Fri)
-    let mut working_days_of_week = [false; 7];
-    if config.is_empty() {
-        working_days_of_week[1..=5].fill(true);
-    } else {
-        for c in config {
-            if (0..=6).contains(&c.day_of_week) {
-                working_days_of_week[c.day_of_week as usize] = c.is_working_day;
-            }
-        }
-    }
-
-    let mut count = 0;
-    let mut d = first_day;
-    while d <= last_day {
-        let dow = d.weekday().num_days_from_sunday() as usize;
-        if working_days_of_week[dow] && !holiday_dates.contains(&d) {
-            count += 1;
-        }
-        match d.succ_opt() {
-            Some(next) => d = next,
-            None => break,
-        }
-    }
-
-    count
+    count_working_days_in_range(first_day, last_day, config, &holiday_dates)
 }
 
 /// Widest range this function will evaluate, in days.
@@ -241,31 +256,12 @@ pub async fn count_working_days_between(
     let holiday_dates: std::collections::HashSet<NaiveDate> =
         all_holidays.iter().map(|h| h.date).collect();
 
-    let mut working_days_of_week = [false; 7];
-    if config.is_empty() {
-        working_days_of_week[1..=5].fill(true);
-    } else {
-        for c in &config {
-            if (0..=6).contains(&c.day_of_week) {
-                working_days_of_week[c.day_of_week as usize] = c.is_working_day;
-            }
-        }
-    }
-
-    let mut count = 0;
-    let mut d = start_date;
-    while d <= end_date {
-        let dow = d.weekday().num_days_from_sunday() as usize;
-        if working_days_of_week[dow] && !holiday_dates.contains(&d) {
-            count += 1;
-        }
-        match d.succ_opt() {
-            Some(next) => d = next,
-            None => break,
-        }
-    }
-
-    Ok(count)
+    Ok(count_working_days_in_range(
+        start_date,
+        end_date,
+        &config,
+        &holiday_dates,
+    ))
 }
 
 /// Import holidays from a Google Calendar ICS URL
@@ -448,7 +444,7 @@ mod tests {
     use chrono::{NaiveDate, Utc};
     use uuid::Uuid;
 
-    use super::count_working_days_in_month;
+    use super::{count_working_days_in_month, count_working_days_in_range};
     use crate::models::calendar::{Holiday, WorkingDayConfig};
 
     fn day(day_of_week: i16, is_working_day: bool) -> WorkingDayConfig {
@@ -512,6 +508,33 @@ mod tests {
         assert_eq!(
             count_working_days_in_month(2026, 7, &week(&[0, 1, 2, 3, 4, 5, 6]), &[]),
             31
+        );
+    }
+
+    /// John's Salim Inn case: 12–13 December 2026 is Saturday–Sunday.
+    #[test]
+    fn weekend_leave_in_december_2026_counts_on_a_seven_day_calendar() {
+        let start = NaiveDate::from_ymd_opt(2026, 12, 12).unwrap();
+        let end = NaiveDate::from_ymd_opt(2026, 12, 13).unwrap();
+        let empty = std::collections::HashSet::new();
+        assert_eq!(
+            count_working_days_in_range(start, end, &[], &empty),
+            0,
+            "Mon–Fri default must not count Sat–Sun"
+        );
+        assert_eq!(
+            count_working_days_in_range(start, end, &week(&[1, 2, 3, 4, 5]), &empty),
+            0
+        );
+        assert_eq!(
+            count_working_days_in_range(start, end, &week(&[0, 1, 2, 3, 4, 5, 6]), &empty),
+            2,
+            "a 7-day company counts both Saturday and Sunday"
+        );
+        assert_eq!(
+            count_working_days_in_range(start, start, &week(&[0, 1, 2, 3, 4, 5, 6]), &empty),
+            1,
+            "a single Saturday is one working day"
         );
     }
 

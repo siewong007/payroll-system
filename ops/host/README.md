@@ -8,21 +8,21 @@ over the same pinned SSH path as the app deploys; there is no interactive step.
 
 ## What it installs
 
-| Piece | Schedule (MYT) | Needs an account? |
-|---|---|---|
-| HTML (plus plain-text) mail alert + recovery mail on every monitored job (6 h reminder while failing) | on each run | No - uses the host's existing postfix/Gmail relay and `ALERT_EMAIL` |
-| Heartbeats to healthchecks.io for every job (catches jobs that stop running) | on each run | healthchecks.io free (`HC_PING_KEY`) |
-| `host-ops-check`: inode use, container restarts / OOM kills, Docker reclaimable space | hourly | No |
-| `host-ops-graceride-backup`: nightly verified `pg_dump` of grace-ride-db, 14 kept | 01:50 | No |
-| `host-ops-offsite`: encrypted (rclone crypt) copy of all four stacks' backups, 14 days kept | 03:15 | Free Google Drive account (`OFFSITE_*`) |
-| `host-ops-restore-drill`: restore newest dumps into a throwaway, network-less container | 1st of month 04:00 | No |
-| `host-ops-prune`: `docker image prune` (dangling only) + build cache older than 7 days | Sun 04:30 | No |
-| `host-ops-security`: Lynis report, fail2ban counts, pending updates, SSH settings | 2nd of month 05:00 | No |
-| fail2ban sshd jail (6 failures / 10 min -> 1 h ban, escalating; private ranges ignored) | always | No |
-| unattended-upgrades: security only, no auto-reboot, Docker/containerd/Caddy excluded | daily | No |
-| Cloudflare Origin CA certs into Caddy (validated, reverted on any failure) | on install | Cloudflare dashboard (`CF_ORIGIN_*_PEM`) |
-| Grafana Alloy -> Grafana Cloud free: host + container metrics, journal + container logs | always | Grafana Cloud free (`GC_*`) |
-| SSH keys-only (password login off) | on install | Opt-in variable `SSH_DISABLE_PASSWORD=true` |
+| Piece                                                                                                 | Schedule (MYT)     | Needs an account?                                                   |
+| ----------------------------------------------------------------------------------------------------- | ------------------ | ------------------------------------------------------------------- |
+| HTML (plus plain-text) mail alert + recovery mail on every monitored job (6 h reminder while failing) | on each run        | No - uses the host's existing postfix/Gmail relay and `ALERT_EMAIL` |
+| Heartbeats to healthchecks.io for every job (catches jobs that stop running)                          | on each run        | healthchecks.io free (`HC_PING_KEY`)                                |
+| `host-ops-check`: inode use, container restarts / OOM kills, Docker reclaimable space                 | hourly             | No                                                                  |
+| `host-ops-graceride-backup`: nightly verified `pg_dump` of grace-ride-db, 14 kept                     | 01:50              | No                                                                  |
+| `host-ops-offsite`: encrypted (rclone crypt) copy of all four stacks' backups, 14 days kept           | 03:15              | Free Google Drive account (`OFFSITE_*`)                             |
+| `host-ops-restore-drill`: restore newest dumps into a throwaway, network-less container               | 1st of month 04:00 | No                                                                  |
+| `host-ops-prune`: `docker image prune` (dangling only) + build cache older than 7 days                | Sun 04:30          | No                                                                  |
+| `host-ops-security`: Lynis report, fail2ban counts, pending updates, SSH settings                     | 2nd of month 05:00 | No                                                                  |
+| fail2ban sshd jail (6 failures / 10 min -> 1 h ban, escalating; private ranges ignored)               | always             | No                                                                  |
+| unattended-upgrades: security only, no auto-reboot, Docker/containerd/Caddy excluded                  | daily              | No                                                                  |
+| Cloudflare Origin CA certs into Caddy (validated, reverted on any failure)                            | on install         | Cloudflare dashboard (`CF_ORIGIN_*_PEM`)                            |
+| Grafana Alloy -> Grafana Cloud free: host + container metrics, journal + container logs               | always             | Grafana Cloud free (`GC_*`)                                         |
+| SSH keys-only (password login off)                                                                    | on install         | Opt-in variable `SSH_DISABLE_PASSWORD=true`                         |
 
 `.github/workflows/uptime.yml` probes all public endpoints, the SSH port and
 edge-certificate expiry every 10 minutes from GitHub's runners; a failed run
@@ -33,16 +33,16 @@ emails the repository owner.
 Each feature stays off until its secret exists. Deleting a secret turns the
 feature off on the next run.
 
-| Secret | Value |
-|---|---|
-| `ALERT_EMAIL` | Address that receives alerts |
-| `HC_PING_KEY` | healthchecks.io -> Project -> Settings -> "Ping key" |
-| `OFFSITE_RCLONE_CONF` | The `[offsite]` section printed by `rclone config` (Google Drive, scope `drive.file`) |
-| `OFFSITE_CRYPT_PASSWORD` | A long random passphrase. **Store a copy outside this server**, or the off-host copies cannot be decrypted |
-| `GC_PROM_URL`, `GC_PROM_USER` | Grafana Cloud -> Prometheus -> "Remote write endpoint" URL and username (numeric) |
-| `GC_LOKI_URL`, `GC_LOKI_USER` | Grafana Cloud -> Loki -> push URL (`.../loki/api/v1/push`) and username |
-| `GC_API_TOKEN` | Grafana Cloud access policy token with `metrics:write` and `logs:write` |
-| `CF_ORIGIN_PAYROLL_PEM`, `CF_ORIGIN_SALIMINN_PEM`, `CF_ORIGIN_EKOWAY_PEM` | Cloudflare Origin CA certificate **and** private key pasted together (PEM), hostnames `zone` + `*.zone` |
+| Secret                                                                    | Value                                                                                                      |
+| ------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `ALERT_EMAIL`                                                             | Address that receives alerts                                                                               |
+| `HC_PING_KEY`                                                             | healthchecks.io -> Project -> Settings -> "Ping key"                                                       |
+| `OFFSITE_RCLONE_CONF`                                                     | The `[offsite]` section printed by `rclone config` (Google Drive, scope `drive.file`)                      |
+| `OFFSITE_CRYPT_PASSWORD`                                                  | A long random passphrase. **Store a copy outside this server**, or the off-host copies cannot be decrypted |
+| `GC_PROM_URL`, `GC_PROM_USER`                                             | Grafana Cloud -> Prometheus -> "Remote write endpoint" URL and username (numeric)                          |
+| `GC_LOKI_URL`, `GC_LOKI_USER`                                             | Grafana Cloud -> Loki -> push URL (`.../loki/api/v1/push`) and username                                    |
+| `GC_API_TOKEN`                                                            | Grafana Cloud access policy token with `metrics:write` and `logs:write`                                    |
+| `CF_ORIGIN_PAYROLL_PEM`, `CF_ORIGIN_SALIMINN_PEM`, `CF_ORIGIN_EKOWAY_PEM` | Cloudflare Origin CA certificate **and** private key pasted together (PEM), hostnames `zone` + `*.zone`    |
 
 Variable (not secret): `SSH_DISABLE_PASSWORD` = `true` once you have confirmed
 you can log in with your own SSH key.
@@ -57,11 +57,11 @@ to the alert address; the public log shows section names only.
 
 Actions -> **Host ops (vps-av1w)** -> Run workflow (branch `master`):
 
-| mode | effect |
-|---|---|
-| `staging-stop` | Final staging DB backup (aborts if it fails), disables `saliminn-staging-backup(-health).timer`, mutes the on-host workflow-monitor staging checks (original saved), skips healthchecks.io pings for staging jobs, serves a 503 "Staging is paused" page on staging.saliminn.my, stops `saliminn-staging-*` containers with restart policy `no`. Volumes, uploads, images and secrets stay. Writes `/opt/saliminn-staging/PAUSED`, which the hotel repo's *Deploy staging* workflow honours. |
-| `staging-start` | Starts the containers in order (db -> backend -> frontend) and waits for health, restores the saved Caddy site config and the timers, removes the marker. |
-| `staging-status` | Read-only state, memory and timers. |
+| mode             | effect                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `staging-stop`   | Final staging DB backup (aborts if it fails), disables `saliminn-staging-backup(-health).timer`, mutes the on-host workflow-monitor staging checks (original saved), skips healthchecks.io pings for staging jobs, serves a 503 "Staging is paused" page on staging.saliminn.my, stops `saliminn-staging-*` containers with restart policy `no`. Volumes, uploads, images and secrets stay. Writes `/opt/saliminn-staging/PAUSED`, which the hotel repo's _Deploy staging_ workflow honours. |
+| `staging-start`  | Starts the containers in order (db -> backend -> frontend) and waits for health, restores the saved Caddy site config and the timers, removes the marker.                                                                                                                                                                                                                                                                                                                                    |
+| `staging-status` | Read-only state, memory and timers.                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 
 | `sandbox-plan` | Read-only: what retiring the Ekoway HitPay sandbox would back up and remove. |
 | `sandbox-retire` | The sandbox is retired (29 Nov 2026). Final backup (verified pg_dump, raw volume tarball, app dir, container config, Caddy block) to `/root/retired/hitpay-sandbox-<UTC>/` (0700, files 0600), then removes its containers, volumes, networks, images, app dir and Caddy site, and drops it from workflow-monitor and the pause registry. Aborts with nothing removed if the backup fails. |
@@ -76,6 +76,9 @@ Actions -> **Host ops (vps-av1w)** -> Run workflow (branch `master`):
 | `smtp-install` | One-off: write Gmail SMTP settings from incoming GitHub production secrets into `/opt/payroll/secrets.env` (other entries kept, mode 0600) and recreate `payroll-backend`. Runs an AUTH-only precheck first. The app password is never printed, never installed under `/opt/host-ops`, and is not required as a GitHub secret after this write (`deploy.sh` sources `secrets.env`). |
 | `smtp-test-send` | One-off: send a single test message to the configured From address and try the loopback forgot-password path, then count `System email sent` log lines. The app password is never printed. Does not use staff mailboxes. |
 | `smtp-reset-rurin` | One-off: look up the login matching "rurin". If there is exactly one active match with a recent unfulfilled forgot-password request, mint a fresh 1-hour token the same way the app does (expire older unused requests, store only the hash) and send the standard reset email over the app SMTP settings. Public Actions output is the masked email, company, role, and times; the raw token and reset link are never printed or mailed. |
+
+| `salim-inn-working-days-status` | Read-only: Salim Inn company working-day flags and weekend attendance totals for the last 90 days. Public output is totals and the pattern name only; employee numbers (no names, bank, IC, salary, or email) are mailed. Nothing is changed. Ekoway is not queried. |
+| `salim-inn-working-days-apply` | One-off: set the unique active company named Salim Inn to all 7 days working. Does not change attendance records, the unpaid-leave divisor, or any other company (including Ekoway). Public output is the before/after pattern and the same totals as status. |
 
 Pause registry: `/var/lib/host-ops/paused/<staging|sandbox>`. While a target is listed, `job-result.sh` sends no mail and no heartbeat for its jobs, Host ops mails show it as PAUSED, the uptime check shows PAUSED, and `workflow-monitor.sh` is re-rendered from its saved original (`/var/lib/host-ops/paused/.workflow-monitor.sh.orig`) without that target's checks. Restore drill, off-host copy and the security report never covered staging or the sandbox, and `docker-prune` removes only dangling images and old build cache, never stopped containers or volumes.
 Saved state lives in `/var/lib/host-ops/staging-pause/` and `/var/lib/host-ops/paused/`. Production saliminn, the HitPay sandbox and other stacks are never touched.

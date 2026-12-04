@@ -2,11 +2,11 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Paperclip, X, AlertTriangle, Loader2 } from 'lucide-react';
-import { getLeaveBalances, createLeaveRequest, uploadFile, getPortalHolidays, getPortalWorkingDays } from '@/api/portal';
+import { getLeaveBalances, createLeaveRequest, uploadFile, getPortalHolidays, getPortalWorkingDays, getPortalWorkingDayConfig } from '@/api/portal';
 import { getErrorMessage } from '@/lib/utils';
 import { PageHeader } from '@/components/ui/PageHeader';
 import type { Employee, LeaveBalance, LeaveType } from '@/types';
-import { countWorkingDaysBetween, getLeaveEligibility, parseLocalDate } from './leaveUtils';
+import { countWorkingDaysBetween, getLeaveEligibility, parseLocalDate, syncLeaveEndDate, workingDaysOfWeekFromConfig } from './leaveUtils';
 
 export function ApplyLeaveForm({
   leaveTypes,
@@ -58,9 +58,18 @@ export function ApplyLeaveForm({
     return dates;
   }, [holidaysStart, holidaysEnd]);
 
+  const { data: workingDayConfig = [] } = useQuery({
+    queryKey: ['portal-working-day-config'],
+    queryFn: getPortalWorkingDayConfig,
+  });
+  const workingDaysOfWeek = useMemo(
+    () => workingDaysOfWeekFromConfig(workingDayConfig),
+    [workingDayConfig],
+  );
+
   const calculatedWorkingDays = useMemo(
-    () => countWorkingDaysBetween(form.start_date, form.end_date, holidayDates),
-    [form.start_date, form.end_date, holidayDates],
+    () => countWorkingDaysBetween(form.start_date, form.end_date, holidayDates, workingDaysOfWeek),
+    [form.start_date, form.end_date, holidayDates, workingDaysOfWeek],
   );
 
   const validDateRange = Boolean(
@@ -154,16 +163,17 @@ export function ApplyLeaveForm({
     },
   });
 
-  const syncDatesAndDays = (start: string, end: string) => {
+  const syncDatesAndDays = (start: string, end: string, changed: 'start' | 'end') => {
     setDaysManuallyEdited(false);
-    const working = countWorkingDaysBetween(start, end, holidayDates);
+    const synced = syncLeaveEndDate(start, end, changed);
+    const working = countWorkingDaysBetween(synced.start, synced.end, holidayDates, workingDaysOfWeek);
     if (working !== 1) {
       setHalfDay(false);
     }
     setForm((prev) => ({
       ...prev,
-      start_date: start,
-      end_date: end,
+      start_date: synced.start,
+      end_date: synced.end,
       days: working > 0 ? (working === 1 && halfDay ? 0.5 : working) : 0,
     }));
   };
@@ -265,7 +275,7 @@ export function ApplyLeaveForm({
                   type="date"
                   required
                   value={form.start_date}
-                  onChange={(e) => syncDatesAndDays(e.target.value, form.end_date)}
+                  onChange={(e) => syncDatesAndDays(e.target.value, form.end_date, 'start')}
                   className="form-input tabular-nums"
                 />
               </div>
@@ -276,7 +286,7 @@ export function ApplyLeaveForm({
                   type="date"
                   required
                   value={form.end_date}
-                  onChange={(e) => syncDatesAndDays(form.start_date, e.target.value)}
+                  onChange={(e) => syncDatesAndDays(form.start_date, e.target.value, 'end')}
                   className="form-input tabular-nums"
                 />
               </div>

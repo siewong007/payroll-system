@@ -2,7 +2,7 @@
 # Idempotent installer for the vps-av1w host-ops bundle (monitoring, backups,
 # hardening). Run as root by .github/workflows/host-ops.yml:
 #
-#   install.sh <bundle-dir> [install|report|audit|mail-test|staging-*|sandbox-*|kiosk-salim-inn|kiosk-access|attendance-roweslee|ekoway-users|ekoway-test-passwords|smtp-status|smtp-install|smtp-test-send|smtp-reset-rurin]
+#   install.sh <bundle-dir> [install|report|audit|mail-test|staging-*|sandbox-*|kiosk-salim-inn|kiosk-access|attendance-roweslee|ekoway-users|ekoway-test-passwords|smtp-status|smtp-install|smtp-test-send|smtp-reset-rurin|salim-inn-working-days-status|salim-inn-working-days-apply]
 #
 # <bundle-dir>/secrets/<NAME> holds one GitHub secret per file (0600). Only the
 # names in ALLOWED_SECRETS are accepted; a name that is absent from the bundle
@@ -44,6 +44,8 @@ case "$MODE" in
   kiosk-salim-inn) exec bash "$BUNDLE/bin/kiosk-salim-inn.sh" ;;  # one-off: Salim Inn Front Desk kiosk
   kiosk-access) exec bash "$BUNDLE/bin/kiosk-access.sh" ;;  # read-only: kiosk company scope
   attendance-roweslee) exec bash "$BUNDLE/bin/attendance-roweslee.sh" ;;  # read-only: roweslee late lookup
+  salim-inn-working-days-status) exec bash "$BUNDLE/bin/salim-inn-working-days.sh" status ;;  # read-only: Salim Inn weekday flags + weekend totals
+  salim-inn-working-days-apply) exec bash "$BUNDLE/bin/salim-inn-working-days.sh" apply ;;  # one-off: all 7 working days for Salim Inn only
   ekoway-users) export BUNDLE; exec bash "$BUNDLE/bin/ekoway-users.sh" ;;  # read-only: Ekoway login inventory
   ekoway-test-passwords) export BUNDLE; exec bash "$BUNDLE/bin/ekoway-test-passwords.sh" ;;  # one-off: apply pre-hashed test passwords
   smtp-status) exec bash "$BUNDLE/bin/smtp-status.sh" ;;  # read-only: app SMTP mailer config (no secret values)

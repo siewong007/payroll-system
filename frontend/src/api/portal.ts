@@ -108,6 +108,15 @@ export async function getPortalWorkingDays(
   return data;
 }
 
+export async function getPortalWorkingDayConfig(): Promise<
+  { day_of_week: number; is_working_day: boolean }[]
+> {
+  const { data } = await api.get<{ day_of_week: number; is_working_day: boolean }[]>(
+    '/portal/working-days',
+  );
+  return data;
+}
+
 // Payslip PDF Download
 export async function downloadPayslipPdf(payslipId: string): Promise<void> {
   const res = await api.get(`/portal/payslips/${payslipId}/pdf`, { responseType: 'blob' });

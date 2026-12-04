@@ -124,7 +124,7 @@ pub fn validate_period(
     let expected = Decimal::from(working_days);
     if expected.is_zero() {
         return Err(AppError::BadRequest(
-            "The selected dates contain no working days".into(),
+            "The selected dates contain no working days (company rest days and public holidays are excluded). For a 7-day hotel or shift operation, set Saturday and Sunday as working days under Attendance → Settings or Calendar → Working Days.".into(),
         ));
     }
     let half = Decimal::new(5, 1);
@@ -177,6 +177,21 @@ mod tests {
     #[test]
     fn rejects_a_range_with_no_working_days() {
         let err = validate_period(d(2026, 7, 4), d(2026, 7, 5), Decimal::from(1), 0);
+        match err {
+            Err(AppError::BadRequest(msg)) => {
+                assert!(msg.contains("no working days"), "{msg}");
+                assert!(msg.contains("Saturday and Sunday"), "{msg}");
+            }
+            other => panic!("expected BadRequest, got {other:?}"),
+        }
+    }
+
+    /// John's Salim Inn case: 12–13 Dec 2026 (Sat–Sun). On a 7-day calendar
+    /// this is two working days; on the Mon–Fri default it is none.
+    #[test]
+    fn saturday_sunday_leave_is_two_days_on_a_seven_day_calendar() {
+        assert!(validate_period(d(2026, 12, 12), d(2026, 12, 13), Decimal::from(2), 2).is_ok());
+        let err = validate_period(d(2026, 12, 12), d(2026, 12, 13), Decimal::from(1), 0);
         assert!(matches!(err, Err(AppError::BadRequest(_))));
     }
 
