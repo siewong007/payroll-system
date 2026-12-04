@@ -883,6 +883,13 @@ pub async fn mark_absent_returning(
                            -- mark_absent_late_shift_returning once it has ended.
                            WHEN ews.is_active IS TRUE
                                THEN NOT ews.is_day_off AND NOT ews.is_open AND ews.start_time < $5::time
+                           -- 7-day (hotel) calendar, no personal shift: skip.
+                           -- Auto-absence resumes once a shift (including Day off) is saved.
+                           WHEN (
+                               SELECT COUNT(*) = 7 AND bool_and(is_working_day)
+                               FROM working_day_config w
+                               WHERE w.company_id = e.company_id
+                           ) THEN FALSE
                            WHEN EXISTS (
                                SELECT 1 FROM working_day_config w
                                WHERE w.company_id = e.company_id
@@ -971,6 +978,13 @@ pub async fn mark_absent_returning(
                            -- mark_absent_late_shift_returning once it has ended.
                            WHEN ews.is_active IS TRUE
                                THEN NOT ews.is_day_off AND NOT ews.is_open AND ews.start_time < $4::time
+                           -- 7-day (hotel) calendar, no personal shift: skip.
+                           -- Auto-absence resumes once a shift (including Day off) is saved.
+                           WHEN (
+                               SELECT COUNT(*) = 7 AND bool_and(is_working_day)
+                               FROM working_day_config w
+                               WHERE w.company_id = e.company_id
+                           ) THEN FALSE
                            WHEN EXISTS (
                                SELECT 1 FROM working_day_config w
                                WHERE w.company_id = e.company_id

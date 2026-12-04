@@ -3284,11 +3284,73 @@ async fn auto_absent_on_a_seven_day_calendar_still_honours_staff_day_off() {
     .await
     .expect("query absent rows");
     ids.sort();
-    let mut expected = vec![emp_default, emp_shift];
-    expected.sort();
     assert_eq!(
-        ids, expected,
-        "default and scheduled weekend staff are absent; Day off is not"
+        ids,
+        vec![emp_shift],
+        "unscheduled staff on a 7-day calendar are skipped; scheduled weekend staff are absent; Day off is not"
+    );
+    assert!(
+        !ids.contains(&emp_default) && !ids.contains(&emp_off),
+        "no personal shift and Day off must not be auto-absent on a 7-day calendar"
+    );
+}
+
+/// A Mon–Fri company (Ekoway-shaped) still auto-marks unscheduled staff on a
+/// weekday, and still skips the weekend. The 7-day skip must not leak here.
+#[tokio::test]
+async fn weekday_company_still_auto_absents_staff_without_a_personal_shift() {
+    let _absent_guard = GLOBAL_ABSENT_TEST_LOCK.lock().await;
+    let Some(pool) = skip_if_no_db().await else {
+        return;
+    };
+    let (company_id, emp) = seed_company_and_employee(&pool).await;
+    // Explicit Mon–Fri, matching a stored weekdays_mon_fri company calendar.
+    sqlx::query(
+        "INSERT INTO working_day_config (company_id, day_of_week, is_working_day)
+         SELECT $1, d, d BETWEEN 1 AND 5 FROM generate_series(0, 6) AS d",
+    )
+    .bind(company_id)
+    .execute(&pool)
+    .await
+    .expect("insert mon-fri working_day_config");
+
+    let wed = d(2026, 6, 3);
+    let sat = d(2026, 6, 6);
+    attendance_service::mark_absent_for_date(&pool, KL, wed, Some(company_id))
+        .await
+        .expect("wednesday pass");
+    attendance_service::mark_absent_for_date(&pool, KL, sat, Some(company_id))
+        .await
+        .expect("saturday pass");
+
+    let weekday: Vec<uuid::Uuid> = sqlx::query_scalar(
+        "SELECT employee_id FROM attendance_records
+         WHERE company_id = $1 AND status = 'absent' AND created_by IS NULL
+           AND (check_in_at AT TIME ZONE 'Asia/Kuala_Lumpur')::date = $2",
+    )
+    .bind(company_id)
+    .bind(wed)
+    .fetch_all(&pool)
+    .await
+    .expect("query wednesday");
+    let weekend: Vec<uuid::Uuid> = sqlx::query_scalar(
+        "SELECT employee_id FROM attendance_records
+         WHERE company_id = $1 AND status = 'absent' AND created_by IS NULL
+           AND (check_in_at AT TIME ZONE 'Asia/Kuala_Lumpur')::date = $2",
+    )
+    .bind(company_id)
+    .bind(sat)
+    .fetch_all(&pool)
+    .await
+    .expect("query saturday");
+    assert_eq!(
+        weekday,
+        vec![emp],
+        "Mon–Fri unscheduled staff are absent mid-week"
+    );
+    assert!(
+        weekend.is_empty(),
+        "Mon–Fri unscheduled staff are not absent at the weekend"
     );
 }
 
