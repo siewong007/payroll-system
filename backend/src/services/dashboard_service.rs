@@ -33,8 +33,8 @@ pub async fn summary(
     // Resolve company timezone once so both YTD employer totals and the attendance
     // exception window use the tenant's local calendar (e.g. MYT on Jan 1 00:00–07:59).
     let tz = attendance_service::get_company_timezone(pool, company_id).await;
-    let parsed_tz = timezone::parse(&tz).unwrap_or(chrono_tz::Asia::Kuala_Lumpur);
-    let today = chrono::Utc::now().with_timezone(&parsed_tz).date_naive();
+    let parsed_tz = timezone::parse(&tz).unwrap_or_else(timezone::default_zone);
+    let today = timezone::local_date(chrono::Utc::now(), &parsed_tz);
     let current_year = today.year();
 
     // Group queries into at most 2 concurrent pool branches (instead of 6 simultaneous

@@ -12,14 +12,19 @@ use crate::core::extract::ValidatedJson;
 use crate::models::audit::AuditRequestMeta;
 use crate::models::company::{Company, CreateCompanyRequest, UpdateCompanyRequest};
 use crate::models::pagination::PaginatedResponse;
+use crate::models::statutory::{
+    CloneStatutoryRuleSetRequest, RetireStatutoryRuleSetRequest, SetPcbGateRequest,
+    StatutoryGovernanceOverview, StatutoryGovernanceQuery, StatutoryRuleSetSummary,
+    VerifyStatutoryRuleSetRequest,
+};
 use crate::models::totp::{AdminTotpResetRequest, TwoFactorPolicyRequest, TwoFactorPolicyResponse};
 use crate::models::user_company::{
     CreateUserRequest, StepUpConfirmRequest, UpdateUserRequest, UserWithCompanies,
 };
 use crate::repositories::reads::system as system_reads;
 use crate::services::{
-    auth_service, company_service, job_health_service, password_reset_service, totp_service,
-    user_service,
+    auth_service, company_service, job_health_service, password_reset_service,
+    statutory_governance_service, totp_service, user_service,
 };
 
 #[derive(Debug, serde::Deserialize)]
@@ -440,5 +445,132 @@ pub async fn get_platform_health(
         "migration_count": migration_count,
         "jobs": jobs,
         "queues": queues,
+    })))
+}
+
+// ─── Statutory rule-set governance (2027 transition & PCB gate) ───
+
+pub async fn get_statutory_governance(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Query(query): Query<StatutoryGovernanceQuery>,
+) -> AppResult<Json<StatutoryGovernanceOverview>> {
+    auth.require_permission(Permission::ManagePlatformSettings)?;
+    require_super_admin(&auth)?;
+    let overview = statutory_governance_service::get_overview(&state.pool, query.date).await?;
+    Ok(Json(overview))
+}
+
+pub async fn clone_statutory_rule_set(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    audit_meta: AuditRequestMeta,
+    ValidatedJson(req): ValidatedJson<CloneStatutoryRuleSetRequest>,
+) -> AppResult<Json<StatutoryRuleSetSummary>> {
+    auth.require_permission(Permission::ManagePlatformSettings)?;
+    require_super_admin(&auth)?;
+    crate::handlers::auth::require_step_up(
+        &state,
+        &auth,
+        req.actor_password.as_deref(),
+        req.actor_totp_code.as_deref(),
+        Some(&audit_meta),
+    )
+    .await?;
+
+    let created = statutory_governance_service::clone_prototype(
+        &state.pool,
+        req,
+        auth.0.sub,
+        Some(&audit_meta),
+    )
+    .await?;
+    Ok(Json(created))
+}
+
+pub async fn verify_statutory_rule_set(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(id): Path<Uuid>,
+    audit_meta: AuditRequestMeta,
+    ValidatedJson(req): ValidatedJson<VerifyStatutoryRuleSetRequest>,
+) -> AppResult<Json<StatutoryRuleSetSummary>> {
+    auth.require_permission(Permission::ManagePlatformSettings)?;
+    require_super_admin(&auth)?;
+    crate::handlers::auth::require_step_up(
+        &state,
+        &auth,
+        req.actor_password.as_deref(),
+        req.actor_totp_code.as_deref(),
+        Some(&audit_meta),
+    )
+    .await?;
+
+    let updated = statutory_governance_service::verify_rule_set(
+        &state.pool,
+        id,
+        req,
+        auth.0.sub,
+        Some(&audit_meta),
+    )
+    .await?;
+    Ok(Json(updated))
+}
+
+pub async fn retire_statutory_rule_set(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(id): Path<Uuid>,
+    audit_meta: AuditRequestMeta,
+    ValidatedJson(req): ValidatedJson<RetireStatutoryRuleSetRequest>,
+) -> AppResult<Json<StatutoryRuleSetSummary>> {
+    auth.require_permission(Permission::ManagePlatformSettings)?;
+    require_super_admin(&auth)?;
+    crate::handlers::auth::require_step_up(
+        &state,
+        &auth,
+        req.actor_password.as_deref(),
+        req.actor_totp_code.as_deref(),
+        Some(&audit_meta),
+    )
+    .await?;
+
+    let updated = statutory_governance_service::retire_rule_set(
+        &state.pool,
+        id,
+        req,
+        auth.0.sub,
+        Some(&audit_meta),
+    )
+    .await?;
+    Ok(Json(updated))
+}
+
+pub async fn set_pcb_calculator_gate(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    audit_meta: AuditRequestMeta,
+    ValidatedJson(req): ValidatedJson<SetPcbGateRequest>,
+) -> AppResult<Json<serde_json::Value>> {
+    auth.require_permission(Permission::ManagePlatformSettings)?;
+    require_super_admin(&auth)?;
+    crate::handlers::auth::require_step_up(
+        &state,
+        &auth,
+        req.actor_password.as_deref(),
+        req.actor_totp_code.as_deref(),
+        Some(&audit_meta),
+    )
+    .await?;
+
+    let status = statutory_governance_service::set_pcb_calculator_gate(
+        &state.pool,
+        req,
+        auth.0.sub,
+        Some(&audit_meta),
+    )
+    .await?;
+    Ok(Json(serde_json::json!({
+        "pcb_calculator_status": status,
     })))
 }

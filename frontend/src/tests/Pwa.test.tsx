@@ -908,4 +908,59 @@ describe('Web Push subscription & Service Worker runtime', () => {
       }),
     );
   });
+
+  it('calls skipWaiting only on initial SW install, handles SKIP_WAITING message, and never intercepts /version.json', async () => {
+    const swPath = path.resolve(import.meta.dirname, '../../public/sw.js');
+    const swSource = fs.readFileSync(swPath, 'utf8');
+
+    const runWithActive = (activeWorker: object | null) => {
+      const listeners = new Map<string, (event: unknown) => void>();
+      const skipWaiting = vi.fn().mockResolvedValue(undefined);
+      const cacheAddAll = vi.fn().mockResolvedValue(undefined);
+      const fakeSelf = {
+        location: new URL('https://payrollmy.com/sw.js'),
+        skipWaiting,
+        registration: {
+          active: activeWorker,
+          showNotification: vi.fn(),
+        },
+        clients: { claim: vi.fn(), matchAll: vi.fn(), openWindow: vi.fn() },
+        addEventListener: (name: string, fn: (event: unknown) => void) => {
+          listeners.set(name, fn);
+        },
+      };
+      const runSw = new Function('self', 'caches', 'fetch', swSource);
+      runSw(
+        fakeSelf,
+        { open: vi.fn().mockResolvedValue({ addAll: cacheAddAll }), keys: vi.fn(), match: vi.fn() },
+        vi.fn(),
+      );
+      return { listeners, skipWaiting };
+    };
+
+    // First install (no active SW): install calls skipWaiting automatically.
+    const first = runWithActive(null);
+    const firstWaits: Promise<unknown>[] = [];
+    first.listeners.get('install')?.({ waitUntil: (p: Promise<unknown>) => firstWaits.push(p) });
+    await Promise.all(firstWaits);
+    expect(first.skipWaiting).toHaveBeenCalledOnce();
+
+    // Upgrade (existing active SW): install waits in waiting state until SKIP_WAITING message.
+    const upgrade = runWithActive({ state: 'activated' });
+    const upgradeWaits: Promise<unknown>[] = [];
+    upgrade.listeners.get('install')?.({ waitUntil: (p: Promise<unknown>) => upgradeWaits.push(p) });
+    await Promise.all(upgradeWaits);
+    expect(upgrade.skipWaiting).not.toHaveBeenCalled();
+
+    upgrade.listeners.get('message')?.({ data: { type: 'SKIP_WAITING' } });
+    expect(upgrade.skipWaiting).toHaveBeenCalledOnce();
+
+    // Fetch handler ignores /version.json so version polls always reach the network.
+    const respondWith = vi.fn();
+    upgrade.listeners.get('fetch')?.({
+      request: { method: 'GET', mode: 'cors', url: 'https://payrollmy.com/version.json?_=123' },
+      respondWith,
+    });
+    expect(respondWith).not.toHaveBeenCalled();
+  });
 });

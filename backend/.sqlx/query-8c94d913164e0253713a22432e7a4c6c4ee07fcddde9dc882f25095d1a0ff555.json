@@ -1,0 +1,184 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT\n            s.id,\n            s.dataset_key,\n            s.rule_code,\n            s.effective_from,\n            s.effective_to,\n            s.status,\n            s.source_url,\n            s.source_version,\n            s.source_sha256,\n            s.verification_notes,\n            s.verified_at,\n            s.created_at,\n            s.updated_at,\n            CASE s.rule_code\n                WHEN 'epf' THEN (SELECT COUNT(*) FROM epf_rates r WHERE r.rule_set_id = s.id)\n                WHEN 'socso' THEN (SELECT COUNT(*) FROM socso_rates r WHERE r.rule_set_id = s.id)\n                WHEN 'eis' THEN (SELECT COUNT(*) FROM eis_rates r WHERE r.rule_set_id = s.id)\n                WHEN 'lindung_24h' THEN (SELECT COUNT(*) FROM lindung_24h_rates r WHERE r.rule_set_id = s.id)\n                WHEN 'pcb' THEN (SELECT COUNT(*) FROM pcb_brackets r WHERE r.rule_set_id = s.id)\n                ELSE 0\n            END AS \"row_count!\",\n            CASE\n                WHEN s.rule_code = 'pcb' THEN (SELECT COUNT(*) FROM pcb_reliefs r WHERE r.rule_set_id = s.id)\n                ELSE 0\n            END AS \"relief_count!\"\n        FROM statutory_rule_sets s\n        ORDER BY s.rule_code ASC, s.effective_from DESC, s.created_at DESC\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "statutory_rule_sets",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "dataset_key",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "statutory_rule_sets",
+            "name": "dataset_key"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "rule_code",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "statutory_rule_sets",
+            "name": "rule_code"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "effective_from",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "statutory_rule_sets",
+            "name": "effective_from"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "effective_to",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "statutory_rule_sets",
+            "name": "effective_to"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "status",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "statutory_rule_sets",
+            "name": "status"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "source_url",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "statutory_rule_sets",
+            "name": "source_url"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "source_version",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "statutory_rule_sets",
+            "name": "source_version"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "source_sha256",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "statutory_rule_sets",
+            "name": "source_sha256"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "verification_notes",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "statutory_rule_sets",
+            "name": "verification_notes"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "verified_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "statutory_rule_sets",
+            "name": "verified_at"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "statutory_rule_sets",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "updated_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "statutory_rule_sets",
+            "name": "updated_at"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "row_count!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 14,
+        "name": "relief_count!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      false,
+      false,
+      null,
+      null
+    ]
+  },
+  "hash": "8c94d913164e0253713a22432e7a4c6c4ee07fcddde9dc882f25095d1a0ff555"
+}

@@ -1,5 +1,4 @@
 use chrono::{Datelike, Utc};
-use chrono_tz::Tz;
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -7,7 +6,7 @@ use super::MAX_ANOMALY_RANGE_DAYS;
 use super::normalize_absent_check_out;
 use super::settings::get_company_timezone;
 use crate::core::error::{AppError, AppResult};
-use crate::core::timezone;
+use crate::core::timezone::{self, Tz};
 use crate::models::attendance::{
     AnomalyReportSummary, AttendanceAnomaliesQuery, AttendanceAnomaliesReport,
     AttendanceExportQuery, AttendanceListQuery, AttendanceRecord, AttendanceRecordWithEmployee,
@@ -187,10 +186,10 @@ pub async fn manual_attendance(
     validate_correction_span(req.check_in_at, check_out_at)?;
 
     let tz_str = get_company_timezone(pool, company_id).await;
-    let zone = timezone::parse(&tz_str).unwrap_or(Tz::Asia__Kuala_Lumpur);
-    let start_date = req.check_in_at.with_timezone(&zone).date_naive();
+    let zone = timezone::parse(&tz_str).unwrap_or_else(timezone::default_zone);
+    let start_date = timezone::local_date(req.check_in_at, &zone);
     let end_date = check_out_at
-        .map(|co| co.with_timezone(&zone).date_naive())
+        .map(|co| timezone::local_date(co, &zone))
         .unwrap_or(start_date);
     if payroll_runs::has_non_draft_covering_dates(
         pool,
@@ -316,7 +315,7 @@ pub async fn update_attendance_record(
     }
 
     let tz_str = get_company_timezone(pool, company_id).await;
-    let zone = timezone::parse(&tz_str).unwrap_or(Tz::Asia__Kuala_Lumpur);
+    let zone = timezone::parse(&tz_str).unwrap_or_else(timezone::default_zone);
 
     // Lock, read, update, and audit atomically inside a transaction so concurrent
     // corrections to the same record cannot lose an update or compute stale hours.
@@ -382,14 +381,14 @@ pub async fn update_attendance_record(
 
     validate_correction_span(check_in, check_out)?;
 
-    let old_start = existing.check_in_at.with_timezone(&zone).date_naive();
+    let old_start = timezone::local_date(existing.check_in_at, &zone);
     let old_end = existing
         .check_out_at
-        .map(|co| co.with_timezone(&zone).date_naive())
+        .map(|co| timezone::local_date(co, &zone))
         .unwrap_or(old_start);
-    let new_start = check_in.with_timezone(&zone).date_naive();
+    let new_start = timezone::local_date(check_in, &zone);
     let new_end = check_out
-        .map(|co| co.with_timezone(&zone).date_naive())
+        .map(|co| timezone::local_date(co, &zone))
         .unwrap_or(new_start);
     if payroll_runs::has_non_draft_covering_dates(
         &mut *tx,
@@ -557,7 +556,7 @@ pub(super) fn write_attendance_csv_rows(
     .map_err(|e| AppError::Internal(format!("CSV error: {e}")))?;
 
     for r in records {
-        let (date, check_in, check_out) = render_local(r.check_in_at, r.check_out_at, zone);
+        let (date, check_in, check_out) = render_local(r.check_in_at, r.check_out_at, &zone);
         let hours = r.hours_worked.map(|h| h.to_string()).unwrap_or_default();
         let ot = r.overtime_hours.map(|h| h.to_string()).unwrap_or_default();
         let outside = r
@@ -606,7 +605,7 @@ pub(super) fn write_attendance_csv_rows(
 /// take a panic path on a value that somehow slipped past the sanitizer.
 /// `zone_default_matches_the_platform_fallback` pins the two to each other.
 pub(super) fn render_zone(tz: &str) -> Tz {
-    timezone::parse(tz).unwrap_or(Tz::Asia__Kuala_Lumpur)
+    timezone::parse(tz).unwrap_or_else(timezone::default_zone)
 }
 
 /// One record's local calendar date and wall-clock times, as `(date, check-in,
@@ -618,21 +617,21 @@ pub(super) fn render_zone(tz: &str) -> Tz {
 /// the following day — a row dated outside the range they asked for. Resolving
 /// a `FixedOffset` once per export would fail the same way across a DST
 /// transition inside the range, and both Europe/London and Australia/Sydney
-/// ship in the settings picker; `with_timezone(&Tz)` resolves per instant.
+/// ship in the settings picker; `timezone::local_date_and_time` resolves per instant.
 ///
 /// Pure and zone-parameterised so the boundary cases are unit-testable without
 /// a database.
 pub(super) fn render_local(
     check_in: chrono::DateTime<Utc>,
     check_out: Option<chrono::DateTime<Utc>>,
-    zone: Tz,
+    zone: &Tz,
 ) -> (String, String, String) {
-    let local_in = check_in.with_timezone(&zone);
+    let (local_date, local_in) = timezone::local_date_and_time(check_in, zone);
     (
-        local_in.format("%Y-%m-%d").to_string(),
-        local_in.format("%H:%M:%S").to_string(),
+        local_date,
+        local_in,
         check_out
-            .map(|t| t.with_timezone(&zone).format("%H:%M:%S").to_string())
+            .map(|t| timezone::local_date_and_time(t, zone).1)
             .unwrap_or_default(),
     )
 }

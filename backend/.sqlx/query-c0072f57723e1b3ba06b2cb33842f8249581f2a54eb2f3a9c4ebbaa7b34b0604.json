@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n                INSERT INTO eis_rates (\n                    wage_from, wage_to, employee_contribution, employer_contribution,\n                    effective_from, effective_to, rule_set_id\n                )\n                SELECT\n                    wage_from, wage_to, employee_contribution, employer_contribution,\n                    $3, $4, $2\n                FROM eis_rates\n                WHERE rule_set_id = $1\n                ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Date",
+        "Date"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c0072f57723e1b3ba06b2cb33842f8249581f2a54eb2f3a9c4ebbaa7b34b0604"
+}

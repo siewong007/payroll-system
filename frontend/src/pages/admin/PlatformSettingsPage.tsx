@@ -13,9 +13,12 @@ import { FormField } from '@/components/ui/FormField';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { useAuth } from '@/context/AuthContext';
+import { usePwa } from '@/context/PwaContext';
+import { formatShortRevision } from '@/lib/appVersion';
 import { formatDateTime } from '@/lib/format';
 import { useToast } from '@/lib/toast';
 import { getErrorMessage } from '@/lib/utils';
+import { StatutoryRuleSetsSection } from './StatutoryRuleSetsSection';
 
 function JobStatusBadge({ job }: { job: AdminJobHealth }) {
   const { t } = useTranslation();
@@ -57,6 +60,7 @@ export function PlatformSettingsPage() {
   const toast = useToast();
   const queryClient = useQueryClient();
   const { user } = useAuth();
+  const { appVersion, appRevision, updateAvailable, applyUpdate } = usePwa();
   const twoFactorEnabled = Boolean(user?.two_factor_enabled);
 
   const [enforceDraft, setEnforceDraft] = useState<boolean | null>(null);
@@ -140,6 +144,7 @@ export function PlatformSettingsPage() {
             onClick={() => {
               void healthQuery.refetch();
               void policyQuery.refetch();
+              void queryClient.invalidateQueries({ queryKey: ['platform-statutory-rules'] });
             }}
             disabled={healthQuery.isFetching || policyQuery.isFetching}
             className="btn-secondary w-full sm:w-auto"
@@ -313,6 +318,9 @@ export function PlatformSettingsPage() {
         )}
       </section>
 
+      {/* Statutory Rule Sets & Automatic PCB Gate */}
+      <StatutoryRuleSetsSection />
+
       {/* Operational Health */}
       <section className="card space-y-5">
         <h2 className="text-base font-semibold text-gray-900 dark:text-slate-100">
@@ -346,7 +354,7 @@ export function PlatformSettingsPage() {
           />
         ) : (
           <div className="space-y-6">
-            <div className="rounded-xl border border-gray-100 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-800/40 grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-gray-200/70 dark:divide-slate-700/60">
+            <div className="rounded-xl border border-gray-100 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-800/40 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-gray-200/70 dark:divide-slate-700/60">
               <div className="p-4">
                 <p className="text-xs text-gray-500 dark:text-slate-400">
                   {t('platformAdmin.health.version')}
@@ -354,6 +362,25 @@ export function PlatformSettingsPage() {
                 <p className="text-base font-semibold text-gray-900 dark:text-slate-100 mt-1 tabular-nums">
                   {healthQuery.data.version}
                 </p>
+              </div>
+              <div className="p-4">
+                <p className="text-xs text-gray-500 dark:text-slate-400">
+                  {t('platformAdmin.health.webVersion')}
+                </p>
+                <div className="mt-1 flex flex-wrap items-center gap-2">
+                  <p className="text-base font-semibold text-gray-900 dark:text-slate-100 tabular-nums">
+                    {`${appVersion} (${formatShortRevision(appRevision)})`}
+                  </p>
+                  {updateAvailable && (
+                    <button
+                      type="button"
+                      onClick={() => void applyUpdate()}
+                      className="inline-flex items-center rounded-full bg-amber-50 dark:bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-800 dark:text-amber-200 hover:underline"
+                    >
+                      {t('platformAdmin.health.updateAvailableBadge')}
+                    </button>
+                  )}
+                </div>
               </div>
               <div className="p-4">
                 <p className="text-xs text-gray-500 dark:text-slate-400">

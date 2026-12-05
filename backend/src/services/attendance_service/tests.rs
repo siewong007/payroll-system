@@ -5,10 +5,9 @@ use super::records::{
     write_attendance_csv_rows,
 };
 use crate::core::error::AppError;
-use crate::core::timezone::DEFAULT_TIMEZONE;
+use crate::core::timezone::{self, DEFAULT_TIMEZONE};
 use crate::models::attendance::AttendanceRecordWithEmployee;
 use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
-use chrono_tz::Tz;
 use uuid::Uuid;
 
 fn date(y: i32, m: u32, d: u32) -> NaiveDate {
@@ -144,7 +143,7 @@ fn csv_writer_quotes_delimiters_doubles_quotes_and_neutralizes_formulas() {
         dummy_export_row("-2+3", Some("@SUM(1,2)"), Some("\t=1+1")),
         dummy_export_row("Normal", None, Some("\r=1+1")),
     ];
-    let csv = write_attendance_csv_rows(&rows, Tz::Asia__Kuala_Lumpur).expect("csv");
+    let csv = write_attendance_csv_rows(&rows, timezone::default_zone()).expect("csv");
     let mut rdr = csv::Reader::from_reader(csv.as_bytes());
     let records: Vec<csv::StringRecord> = rdr.records().map(|r| r.expect("valid row")).collect();
     assert_eq!(records.len(), 4);
@@ -164,12 +163,15 @@ fn csv_writer_quotes_delimiters_doubles_quotes_and_neutralizes_formulas() {
 
 #[test]
 fn zone_default_matches_the_platform_fallback() {
-    // `render_zone` names the fallback as a `Tz` variant because the
-    // constant is a string; if the two ever diverge, an unparseable stored
-    // zone would render on a different calendar than every SQL bucket.
-    let fallback = Tz::Asia__Kuala_Lumpur;
-    assert_eq!(fallback.name(), DEFAULT_TIMEZONE);
-    assert_eq!(render_zone("Asia/Jakarta"), Tz::Asia__Jakarta);
+    // `render_zone` returns the fallback `Tz` because the constant is a string;
+    // if the two ever diverge, an unparseable stored zone would render on a
+    // different calendar than every SQL bucket.
+    let fallback = timezone::default_zone();
+    assert_eq!(fallback.iana_name(), Some(DEFAULT_TIMEZONE));
+    assert_eq!(
+        render_zone("Asia/Jakarta").iana_name(),
+        Some("Asia/Jakarta")
+    );
     assert_eq!(render_zone("Asia/Kuala_Lumpr"), fallback, "a typo degrades");
 }
 
@@ -180,7 +182,7 @@ fn a_non_myt_tenant_renders_on_its_own_calendar() {
     // UTC+8 it came out as 2026-08-01 00:30:00 — a row dated outside the
     // range the SQL had selected it for.
     let at = instant("2026-07-31T16:30:00Z");
-    let (date, check_in, _) = render_local(at, None, render_zone("Asia/Jakarta"));
+    let (date, check_in, _) = render_local(at, None, &render_zone("Asia/Jakarta"));
     assert_eq!(date, "2026-07-31");
     assert_eq!(check_in, "23:30:00");
 }
@@ -190,7 +192,7 @@ fn the_default_myt_tenant_is_unchanged() {
     // Regression guard: the same instant is genuinely the 1st in Malaysia,
     // so the fix must not move the calendar for the default tenant.
     let at = instant("2026-07-31T16:30:00Z");
-    let (date, check_in, _) = render_local(at, None, render_zone(DEFAULT_TIMEZONE));
+    let (date, check_in, _) = render_local(at, None, &render_zone(DEFAULT_TIMEZONE));
     assert_eq!(date, "2026-08-01");
     assert_eq!(check_in, "00:30:00");
 }
@@ -201,8 +203,8 @@ fn a_dst_transition_inside_the_range_is_resolved_per_instant() {
     // resolved once per export can render both of these correctly, which is
     // why the renderer takes a `Tz` and not a `FixedOffset`.
     let zone = render_zone("Europe/London");
-    let gmt = render_local(instant("2026-03-29T00:30:00Z"), None, zone);
-    let bst = render_local(instant("2026-03-29T01:30:00Z"), None, zone);
+    let gmt = render_local(instant("2026-03-29T00:30:00Z"), None, &zone);
+    let bst = render_local(instant("2026-03-29T01:30:00Z"), None, &zone);
     assert_eq!(gmt.0, "2026-03-29");
     assert_eq!(gmt.1, "00:30:00", "still GMT");
     assert_eq!(bst.0, "2026-03-29");
@@ -216,7 +218,7 @@ fn a_western_tenant_lands_on_the_correct_local_date() {
     // calendar day.
     let zone = render_zone("America/Los_Angeles");
     let out = Some(instant("2026-07-16T01:00:00Z"));
-    let (date, check_in, check_out) = render_local(instant("2026-07-15T15:15:00Z"), out, zone);
+    let (date, check_in, check_out) = render_local(instant("2026-07-15T15:15:00Z"), out, &zone);
     assert_eq!(date, "2026-07-15");
     assert_eq!(check_in, "08:15:00");
     assert_eq!(check_out, "18:00:00");
@@ -225,7 +227,7 @@ fn a_western_tenant_lands_on_the_correct_local_date() {
 #[test]
 fn an_open_session_renders_an_empty_check_out() {
     let at = instant("2026-07-15T02:00:00Z");
-    let (_, _, check_out) = render_local(at, None, render_zone(DEFAULT_TIMEZONE));
+    let (_, _, check_out) = render_local(at, None, &render_zone(DEFAULT_TIMEZONE));
     assert_eq!(check_out, "");
 }
 

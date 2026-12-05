@@ -1,0 +1,32 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n                WITH ins_b AS (\n                    INSERT INTO pcb_brackets (\n                        chargeable_income_from, chargeable_income_to,\n                        tax_rate_percent, cumulative_tax, effective_year, rule_set_id\n                    )\n                    SELECT\n                        chargeable_income_from, chargeable_income_to,\n                        tax_rate_percent, cumulative_tax, $3, $2\n                    FROM pcb_brackets\n                    WHERE rule_set_id = $1\n                    RETURNING id\n                ),\n                ins_r AS (\n                    INSERT INTO pcb_reliefs (\n                        relief_type, amount, effective_year, description, rule_set_id\n                    )\n                    SELECT\n                        relief_type, amount, $3, description, $2\n                    FROM pcb_reliefs\n                    WHERE rule_set_id = $1\n                    RETURNING id\n                )\n                SELECT\n                    (SELECT COUNT(*) FROM ins_b) AS \"brackets!\",\n                    (SELECT COUNT(*) FROM ins_r) AS \"reliefs!\"\n                ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "brackets!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "reliefs!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "4ce7d23b3f655a37ee3d1d9765cd851894be9c7c144f6d43d4d24e5b6be0acc1"
+}

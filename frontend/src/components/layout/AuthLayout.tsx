@@ -5,6 +5,7 @@ import { Moon, Sun } from 'lucide-react';
 import { LanguageSwitcher } from '@/components/ui/LanguageSwitcher';
 import { useAppearance } from '@/context/ThemeContext';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
+import { APP_VERSION_INFO } from '@/lib/appVersion';
 
 interface AuthLayoutProps {
   children: ReactNode;
@@ -52,6 +53,9 @@ export function AuthLayout({
         {footerExtra}
         <p className="text-xs text-[var(--muted-foreground)]">
           {t('auth.footerTagline')}
+        </p>
+        <p className="text-[11px] text-[var(--subtle-foreground)] tabular-nums">
+          {t('pwa.update.currentVersion', { version: APP_VERSION_INFO.version })}
         </p>
         <nav
           aria-label={t('legal.header.badge')}

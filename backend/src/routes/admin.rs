@@ -56,6 +56,26 @@ pub(super) fn step_up_routes() -> Router<AppState> {
             "/admin/platform/2fa-policy",
             get(admin::get_2fa_policy).put(admin::set_2fa_policy),
         )
+        .route(
+            "/admin/platform/statutory-rules",
+            get(admin::get_statutory_governance),
+        )
+        .route(
+            "/admin/platform/statutory-rules/clone",
+            post(admin::clone_statutory_rule_set),
+        )
+        .route(
+            "/admin/platform/statutory-rules/{id}/verify",
+            post(admin::verify_statutory_rule_set),
+        )
+        .route(
+            "/admin/platform/statutory-rules/{id}/retire",
+            post(admin::retire_statutory_rule_set),
+        )
+        .route(
+            "/admin/platform/pcb-gate",
+            put(admin::set_pcb_calculator_gate),
+        )
 }
 
 pub(super) fn email_send_routes() -> Router<AppState> {

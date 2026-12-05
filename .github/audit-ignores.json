@@ -10,18 +10,7 @@
       "review_by": "2026-12-28",
       "deadline": "2026-12-31",
       "auto_extend": false,
-      "reason": "Direct dependency and transitive via sqlx-core 0.9.1 / serde_with 3.25.0 (webauthn-rs 0.6.2). Warning-only (unmaintained, no known CVE). Evaluate jiff/time migration before 2026-12-28 final review; never auto-extend past 2026-12-31."
-    },
-    {
-      "id": "RUSTSEC-2026-0555",
-      "ecosystem": "cargo",
-      "package": "chrono-tz",
-      "status": "unmaintained",
-      "compiled": true,
-      "review_by": "2026-12-28",
-      "deadline": "2026-12-31",
-      "auto_extend": false,
-      "reason": "Direct IANA timezone dependency wrapping chrono. Warning-only (unmaintained, no known CVE). Evaluate jiff-tz / time-tz migration before 2026-12-28 final review; never auto-extend past 2026-12-31."
+      "reason": "Direct dependency and transitive via sqlx-core 0.9.1 ('chrono' feature) after migrating chrono-tz to jiff 1.0. Warning-only (unmaintained, no known CVE). Migrate direct chrono usage to time before 2026-12-28 final review; never auto-extend past 2026-12-31."
     }
   ]
 }

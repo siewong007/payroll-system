@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        UPDATE statutory_rule_sets\n        SET status = 'retired',\n            verification_notes = COALESCE($2, verification_notes),\n            updated_at = NOW()\n        WHERE id = $1\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "54566041d5dff7e02b226c1b72c2a0aa9b4b907d011f3e9788fa5126f2b04c9a"
+}

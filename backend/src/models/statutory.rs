@@ -1,6 +1,7 @@
-use chrono::NaiveDate;
+use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
+use validator::Validate;
 
 /// One row of the effective-dated EPF Third Schedule.
 ///
@@ -196,4 +197,150 @@ pub struct FormESummary {
     pub total_cp38: i64,
     pub total_zakat: i64,
     pub rows: Vec<FormERow>,
+}
+
+#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+pub struct StatutoryRuleSetSummary {
+    pub id: Uuid,
+    pub dataset_key: String,
+    pub rule_code: String,
+    pub effective_from: NaiveDate,
+    pub effective_to: Option<NaiveDate>,
+    pub status: String,
+    pub source_url: Option<String>,
+    pub source_version: Option<String>,
+    pub source_sha256: Option<String>,
+    pub verification_notes: Option<String>,
+    pub verified_at: Option<DateTime<Utc>>,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+    pub row_count: i64,
+    pub relief_count: i64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct StatutoryCoverageCheck {
+    pub effective_date: NaiveDate,
+    pub required_domains: Vec<String>,
+    pub missing_domains: Vec<String>,
+    pub verified_rule_sets: Vec<VerifiedRuleSet>,
+    pub pcb_calculator_enabled: bool,
+    pub automatic_payroll_ready: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct StatutoryGovernanceOverview {
+    pub pcb_calculator_status: String,
+    pub coverage_today: StatutoryCoverageCheck,
+    pub coverage_next_year: StatutoryCoverageCheck,
+    pub rule_sets: Vec<StatutoryRuleSetSummary>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct StatutoryGovernanceQuery {
+    pub date: Option<NaiveDate>,
+}
+
+#[derive(Deserialize, Validate)]
+pub struct CloneStatutoryRuleSetRequest {
+    pub source_rule_set_id: Uuid,
+    #[validate(length(min = 3, max = 80, message = "dataset_key must be 3-80 characters"))]
+    pub dataset_key: String,
+    pub effective_from: NaiveDate,
+    pub effective_to: NaiveDate,
+    pub source_url: Option<String>,
+    pub source_version: Option<String>,
+    pub source_sha256: Option<String>,
+    pub verification_notes: Option<String>,
+    pub actor_password: Option<String>,
+    pub actor_totp_code: Option<String>,
+}
+
+impl std::fmt::Debug for CloneStatutoryRuleSetRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CloneStatutoryRuleSetRequest")
+            .field("source_rule_set_id", &self.source_rule_set_id)
+            .field("dataset_key", &self.dataset_key)
+            .field("effective_from", &self.effective_from)
+            .field("effective_to", &self.effective_to)
+            .field("source_url", &self.source_url)
+            .field("source_version", &self.source_version)
+            .field("source_sha256", &self.source_sha256)
+            .field("actor_password", &"***")
+            .field("actor_totp_code", &"***")
+            .finish()
+    }
+}
+
+#[derive(Deserialize, Validate)]
+pub struct VerifyStatutoryRuleSetRequest {
+    pub effective_to: NaiveDate,
+    #[validate(length(min = 1, max = 500, message = "source_url is required"))]
+    pub source_url: String,
+    #[validate(length(min = 1, max = 100, message = "source_version is required"))]
+    pub source_version: String,
+    #[validate(length(
+        min = 64,
+        max = 64,
+        message = "source_sha256 must be 64 hex characters"
+    ))]
+    pub source_sha256: String,
+    #[validate(length(min = 1, max = 2000, message = "verification_notes is required"))]
+    pub verification_notes: String,
+    pub actor_password: Option<String>,
+    pub actor_totp_code: Option<String>,
+}
+
+impl std::fmt::Debug for VerifyStatutoryRuleSetRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("VerifyStatutoryRuleSetRequest")
+            .field("effective_to", &self.effective_to)
+            .field("source_url", &self.source_url)
+            .field("source_version", &self.source_version)
+            .field("source_sha256", &self.source_sha256)
+            .field("actor_password", &"***")
+            .field("actor_totp_code", &"***")
+            .finish()
+    }
+}
+
+#[derive(Deserialize, Validate)]
+pub struct RetireStatutoryRuleSetRequest {
+    #[validate(length(max = 500, message = "reason must be at most 500 characters"))]
+    pub reason: Option<String>,
+    pub actor_password: Option<String>,
+    pub actor_totp_code: Option<String>,
+}
+
+impl std::fmt::Debug for RetireStatutoryRuleSetRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RetireStatutoryRuleSetRequest")
+            .field("reason", &self.reason)
+            .field("actor_password", &"***")
+            .field("actor_totp_code", &"***")
+            .finish()
+    }
+}
+
+#[derive(Deserialize, Validate)]
+pub struct SetPcbGateRequest {
+    pub enabled: bool,
+    #[validate(length(
+        max = 1000,
+        message = "confirmation_note must be at most 1000 characters"
+    ))]
+    pub confirmation_note: Option<String>,
+    pub actor_password: Option<String>,
+    pub actor_totp_code: Option<String>,
+}
+
+impl std::fmt::Debug for SetPcbGateRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SetPcbGateRequest")
+            .field("enabled", &self.enabled)
+            .field("confirmation_note", &self.confirmation_note)
+            .field("actor_password", &"***")
+            .field("actor_totp_code", &"***")
+            .finish()
+    }
 }

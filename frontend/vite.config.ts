@@ -1,9 +1,107 @@
 /// <reference types="vitest" />
 import { defineConfig } from 'vitest/config'
-import { loadEnv } from 'vite'
+import { loadEnv, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
-import path from 'path'
+import { execSync } from 'node:child_process'
+import fs from 'node:fs'
+import path from 'node:path'
+
+interface AppVersionMeta {
+  version: string
+  revision: string
+  buildId: string
+  builtAt: string
+}
+
+function resolveAppVersionMeta(command: string): AppVersionMeta {
+  const pkgPath = path.resolve(import.meta.dirname, './package.json')
+  const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8')) as { version?: string }
+  const version = pkg.version?.trim() || '0.0.0'
+
+  let revision =
+    process.env.APP_BUILD_SHA?.trim() ||
+    process.env.VITE_APP_REVISION?.trim() ||
+    process.env.GITHUB_SHA?.trim() ||
+    ''
+
+  if (!revision) {
+    try {
+      revision = execSync('git rev-parse HEAD', {
+        cwd: import.meta.dirname,
+        stdio: ['ignore', 'pipe', 'ignore'],
+      })
+        .toString('utf8')
+        .trim()
+    } catch {
+      revision = 'dev'
+    }
+  }
+  if (!revision) {
+    revision = 'dev'
+  }
+
+  const builtAt = new Date().toISOString()
+  const buildId =
+    revision !== 'dev'
+      ? `${version}+${revision.slice(0, 7)}`
+      : command === 'build'
+        ? `${version}+build-${builtAt}`
+        : `${version}+dev`
+
+  return { version, revision, buildId, builtAt }
+}
+
+function appVersionManifestPlugin(meta: AppVersionMeta): Plugin {
+  const manifestBody = `${JSON.stringify(meta, null, 2)}\n`
+  let isBuild = false
+  let outDir = path.resolve(import.meta.dirname, './dist')
+
+  return {
+    name: 'app-version-manifest',
+    configResolved(config) {
+      isBuild = config.command === 'build'
+      outDir = path.resolve(config.root, config.build.outDir)
+    },
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        const pathname = (req.url ?? '').split('?')[0]
+        if (pathname !== '/version.json') {
+          next()
+          return
+        }
+        res.statusCode = 200
+        res.setHeader('Content-Type', 'application/json; charset=utf-8')
+        res.setHeader('Cache-Control', 'no-store')
+        res.end(manifestBody)
+      })
+    },
+    generateBundle() {
+      this.emitFile({
+        type: 'asset',
+        fileName: 'version.json',
+        source: manifestBody,
+      })
+    },
+    closeBundle() {
+      if (!isBuild) return
+      const swPath = path.join(outDir, 'sw.js')
+      if (!fs.existsSync(swPath)) {
+        throw new Error(`Expected built service worker at ${swPath} to stamp SW_BUILD_ID`)
+      }
+      const marker = "const SW_BUILD_ID = 'dev';"
+      const swSource = fs.readFileSync(swPath, 'utf8')
+      if (!swSource.includes(marker)) {
+        throw new Error(`Service worker at ${swPath} is missing marker "${marker}"`)
+      }
+      const stamped = swSource.replace(
+        marker,
+        `const SW_BUILD_ID = ${JSON.stringify(meta.buildId)};`,
+      )
+      fs.writeFileSync(swPath, stamped, 'utf8')
+    },
+  }
+}
 
 function cspConnectSrcPlugin(mode: string) {
   const env = loadEnv(mode, import.meta.dirname, 'VITE_')
@@ -49,8 +147,15 @@ function assertSafeBuildApiUrl(mode: string, command: string) {
 
 export default defineConfig(({ mode, command }) => {
   assertSafeBuildApiUrl(mode, command)
+  const appVersionMeta = resolveAppVersionMeta(command)
   return {
-  plugins: [react(), tailwindcss(), cspConnectSrcPlugin(mode)],
+  plugins: [react(), tailwindcss(), cspConnectSrcPlugin(mode), appVersionManifestPlugin(appVersionMeta)],
+  define: {
+    __APP_VERSION__: JSON.stringify(appVersionMeta.version),
+    __APP_REVISION__: JSON.stringify(appVersionMeta.revision),
+    __APP_BUILD_ID__: JSON.stringify(appVersionMeta.buildId),
+    __APP_BUILT_AT__: JSON.stringify(appVersionMeta.builtAt),
+  },
   resolve: {
     alias: {
       '@': path.resolve(import.meta.dirname, './src'),

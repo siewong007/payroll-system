@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        UPDATE statutory_rule_sets\n        SET status = 'verified',\n            effective_to = $2,\n            source_url = $3,\n            source_version = $4,\n            source_sha256 = $5,\n            verification_notes = $6,\n            verified_at = NOW(),\n            updated_at = NOW()\n        WHERE id = $1\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Date",
+        "Text",
+        "Text",
+        "Varchar",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "11a24c4256e9bf2e81b65ad05ec718b72e9d350fba1314b1d2dbe04bbd9534f3"
+}

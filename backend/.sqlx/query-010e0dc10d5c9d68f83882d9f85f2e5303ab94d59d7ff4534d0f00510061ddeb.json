@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n                INSERT INTO socso_rates (\n                    wage_from, wage_to, first_cat_employee, first_cat_employer,\n                    second_cat_employer, effective_from, effective_to, rule_set_id\n                )\n                SELECT\n                    wage_from, wage_to, first_cat_employee, first_cat_employer,\n                    second_cat_employer, $3, $4, $2\n                FROM socso_rates\n                WHERE rule_set_id = $1\n                ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Date",
+        "Date"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "010e0dc10d5c9d68f83882d9f85f2e5303ab94d59d7ff4534d0f00510061ddeb"
+}

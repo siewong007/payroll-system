@@ -1,4 +1,5 @@
-const CACHE_NAME = 'payrollmy-shell-v3';
+const SW_BUILD_ID = 'dev';
+const CACHE_NAME = `payrollmy-shell-${SW_BUILD_ID}`;
 const ASSETS_CACHE = 'payrollmy-assets-v2';
 const MAX_CACHED_ASSETS = 250;
 const CACHE_PREFIXES = ['payrollmy-shell-', 'payrollmy-assets-'];
@@ -18,7 +19,12 @@ self.addEventListener('install', (event) => {
     caches
       .open(CACHE_NAME)
       .then((cache) => cache.addAll(PRECACHE_URLS))
-      .then(() => self.skipWaiting()),
+      .then(() => {
+        if (!self.registration?.active) {
+          return self.skipWaiting();
+        }
+        return undefined;
+      }),
   );
 });
 
@@ -63,7 +69,11 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  if (url.origin !== self.location.origin || url.pathname.startsWith('/api/')) {
+  if (
+    url.origin !== self.location.origin ||
+    url.pathname.startsWith('/api/') ||
+    url.pathname === '/version.json'
+  ) {
     return;
   }
 

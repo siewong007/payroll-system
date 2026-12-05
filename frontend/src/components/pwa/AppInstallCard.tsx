@@ -1,17 +1,35 @@
-import { CheckCircle2, Download, Smartphone } from 'lucide-react';
+import { CheckCircle2, Download, Loader2, RefreshCw, Smartphone } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { usePwa } from '@/context/PwaContext';
+import { formatShortRevision } from '@/lib/appVersion';
 
 export function AppInstallCard() {
   const { t } = useTranslation();
-  const { platform, isIos, isStandalone, canPromptInstall, triggerInstall } =
-    usePwa();
+  const {
+    platform,
+    isIos,
+    isStandalone,
+    canPromptInstall,
+    triggerInstall,
+    appVersion,
+    appRevision,
+    updateAvailable,
+    updateLatestVersion,
+    updateChecking,
+    updateApplying,
+    checkForUpdate,
+    applyUpdate,
+  } = usePwa();
 
   const hintKey = isIos
     ? 'pwa.installCard.iosDesc'
     : platform === 'android'
       ? 'pwa.installCard.androidDesc'
       : 'pwa.installCard.desktopDesc';
+
+  const shortRevision = formatShortRevision(appRevision);
+  const hasDistinctSemver =
+    Boolean(updateLatestVersion) && updateLatestVersion !== appVersion;
 
   return (
     <section className="card @container">
@@ -59,6 +77,51 @@ export function AppInstallCard() {
                 : t('pwa.actions.addToHomeScreen')}
             </button>
           </div>
+        )}
+      </div>
+
+      <div className="mt-3.5 pt-3 border-t border-[var(--border)] flex flex-wrap items-center justify-between gap-2">
+        <p
+          title={shortRevision !== 'dev' ? shortRevision : undefined}
+          className="text-xs text-[var(--muted-foreground)] tabular-nums"
+        >
+          {t('pwa.update.currentVersion', { version: appVersion })}
+        </p>
+
+        {updateAvailable ? (
+          <button
+            type="button"
+            onClick={() => void applyUpdate()}
+            disabled={updateApplying}
+            className="btn-primary min-h-11 sm:min-h-8 sm:!py-1 !px-3 text-xs inline-flex items-center gap-1.5"
+          >
+            {updateApplying ? (
+              <>
+                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                {t('pwa.update.updating')}
+              </>
+            ) : (
+              <>
+                <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                {hasDistinctSemver && updateLatestVersion
+                  ? t('pwa.update.updateToVersion', { version: updateLatestVersion })
+                  : t('pwa.update.updateNow')}
+              </>
+            )}
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={() => void checkForUpdate({ manual: true })}
+            disabled={updateChecking}
+            className="btn-secondary min-h-11 sm:min-h-8 sm:!py-1 !px-3 text-xs inline-flex items-center gap-1.5"
+          >
+            <RefreshCw
+              className={`h-3.5 w-3.5 ${updateChecking ? 'animate-spin' : ''}`}
+              aria-hidden="true"
+            />
+            {updateChecking ? t('pwa.update.checking') : t('pwa.update.checkForUpdates')}
+          </button>
         )}
       </div>
     </section>

@@ -20,6 +20,17 @@ import {
   sendTestPush,
 } from '@/api/notifications';
 import {
+  APP_VERSION_INFO,
+  clearDismissedUpdateBuildId,
+  dismissUpdateBuildId,
+  fetchLatestVersionManifest,
+  getDismissedUpdateBuildId,
+  isNewerRelease,
+  type AppVersionInfo,
+} from '@/lib/appVersion';
+import {
+  activateWaitingServiceWorker,
+  checkForServiceWorkerUpdate,
   clearDeferredInstallPrompt,
   detectPwaPlatform,
   dismissInstallBanner,
@@ -31,6 +42,7 @@ import {
   isPushSupported,
   isRunningStandalone,
   registerServiceWorkerOnLoad,
+  reloadPageForUpdate,
   requestNotificationPermission,
   showLocalNotification,
   subscribeInstallPrompt,
@@ -45,7 +57,20 @@ const InstallAppModal = lazy(() =>
   import('@/components/pwa/InstallAppModal').then((m) => ({ default: m.InstallAppModal })),
 );
 
-export function PwaProvider({ children }: { children: ReactNode }) {
+const INITIAL_UPDATE_CHECK_DELAY_MS = 15_000;
+const UPDATE_POLL_INTERVAL_MS = 5 * 60 * 1000;
+const UPDATE_CHECK_COOLDOWN_MS = 60_000;
+const CONTROLLER_RELOAD_FALLBACK_MS = 1500;
+
+export function PwaProvider({
+  children,
+  enableAutoUpdateChecks = import.meta.env.PROD,
+  onReload = reloadPageForUpdate,
+}: {
+  children: ReactNode;
+  enableAutoUpdateChecks?: boolean;
+  onReload?: () => void;
+}) {
   const { t } = useTranslation();
   const { user, isAuthenticated } = useAuth();
 
@@ -70,6 +95,51 @@ export function PwaProvider({ children }: { children: ReactNode }) {
   const [vapidPublicKey, setVapidPublicKey] = useState<string | null>(null);
   const [pushSubscribed, setPushSubscribed] = useState(false);
 
+  const [updateAvailable, setUpdateAvailable] = useState(false);
+  const [updateLatestVersion, setUpdateLatestVersion] = useState<string | null>(null);
+  const [updateLatestBuildId, setUpdateLatestBuildId] = useState<string | null>(null);
+  const [updateDismissed, setUpdateDismissed] = useState(false);
+  const [updateChecking, setUpdateChecking] = useState(false);
+  const [updateApplying, setUpdateApplying] = useState(false);
+
+  const swRegistrationRef = useRef<ServiceWorkerRegistration | null>(null);
+  const reloadOnControllerChangeRef = useRef(false);
+  const reloadingRef = useRef(false);
+  const lastAutoCheckAtRef = useRef(0);
+  const updateFallbackTimerRef = useRef<number | null>(null);
+  const onReloadRef = useRef(onReload);
+  useEffect(() => {
+    onReloadRef.current = onReload;
+  }, [onReload]);
+
+  const triggerReload = useCallback(() => {
+    if (reloadingRef.current) {
+      return;
+    }
+    reloadingRef.current = true;
+    reloadOnControllerChangeRef.current = false;
+    if (updateFallbackTimerRef.current !== null) {
+      window.clearTimeout(updateFallbackTimerRef.current);
+      updateFallbackTimerRef.current = null;
+    }
+    onReloadRef.current();
+  }, []);
+
+  const markUpdateDetected = useCallback(
+    (remote: AppVersionInfo | null, options?: { forceShow?: boolean }) => {
+      const targetBuildId = remote?.buildId ?? 'sw-update';
+      setUpdateAvailable(true);
+      if (remote) {
+        setUpdateLatestVersion(remote.version);
+        setUpdateLatestBuildId(remote.buildId);
+      }
+      const dismissed =
+        !options?.forceShow && getDismissedUpdateBuildId() === targetBuildId;
+      setUpdateDismissed(dismissed);
+    },
+    [],
+  );
+
   const syncEnvironment = useCallback(() => {
     const standalone = isRunningStandalone();
     setIsStandalone(standalone);
@@ -92,6 +162,7 @@ export function PwaProvider({ children }: { children: ReactNode }) {
       if (!registration) {
         return false;
       }
+      swRegistrationRef.current = registration;
       setSwReady(true);
 
       const payload = await subscribeToPush(registration, publicKey);
@@ -133,6 +204,92 @@ export function PwaProvider({ children }: { children: ReactNode }) {
     return syncPushWithKey(enabled, key);
   }, [isAuthenticated, pushServerEnabled, syncPushWithKey, vapidPublicKey]);
 
+  const checkForUpdate = useCallback(
+    async (options?: { manual?: boolean }): Promise<boolean> => {
+      const manual = Boolean(options?.manual);
+      if (!manual) {
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+          return false;
+        }
+        const now = Date.now();
+        if (now - lastAutoCheckAtRef.current < UPDATE_CHECK_COOLDOWN_MS) {
+          return false;
+        }
+        lastAutoCheckAtRef.current = now;
+      } else {
+        setUpdateChecking(true);
+      }
+
+      try {
+        const [remote] = await Promise.all([
+          fetchLatestVersionManifest(),
+          checkForServiceWorkerUpdate(swRegistrationRef.current),
+        ]);
+
+        const hasWaitingSw = Boolean(
+          swRegistrationRef.current?.waiting &&
+            typeof navigator !== 'undefined' &&
+            navigator.serviceWorker?.controller,
+        );
+
+        if (remote && isNewerRelease(APP_VERSION_INFO, remote)) {
+          markUpdateDetected(remote, { forceShow: manual });
+          return true;
+        }
+
+        if (hasWaitingSw) {
+          markUpdateDetected(remote, { forceShow: manual });
+          return true;
+        }
+
+        if (manual) {
+          if (remote === null) {
+            toast.info(t('pwa.update.checkFailedToast'));
+          } else {
+            toast.success(
+              t('pwa.update.upToDateToast', { version: APP_VERSION_INFO.version }),
+            );
+          }
+        }
+        return false;
+      } finally {
+        if (manual) {
+          setUpdateChecking(false);
+        }
+      }
+    },
+    [markUpdateDetected, t],
+  );
+
+  const checkForUpdateRef = useRef(checkForUpdate);
+  useEffect(() => {
+    checkForUpdateRef.current = checkForUpdate;
+  }, [checkForUpdate]);
+
+  const applyUpdate = useCallback(async (): Promise<void> => {
+    setUpdateApplying(true);
+    clearDismissedUpdateBuildId();
+
+    const registration = swRegistrationRef.current;
+    if (activateWaitingServiceWorker(registration)) {
+      reloadOnControllerChangeRef.current = true;
+      if (updateFallbackTimerRef.current !== null) {
+        window.clearTimeout(updateFallbackTimerRef.current);
+      }
+      updateFallbackTimerRef.current = window.setTimeout(() => {
+        triggerReload();
+      }, CONTROLLER_RELOAD_FALLBACK_MS);
+      return;
+    }
+
+    triggerReload();
+  }, [triggerReload]);
+
+  const dismissUpdatePrompt = useCallback(() => {
+    dismissUpdateBuildId(updateLatestBuildId ?? 'sw-update');
+    setUpdateDismissed(true);
+  }, [updateLatestBuildId]);
+
   useEffect(() => {
     initPwaListeners();
     syncEnvironment();
@@ -166,9 +323,61 @@ export function PwaProvider({ children }: { children: ReactNode }) {
     media?.addEventListener?.('change', handleMediaChange);
 
     let mounted = true;
+    let cleanupUpdateListeners: (() => void) | null = null;
+    const swContainer =
+      typeof navigator !== 'undefined' && 'serviceWorker' in navigator
+        ? navigator.serviceWorker
+        : null;
+
+    const notifySwUpdateFound = () => {
+      if (!mounted) return;
+      void fetchLatestVersionManifest().then((remote) => {
+        if (!mounted) return;
+        markUpdateDetected(remote);
+      });
+    };
+
     const cancelSwOnLoad = registerServiceWorkerOnLoad((registration) => {
-      if (mounted && registration) {
-        setSwReady(true);
+      if (!mounted || !registration) {
+        return;
+      }
+      swRegistrationRef.current = registration;
+      setSwReady(true);
+
+      if (registration.waiting && swContainer?.controller) {
+        notifySwUpdateFound();
+      }
+
+      if (typeof registration.addEventListener === 'function') {
+        let activeInstalling: ServiceWorker | null = null;
+        let handleStateChange: (() => void) | null = null;
+
+        const handleUpdateFound = () => {
+          const installing = registration.installing;
+          if (!installing) return;
+          if (activeInstalling && handleStateChange && typeof activeInstalling.removeEventListener === 'function') {
+            activeInstalling.removeEventListener('statechange', handleStateChange);
+          }
+          activeInstalling = installing;
+          handleStateChange = () => {
+            if (installing.state === 'installed' && swContainer?.controller) {
+              notifySwUpdateFound();
+            }
+          };
+          if (typeof installing.addEventListener === 'function') {
+            installing.addEventListener('statechange', handleStateChange);
+          }
+        };
+
+        registration.addEventListener('updatefound', handleUpdateFound);
+        cleanupUpdateListeners = () => {
+          if (typeof registration.removeEventListener === 'function') {
+            registration.removeEventListener('updatefound', handleUpdateFound);
+          }
+          if (activeInstalling && handleStateChange && typeof activeInstalling.removeEventListener === 'function') {
+            activeInstalling.removeEventListener('statechange', handleStateChange);
+          }
+        };
       }
     });
 
@@ -178,23 +387,67 @@ export function PwaProvider({ children }: { children: ReactNode }) {
         void syncPushSubscription();
       }
     };
-    const swContainer =
-      typeof navigator !== 'undefined' && 'serviceWorker' in navigator
-        ? navigator.serviceWorker
-        : null;
+    const handleControllerChange = () => {
+      if (reloadOnControllerChangeRef.current) {
+        triggerReload();
+      }
+    };
     swContainer?.addEventListener?.('message', handleSwMessage);
+    swContainer?.addEventListener?.('controllerchange', handleControllerChange);
 
     return () => {
       mounted = false;
       cancelSwOnLoad();
+      cleanupUpdateListeners?.();
       unsubscribePrompt();
       window.removeEventListener('appinstalled', handleAppInstalled);
       window.removeEventListener('focus', syncEnvironment);
       document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
       media?.removeEventListener?.('change', handleMediaChange);
       swContainer?.removeEventListener?.('message', handleSwMessage);
+      swContainer?.removeEventListener?.('controllerchange', handleControllerChange);
+      if (updateFallbackTimerRef.current !== null) {
+        window.clearTimeout(updateFallbackTimerRef.current);
+        updateFallbackTimerRef.current = null;
+      }
     };
-  }, [platform, syncEnvironment, syncPushSubscription]);
+  }, [markUpdateDetected, platform, syncEnvironment, syncPushSubscription, triggerReload]);
+
+  useEffect(() => {
+    if (!enableAutoUpdateChecks) {
+      return;
+    }
+
+    const initialTimer = window.setTimeout(() => {
+      void checkForUpdateRef.current({ manual: false });
+    }, INITIAL_UPDATE_CHECK_DELAY_MS);
+
+    const pollTimer = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+        return;
+      }
+      void checkForUpdateRef.current({ manual: false });
+    }, UPDATE_POLL_INTERVAL_MS);
+
+    const handleWakeCheck = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+        return;
+      }
+      void checkForUpdateRef.current({ manual: false });
+    };
+
+    window.addEventListener('focus', handleWakeCheck);
+    window.addEventListener('online', handleWakeCheck);
+    document.addEventListener('visibilitychange', handleWakeCheck);
+
+    return () => {
+      window.clearTimeout(initialTimer);
+      window.clearInterval(pollTimer);
+      window.removeEventListener('focus', handleWakeCheck);
+      window.removeEventListener('online', handleWakeCheck);
+      document.removeEventListener('visibilitychange', handleWakeCheck);
+    };
+  }, [enableAutoUpdateChecks]);
 
   // Fetch server VAPID config & automatically sync browser PushSubscription when authenticated.
   useEffect(() => {
@@ -290,6 +543,7 @@ export function PwaProvider({ children }: { children: ReactNode }) {
       if (permission === 'granted') {
         const registration = await waitForActiveServiceWorker();
         if (registration) {
+          swRegistrationRef.current = registration;
           setSwReady(true);
         }
         await syncPushSubscription();
@@ -356,6 +610,15 @@ export function PwaProvider({ children }: { children: ReactNode }) {
       pushSupported,
       pushServerEnabled,
       pushSubscribed,
+      appVersion: APP_VERSION_INFO.version,
+      appRevision: APP_VERSION_INFO.revision,
+      appBuildId: APP_VERSION_INFO.buildId,
+      updateAvailable,
+      updateLatestVersion,
+      updateLatestBuildId,
+      updateDismissed,
+      updateChecking,
+      updateApplying,
       openInstallModal,
       closeInstallModal,
       dismissBanner,
@@ -363,6 +626,9 @@ export function PwaProvider({ children }: { children: ReactNode }) {
       enableNotifications,
       sendTestNotification,
       syncPushSubscription,
+      checkForUpdate,
+      applyUpdate,
+      dismissUpdatePrompt,
     }),
     [
       platform,
@@ -378,6 +644,12 @@ export function PwaProvider({ children }: { children: ReactNode }) {
       pushSupported,
       pushServerEnabled,
       pushSubscribed,
+      updateAvailable,
+      updateLatestVersion,
+      updateLatestBuildId,
+      updateDismissed,
+      updateChecking,
+      updateApplying,
       openInstallModal,
       closeInstallModal,
       dismissBanner,
@@ -385,6 +657,9 @@ export function PwaProvider({ children }: { children: ReactNode }) {
       enableNotifications,
       sendTestNotification,
       syncPushSubscription,
+      checkForUpdate,
+      applyUpdate,
+      dismissUpdatePrompt,
     ],
   );
 

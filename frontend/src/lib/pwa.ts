@@ -472,3 +472,33 @@ export function dismissInstallBanner(): void {
     // Ignore storage access errors in restricted/test environments.
   }
 }
+
+export function activateWaitingServiceWorker(
+  registration: ServiceWorkerRegistration | null,
+): boolean {
+  const waiting = registration?.waiting;
+  if (!waiting || typeof waiting.postMessage !== 'function') {
+    return false;
+  }
+  waiting.postMessage({ type: 'SKIP_WAITING' });
+  return true;
+}
+
+export async function checkForServiceWorkerUpdate(
+  registration: ServiceWorkerRegistration | null,
+): Promise<void> {
+  if (!registration || typeof registration.update !== 'function') {
+    return;
+  }
+  try {
+    await registration.update();
+  } catch {
+    // Ignore transient offline or browser update-check failures.
+  }
+}
+
+export function reloadPageForUpdate(): void {
+  if (typeof window !== 'undefined') {
+    window.location.reload();
+  }
+}

@@ -45,6 +45,86 @@ export interface PlatformHealthResponse {
   queues: OperationalQueueCounts;
 }
 
+export interface VerifiedRuleSetInfo {
+  rule_code: string;
+  rule_set_id: string;
+  dataset_key: string;
+  source_version: string | null;
+  source_sha256: string | null;
+  effective_from: string;
+  effective_to: string | null;
+}
+
+export interface StatutoryRuleSetSummary {
+  id: string;
+  dataset_key: string;
+  rule_code: string;
+  effective_from: string;
+  effective_to: string | null;
+  status: 'prototype' | 'verified' | 'retired' | string;
+  source_url: string | null;
+  source_version: string | null;
+  source_sha256: string | null;
+  verification_notes: string | null;
+  verified_at: string | null;
+  created_at: string;
+  updated_at: string;
+  row_count: number;
+  relief_count: number;
+}
+
+export interface StatutoryCoverageCheck {
+  effective_date: string;
+  required_domains: string[];
+  missing_domains: string[];
+  verified_rule_sets: VerifiedRuleSetInfo[];
+  pcb_calculator_enabled: boolean;
+  automatic_payroll_ready: boolean;
+}
+
+export interface StatutoryGovernanceOverview {
+  pcb_calculator_status: string;
+  coverage_today: StatutoryCoverageCheck;
+  coverage_next_year: StatutoryCoverageCheck;
+  rule_sets: StatutoryRuleSetSummary[];
+}
+
+export interface CloneStatutoryRuleSetRequest {
+  source_rule_set_id: string;
+  dataset_key: string;
+  effective_from: string;
+  effective_to: string;
+  source_url?: string;
+  source_version?: string;
+  source_sha256?: string;
+  verification_notes?: string;
+  actor_password?: string;
+  actor_totp_code?: string;
+}
+
+export interface VerifyStatutoryRuleSetRequest {
+  effective_to: string;
+  source_url: string;
+  source_version: string;
+  source_sha256: string;
+  verification_notes: string;
+  actor_password?: string;
+  actor_totp_code?: string;
+}
+
+export interface RetireStatutoryRuleSetRequest {
+  reason?: string;
+  actor_password?: string;
+  actor_totp_code?: string;
+}
+
+export interface SetPcbGateRequest {
+  enabled: boolean;
+  confirmation_note?: string;
+  actor_password?: string;
+  actor_totp_code?: string;
+}
+
 export async function getTwoFactorPolicy(): Promise<TwoFactorPolicyResponse> {
   const { data } = await api.get<TwoFactorPolicyResponse>('/admin/platform/2fa-policy');
   return data;
@@ -59,5 +139,54 @@ export async function setTwoFactorPolicy(
 
 export async function getPlatformHealth(): Promise<PlatformHealthResponse> {
   const { data } = await api.get<PlatformHealthResponse>('/admin/platform/health');
+  return data;
+}
+
+export async function getStatutoryGovernance(date?: string): Promise<StatutoryGovernanceOverview> {
+  const { data } = await api.get<StatutoryGovernanceOverview>('/admin/platform/statutory-rules', {
+    params: date ? { date } : undefined,
+  });
+  return data;
+}
+
+export async function cloneStatutoryRuleSet(
+  req: CloneStatutoryRuleSetRequest,
+): Promise<StatutoryRuleSetSummary> {
+  const { data } = await api.post<StatutoryRuleSetSummary>(
+    '/admin/platform/statutory-rules/clone',
+    req,
+  );
+  return data;
+}
+
+export async function verifyStatutoryRuleSet(
+  id: string,
+  req: VerifyStatutoryRuleSetRequest,
+): Promise<StatutoryRuleSetSummary> {
+  const { data } = await api.post<StatutoryRuleSetSummary>(
+    `/admin/platform/statutory-rules/${id}/verify`,
+    req,
+  );
+  return data;
+}
+
+export async function retireStatutoryRuleSet(
+  id: string,
+  req: RetireStatutoryRuleSetRequest,
+): Promise<StatutoryRuleSetSummary> {
+  const { data } = await api.post<StatutoryRuleSetSummary>(
+    `/admin/platform/statutory-rules/${id}/retire`,
+    req,
+  );
+  return data;
+}
+
+export async function setPcbCalculatorGate(
+  req: SetPcbGateRequest,
+): Promise<{ pcb_calculator_status: string }> {
+  const { data } = await api.put<{ pcb_calculator_status: string }>(
+    '/admin/platform/pcb-gate',
+    req,
+  );
   return data;
 }

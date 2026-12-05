@@ -10,6 +10,7 @@ import { ToastProvider } from '@/components/ui/Toast';
 import { ConfirmProvider } from '@/components/ui/ConfirmDialog';
 import { PromptProvider } from '@/components/ui/PromptDialog';
 import { OfflineBanner } from '@/components/ui/OfflineBanner';
+import { AppUpdatePrompt } from '@/components/pwa/AppUpdatePrompt';
 import { TopProgressBar } from '@/components/ui/TopProgressBar';
 import { subscribeCommandPalette } from '@/lib/commandPalette';
 import { toast } from '@/lib/toast';
@@ -218,6 +219,7 @@ export default function App() {
                 <ConfirmProvider>
                   <PromptProvider>
                     <OfflineBanner />
+                    <AppUpdatePrompt />
                     <TopProgressBar />
                     <CommandPaletteHost />
                     <RouteErrorBoundary>

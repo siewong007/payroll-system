@@ -173,8 +173,9 @@ pub async fn cancel_leave_request(
         let tz_name = crate::core::timezone::sanitize(
             company_work_schedules::find_default_timezone(&mut *tx, lr.company_id).await?,
         );
-        let tz = crate::core::timezone::parse(&tz_name).unwrap_or(chrono_tz::Asia::Kuala_Lumpur);
-        let today_local = chrono::Utc::now().with_timezone(&tz).date_naive();
+        let tz = crate::core::timezone::parse(&tz_name)
+            .unwrap_or_else(crate::core::timezone::default_zone);
+        let today_local = crate::core::timezone::local_date(chrono::Utc::now(), &tz);
         if today_local >= lr.start_date {
             return Err(AppError::BadRequest(
                 "Approved leave cannot be cancelled once it has started; contact HR".into(),

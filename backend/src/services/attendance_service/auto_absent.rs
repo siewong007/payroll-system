@@ -145,13 +145,14 @@ pub async fn run_auto_absent_catchup_with_health(pool: &PgPool) -> AppResult<(i6
             continue;
         };
 
-        let local = now_utc.with_timezone(&tz);
+        let (local_date, local_time) = timezone::local_naive_date_time(now_utc, &tz);
         let Some((start, last_due)) =
-            auto_absent_due_range(local.date_naive(), local.time(), target.last_run_date)
+            auto_absent_due_range(local_date, local_time, target.last_run_date)
         else {
             continue;
         };
 
+        let zone_name = tz.iana_name().unwrap_or(timezone::DEFAULT_TIMEZONE);
         let mut date = start;
         while date <= last_due {
             // Evening / overnight shifts that started the day before have now
@@ -160,7 +161,7 @@ pub async fn run_auto_absent_catchup_with_health(pool: &PgPool) -> AppResult<(i6
             let late_date = date - chrono::Duration::days(1);
             match attendance_records::mark_absent_late_shift_returning(
                 pool,
-                tz.name(),
+                zone_name,
                 late_date,
                 Some(target.company_id),
             )
@@ -199,7 +200,7 @@ pub async fn run_auto_absent_catchup_with_health(pool: &PgPool) -> AppResult<(i6
             // Pass the canonical zone name, not the raw column value.
             let outcome = attendance_records::mark_absent_returning(
                 pool,
-                tz.name(),
+                zone_name,
                 date,
                 Some(target.company_id),
             )

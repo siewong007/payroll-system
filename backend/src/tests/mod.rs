@@ -25,6 +25,7 @@ mod route_inventory_tests;
 mod schema_invariant_tests;
 mod security_hardening_tests;
 mod session_rotation_tests;
+mod statutory_governance_tests;
 mod statutory_tests;
 pub(crate) mod support;
 mod team_tests;

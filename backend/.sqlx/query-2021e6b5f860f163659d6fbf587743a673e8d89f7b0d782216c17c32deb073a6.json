@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n                INSERT INTO epf_rates (\n                    wage_from, wage_to, employee_contribution, employer_contribution,\n                    category, effective_from, effective_to, rule_set_id\n                )\n                SELECT\n                    wage_from, wage_to, employee_contribution, employer_contribution,\n                    category, $3, $4, $2\n                FROM epf_rates\n                WHERE rule_set_id = $1\n                ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Date",
+        "Date"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2021e6b5f860f163659d6fbf587743a673e8d89f7b0d782216c17c32deb073a6"
+}
