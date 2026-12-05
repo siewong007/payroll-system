@@ -242,17 +242,20 @@ ALTER TABLE public.salary_history
 ALTER TABLE public.claims
     DROP CONSTRAINT IF EXISTS claims_receipt_url_scheme_chk,
     ADD CONSTRAINT claims_receipt_url_scheme_chk
-    CHECK (receipt_url IS NULL OR receipt_url = '' OR receipt_url LIKE '/api/uploads/%');
+    CHECK (receipt_url IS NULL OR receipt_url = '' OR receipt_url LIKE '/api/uploads/%')
+    NOT VALID;
 
 ALTER TABLE public.leave_requests
     DROP CONSTRAINT IF EXISTS leave_requests_attachment_url_scheme_chk,
     ADD CONSTRAINT leave_requests_attachment_url_scheme_chk
-    CHECK (attachment_url IS NULL OR attachment_url = '' OR attachment_url LIKE '/api/uploads/%');
+    CHECK (attachment_url IS NULL OR attachment_url = '' OR attachment_url LIKE '/api/uploads/%')
+    NOT VALID;
 
 ALTER TABLE public.documents
     DROP CONSTRAINT IF EXISTS documents_file_url_scheme_chk,
     ADD CONSTRAINT documents_file_url_scheme_chk
-    CHECK (file_url = '' OR file_url LIKE '/api/uploads/%' OR file_url ~* '^https://');
+    CHECK (file_url = '' OR file_url LIKE '/api/uploads/%' OR file_url ~* '^https://')
+    NOT VALID;
 
 ALTER TABLE public.companies
     ADD CONSTRAINT companies_logo_url_scheme_chk
@@ -260,11 +263,13 @@ ALTER TABLE public.companies
         logo_url IS NULL
         OR logo_url = ''
         OR (logo_url !~ '(\.\.|\\)' AND logo_url ~* '^(/api/uploads/[^/]+$|https://)')
-    );
+    )
+    NOT VALID;
 
 ALTER TABLE public.push_outbox
     ADD CONSTRAINT push_outbox_url_relative_chk
-    CHECK (url ~ '^/([^/\\].*)?$');
+    CHECK (url ~ '^/([^/\\].*)?$')
+    NOT VALID;
 
 CREATE UNIQUE INDEX background_jobs_one_active_employee_import
     ON public.background_jobs (company_id, (payload->>'session_id'))
