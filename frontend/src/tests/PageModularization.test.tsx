@@ -50,6 +50,8 @@ const reportsMocks = vi.hoisted(() => ({
   downloadBatchEaForms: vi.fn(),
   getFormESummary: vi.fn(),
   downloadCp8dExport: vi.fn(),
+  downloadCp22Form: vi.fn(),
+  downloadCp22aForm: vi.fn(),
 }));
 const employeeMocks = vi.hoisted(() => ({
   getEmployees: vi.fn(),

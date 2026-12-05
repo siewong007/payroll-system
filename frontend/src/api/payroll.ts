@@ -23,8 +23,54 @@ import type {
   UpdatePayrollPcbRequest,
 } from '@/types';
 
-export async function getPayrollGroups(): Promise<PayrollGroup[]> {
-  const { data } = await api.get('/payroll-groups');
+export const getPayrollGroups = (): Promise<PayrollGroup[]> =>
+  api.get('/payroll-groups').then((r) => r.data);
+
+export async function listPayrollGroups(includeInactive = false): Promise<PayrollGroup[]> {
+  const { data } = await api.get('/payroll-groups', {
+    params: includeInactive ? { include_inactive: true } : undefined,
+  });
+  return data;
+}
+
+export interface CreatePayrollGroupRequest {
+  name: string;
+  description?: string;
+  cutoff_day: number;
+  payment_day: number;
+}
+
+export interface UpdatePayrollGroupRequest {
+  name?: string;
+  description?: string;
+  clear_description?: boolean;
+  cutoff_day?: number;
+  payment_day?: number;
+  is_active?: boolean;
+}
+
+export interface DeletePayrollGroupOutcome {
+  deleted: boolean;
+  deactivated: boolean;
+}
+
+export async function createPayrollGroup(
+  req: CreatePayrollGroupRequest,
+): Promise<PayrollGroup> {
+  const { data } = await api.post<PayrollGroup>('/payroll-groups', req);
+  return data;
+}
+
+export async function updatePayrollGroup(
+  id: string,
+  req: UpdatePayrollGroupRequest,
+): Promise<PayrollGroup> {
+  const { data } = await api.put<PayrollGroup>(`/payroll-groups/${id}`, req);
+  return data;
+}
+
+export async function deletePayrollGroup(id: string): Promise<DeletePayrollGroupOutcome> {
+  const { data } = await api.delete<DeletePayrollGroupOutcome>(`/payroll-groups/${id}`);
   return data;
 }
 

@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS(\n            SELECT 1 FROM payroll_groups\n            WHERE company_id = $1\n              AND LOWER(BTRIM(name)) = LOWER(BTRIM($2))\n              AND ($3::uuid IS NULL OR id <> $3)\n        ) AS \"exists!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "exists!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "c2b4a179ce30825fa4ea92b8e520e37b9ecd62784162d44199a6ce557ebcecf4"
+}

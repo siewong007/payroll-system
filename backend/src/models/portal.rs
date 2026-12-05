@@ -273,3 +273,52 @@ pub struct TeamLeaveEntry {
     pub days: rust_decimal::Decimal,
     pub status: String,
 }
+
+#[derive(Debug, Deserialize)]
+pub struct LeaveTypesQuery {
+    pub include_inactive: Option<bool>,
+}
+
+#[derive(Debug, Deserialize, validator::Validate)]
+pub struct CreateLeaveTypeRequest {
+    #[validate(length(
+        min = 1,
+        max = 100,
+        message = "Leave type name must be 1 to 100 characters"
+    ))]
+    pub name: String,
+    #[validate(length(max = 500, message = "Description must be at most 500 characters"))]
+    pub description: Option<String>,
+    pub default_days: rust_decimal::Decimal,
+    pub is_paid: bool,
+    pub max_carry_forward: Option<rust_decimal::Decimal>,
+    #[validate(range(
+        min = 0,
+        max = 24,
+        message = "Carry forward expiry must be between 0 and 24 months"
+    ))]
+    pub carry_forward_expiry_months: Option<i32>,
+}
+
+#[derive(Debug, Deserialize, validator::Validate)]
+pub struct UpdateLeaveTypeRequest {
+    #[validate(length(
+        min = 1,
+        max = 100,
+        message = "Leave type name must be 1 to 100 characters"
+    ))]
+    pub name: Option<String>,
+    #[validate(length(max = 500, message = "Description must be at most 500 characters"))]
+    pub description: Option<String>,
+    pub clear_description: Option<bool>,
+    pub default_days: Option<rust_decimal::Decimal>,
+    pub is_paid: Option<bool>,
+    pub is_active: Option<bool>,
+    pub max_carry_forward: Option<rust_decimal::Decimal>,
+    #[validate(range(
+        min = 0,
+        max = 24,
+        message = "Carry forward expiry must be between 0 and 24 months"
+    ))]
+    pub carry_forward_expiry_months: Option<i32>,
+}

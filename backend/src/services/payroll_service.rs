@@ -10,8 +10,9 @@ use uuid::Uuid;
 use crate::core::error::{AppError, AppResult};
 use crate::models::audit::AuditLogWithUser;
 use crate::models::payroll::{
-    JournalLine, JournalPreview, MAX_MONEY_SEN, PayrollActionItem, PayrollGroup, PayrollItem,
-    PayrollOverview, PayrollPeriodVariance, PayrollRun, PayrollSummary, PayslipBreakdown,
+    CreatePayrollGroupRequest, JournalLine, JournalPreview, MAX_MONEY_SEN, PayrollActionItem,
+    PayrollGroup, PayrollItem, PayrollOverview, PayrollPeriodVariance, PayrollRun, PayrollSummary,
+    PayslipBreakdown, UpdatePayrollGroupRequest,
 };
 use crate::repositories::reads::audit as audit_reads;
 use crate::repositories::reads::payroll as payroll_reads;
@@ -73,6 +74,261 @@ pub async fn list_runs(pool: &PgPool, company_id: Uuid) -> AppResult<Vec<Payroll
 
 pub async fn list_groups(pool: &PgPool, company_id: Uuid) -> AppResult<Vec<PayrollGroup>> {
     payroll_groups::list_active(pool, company_id).await
+}
+
+pub async fn list_groups_filtered(
+    pool: &PgPool,
+    company_id: Uuid,
+    include_inactive: bool,
+) -> AppResult<Vec<PayrollGroup>> {
+    if include_inactive {
+        payroll_groups::list_all(pool, company_id).await
+    } else {
+        payroll_groups::list_active(pool, company_id).await
+    }
+}
+
+fn validate_group_name(raw: &str) -> AppResult<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.chars().count() > 100 {
+        return Err(AppError::Validation(
+            "Payroll group name must be 1 to 100 characters.".into(),
+        ));
+    }
+    Ok(trimmed.to_string())
+}
+
+fn validate_day_of_month(day: i32, field: &str) -> AppResult<i32> {
+    if !(1..=31).contains(&day) {
+        return Err(AppError::Validation(format!(
+            "{field} must be between 1 and 31."
+        )));
+    }
+    Ok(day)
+}
+
+pub async fn create_group(
+    pool: &PgPool,
+    company_id: Uuid,
+    req: CreatePayrollGroupRequest,
+    actor_id: Uuid,
+    audit_meta: Option<&AuditRequestMeta>,
+) -> AppResult<PayrollGroup> {
+    let name = validate_group_name(&req.name)?;
+    let cutoff_day = validate_day_of_month(req.cutoff_day, "Cutoff day")?;
+    let payment_day = validate_day_of_month(req.payment_day, "Payment day")?;
+    let description = req
+        .description
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToOwned::to_owned);
+
+    let mut tx = pool.begin().await?;
+    if payroll_groups::name_exists_in_company(&mut *tx, company_id, &name, None).await? {
+        return Err(AppError::Conflict(
+            "A payroll group with this name already exists.".into(),
+        ));
+    }
+
+    let created = payroll_groups::insert(
+        &mut *tx,
+        company_id,
+        &name,
+        description.as_deref(),
+        cutoff_day,
+        payment_day,
+        actor_id,
+    )
+    .await?;
+
+    audit_service::log_action_with_metadata(
+        &mut *tx,
+        Some(company_id),
+        Some(actor_id),
+        "payroll_group_created",
+        "payroll_group",
+        Some(created.id),
+        None,
+        Some(serde_json::json!({
+            "name": created.name,
+            "cutoff_day": created.cutoff_day,
+            "payment_day": created.payment_day,
+        })),
+        Some("Created payroll group"),
+        audit_meta,
+    )
+    .await?;
+
+    tx.commit().await?;
+    Ok(created)
+}
+
+pub async fn update_group(
+    pool: &PgPool,
+    company_id: Uuid,
+    id: Uuid,
+    req: UpdatePayrollGroupRequest,
+    actor_id: Uuid,
+    audit_meta: Option<&AuditRequestMeta>,
+) -> AppResult<PayrollGroup> {
+    let mut tx = pool.begin().await?;
+    let existing = payroll_groups::find_by_id_in_company(&mut *tx, id, company_id)
+        .await?
+        .ok_or_else(|| AppError::NotFound("Payroll group not found".into()))?;
+
+    let next_name = match req.name {
+        Some(raw) => validate_group_name(&raw)?,
+        None => existing.name.clone(),
+    };
+    if payroll_groups::name_exists_in_company(&mut *tx, company_id, &next_name, Some(id)).await? {
+        return Err(AppError::Conflict(
+            "A payroll group with this name already exists.".into(),
+        ));
+    }
+
+    let next_cutoff = match req.cutoff_day {
+        Some(d) => validate_day_of_month(d, "Cutoff day")?,
+        None => existing.cutoff_day,
+    };
+    let next_payment = match req.payment_day {
+        Some(d) => validate_day_of_month(d, "Payment day")?,
+        None => existing.payment_day,
+    };
+    let currently_active = existing.is_active.unwrap_or(true);
+    let next_active = req.is_active.unwrap_or(currently_active);
+
+    if currently_active && !next_active {
+        let active_count = payroll_groups::count_active(&mut *tx, company_id).await?;
+        if active_count <= 1 {
+            return Err(AppError::Validation(
+                "At least one active payroll group must remain.".into(),
+            ));
+        }
+    }
+
+    let next_desc = if req.clear_description.unwrap_or(false) {
+        None
+    } else if let Some(ref d) = req.description {
+        let trimmed = d.trim();
+        if trimmed.is_empty() {
+            None
+        } else {
+            Some(trimmed.to_string())
+        }
+    } else {
+        existing.description.clone()
+    };
+
+    let updated = payroll_groups::update(
+        &mut *tx,
+        id,
+        company_id,
+        &next_name,
+        next_desc.as_deref(),
+        next_cutoff,
+        next_payment,
+        next_active,
+        actor_id,
+    )
+    .await?;
+
+    audit_service::log_action_with_metadata(
+        &mut *tx,
+        Some(company_id),
+        Some(actor_id),
+        "payroll_group_updated",
+        "payroll_group",
+        Some(updated.id),
+        Some(serde_json::json!({
+            "name": existing.name,
+            "cutoff_day": existing.cutoff_day,
+            "payment_day": existing.payment_day,
+            "is_active": existing.is_active,
+        })),
+        Some(serde_json::json!({
+            "name": updated.name,
+            "cutoff_day": updated.cutoff_day,
+            "payment_day": updated.payment_day,
+            "is_active": updated.is_active,
+        })),
+        Some("Updated payroll group"),
+        audit_meta,
+    )
+    .await?;
+
+    tx.commit().await?;
+    Ok(updated)
+}
+
+#[derive(Debug, serde::Serialize)]
+pub struct DeletePayrollGroupOutcome {
+    pub deleted: bool,
+    pub deactivated: bool,
+}
+
+pub async fn delete_or_deactivate_group(
+    pool: &PgPool,
+    company_id: Uuid,
+    id: Uuid,
+    actor_id: Uuid,
+    audit_meta: Option<&AuditRequestMeta>,
+) -> AppResult<DeletePayrollGroupOutcome> {
+    let mut tx = pool.begin().await?;
+    let existing = payroll_groups::find_by_id_in_company(&mut *tx, id, company_id)
+        .await?
+        .ok_or_else(|| AppError::NotFound("Payroll group not found".into()))?;
+
+    if existing.is_active.unwrap_or(true) {
+        let active_count = payroll_groups::count_active(&mut *tx, company_id).await?;
+        if active_count <= 1 {
+            return Err(AppError::Validation(
+                "At least one active payroll group must remain.".into(),
+            ));
+        }
+    }
+
+    let referenced = payroll_groups::is_referenced(&mut *tx, id, company_id).await?;
+    let (action, outcome) = if referenced {
+        payroll_groups::deactivate(&mut *tx, id, company_id, actor_id).await?;
+        (
+            "payroll_group_deactivated",
+            DeletePayrollGroupOutcome {
+                deleted: false,
+                deactivated: true,
+            },
+        )
+    } else {
+        payroll_groups::delete_unused(&mut *tx, id, company_id).await?;
+        (
+            "payroll_group_deleted",
+            DeletePayrollGroupOutcome {
+                deleted: true,
+                deactivated: false,
+            },
+        )
+    };
+
+    audit_service::log_action_with_metadata(
+        &mut *tx,
+        Some(company_id),
+        Some(actor_id),
+        action,
+        "payroll_group",
+        Some(id),
+        Some(serde_json::json!({ "name": existing.name })),
+        None,
+        Some(if outcome.deactivated {
+            "Deactivated referenced payroll group"
+        } else {
+            "Deleted unused payroll group"
+        }),
+        audit_meta,
+    )
+    .await?;
+
+    tx.commit().await?;
+    Ok(outcome)
 }
 
 /// Payslip figures for a run. `NotFound` if the run is not in the company —

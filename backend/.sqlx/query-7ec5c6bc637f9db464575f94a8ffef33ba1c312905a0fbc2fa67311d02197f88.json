@@ -1,0 +1,136 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT\n            name, registration_number, tax_number,\n            address_line1, address_line2, city, state, postcode, phone, email\n        FROM companies\n        WHERE id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "name",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "companies",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "registration_number",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "companies",
+            "name": "registration_number"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "tax_number",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "companies",
+            "name": "tax_number"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "address_line1",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "companies",
+            "name": "address_line1"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "address_line2",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "companies",
+            "name": "address_line2"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "city",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "companies",
+            "name": "city"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "state",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "companies",
+            "name": "state"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "postcode",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "companies",
+            "name": "postcode"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "phone",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "companies",
+            "name": "phone"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "email",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "companies",
+            "name": "email"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "7ec5c6bc637f9db464575f94a8ffef33ba1c312905a0fbc2fa67311d02197f88"
+}

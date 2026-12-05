@@ -8,8 +8,8 @@ use chrono::NaiveDate;
 
 use crate::core::error::AppResult;
 use crate::models::dashboard::{
-    AttendanceExceptionTotals, DepartmentCountRow, LastPayrollRow, PendingApprovalCounts,
-    YtdEmployerTotals,
+    AttendanceExceptionTotals, DepartmentCountRow, EndingProbationAlertRow,
+    ExpiringDocumentAlertRow, LastPayrollRow, PendingApprovalCounts, YtdEmployerTotals,
 };
 
 /// The most recent committed (`approved`/`paid`) period aggregated across all
@@ -206,4 +206,80 @@ pub async fn employee_department_summary(
         })
         .collect();
     Ok((total, active, depts))
+}
+
+/// Active unconfirmed employees whose probation ends on or before `cutoff_date`.
+pub async fn ending_probations(
+    executor: impl Executor<'_, Database = Postgres>,
+    company_id: Uuid,
+    cutoff_date: NaiveDate,
+    hide_archived: bool,
+) -> AppResult<Vec<EndingProbationAlertRow>> {
+    let rows = sqlx::query_as!(
+        EndingProbationAlertRow,
+        r#"SELECT
+            id AS "employee_id!",
+            employee_number,
+            full_name,
+            department,
+            designation,
+            date_joined,
+            probation_end AS "probation_end!"
+        FROM employees
+        WHERE company_id = $1
+          AND deleted_at IS NULL
+          AND is_active IS TRUE
+          AND confirmation_date IS NULL
+          AND date_resigned IS NULL
+          AND probation_end IS NOT NULL
+          AND probation_end <= $2
+          AND ($3::bool IS NOT TRUE OR archived_at IS NULL)
+        ORDER BY probation_end ASC, full_name ASC
+        LIMIT 25"#,
+        company_id,
+        cutoff_date,
+        hide_archived,
+    )
+    .fetch_all(executor)
+    .await?;
+    Ok(rows)
+}
+
+/// Non-archived, non-deleted documents with an expiry date on or before `cutoff_date`.
+pub async fn expiring_document_alerts(
+    executor: impl Executor<'_, Database = Postgres>,
+    company_id: Uuid,
+    cutoff_date: NaiveDate,
+    include_confidential: bool,
+    hide_archived: bool,
+) -> AppResult<Vec<ExpiringDocumentAlertRow>> {
+    let rows = sqlx::query_as!(
+        ExpiringDocumentAlertRow,
+        r#"SELECT
+            d.id,
+            d.employee_id,
+            CASE WHEN e.id IS NOT NULL THEN e.full_name END AS "employee_name?",
+            d.title,
+            dc.name AS "category?",
+            d.expiry_date AS "expiry_date!"
+        FROM documents d
+        LEFT JOIN employees e ON e.id = d.employee_id
+        LEFT JOIN document_categories dc ON dc.id = d.category_id
+        WHERE d.company_id = $1
+          AND d.deleted_at IS NULL
+          AND d.expiry_date IS NOT NULL
+          AND d.expiry_date <= $2
+          AND d.status::text <> 'archived'
+          AND ($3::bool OR d.is_confidential IS NOT TRUE)
+          AND ($4::bool IS NOT TRUE OR e.id IS NULL OR e.archived_at IS NULL)
+        ORDER BY d.expiry_date ASC, d.title ASC
+        LIMIT 25"#,
+        company_id,
+        cutoff_date,
+        include_confidential,
+        hide_archived,
+    )
+    .fetch_all(executor)
+    .await?;
+    Ok(rows)
 }

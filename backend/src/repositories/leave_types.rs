@@ -76,3 +76,176 @@ pub async fn upsert_replacement_leave(
     .await?;
     Ok(rl_type_id)
 }
+
+/// All leave types for a company (including inactive), ordered system-first then active and alphabetical.
+pub async fn list_all_for_company(
+    executor: impl Executor<'_, Database = Postgres>,
+    company_id: Uuid,
+) -> AppResult<Vec<LeaveType>> {
+    let types = sqlx::query_as!(
+        LeaveType,
+        r#"SELECT id, company_id, name, description, default_days, is_paid, is_active,
+            max_carry_forward, carry_forward_expiry_months, is_system, created_at, updated_at
+        FROM leave_types
+        WHERE company_id = $1
+        ORDER BY is_system DESC, is_active DESC, name ASC"#,
+        company_id,
+    )
+    .fetch_all(executor)
+    .await?;
+    Ok(types)
+}
+
+/// Fetch one leave type inside a company.
+pub async fn find_by_id_in_company(
+    executor: impl Executor<'_, Database = Postgres>,
+    id: Uuid,
+    company_id: Uuid,
+) -> AppResult<Option<LeaveType>> {
+    let lt = sqlx::query_as!(
+        LeaveType,
+        r#"SELECT id, company_id, name, description, default_days, is_paid, is_active,
+            max_carry_forward, carry_forward_expiry_months, is_system, created_at, updated_at
+        FROM leave_types
+        WHERE id = $1 AND company_id = $2"#,
+        id,
+        company_id,
+    )
+    .fetch_optional(executor)
+    .await?;
+    Ok(lt)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub async fn insert(
+    executor: impl Executor<'_, Database = Postgres>,
+    company_id: Uuid,
+    name: &str,
+    description: Option<&str>,
+    default_days: rust_decimal::Decimal,
+    is_paid: bool,
+    max_carry_forward: rust_decimal::Decimal,
+    carry_forward_expiry_months: i32,
+) -> AppResult<LeaveType> {
+    let lt = sqlx::query_as!(
+        LeaveType,
+        r#"INSERT INTO leave_types (
+            company_id, name, description, default_days, is_paid,
+            max_carry_forward, carry_forward_expiry_months, is_active, is_system
+        )
+        VALUES ($1, $2, $3, $4, $5, $6, $7, TRUE, FALSE)
+        RETURNING id, company_id, name, description, default_days, is_paid, is_active,
+            max_carry_forward, carry_forward_expiry_months, is_system, created_at, updated_at"#,
+        company_id,
+        name,
+        description,
+        default_days,
+        is_paid,
+        max_carry_forward,
+        carry_forward_expiry_months,
+    )
+    .fetch_one(executor)
+    .await?;
+    Ok(lt)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub async fn update(
+    executor: impl Executor<'_, Database = Postgres>,
+    id: Uuid,
+    company_id: Uuid,
+    name: &str,
+    description: Option<&str>,
+    default_days: rust_decimal::Decimal,
+    is_paid: bool,
+    is_active: bool,
+    max_carry_forward: rust_decimal::Decimal,
+    carry_forward_expiry_months: i32,
+) -> AppResult<LeaveType> {
+    let lt = sqlx::query_as!(
+        LeaveType,
+        r#"UPDATE leave_types
+        SET name = $3,
+            description = $4,
+            default_days = $5,
+            is_paid = $6,
+            is_active = $7,
+            max_carry_forward = $8,
+            carry_forward_expiry_months = $9,
+            updated_at = NOW()
+        WHERE id = $1 AND company_id = $2
+        RETURNING id, company_id, name, description, default_days, is_paid, is_active,
+            max_carry_forward, carry_forward_expiry_months, is_system, created_at, updated_at"#,
+        id,
+        company_id,
+        name,
+        description,
+        default_days,
+        is_paid,
+        is_active,
+        max_carry_forward,
+        carry_forward_expiry_months,
+    )
+    .fetch_one(executor)
+    .await?;
+    Ok(lt)
+}
+
+pub async fn is_referenced(
+    executor: impl Executor<'_, Database = Postgres>,
+    id: Uuid,
+    company_id: Uuid,
+) -> AppResult<bool> {
+    let used = sqlx::query_scalar!(
+        r#"SELECT (
+            EXISTS(
+                SELECT 1 FROM leave_balances lb
+                JOIN employees e ON e.id = lb.employee_id
+                WHERE lb.leave_type_id = $1 AND e.company_id = $2
+            ) OR EXISTS(
+                SELECT 1 FROM leave_requests lr
+                WHERE lr.leave_type_id = $1 AND lr.company_id = $2
+            )
+        ) AS "used!""#,
+        id,
+        company_id,
+    )
+    .fetch_one(executor)
+    .await?;
+    Ok(used)
+}
+
+pub async fn delete_unused(
+    executor: impl Executor<'_, Database = Postgres>,
+    id: Uuid,
+    company_id: Uuid,
+) -> AppResult<u64> {
+    let res = sqlx::query!(
+        "DELETE FROM leave_types WHERE id = $1 AND company_id = $2 AND is_system = FALSE",
+        id,
+        company_id,
+    )
+    .execute(executor)
+    .await?;
+    Ok(res.rows_affected())
+}
+
+pub async fn deactivate(
+    executor: impl Executor<'_, Database = Postgres>,
+    id: Uuid,
+    company_id: Uuid,
+) -> AppResult<LeaveType> {
+    let lt = sqlx::query_as!(
+        LeaveType,
+        r#"UPDATE leave_types
+        SET is_active = FALSE, updated_at = NOW()
+        WHERE id = $1 AND company_id = $2
+        RETURNING id, company_id, name, description, default_days, is_paid, is_active,
+            max_carry_forward, carry_forward_expiry_months, is_system, created_at, updated_at"#,
+        id,
+        company_id,
+    )
+    .fetch_one(executor)
+    .await?;
+    Ok(lt)
+}

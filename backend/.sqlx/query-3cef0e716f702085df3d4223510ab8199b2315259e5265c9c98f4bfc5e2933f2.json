@@ -1,0 +1,102 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT\n            id AS \"employee_id!\",\n            employee_number,\n            full_name,\n            department,\n            designation,\n            date_joined,\n            probation_end AS \"probation_end!\"\n        FROM employees\n        WHERE company_id = $1\n          AND deleted_at IS NULL\n          AND is_active IS TRUE\n          AND confirmation_date IS NULL\n          AND date_resigned IS NULL\n          AND probation_end IS NOT NULL\n          AND probation_end <= $2\n          AND ($3::bool IS NOT TRUE OR archived_at IS NULL)\n        ORDER BY probation_end ASC, full_name ASC\n        LIMIT 25",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "employee_id!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "employee_number",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "employee_number"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "full_name",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "full_name"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "department",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "department"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "designation",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "designation"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "date_joined",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "date_joined"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "probation_end!",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "probation_end"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Date",
+        "Bool"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      true,
+      false,
+      true
+    ]
+  },
+  "hash": "3cef0e716f702085df3d4223510ab8199b2315259e5265c9c98f4bfc5e2933f2"
+}

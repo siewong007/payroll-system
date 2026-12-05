@@ -1,0 +1,86 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT\n            d.id,\n            d.employee_id,\n            CASE WHEN e.id IS NOT NULL THEN e.full_name END AS \"employee_name?\",\n            d.title,\n            dc.name AS \"category?\",\n            d.expiry_date AS \"expiry_date!\"\n        FROM documents d\n        LEFT JOIN employees e ON e.id = d.employee_id\n        LEFT JOIN document_categories dc ON dc.id = d.category_id\n        WHERE d.company_id = $1\n          AND d.deleted_at IS NULL\n          AND d.expiry_date IS NOT NULL\n          AND d.expiry_date <= $2\n          AND d.status::text <> 'archived'\n          AND ($3::bool OR d.is_confidential IS NOT TRUE)\n          AND ($4::bool IS NOT TRUE OR e.id IS NULL OR e.archived_at IS NULL)\n        ORDER BY d.expiry_date ASC, d.title ASC\n        LIMIT 25",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "documents",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "employee_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "documents",
+            "name": "employee_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "employee_name?",
+        "type_info": "Varchar",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "title",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "documents",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "category?",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "document_categories",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "expiry_date!",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "documents",
+            "name": "expiry_date"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Date",
+        "Bool",
+        "Bool"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      null,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "31da5f989426a6f06cde2dfb609cdf1c0c84885dfdb43acd1330834aab4df70c"
+}

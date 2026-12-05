@@ -505,6 +505,8 @@ export function EmployeeDetail() {
         <EmployeeTaxRecordsSection
           employeeId={employee.id}
           canEdit={can('manage_payroll_draft')}
+          canExportStatutory={can('view_statutory_exports')}
+          dateResigned={employee.date_resigned}
         />
       )}
 

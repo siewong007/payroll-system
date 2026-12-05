@@ -53,6 +53,8 @@ pub(super) fn export_routes() -> Router<AppState> {
         .route("/reports/statutory/cp8d-export", get(report::export_cp8d))
         .route("/reports/ea-form/batch", get(report::get_ea_form_batch))
         .route("/reports/ea-form", get(report::get_ea_form))
+        .route("/reports/cp22/{employee_id}", get(report::get_cp22_form))
+        .route("/reports/cp22a/{employee_id}", get(report::get_cp22a_form))
         .route(
             "/payroll/runs/{id}/payment-file",
             get(payroll::download_payment_file),
@@ -68,7 +70,14 @@ pub(super) fn import_routes() -> Router<AppState> {
 
 pub(super) fn routes() -> Router<AppState> {
     Router::new()
-        .route("/payroll-groups", get(payroll::list_groups))
+        .route(
+            "/payroll-groups",
+            get(payroll::list_groups).post(payroll::create_group),
+        )
+        .route(
+            "/payroll-groups/{id}",
+            put(payroll::update_group).delete(payroll::delete_group),
+        )
         .route(
             "/payroll/entries",
             get(payroll::list_entries).post(payroll::create_entry),

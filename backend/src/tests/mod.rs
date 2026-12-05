@@ -12,6 +12,7 @@ mod employee_lifecycle_tests;
 mod export_and_report_tests;
 mod extractor_tests;
 mod holiday_expansion_tests;
+mod hr_ops_milestone3_tests;
 mod import_atomicity_tests;
 mod launch_readiness_tests;
 mod merit_tests;

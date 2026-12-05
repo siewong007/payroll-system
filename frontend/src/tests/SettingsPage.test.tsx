@@ -4,13 +4,29 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CompanySetting } from '@/types';
+import { userWithRoles } from './support/permissions';
 
 const settingsMocks = vi.hoisted(() => ({
   getSettings: vi.fn(),
   bulkUpdateSettings: vi.fn(),
 }));
+const authMocks = vi.hoisted(() => ({ useAuth: vi.fn() }));
 
+vi.mock('@/context/AuthContext', () => ({ useAuth: authMocks.useAuth }));
 vi.mock('@/api/settings', () => settingsMocks);
+vi.mock('@/api/leaveTypes', () => ({
+  getLeaveTypes: vi.fn().mockResolvedValue([]),
+  createLeaveType: vi.fn(),
+  updateLeaveType: vi.fn(),
+  deleteLeaveType: vi.fn(),
+}));
+vi.mock('@/api/payroll', () => ({
+  getPayrollGroups: vi.fn().mockResolvedValue([]),
+  listPayrollGroups: vi.fn().mockResolvedValue([]),
+  createPayrollGroup: vi.fn(),
+  updatePayrollGroup: vi.fn(),
+  deletePayrollGroup: vi.fn(),
+}));
 vi.mock('@/components/security/SessionManagement', () => ({
   SessionManagement: () => <div data-testid="session-management" />,
 }));
@@ -69,6 +85,11 @@ function renderPage(entry = '/settings') {
 describe('SettingsPage', () => {
   beforeEach(() => {
     Object.values(settingsMocks).forEach((m) => m.mockReset());
+    authMocks.useAuth.mockReset().mockReturnValue({
+      user: userWithRoles(['super_admin']),
+      isAuthenticated: true,
+      isLoading: false,
+    });
     settingsMocks.getSettings.mockResolvedValue(fixtures);
     settingsMocks.bulkUpdateSettings.mockResolvedValue([]);
   });

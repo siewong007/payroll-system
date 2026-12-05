@@ -28,6 +28,7 @@ import { formatMYR, getErrorMessage } from '@/lib/utils';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { KpiSkeletonGrid, Skeleton } from '@/components/ui/Skeleton';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { HrComplianceAlertsCard } from './HrComplianceAlertsCard';
 
 const WINDOW_CHOICES = [7, 14, 30] as const;
 
@@ -527,6 +528,8 @@ export function DashboardPage() {
               </div>
             </section>
           )}
+
+          {canViewEmployees && <HrComplianceAlertsCard />}
 
           <section className="card" aria-labelledby="shortcuts-heading">
             <h2 id="shortcuts-heading" className="section-title mb-3">

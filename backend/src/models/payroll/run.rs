@@ -22,6 +22,45 @@ pub struct PayrollGroup {
     pub updated_by: Option<Uuid>,
 }
 
+#[derive(Debug, Deserialize)]
+pub struct PayrollGroupListQuery {
+    pub include_inactive: Option<bool>,
+}
+
+#[derive(Debug, Deserialize, validator::Validate)]
+pub struct CreatePayrollGroupRequest {
+    #[validate(length(
+        min = 1,
+        max = 100,
+        message = "Payroll group name must be 1 to 100 characters"
+    ))]
+    pub name: String,
+    #[validate(length(max = 255, message = "Description must be at most 255 characters"))]
+    pub description: Option<String>,
+    #[validate(range(min = 1, max = 31, message = "Cutoff day must be between 1 and 31"))]
+    pub cutoff_day: i32,
+    #[validate(range(min = 1, max = 31, message = "Payment day must be between 1 and 31"))]
+    pub payment_day: i32,
+}
+
+#[derive(Debug, Deserialize, validator::Validate)]
+pub struct UpdatePayrollGroupRequest {
+    #[validate(length(
+        min = 1,
+        max = 100,
+        message = "Payroll group name must be 1 to 100 characters"
+    ))]
+    pub name: Option<String>,
+    #[validate(length(max = 255, message = "Description must be at most 255 characters"))]
+    pub description: Option<String>,
+    pub clear_description: Option<bool>,
+    #[validate(range(min = 1, max = 31, message = "Cutoff day must be between 1 and 31"))]
+    pub cutoff_day: Option<i32>,
+    #[validate(range(min = 1, max = 31, message = "Payment day must be between 1 and 31"))]
+    pub payment_day: Option<i32>,
+    pub is_active: Option<bool>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
 pub struct PayrollRun {
     pub id: Uuid,

@@ -13,11 +13,12 @@ pub(crate) use run::{
     BulkPayrollData, OvertimeRating, OvertimeSettings, Tp3Totals, YtdTotals, checked_round_sen,
 };
 pub use run::{
-    CancelPayrollRunRequest, CreatePayrollEntryRequest, EmployeeBonusCommission,
-    EmployeeCategoryTotal, EmployeeHours, EmployeeOtTypeHours, EmployeeTotal, EmployeeUnpaidLeave,
-    LaterCommittedRun, MAX_MONEY_SEN, PayrollEntry, PayrollEntryQuery, PayrollEntryWithEmployee,
-    PayrollGroup, PayrollItem, PayrollItemBatchInsert, PayrollItemDetail, PayrollRun,
-    PayrollSummary, PayrollYtd, PayslipBreakdown, PayslipLine, PayslipSourceLine, PcbFields,
-    ProcessPayrollRequest, ReturnPayrollRunRequest, RunJournalItemTotals, RunStatusRow,
-    StagedEntryRow, UpdatePayrollEntryRequest, UpdatePayrollPcbRequest,
+    CancelPayrollRunRequest, CreatePayrollEntryRequest, CreatePayrollGroupRequest,
+    EmployeeBonusCommission, EmployeeCategoryTotal, EmployeeHours, EmployeeOtTypeHours,
+    EmployeeTotal, EmployeeUnpaidLeave, LaterCommittedRun, MAX_MONEY_SEN, PayrollEntry,
+    PayrollEntryQuery, PayrollEntryWithEmployee, PayrollGroup, PayrollGroupListQuery, PayrollItem,
+    PayrollItemBatchInsert, PayrollItemDetail, PayrollRun, PayrollSummary, PayrollYtd,
+    PayslipBreakdown, PayslipLine, PayslipSourceLine, PcbFields, ProcessPayrollRequest,
+    ReturnPayrollRunRequest, RunJournalItemTotals, RunStatusRow, StagedEntryRow,
+    UpdatePayrollEntryRequest, UpdatePayrollGroupRequest, UpdatePayrollPcbRequest,
 };

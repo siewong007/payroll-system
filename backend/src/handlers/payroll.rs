@@ -9,14 +9,17 @@ use uuid::Uuid;
 use crate::core::app_state::AppState;
 use crate::core::auth::{AuthUser, Permission};
 use crate::core::error::{AppError, AppResult};
+use crate::core::extract::ValidatedJson;
 use crate::models::payroll::{
-    CancelPayrollRunRequest, CreatePayrollEntryRequest, ImportExternalPayrollRequest,
-    JournalPreview, ParallelValidatePayrollResponse, PayrollEntry, PayrollEntryQuery,
-    PayrollEntryWithEmployee, PayrollGroup, PayrollItem, PayrollOverview, PayrollPreview,
-    PayrollRun, PayrollSummary, PayslipBreakdown, ProcessPayrollRequest, ReturnPayrollRunRequest,
-    UpdatePayrollEntryRequest, UpdatePayrollPcbRequest,
+    CancelPayrollRunRequest, CreatePayrollEntryRequest, CreatePayrollGroupRequest,
+    ImportExternalPayrollRequest, JournalPreview, ParallelValidatePayrollResponse, PayrollEntry,
+    PayrollEntryQuery, PayrollEntryWithEmployee, PayrollGroup, PayrollGroupListQuery, PayrollItem,
+    PayrollOverview, PayrollPreview, PayrollRun, PayrollSummary, PayslipBreakdown,
+    ProcessPayrollRequest, ReturnPayrollRunRequest, UpdatePayrollEntryRequest,
+    UpdatePayrollGroupRequest, UpdatePayrollPcbRequest,
 };
 use crate::services::audit_service::{AuditLogWithUser, AuditRequestMeta};
+use crate::services::payroll_service::DeletePayrollGroupOutcome;
 use crate::services::{
     payroll_engine, payroll_entry_service, payroll_external_service, payroll_service,
 };
@@ -375,6 +378,7 @@ pub async fn lock_run(
 pub async fn list_groups(
     State(state): State<AppState>,
     auth: AuthUser,
+    Query(q): Query<PayrollGroupListQuery>,
 ) -> AppResult<Json<Vec<PayrollGroup>>> {
     if !auth.can(Permission::ViewPayroll) && !auth.can(Permission::ManagePayrollDraft) {
         return Err(AppError::Forbidden(
@@ -382,10 +386,57 @@ pub async fn list_groups(
         ));
     }
     let company_id = auth.company_id()?;
-
-    let groups = payroll_service::list_groups(&state.pool, company_id).await?;
+    let include_inactive =
+        q.include_inactive.unwrap_or(false) && auth.can(Permission::ManagePayrollDraft);
+    let groups =
+        payroll_service::list_groups_filtered(&state.pool, company_id, include_inactive).await?;
 
     Ok(Json(groups))
+}
+
+pub async fn create_group(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    meta: AuditRequestMeta,
+    ValidatedJson(req): ValidatedJson<CreatePayrollGroupRequest>,
+) -> AppResult<Json<PayrollGroup>> {
+    let company_id = auth.authorize(Permission::ManagePayrollDraft)?;
+    let created =
+        payroll_service::create_group(&state.pool, company_id, req, auth.0.sub, Some(&meta))
+            .await?;
+    Ok(Json(created))
+}
+
+pub async fn update_group(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(id): Path<Uuid>,
+    meta: AuditRequestMeta,
+    ValidatedJson(req): ValidatedJson<UpdatePayrollGroupRequest>,
+) -> AppResult<Json<PayrollGroup>> {
+    let company_id = auth.authorize(Permission::ManagePayrollDraft)?;
+    let updated =
+        payroll_service::update_group(&state.pool, company_id, id, req, auth.0.sub, Some(&meta))
+            .await?;
+    Ok(Json(updated))
+}
+
+pub async fn delete_group(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(id): Path<Uuid>,
+    meta: AuditRequestMeta,
+) -> AppResult<Json<DeletePayrollGroupOutcome>> {
+    let company_id = auth.authorize(Permission::ManagePayrollDraft)?;
+    let outcome = payroll_service::delete_or_deactivate_group(
+        &state.pool,
+        company_id,
+        id,
+        auth.0.sub,
+        Some(&meta),
+    )
+    .await?;
+    Ok(Json(outcome))
 }
 
 pub async fn list_entries(

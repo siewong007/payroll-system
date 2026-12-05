@@ -21,11 +21,17 @@ import type { AppRole, DashboardSummary, User } from '@/types';
 import { userWithRoles } from './support/permissions';
 
 const authMocks = vi.hoisted(() => ({ useAuth: vi.fn() }));
-const dashboardMocks = vi.hoisted(() => ({ getDashboardSummary: vi.fn() }));
+const dashboardMocks = vi.hoisted(() => ({
+  getDashboardSummary: vi.fn(),
+  getHrComplianceAlerts: vi.fn(),
+}));
 const employeeMocks = vi.hoisted(() => ({ getEmployees: vi.fn() }));
 
 vi.mock('@/context/AuthContext', () => ({ useAuth: authMocks.useAuth }));
-vi.mock('@/api/dashboard', () => ({ getDashboardSummary: dashboardMocks.getDashboardSummary }));
+vi.mock('@/api/dashboard', () => ({
+  getDashboardSummary: dashboardMocks.getDashboardSummary,
+  getHrComplianceAlerts: dashboardMocks.getHrComplianceAlerts,
+}));
 vi.mock('@/api/employees', () => ({ getEmployees: employeeMocks.getEmployees }));
 
 import { DashboardPage } from '@/pages/dashboard/DashboardPage';
@@ -66,6 +72,11 @@ const sampleSummary: DashboardSummary = {
 beforeEach(() => {
   authMocks.useAuth.mockReset();
   dashboardMocks.getDashboardSummary.mockReset();
+  dashboardMocks.getHrComplianceAlerts.mockReset().mockResolvedValue({
+    window_days: 30,
+    expiring_documents: [],
+    ending_probations: [],
+  });
   employeeMocks.getEmployees.mockReset().mockResolvedValue({ data: [], total: 0 });
   document.documentElement.classList.remove('dark');
 });

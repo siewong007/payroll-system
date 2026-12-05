@@ -487,6 +487,17 @@ export const zhCNCommon: typeof enCommon = {
       eisEmployer: 'EIS 就业保险（雇主）',
       quickLinksTitle: '快捷入口',
       loadFailed: '无法加载仪表盘摘要',
+      compliance: {
+        title: '人事合规提醒',
+        subtitle: '未来 {{days}} 天内到期（含已逾期）',
+        allClear: '一切正常',
+        probationsTitle: '即将结束试用期（{{count}}）',
+        documentsTitle: '即将到期证件与文件（{{count}}）',
+        noProbations: '当前周期内没有即将结束试用期的员工。',
+        noDocuments: '当前周期内没有即将到期的员工或公司文件。',
+        inDays: '剩余 {{days}} 天',
+        overdueDays: '已逾期 {{days}} 天',
+      },
     },
     profile: {
       tabPersonal: '个人与在职信息',

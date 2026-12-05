@@ -1,4 +1,6 @@
+use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
+use uuid::Uuid;
 
 /// Query for `GET /api/dashboard/summary`.
 #[derive(Debug, Deserialize)]
@@ -135,4 +137,66 @@ pub struct YtdEmployerTotals {
 pub struct DepartmentCountRow {
     pub department: Option<String>,
     pub count: i64,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct HrAlertsQuery {
+    pub days: Option<i32>,
+}
+
+impl HrAlertsQuery {
+    pub fn window_days(&self) -> i32 {
+        self.days.unwrap_or(30).clamp(1, 90)
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ExpiringDocumentAlert {
+    pub id: Uuid,
+    pub employee_id: Option<Uuid>,
+    pub employee_name: Option<String>,
+    pub title: String,
+    pub category: Option<String>,
+    pub expiry_date: NaiveDate,
+    pub days_remaining: i64,
+}
+
+#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+pub struct ExpiringDocumentAlertRow {
+    pub id: Uuid,
+    pub employee_id: Option<Uuid>,
+    pub employee_name: Option<String>,
+    pub title: String,
+    pub category: Option<String>,
+    pub expiry_date: NaiveDate,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct EndingProbationAlert {
+    pub employee_id: Uuid,
+    pub employee_number: String,
+    pub full_name: String,
+    pub department: Option<String>,
+    pub designation: Option<String>,
+    pub date_joined: NaiveDate,
+    pub probation_end: NaiveDate,
+    pub days_remaining: i64,
+}
+
+#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+pub struct EndingProbationAlertRow {
+    pub employee_id: Uuid,
+    pub employee_number: String,
+    pub full_name: String,
+    pub department: Option<String>,
+    pub designation: Option<String>,
+    pub date_joined: NaiveDate,
+    pub probation_end: NaiveDate,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct HrComplianceAlerts {
+    pub window_days: i32,
+    pub expiring_documents: Vec<ExpiringDocumentAlert>,
+    pub ending_probations: Vec<EndingProbationAlert>,
 }

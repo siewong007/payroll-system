@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT (\n            EXISTS(\n                SELECT 1 FROM leave_balances lb\n                JOIN employees e ON e.id = lb.employee_id\n                WHERE lb.leave_type_id = $1 AND e.company_id = $2\n            ) OR EXISTS(\n                SELECT 1 FROM leave_requests lr\n                WHERE lr.leave_type_id = $1 AND lr.company_id = $2\n            )\n        ) AS \"used!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "used!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "ec9c2f86aad2d24512531a45e9d4cc5e9e87985c75c647a77ba6c984757b8c9d"
+}

@@ -485,6 +485,17 @@ export const enCommon = {
       eisEmployer: 'EIS (Employer)',
       quickLinksTitle: 'Quick Shortcuts',
       loadFailed: 'Could not load dashboard summary',
+      compliance: {
+        title: 'HR Compliance Alerts',
+        subtitle: 'Upcoming within {{days}} days (plus overdue)',
+        allClear: 'All clear',
+        probationsTitle: 'Ending Probations ({{count}})',
+        documentsTitle: 'Expiring Documents ({{count}})',
+        noProbations: 'No probation reviews ending in this window.',
+        noDocuments: 'No employee or company documents expiring in this window.',
+        inDays: '{{days}}d left',
+        overdueDays: '{{days}}d overdue',
+      },
     },
     profile: {
       tabPersonal: 'Personal & Employment',

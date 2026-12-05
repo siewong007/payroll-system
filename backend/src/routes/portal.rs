@@ -71,6 +71,7 @@ pub(super) fn routes() -> Router<AppState> {
         .route("/portal/overtime/{id}/cancel", put(portal::cancel_overtime))
         .route("/portal/overtime/{id}", delete(portal::delete_overtime))
         .route("/dashboard/summary", get(dashboard::summary))
+        .route("/dashboard/hr-alerts", get(dashboard::hr_alerts))
         .route("/notifications", get(notification::list))
         .route("/notifications/count", get(notification::count))
         .route("/notifications/read-all", put(notification::mark_all_read))

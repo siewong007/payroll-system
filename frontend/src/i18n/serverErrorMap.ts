@@ -560,6 +560,24 @@ export const SERVER_ERROR_KEYS: Record<string, string> = {
   'verification_notes is required': 'serverErrors.statutoryVerificationNotesShortRequired',
   'reason must be at most 500 characters': 'serverErrors.statutoryReasonTooLong',
   'confirmation_note must be at most 1000 characters': 'serverErrors.statutoryConfirmationNoteTooLong',
+  'A leave type with this name already exists.': 'serverErrors.leaveTypeNameAlreadyExists',
+  'A payroll group with this name already exists.': 'serverErrors.payrollGroupNameAlreadyExists',
+  'At least one active payroll group must remain.': 'serverErrors.atLeastOneActivePayrollGroupMustRemain',
+  'Carry forward expiry must be between 0 and 24 months.': 'serverErrors.carryForwardExpiryMonthsRangePeriod',
+  'Leave type name must be 1 to 100 characters.': 'serverErrors.leaveTypeNameLengthPeriod',
+  'Payroll group name must be 1 to 100 characters.': 'serverErrors.payrollGroupNameLengthPeriod',
+  'Set a resignation date on the employee record before generating Form CP22A.': 'serverErrors.cp22aRequiresResignationDate',
+  'System leave types cannot be deactivated.': 'serverErrors.systemLeaveTypesCannotBeDeactivated',
+  'System leave types cannot be deleted or deactivated.': 'serverErrors.systemLeaveTypesCannotBeDeletedOrDeactivated',
+  'System leave types cannot be renamed.': 'serverErrors.systemLeaveTypesCannotBeRenamed',
+  'You do not have permission to view leave types': 'serverErrors.forbiddenViewLeaveTypes',
+  'Leave type name must be 1 to 100 characters': 'serverErrors.leaveTypeNameLength',
+  'Description must be at most 500 characters': 'serverErrors.leaveTypeDescriptionTooLong',
+  'Carry forward expiry must be between 0 and 24 months': 'serverErrors.carryForwardExpiryMonthsRange',
+  'Payroll group name must be 1 to 100 characters': 'serverErrors.payrollGroupNameLength',
+  'Description must be at most 255 characters': 'serverErrors.payrollGroupDescriptionTooLong',
+  'Cutoff day must be between 1 and 31': 'serverErrors.cutoffDayRange',
+  'Payment day must be between 1 and 31': 'serverErrors.paymentDayRange',
 };
 
 export const SERVER_ERROR_PATTERNS: ServerErrorPattern[] = [
@@ -699,4 +717,6 @@ export const SERVER_ERROR_PATTERNS: ServerErrorPattern[] = [
   { re: /^(.+) is a private, loopback, link-local or carrier-NAT range\. It is shared by many networks, so it cannot identify your office\.$/, key: 'serverErrors.xIsAPrivateLoopbackLinkLocalOr', args: ["arg0"] },
   { re: /^Unsupported statutory rule code '(.+)'\.$/, key: 'serverErrors.unsupportedStatutoryRuleCodeX', args: ["arg0"] },
   { re: /^Only prototype statutory rule sets can be verified \(current status: '(.+)'\)\.$/, key: 'serverErrors.onlyPrototypeStatutoryRuleSetsCanBeVerified', args: ["arg0"] },
+  { re: /^(.+) must be between 0 and 365 days\.$/, key: 'serverErrors.fieldMustBeBetween0And365Days', args: ["arg0"] },
+  { re: /^(.+) must be between 1 and 31\.$/, key: 'serverErrors.fieldMustBeBetween1And31', args: ["arg0"] },
 ];

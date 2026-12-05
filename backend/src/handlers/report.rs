@@ -1,6 +1,6 @@
 use axum::{
     Json,
-    extract::{Query, State},
+    extract::{Path, Query, State},
 };
 use chrono::{Datelike, NaiveDate, Utc};
 
@@ -8,6 +8,7 @@ use crate::core::app_state::AppState;
 use crate::core::auth::{AuthUser, Permission};
 use crate::core::error::AppResult;
 use crate::models::report::{DateRangeQuery, EaFormQuery, YearMonthQuery, YearQuery};
+use crate::services::cp22_service;
 use crate::services::report_service::{self, *};
 
 fn current_year_month() -> (i32, i32) {
@@ -352,6 +353,65 @@ pub async fn get_ea_form_batch(
     Response::builder()
         .status(StatusCode::OK)
         .header(header::CONTENT_TYPE, "application/zip")
+        .header(
+            header::CONTENT_DISPOSITION,
+            format!("attachment; filename=\"{}\"", filename),
+        )
+        .body(Body::from(bytes))
+        .map_err(|e| crate::core::error::AppError::Internal(format!("Response error: {e}")))
+}
+
+pub async fn get_cp22_form(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(employee_id): Path<uuid::Uuid>,
+) -> Result<axum::response::Response, crate::core::error::AppError> {
+    use axum::body::Body;
+    use axum::http::{Response, StatusCode, header};
+
+    let company_id = auth.authorize(Permission::ViewStatutoryExports)?;
+    let hide_archived = crate::services::user_service::hides_privileged_users(&auth);
+    let data =
+        cp22_service::get_cp22_data(&state.pool, company_id, employee_id, hide_archived).await?;
+    let filename = cp22_service::safe_cp22_filename("CP22", &data.employee_number, None);
+    let bytes = crate::services::payslip_pdf_service::run_pdf_render(move || {
+        cp22_service::generate_cp22_pdf(&data)
+    })
+    .await?;
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, "application/pdf")
+        .header(
+            header::CONTENT_DISPOSITION,
+            format!("attachment; filename=\"{}\"", filename),
+        )
+        .body(Body::from(bytes))
+        .map_err(|e| crate::core::error::AppError::Internal(format!("Response error: {e}")))
+}
+
+pub async fn get_cp22a_form(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(employee_id): Path<uuid::Uuid>,
+    Query(q): Query<YearQuery>,
+) -> Result<axum::response::Response, crate::core::error::AppError> {
+    use axum::body::Body;
+    use axum::http::{Response, StatusCode, header};
+
+    let company_id = auth.authorize(Permission::ViewStatutoryExports)?;
+    let hide_archived = crate::services::user_service::hides_privileged_users(&auth);
+    let data =
+        cp22_service::get_cp22a_data(&state.pool, company_id, employee_id, q.year, hide_archived)
+            .await?;
+    let filename =
+        cp22_service::safe_cp22_filename("CP22A", &data.base.employee_number, Some(data.tax_year));
+    let bytes = crate::services::payslip_pdf_service::run_pdf_render(move || {
+        cp22_service::generate_cp22a_pdf(&data)
+    })
+    .await?;
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, "application/pdf")
         .header(
             header::CONTENT_DISPOSITION,
             format!("attachment; filename=\"{}\"", filename),

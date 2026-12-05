@@ -9,6 +9,7 @@ import { userWithRoles } from './support/permissions';
 const mocks = vi.hoisted(() => ({
   useAuth: vi.fn(),
   getDashboardSummary: vi.fn(),
+  getHrComplianceAlerts: vi.fn(),
   getEmployees: vi.fn(),
   getNotifications: vi.fn(),
   markAllRead: vi.fn(),
@@ -18,6 +19,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@/context/AuthContext', () => ({ useAuth: mocks.useAuth }));
 vi.mock('@/api/dashboard', () => ({
   getDashboardSummary: mocks.getDashboardSummary,
+  getHrComplianceAlerts: mocks.getHrComplianceAlerts,
 }));
 vi.mock('@/api/employees', () => ({
   getEmployees: mocks.getEmployees,
@@ -107,6 +109,11 @@ beforeEach(() => {
   setDesktopMatchMedia(true);
   document.documentElement.classList.remove('dark');
   localStorage.removeItem('payroll-appearance');
+  mocks.getHrComplianceAlerts.mockResolvedValue({
+    window_days: 30,
+    expiring_documents: [],
+    ending_probations: [],
+  });
   mocks.useAuth.mockReturnValue({
     user: userWithRoles(['admin', 'payroll_admin']),
     isAuthenticated: true,

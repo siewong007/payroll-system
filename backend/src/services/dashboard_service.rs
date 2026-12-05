@@ -9,8 +9,9 @@ use uuid::Uuid;
 use crate::core::error::AppResult;
 use crate::core::timezone;
 use crate::models::dashboard::{
-    AttendanceExceptionTotals, DashboardSummary, DepartmentCount, NeedsAttention,
-    PendingApprovalCounts, YtdEmployerTotals,
+    AttendanceExceptionTotals, DashboardSummary, DepartmentCount, EndingProbationAlert,
+    ExpiringDocumentAlert, HrComplianceAlerts, NeedsAttention, PendingApprovalCounts,
+    YtdEmployerTotals,
 };
 use crate::repositories::reads::dashboard as dashboard_reads;
 use crate::services::attendance_service;
@@ -149,5 +150,73 @@ pub async fn summary(
             })
             .collect(),
         needs_attention,
+    })
+}
+
+/// HR compliance alerts for ending probation reviews and expiring documents.
+pub async fn hr_alerts(
+    pool: &PgPool,
+    company_id: Uuid,
+    window_days: i32,
+    can_view_documents: bool,
+    include_confidential: bool,
+    hide_archived: bool,
+) -> AppResult<HrComplianceAlerts> {
+    let clamped_days = window_days.clamp(1, 90);
+    let tz = attendance_service::get_company_timezone(pool, company_id).await;
+    let parsed_tz = timezone::parse(&tz).unwrap_or_else(timezone::default_zone);
+    let today = timezone::local_date(chrono::Utc::now(), &parsed_tz);
+    let cutoff = today + chrono::Duration::days(i64::from(clamped_days));
+
+    let probations_fut =
+        dashboard_reads::ending_probations(pool, company_id, cutoff, hide_archived);
+    let docs_fut = async {
+        if can_view_documents {
+            dashboard_reads::expiring_document_alerts(
+                pool,
+                company_id,
+                cutoff,
+                include_confidential,
+                hide_archived,
+            )
+            .await
+        } else {
+            Ok(Vec::new())
+        }
+    };
+
+    let (probation_rows, doc_rows) = tokio::try_join!(probations_fut, docs_fut)?;
+
+    let ending_probations = probation_rows
+        .into_iter()
+        .map(|row| EndingProbationAlert {
+            days_remaining: (row.probation_end - today).num_days(),
+            employee_id: row.employee_id,
+            employee_number: row.employee_number,
+            full_name: row.full_name,
+            department: row.department,
+            designation: row.designation,
+            date_joined: row.date_joined,
+            probation_end: row.probation_end,
+        })
+        .collect();
+
+    let expiring_documents = doc_rows
+        .into_iter()
+        .map(|row| ExpiringDocumentAlert {
+            days_remaining: (row.expiry_date - today).num_days(),
+            id: row.id,
+            employee_id: row.employee_id,
+            employee_name: row.employee_name,
+            title: row.title,
+            category: row.category,
+            expiry_date: row.expiry_date,
+        })
+        .collect();
+
+    Ok(HrComplianceAlerts {
+        window_days: clamped_days,
+        expiring_documents,
+        ending_probations,
     })
 }

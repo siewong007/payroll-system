@@ -146,3 +146,24 @@ export const downloadBatchEaForms = async (year: number) => {
   const filename = match?.[1] || `EA_Forms_${year}.zip`;
   triggerBlobDownload(res.data, filename, 'application/zip');
 };
+
+export const downloadCp22Form = async (employeeId: string) => {
+  const res = await api.get(`/reports/cp22/${employeeId}`, {
+    responseType: 'blob',
+  });
+  const contentDisposition = res.headers['content-disposition'] || '';
+  const match = contentDisposition.match(/filename="?([^"]+)"?/);
+  const filename = match?.[1] || `CP22_${employeeId}.pdf`;
+  triggerBlobDownload(res.data, filename);
+};
+
+export const downloadCp22aForm = async (employeeId: string, year?: number) => {
+  const res = await api.get(`/reports/cp22a/${employeeId}`, {
+    params: year ? { year } : undefined,
+    responseType: 'blob',
+  });
+  const contentDisposition = res.headers['content-disposition'] || '';
+  const match = contentDisposition.match(/filename="?([^"]+)"?/);
+  const filename = match?.[1] || `CP22A_${employeeId}.pdf`;
+  triggerBlobDownload(res.data, filename);
+};

@@ -487,6 +487,17 @@ export const msCommon: typeof enCommon = {
       eisEmployer: 'EIS (Majikan)',
       quickLinksTitle: 'Pintasan Pantas',
       loadFailed: 'Gagal memuatkan ringkasan papan pemuka',
+      compliance: {
+        title: 'Makluman Pematuhan HR',
+        subtitle: 'Dalam tempoh {{days}} hari (termasuk tertunggak)',
+        allClear: 'Semua teratur',
+        probationsTitle: 'Tamat Tempoh Percubaan ({{count}})',
+        documentsTitle: 'Dokumen Hampir Luput ({{count}})',
+        noProbations: 'Tiada tempoh percubaan tamat dalam tetingkap ini.',
+        noDocuments: 'Tiada dokumen pekerja atau syarikat luput dalam tetingkap ini.',
+        inDays: 'Tinggal {{days}}h',
+        overdueDays: 'Lewat {{days}}h',
+      },
     },
     profile: {
       tabPersonal: 'Peribadi & Pekerjaan',

@@ -6,7 +6,9 @@ use axum::{
 use crate::core::app_state::AppState;
 use crate::core::auth::{AuthUser, Permission};
 use crate::core::error::{AppError, AppResult};
-use crate::models::dashboard::{DashboardQuery, DashboardSummary};
+use crate::models::dashboard::{
+    DashboardQuery, DashboardSummary, HrAlertsQuery, HrComplianceAlerts,
+};
 use crate::services::dashboard_service;
 
 pub async fn summary(
@@ -32,6 +34,30 @@ pub async fn summary(
             can_view_approvals,
             can_view_attendance,
             q.window_days(),
+        )
+        .await?,
+    ))
+}
+
+pub async fn hr_alerts(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Query(q): Query<HrAlertsQuery>,
+) -> AppResult<Json<HrComplianceAlerts>> {
+    let company_id = auth.authorize(Permission::ViewEmployees)?;
+    let can_view_documents = auth.can(Permission::ViewDocuments);
+    let include_confidential =
+        auth.can(Permission::ManageEmployees) || auth.is_payroll_privileged();
+    let hide_archived = crate::services::user_service::hides_privileged_users(&auth);
+
+    Ok(Json(
+        dashboard_service::hr_alerts(
+            &state.pool,
+            company_id,
+            q.window_days(),
+            can_view_documents,
+            include_confidential,
+            hide_archived,
         )
         .await?,
     ))

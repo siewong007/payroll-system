@@ -5,7 +5,7 @@ use axum::{
 };
 
 use crate::core::app_state::AppState;
-use crate::handlers::{admin, audit, backup, company, email, settings, user_group};
+use crate::handlers::{admin, audit, backup, company, email, leave_type, settings, user_group};
 
 pub(super) fn session_ops_routes() -> Router<AppState> {
     Router::new()
@@ -96,6 +96,14 @@ pub(super) fn export_routes() -> Router<AppState> {
 pub(super) fn routes() -> Router<AppState> {
     Router::new()
         .route("/admin/platform/health", get(admin::get_platform_health))
+        .route(
+            "/leave-types",
+            get(leave_type::list).post(leave_type::create),
+        )
+        .route(
+            "/leave-types/{id}",
+            put(leave_type::update).delete(leave_type::remove),
+        )
         .route("/settings", get(settings::list).put(settings::bulk_update))
         .route(
             "/settings/{category}/{key}",

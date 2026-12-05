@@ -6,8 +6,10 @@ import {
   AlertTriangle,
   Bell,
   Calculator,
+  CalendarCog,
   Check,
   Landmark,
+  Layers,
   Mail,
   MonitorSmartphone,
   ShieldCheck,
@@ -26,9 +28,12 @@ import { NotificationActivationCard } from '@/components/pwa/NotificationActivat
 import { useConfirm } from '@/lib/confirm';
 import { useToast } from '@/lib/toast';
 import { useUnsavedChanges } from '@/hooks/useUnsavedChanges';
+import { usePermissions } from '@/hooks/usePermissions';
 import { getErrorMessage } from '@/lib/utils';
 import { SettingsNav, type SettingsNavItem } from './SettingsNav';
 import { CompanyCategorySection } from './CompanyCategorySection';
+import { LeaveTypesSection } from './LeaveTypesSection';
+import { PayrollGroupsSection } from './PayrollGroupsSection';
 import { SecuritySection } from './SecuritySection';
 
 const SECTION_ICONS: Record<string, LucideIcon> = {
@@ -37,6 +42,8 @@ const SECTION_ICONS: Record<string, LucideIcon> = {
   statutory: Landmark,
   notifications: Bell,
   email: Mail,
+  leave_types: CalendarCog,
+  payroll_groups: Layers,
   security: ShieldCheck,
   sessions: MonitorSmartphone,
   app: Smartphone,
@@ -47,12 +54,16 @@ const ACCOUNT_SECTIONS = ['security', 'sessions', 'app'];
 
 export function SettingsPage() {
   const { t } = useTranslation();
+  const { can } = usePermissions();
   const queryClient = useQueryClient();
   const toast = useToast();
   const confirm = useConfirm();
   const [searchParams, setSearchParams] = useSearchParams();
   const [edits, setEdits] = useState<Record<string, unknown>>({});
   const [saved, setSaved] = useState(false);
+
+  const canManageLeaveTypes = can('manage_company_settings');
+  const canManagePayrollGroups = can('manage_payroll_draft');
 
   useUnsavedChanges(Object.keys(edits).length > 0);
 
@@ -91,6 +102,26 @@ export function SettingsPage() {
         icon: SECTION_ICONS[c] ?? SlidersHorizontal,
         group: 'Workspace' as const,
       })),
+      ...(canManageLeaveTypes
+        ? [
+            {
+              id: 'leave_types',
+              label: t('settings.sections.leave_types.label'),
+              icon: SECTION_ICONS.leave_types,
+              group: 'Workspace' as const,
+            },
+          ]
+        : []),
+      ...(canManagePayrollGroups
+        ? [
+            {
+              id: 'payroll_groups',
+              label: t('settings.sections.payroll_groups.label'),
+              icon: SECTION_ICONS.payroll_groups,
+              group: 'Workspace' as const,
+            },
+          ]
+        : []),
       ...ACCOUNT_SECTIONS.map((id) => ({
         id,
         label: t(`settings.sections.${id}.label`),
@@ -98,7 +129,7 @@ export function SettingsPage() {
         group: 'Account' as const,
       })),
     ],
-    [workspaceCategories, t],
+    [workspaceCategories, canManageLeaveTypes, canManagePayrollGroups, t],
   );
 
   const requested = searchParams.get('section');
@@ -225,6 +256,10 @@ export function SettingsPage() {
               onDiscard={handleDiscard}
               saving={mutation.isPending}
             />
+          ) : active === 'leave_types' ? (
+            <LeaveTypesSection />
+          ) : active === 'payroll_groups' ? (
+            <PayrollGroupsSection />
           ) : (
             <>
               <h2 className="section-title">{t(`settings.sections.${active}.label`)}</h2>

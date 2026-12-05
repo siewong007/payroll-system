@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM leave_types WHERE id = $1 AND company_id = $2 AND is_system = FALSE",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "8a3402a1bc61b4f36c9d6f2fb35ec864adbf405ede47ff98f45f92513a18d86a"
+}

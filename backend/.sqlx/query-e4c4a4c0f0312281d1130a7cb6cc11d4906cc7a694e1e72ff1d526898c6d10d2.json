@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT (\n            EXISTS(\n                SELECT 1 FROM employees\n                WHERE company_id = $2 AND payroll_group_id = $1 AND deleted_at IS NULL\n            ) OR EXISTS(\n                SELECT 1 FROM payroll_runs\n                WHERE company_id = $2 AND payroll_group_id = $1\n            )\n        ) AS \"used!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "used!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "e4c4a4c0f0312281d1130a7cb6cc11d4906cc7a694e1e72ff1d526898c6d10d2"
+}

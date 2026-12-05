@@ -487,6 +487,17 @@ export const zhTWCommon: typeof enCommon = {
       eisEmployer: 'EIS 就業保險（雇主）',
       quickLinksTitle: '快速捷徑',
       loadFailed: '無法載入儀表板摘要',
+      compliance: {
+        title: '人資合規提醒',
+        subtitle: '未來 {{days}} 天內到期（含已逾期）',
+        allClear: '一切正常',
+        probationsTitle: '即將屆滿試用期（{{count}}）',
+        documentsTitle: '即將到期證件與檔案（{{count}}）',
+        noProbations: '目前區間內沒有即將結束試用期的員工。',
+        noDocuments: '目前區間內沒有即將到期的員工或公司檔案。',
+        inDays: '剩餘 {{days}} 天',
+        overdueDays: '已逾期 {{days}} 天',
+      },
     },
     profile: {
       tabPersonal: '個人與任職資料',

@@ -15,6 +15,7 @@ pub mod employee_import;
 pub mod geofence;
 pub mod health;
 pub mod job;
+pub mod leave_type;
 pub mod merit;
 pub mod notification;
 pub mod oauth2;

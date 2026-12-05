@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Ban, FileSpreadsheet, Plus } from 'lucide-react';
+import { Ban, Download, FileSpreadsheet, Plus } from 'lucide-react';
 import {
   createCp38Directive,
   createTp1Claim,
@@ -11,6 +11,7 @@ import {
   listTp1Claims,
   listTp3Records,
 } from '@/api/employees';
+import { downloadCp22Form, downloadCp22aForm } from '@/api/reports';
 import { useConfirm } from '@/lib/confirm';
 import { useToast } from '@/lib/toast';
 import { formatMYR, getErrorMessage, parseRmToSen } from '@/lib/utils';
@@ -23,9 +24,13 @@ type TaxTab = 'tp1' | 'cp38' | 'tp3';
 export function EmployeeTaxRecordsSection({
   employeeId,
   canEdit,
+  canExportStatutory = false,
+  dateResigned = null,
 }: {
   employeeId: string;
   canEdit: boolean;
+  canExportStatutory?: boolean;
+  dateResigned?: string | null;
 }) {
   const { t } = useTranslation();
   const confirm = useConfirm();
@@ -35,6 +40,7 @@ export function EmployeeTaxRecordsSection({
   const currentYear = new Date().getFullYear();
   const [tab, setTab] = useState<TaxTab>('tp1');
   const [taxYear, setTaxYear] = useState(currentYear);
+  const [downloadingForm, setDownloadingForm] = useState<'cp22' | 'cp22a' | null>(null);
 
   // TP1 modal
   const [showTp1Modal, setShowTp1Modal] = useState(false);
@@ -223,6 +229,49 @@ export function EmployeeTaxRecordsSection({
               <Plus className="w-3.5 h-3.5" aria-hidden="true" />
               {t('employees.taxRecords.addTp3')}
             </button>
+          )}
+          {canExportStatutory && (
+            <>
+              <button
+                type="button"
+                disabled={downloadingForm !== null}
+                onClick={async () => {
+                  setDownloadingForm('cp22');
+                  try {
+                    await downloadCp22Form(employeeId);
+                    toast.success(t('employees.taxRecords.cp22Downloaded'));
+                  } catch (err) {
+                    toast.error(getErrorMessage(err, t('employees.taxRecords.cp22DownloadFailed')));
+                  } finally {
+                    setDownloadingForm(null);
+                  }
+                }}
+                className="btn-secondary min-h-9 !py-1.5 !px-3 !text-xs"
+              >
+                <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                {t('employees.taxRecords.downloadCp22')}
+              </button>
+              <button
+                type="button"
+                disabled={downloadingForm !== null || !dateResigned}
+                title={!dateResigned ? t('employees.taxRecords.cp22aNeedsResignation') : undefined}
+                onClick={async () => {
+                  setDownloadingForm('cp22a');
+                  try {
+                    await downloadCp22aForm(employeeId, taxYear);
+                    toast.success(t('employees.taxRecords.cp22aDownloaded'));
+                  } catch (err) {
+                    toast.error(getErrorMessage(err, t('employees.taxRecords.cp22DownloadFailed')));
+                  } finally {
+                    setDownloadingForm(null);
+                  }
+                }}
+                className="btn-secondary min-h-9 !py-1.5 !px-3 !text-xs disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                {t('employees.taxRecords.downloadCp22a')}
+              </button>
+            </>
           )}
         </div>
       </div>
