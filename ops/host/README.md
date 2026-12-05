@@ -82,6 +82,11 @@ Actions -> **Host ops (vps-av1w)** -> Run workflow (branch `master`):
 | `smtp-test-send` | One-off: send a single test message to the configured From address and try the loopback forgot-password path, then count `System email sent` log lines. The app password is never printed. Does not use staff mailboxes. |
 | `smtp-reset-rurin` | One-off: look up the login matching "rurin". If there is exactly one active match with a recent unfulfilled forgot-password request, mint a fresh 1-hour token the same way the app does (expire older unused requests, store only the hash) and send the standard reset email over the app SMTP settings. Public Actions output is the masked email, company, role, and times; the raw token and reset link are never printed or mailed. |
 
+| `salim-inn-working-days-status` | Read-only: Salim Inn company working-day flags and weekend attendance totals for the last 90 days. Public output is totals and the pattern name only; employee numbers (no names, bank, IC, salary, or email) are mailed. Nothing is changed. Ekoway is not queried. |
+| `salim-inn-working-days-apply` | One-off: set the unique active company named Salim Inn to all 7 days working. Does not change attendance records, the unpaid-leave divisor, or any other company (including Ekoway). Public output is the before/after pattern and the same totals as status. |
+
+| `salim-inn-auto-absent-preview` | Read-only: how many Salim Inn staff the auto-absent job would mark this Saturday and Sunday. Uses the same 7-day skip as the app (no personal shift = not marked). Public output is totals only. Nothing is changed. Ekoway is not queried. |
+
 Pause registry: `/var/lib/host-ops/paused/<staging|sandbox>`. While a target is listed, `job-result.sh` sends no mail and no heartbeat for its jobs, Host ops mails show it as PAUSED, the uptime check shows PAUSED, and `workflow-monitor.sh` is re-rendered from its saved original (`/var/lib/host-ops/paused/.workflow-monitor.sh.orig`) without that target's checks. Restore drill, off-host copy and the security report never covered staging or the sandbox, and `docker-prune` removes only dangling images and old build cache, never stopped containers or volumes.
 Saved state lives in `/var/lib/host-ops/staging-pause/` and `/var/lib/host-ops/paused/`. Production saliminn, the HitPay sandbox and other stacks are never touched.
 

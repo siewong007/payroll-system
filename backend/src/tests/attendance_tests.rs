@@ -154,7 +154,9 @@ async fn check_out_is_scoped_to_company() {
 // ─── Auto-absent marking ───
 
 /// Make every day a working day for the company so mark_absent tests can pin
-/// arbitrary dates without weekday sensitivity.
+/// arbitrary dates without weekday sensitivity. Tests that expect auto-absence
+/// must also call `seed_personal_shifts_all_week` for each employee who should
+/// be marked — a 7-day calendar skips staff with no personal shift.
 async fn seed_all_working_days(pool: &sqlx::PgPool, company_id: uuid::Uuid) {
     for dow in 0..7 {
         sqlx::query(
@@ -169,6 +171,31 @@ async fn seed_all_working_days(pool: &sqlx::PgPool, company_id: uuid::Uuid) {
     }
 }
 
+/// On a 7-day company calendar, auto-absence skips staff who have no
+/// personal shift. Seed a daytime shift for every weekday so tests that
+/// pin arbitrary dates still exercise the mark-absent path.
+async fn seed_personal_shifts_all_week(
+    pool: &sqlx::PgPool,
+    company_id: uuid::Uuid,
+    employee_id: uuid::Uuid,
+) {
+    let epoch = d(1970, 1, 1);
+    for dow in 0..7 {
+        insert_shift_row(
+            pool,
+            company_id,
+            employee_id,
+            dow as i16,
+            epoch,
+            true,
+            false,
+            "09:00",
+            "18:00",
+        )
+        .await;
+    }
+}
+
 #[tokio::test]
 async fn mark_absent_skips_leave_existing_records_and_is_idempotent() {
     let _absent_guard = GLOBAL_ABSENT_TEST_LOCK.lock().await;
@@ -179,6 +206,9 @@ async fn mark_absent_skips_leave_existing_records_and_is_idempotent() {
     let emp_on_leave = seed_employee(&pool, company_id, None, 500_000).await;
     let emp_with_record = seed_employee(&pool, company_id, None, 500_000).await;
     seed_all_working_days(&pool, company_id).await;
+    for emp in [emp_absent, emp_on_leave, emp_with_record] {
+        seed_personal_shifts_all_week(&pool, company_id, emp).await;
+    }
 
     let target = crate::core::datetime::ymd(2026, 6, 3).unwrap();
 
@@ -992,11 +1022,12 @@ async fn a_wedged_tenant_no_longer_halts_the_absent_run_and_heals_itself() {
         return;
     };
 
-    let (wedged, _wedged_employee) = seed_company_and_employee(&pool).await;
-    let (healthy, _healthy_employee) = seed_company_and_employee(&pool).await;
-    for company_id in [wedged, healthy] {
+    let (wedged, wedged_employee) = seed_company_and_employee(&pool).await;
+    let (healthy, healthy_employee) = seed_company_and_employee(&pool).await;
+    for (company_id, employee_id) in [(wedged, wedged_employee), (healthy, healthy_employee)] {
         seed_all_working_days(&pool, company_id).await;
         seed_default_schedule(&pool, company_id, KL).await;
+        seed_personal_shifts_all_week(&pool, company_id, employee_id).await;
     }
 
     // Defence in depth: any write path that skips the service validator is
@@ -1243,6 +1274,7 @@ async fn concurrent_absent_runs_insert_one_placeholder_not_two() {
     };
     let (company_id, employee_id) = seed_company_and_employee(&pool).await;
     seed_all_working_days(&pool, company_id).await;
+    seed_personal_shifts_all_week(&pool, company_id, employee_id).await;
 
     let target = crate::core::datetime::ymd(2026, 6, 17).unwrap();
     let (first, second) = tokio::join!(
@@ -1280,6 +1312,7 @@ async fn a_written_placeholder_carries_the_marker_note() {
     };
     let (company_id, employee_id) = seed_company_and_employee(&pool).await;
     seed_all_working_days(&pool, company_id).await;
+    seed_personal_shifts_all_week(&pool, company_id, employee_id).await;
 
     let target = crate::core::datetime::ymd(2026, 6, 18).unwrap();
     attendance_records::mark_absent(&pool, KL, target, Some(company_id))
@@ -1945,6 +1978,7 @@ async fn mark_absent_for_past_date_anchors_overnight_open_session_check_to_targe
     };
     let (company_id, employee_id) = seed_company_and_employee(&pool).await;
     seed_all_working_days(&pool, company_id).await;
+    seed_personal_shifts_all_week(&pool, company_id, employee_id).await;
 
     // Make the employee eligible 10 days ago and today.
     sqlx::query("UPDATE employees SET date_joined = (NOW() AT TIME ZONE 'Asia/Kuala_Lumpur')::date - 30 WHERE id = $1")
@@ -3248,6 +3282,115 @@ async fn auto_absent_respects_day_offs_weekend_shifts_and_defers_night_shifts() 
         .await
         .expect("saturday pass");
     assert_eq!(absent_on(sat).await, vec![emp_weekend]);
+}
+
+/// A 7-day (hotel) company calendar marks weekend no-shows absent, except
+/// staff whose own shift that day is a rest day. Does not change payroll.
+#[tokio::test]
+async fn auto_absent_on_a_seven_day_calendar_still_honours_staff_day_off() {
+    let _absent_guard = GLOBAL_ABSENT_TEST_LOCK.lock().await;
+    let Some(pool) = skip_if_no_db().await else {
+        return;
+    };
+    let (company_id, emp_default) = seed_company_and_employee(&pool).await;
+    let emp_off = seed_employee(&pool, company_id, None, 300_000).await;
+    let emp_shift = seed_employee(&pool, company_id, None, 300_000).await;
+    seed_all_working_days(&pool, company_id).await;
+
+    let sat = d(2026, 6, 6);
+    let epoch = d(1970, 1, 1);
+    insert_shift_row(
+        &pool, company_id, emp_off, 6, epoch, true, true, "00:00", "00:00",
+    )
+    .await;
+    insert_shift_row(
+        &pool, company_id, emp_shift, 6, epoch, true, false, "09:00", "18:00",
+    )
+    .await;
+
+    attendance_service::mark_absent_for_date(&pool, KL, sat, Some(company_id))
+        .await
+        .expect("saturday pass on a 7-day calendar");
+
+    let mut ids: Vec<uuid::Uuid> = sqlx::query_scalar(
+        "SELECT employee_id FROM attendance_records
+         WHERE company_id = $1 AND status = 'absent' AND created_by IS NULL
+           AND (check_in_at AT TIME ZONE 'Asia/Kuala_Lumpur')::date = $2",
+    )
+    .bind(company_id)
+    .bind(sat)
+    .fetch_all(&pool)
+    .await
+    .expect("query absent rows");
+    ids.sort();
+    assert_eq!(
+        ids,
+        vec![emp_shift],
+        "unscheduled staff on a 7-day calendar are skipped; scheduled weekend staff are absent; Day off is not"
+    );
+    assert!(
+        !ids.contains(&emp_default) && !ids.contains(&emp_off),
+        "no personal shift and Day off must not be auto-absent on a 7-day calendar"
+    );
+}
+
+/// A Mon–Fri company (Ekoway-shaped) still auto-marks unscheduled staff on a
+/// weekday, and still skips the weekend. The 7-day skip must not leak here.
+#[tokio::test]
+async fn weekday_company_still_auto_absents_staff_without_a_personal_shift() {
+    let _absent_guard = GLOBAL_ABSENT_TEST_LOCK.lock().await;
+    let Some(pool) = skip_if_no_db().await else {
+        return;
+    };
+    let (company_id, emp) = seed_company_and_employee(&pool).await;
+    // Explicit Mon–Fri, matching a stored weekdays_mon_fri company calendar.
+    sqlx::query(
+        "INSERT INTO working_day_config (company_id, day_of_week, is_working_day)
+         SELECT $1, d, d BETWEEN 1 AND 5 FROM generate_series(0, 6) AS d",
+    )
+    .bind(company_id)
+    .execute(&pool)
+    .await
+    .expect("insert mon-fri working_day_config");
+
+    let wed = d(2026, 6, 3);
+    let sat = d(2026, 6, 6);
+    attendance_service::mark_absent_for_date(&pool, KL, wed, Some(company_id))
+        .await
+        .expect("wednesday pass");
+    attendance_service::mark_absent_for_date(&pool, KL, sat, Some(company_id))
+        .await
+        .expect("saturday pass");
+
+    let weekday: Vec<uuid::Uuid> = sqlx::query_scalar(
+        "SELECT employee_id FROM attendance_records
+         WHERE company_id = $1 AND status = 'absent' AND created_by IS NULL
+           AND (check_in_at AT TIME ZONE 'Asia/Kuala_Lumpur')::date = $2",
+    )
+    .bind(company_id)
+    .bind(wed)
+    .fetch_all(&pool)
+    .await
+    .expect("query wednesday");
+    let weekend: Vec<uuid::Uuid> = sqlx::query_scalar(
+        "SELECT employee_id FROM attendance_records
+         WHERE company_id = $1 AND status = 'absent' AND created_by IS NULL
+           AND (check_in_at AT TIME ZONE 'Asia/Kuala_Lumpur')::date = $2",
+    )
+    .bind(company_id)
+    .bind(sat)
+    .fetch_all(&pool)
+    .await
+    .expect("query saturday");
+    assert_eq!(
+        weekday,
+        vec![emp],
+        "Mon–Fri unscheduled staff are absent mid-week"
+    );
+    assert!(
+        weekend.is_empty(),
+        "Mon–Fri unscheduled staff are not absent at the weekend"
+    );
 }
 
 #[tokio::test]

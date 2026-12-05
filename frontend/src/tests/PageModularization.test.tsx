@@ -36,6 +36,8 @@ const approvalsMocks = vi.hoisted(() => ({
 const portalMocks = vi.hoisted(() => ({
   getLeaveTypes: vi.fn(),
   uploadFile: vi.fn(),
+  getPortalWorkingDays: vi.fn(),
+  getPortalWorkingDayConfig: vi.fn(),
 }));
 const reportsMocks = vi.hoisted(() => ({
   getReportPeriods: vi.fn(),
@@ -95,6 +97,8 @@ function renderWithProviders(ui: React.ReactElement, initialEntries = ['/']) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  portalMocks.getPortalWorkingDayConfig.mockResolvedValue([]);
+  portalMocks.getPortalWorkingDays.mockResolvedValue({ working_days: 0 });
   authMocks.useAuth.mockReturnValue({
     user: userWithRoles(['super_admin'], { full_name: 'Admin User' }),
   });

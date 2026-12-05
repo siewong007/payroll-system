@@ -692,9 +692,18 @@ export const zhTWAttendance: typeof enAttendance = {
     recurring: '每年重複',
     deleteConfirm: '刪除「{{name}}」？',
     workingDaysTitle: '工作日設定',
-    workingDaysDescription: '設定一週中哪些天是工作日。這會影響無薪假扣款的薪資計算。',
+    workingDaysDescription: '選擇公司每週哪幾天營業。飯店和其他輪班業務通常使用全部 7 天。公眾假期在「假期」分頁設定。',
     working: '工作日',
     off: '休息',
+    allSevenDays: '全部 7 天（飯店 / 輪班營運）',
+    weekdaysOnly: '僅工作日（週一至週五）',
+    toggleDay: '將{{day}}切換為工作日',
+    hotelRestDaysHint:
+      '本公司一週 7 天都營業。每位員工仍需要休息日 — 請在出勤 → 排班中將其設為休息日。遲到判定和自動缺勤已尊重這些休息日。',
+    hotelPayrollHint:
+      '請假天數和無薪假扣款按這些公司工作日（及公眾假期）計算，而不是按每位員工的休息日。休息日加班（2 倍）僅適用於公司非工作日，因此在全部 7 天營業時，週六或週日將不再按休息日加班計算。如果已設定合約約定的無薪假除數，月薪除數不變；若未設定，除數將變為該月工作日數（含週末）。',
+    hotelAutoAbsentHint:
+      '自動缺勤僅適用於已設定個人排班（包括在出勤 → 排班中的休息日）的員工。在排班設定之前，不會被自動標記為缺勤。一旦儲存了某人的排班，就會自動對該員工重新啟用。',
     namePlaceholder: '例如 開齋節',
     type: '類型',
     stateOptional: '州屬（選填）',

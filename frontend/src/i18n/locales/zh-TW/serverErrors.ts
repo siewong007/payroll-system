@@ -454,7 +454,7 @@ export const zhTWServerErrors: typeof enServerErrors = {
     "theCorrectedTimesProduceAnImplausibleNumberOf": '更正後的時間產生了不合理的工作時數。請檢查打卡和簽退日期。',
     "theLetterWasNotSentX": '信函未傳送：{{arg0}}',
     "theOvertimeApplicationForXCannotBeApproved": '{{arg0}} 的加班申請無法被核准。{{detail}}。請編輯時數或時間，然後再次核准。',
-    "theSelectedDatesContainNoWorkingDays": '所選日期不包含工作日',
+    "theSelectedDatesContainNoWorkingDays": '所選日期都落在公司休息日或公眾假期，因此沒有工作日。對於飯店或一週 7 天的輪班營運，請在出勤 → 設定或行事曆 → 工作日中將週六和週日設為工作日。',
     "theStartDateXMustNotBeAfter": '開始日期（{{date_from}}）不得晚於結束日期（{{date_to}}）',
     "theVerifiedEpfScheduleForXContainsNo": '已驗證的 {{arg0}} EPF 表不包含涵蓋 {{arg2}} 分薪資的第 {{arg1}} 部分級距。此處適用第 {{arg3}} 部分（{{arg4}}）；請載入包含該部分的 EPF 規則集，或在員工記錄上設定明確的 EPF 類別。',
     "thisClaimChangedStateWhileItWasBeing": '該報銷在刪除期間狀態已變更，請重新整理後再試。',

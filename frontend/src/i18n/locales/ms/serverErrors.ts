@@ -454,7 +454,7 @@ export const msServerErrors: typeof enServerErrors = {
     "theCorrectedTimesProduceAnImplausibleNumberOf": 'Masa yang dibetulkan menghasilkan bilangan jam bekerja yang tidak munasabah. Semak tarikh daftar masuk dan daftar keluar.',
     "theLetterWasNotSentX": 'Surat tidak dihantar: {{arg0}}',
     "theOvertimeApplicationForXCannotBeApproved": 'Permohonan kerja lebih masa untuk {{arg0}} tidak dapat diluluskan. {{detail}}. Edit jam atau masa, kemudian luluskannya semula.',
-    "theSelectedDatesContainNoWorkingDays": 'Tarikh yang dipilih tidak mengandungi hari bekerja',
+    "theSelectedDatesContainNoWorkingDays": 'Tarikh yang dipilih jatuh hanya pada hari rehat syarikat atau cuti umum, jadi tiada hari bekerja. Untuk hotel atau operasi syif 7 hari, tetapkan Sabtu dan Ahad sebagai hari bekerja di Kehadiran → Tetapan atau Kalendar → Hari Bekerja.',
     "theStartDateXMustNotBeAfter": 'Tarikh mula ({{date_from}}) tidak boleh selepas tarikh tamat ({{date_to}})',
     "theVerifiedEpfScheduleForXContainsNo": 'Jadual KWSP disahkan untuk {{arg0}} tidak mengandungi jalur Bahagian {{arg1}} merangkumi upah {{arg2}} sen. Bahagian {{arg3}} ialah yang terpakai di sini ({{arg4}}); muatkan set peraturan KWSP yang membawa bahagian itu, atau tetapkan kategori KWSP eksplisit pada rekod pekerja.',
     "thisClaimChangedStateWhileItWasBeing": 'Tuntutan ini bertukar status semasa dipadamkan. Muat semula dan cuba lagi.',
