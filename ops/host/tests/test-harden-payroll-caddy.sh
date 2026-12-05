@@ -67,7 +67,8 @@ grep -Fq 'systemctl reload caddy' "$TEST_CALL_LOG"
 
 # Verify injection only appears inside api.payrollmy.com (1 occurrence total)
 [[ "$(grep -c '@not_cloudflare_origin' "$CADDY_DIR/payrollmy.Caddyfile")" -eq 3 ]]
-[[ "$(awk '/payrollmy\.com \{/,/^\}/' "$CADDY_DIR/payrollmy.Caddyfile" | grep -c 'request_header' || true)" -eq 0 ]]
+frontend_block=$(awk '/^payrollmy\.com / { p = 1 } p { print } p && /^\}/ { p = 0 }' "$CADDY_DIR/payrollmy.Caddyfile")
+[[ "$(grep -c 'request_header' <<<"$frontend_block" || true)" -eq 0 ]]
 
 # 2. Re-run is a strict no-op (no duplicate lines, no second reload)
 cp -p "$CADDY_DIR/payrollmy.Caddyfile" "$tmp/after_first.Caddyfile"
