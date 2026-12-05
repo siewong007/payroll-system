@@ -18,7 +18,7 @@ PostgreSQL 19 Beta 2 is a pre-release build: upstream advises against unattended
 
 1. `0001_schema.sql` — canonical fresh schema baseline generated from PostgreSQL 19 Beta 2 (`uuidv7()`, `pg_trgm`, `btree_gist`, tenant composite FKs, immutable `company_id` triggers, statutory/payroll constraints, and opening-balance/anti-buddy-punching tables).
 2. `0002_seed.sql` — idempotent system/reference defaults (`platform_settings`) and explicitly unverified academic statutory fixtures (`legacy-prototype-*-2024`). Contains **no** demo company, personal data, known password, or privileged account.
-3. **Immutable forward migrations (`1043_*.sql` onward)** — versions 3, 4, and 1000–1042 belong to the retired chain, including any restored dump, so a new file must use a version above 1050. `1043` through `1050` are already used (1049 adds dated assignments and 1050 adds flexible shift templates). `0003_*.sql` would collide with retired version 3 and would not create its tables.
+3. **Immutable forward migrations (`1043_*.sql` onward)** — versions 3, 4, and 1000–1042 belong to the retired chain, including any restored dump, so a new file must use a version above `1052`. `1043` through `1052` are already used (`1043` merit/demerit, `1044` leaver archive, `1045` QR token claims, `1046` per-staff shifts & templates, `1047` open attendance, `1048` one-date off days, `1049` dated shift assignments & `effective_employee_shift`, `1050` flexible shift templates, `1051` device key algorithm `ES256`, `1052` security hardening). `0003_*.sql` would collide with retired version 3 and would not create its tables.
 
 All migrations are embedded via `sqlx::migrate!("./migrations")` and recorded in `public._sqlx_migrations`. `core::db::run_migrations` rejects divergent mid-chain gaps while warning without aborting on strictly newer ahead-of-binary versions during rollback. Once deployed, every migration file is **strictly immutable** (enforced in CI by `backend-migrations`; returning to two files requires an explicit, tested rebaseline with `[migration-override]`).
 
@@ -32,9 +32,9 @@ For local development after a schema reset or clean rebuild, run `bun run db:res
 - `payroll_items` — per-employee committed figures including `taxable_gross`, `lindung_24h_employee`, `cp38_amount`, bounds checks (`1021`), and frozen `ytd_*` totals.
 - `payroll_item_details` — explainable earning/deduction/statutory line items behind each payslip.
 - `payroll_entries` — staged manual, OT, or unpaid-leave entries (`overtime_application_id`, `leave_request_id`, `is_processed`), reverted on run deletion, cancellation, or reversal.
-- `payroll_opening_balance_batches`, `employee_opening_balances`, `employee_tp1_claims`, `employee_cp38_directives` — Jan–Nov YTD migration with 12-field control totals, four-eyes reconciliation, immutable `raw_source_json` evidence, TP1 relief claims, and CP38 arrears directives.
-- `payroll_groups`, `employee_allowances`, and `salary_history` (`change_type` vocabulary + `notes` + `approved_by`/`approved_at`).
-- `background_jobs` — tracks async `payroll_run` and `employee_import` jobs with a partial unique index preventing concurrent runs for `(company_id, payroll_group_id, period_year, period_month)`.
+- `payroll_opening_balance_batches`, `employee_opening_balances` (incl. `staged_side_effects` jsonb staging TP3/CP38/leave writes until reconciliation, `1052`), `employee_tp1_claims`, `employee_cp38_directives` — Jan–Nov YTD migration with 12-field control totals, four-eyes reconciliation, immutable `raw_source_json` evidence, TP1 relief claims, and CP38 arrears directives.
+- `payroll_groups`, `employee_allowances`, and `salary_history` (`change_type` vocabulary + `notes` + `approved_by`/`approved_at`), alongside `companies_unpaid_leave_divisor_chk` (`1..=31`) and non-negative financial amount CHECK constraints (`1052`).
+- `background_jobs` — tracks async `payroll_run` and `employee_import` jobs with partial unique indexes preventing concurrent runs for `(company_id, payroll_group_id, period_year, period_month)` and concurrent `employee_import` jobs per `(company_id, session_id)` (`1052`).
 - `statutory_rule_sets` + `epf_rates` (`A`–`F`), `socso_rates`, `eis_rates`, `lindung_24h_rates`, `pcb_brackets`, `pcb_reliefs`, and `tp3_records`.
 
 ### Statutory data safety gate
@@ -49,19 +49,19 @@ For local development after a schema reset or clean rebuild, run `bun run db:res
 
 ### Attendance, identity, and collaboration tables
 
-- `attendance_records`, `attendance_qr_tokens`, `attendance_kiosk_credentials`, `attendance_personal_qr_tokens`, `attendance_device_challenges` — attendance history plus multi-use TTL tokens, kiosk scoping, and anti-buddy-punching challenges (`used` on a QR token means administratively revoked).
-- `employee_attendance_devices`, `attendance_network_observations`, `attendance_network_dismissals`, `company_networks`, `company_locations` — WebCrypto device binding, server-observed network learning/approval, and geofence locations.
-- `company_work_schedules`, `employee_work_schedules`, `employee_shift_off_days`, `working_day_config`, `holidays` — company-timezone schedules, weekly shift patterns, a one-date off that leaves later weeks unchanged, working-day rules, and public holidays.
-- `leave_types`, `leave_balances`, `leave_requests`, `claims`, `overtime_applications` — self-service requests and maker-checker approval state.
-- `teams`, `team_members`, `documents`, `document_categories`, `email_templates`, `email_logs` — collaboration, documents, and transactional email.
-- `users`, `user_companies`, `user_groups`, `user_group_members`, `user_group_permissions`, `user_sessions`, `refresh_tokens`, `mfa_challenges`, `passkey_credentials`, `user_totp`, `user_totp_backup_codes`, `oauth2_accounts`, `oauth2_states` — identity, tenancy, sessions, MFA, and OAuth2 state.
-- `audit_logs`, `platform_settings`, `background_jobs`, `bulk_import_sessions`, `uploaded_files` — audit, platform policy, async jobs, import sessions, and managed uploads.
+- `attendance_records`, `attendance_qr_tokens`, `attendance_qr_token_claims`, `attendance_kiosk_credentials`, `attendance_personal_qr_tokens`, `attendance_device_challenges` — attendance history plus multi-use TTL tokens, 30 s per-employee decode-time QR claims (`1045`), kiosk scoping, and session/cookie-bound anti-buddy-punching challenges (`session_id`, `cookie_device_id`, `1052`; `used` on a QR token means administratively revoked).
+- `employee_attendance_devices`, `attendance_network_observations`, `attendance_network_dismissals`, `company_networks`, `company_locations` — WebCrypto ECDSA P-256 device binding (`key_algorithm = 'ES256'`, `1051`, plus durable `employees.attendance_device_enrolled_once`, `1052`), server-observed network learning/approval, and geofence locations.
+- `company_work_schedules`, `shift_templates` (fixed & flexible `is_open`), `employee_work_schedules`, `employee_shift_off_days`, `employee_dated_shifts`, `effective_employee_shift(uuid, date)`, `working_day_config`, `holidays` — company-timezone schedules, reusable shift templates, versioned weekly patterns, one-date off days, dated roster overrides resolved by `effective_employee_shift`, working-day rules, and public holidays.
+- `leave_types`, `leave_balances`, `leave_requests`, `claims`, `overtime_applications` — self-service requests and maker-checker approval state (with strict `/api/uploads/` URL scheme checks on `claims` and `leave_requests`).
+- `teams`, `team_members`, `documents`, `document_categories`, `email_templates`, `email_logs` — collaboration, documents (`/api/uploads/` or `https://` URL checks), and transactional email.
+- `users`, `user_companies`, `user_groups`, `user_group_members`, `user_group_permissions`, `user_sessions`, `refresh_tokens`, `mfa_challenges`, `passkey_credentials` (globally unique `credential_id`, `1052`), `user_totp`, `user_totp_backup_codes`, `oauth2_accounts`, `oauth2_states` — identity, tenancy, sessions, MFA, and OAuth2 state.
+- `audit_logs`, `platform_settings`, `background_jobs`, `bulk_import_sessions`, `uploaded_files` — audit, platform policy, async jobs, import sessions, and managed uploads (`NOT NULL` security booleans and `companies.logo_url` scheme checks enforced in `1052`).
 
 ### Notifications, uploads, and tenancy
 
-- `push_subscriptions` & `push_outbox` store browser Web Push keys (`endpoint`, `p256dh`, `auth`), failure tracking, revocation timestamps, and durable delivery retries.
+- `push_subscriptions` & `push_outbox` store browser Web Push keys (`endpoint`, `p256dh`, `auth`), failure tracking, revocation timestamps, relative-URL CHECK constraints (`push_outbox_url_relative_chk`), and durable delivery retries; `cleanup_user_company_dependents` marks pending `push_outbox` rows `gone` when a user loses company membership (`1052`).
 - `uploaded_files` tracks managed `/api/uploads/<name>` ownership per tenant alongside single-component path/scheme checks.
-- Critical tenant-owned child tables enforce composite `(parent_id, company_id)` foreign keys and immutable `company_id` triggers; companyless junctions (`payroll_items`, `leave_balances`, `team_members`) enforce same-company constraint triggers.
+- Critical tenant-owned child tables enforce composite `(parent_id, company_id)` foreign keys and `enforce_immutable_company_id` triggers (extended across 15+ operational, merit, payroll, attendance, schedule, and push tables in `1052`); companyless junctions (`payroll_items`, `leave_balances`, `team_members`) enforce same-company constraint triggers, and database functions pin explicit `search_path` settings (`1052`).
 - UUID primary keys default to native `uuidv7()`; `pg_trgm` GIN expression indexes accelerate employee search; partial indexes exclude terminal/irrelevant rows; multicolumn statistics guide PostgreSQL 19 query planning.
 
 ## SQLx offline cache
@@ -76,7 +76,7 @@ SQLX_OFFLINE=true cargo check --all-targets
 
 ## Backup, restore, and PostgreSQL 19 operations
 
-- **Nightly & pre-deploy dumps**: `deploy/payroll-backup.sh` writes local custom-format dumps (`pg_dump --format=custom --no-owner --no-acl -U payroll payroll_db`), verifies archive readability with `pg_restore --list`, and retains 14 dumps in `/opt/payroll/backups` (`chmod 0600`). Copy dumps off-host manually before risky maintenance.
+- **Nightly & pre-deploy dumps**: `deploy/payroll-backup.sh` writes local custom-format dumps (`pg_dump --format=custom --no-owner --no-acl -U payroll payroll_db`), optionally encrypts them with `age` when `BACKUP_AGE_RECIPIENT` is configured, verifies archive readability with `pg_restore --list`, and retains 14 dumps in `/opt/payroll/backups` (`chmod 0600`). [ops/host/](../ops/host/README.md) (`host-ops-offsite` and `host-ops-restore-drill`) syncs encrypted off-host copies (`rclone crypt`) and runs monthly container restore drills. Copy dumps off-host manually before risky maintenance.
 - **Encrypted backup & DR drill**: `scripts/verify-backup-restore.sh` (and the CI `backend-dr-drill` job) exercises `pg_dump --format=custom`, `age` encryption, ciphertext rejection, decryption, clean `pg_restore --single-transaction --exit-on-error`, and deterministic SHA-256 fingerprint verification across all migrations (`0001_schema`..latest). See [launch-readiness-dec2026.md](launch-readiness-dec2026.md).
 - **Restore / container migration**: `deploy/migrate-database.sh` and `pg_restore` against a clean volume handle controlled restores. Never mount an older PostgreSQL major-version data directory directly under PostgreSQL 19, and keep a verified logical backup before any beta-to-RC/GA upgrade.
 - **No seed credentials**: Do not add organization data or credentials to `0002_seed.sql`; create the initial administrator with `cargo run --bin bootstrap_admin`.

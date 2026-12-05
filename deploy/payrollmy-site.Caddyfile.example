@@ -30,6 +30,10 @@ payrollmy.com {
     header @manifest Content-Type "application/manifest+json; charset=utf-8"
     header @manifest Cache-Control "no-cache, must-revalidate"
 
+    @version path /version.json
+    header @version Content-Type "application/json; charset=utf-8"
+    header @version Cache-Control "no-cache, no-store, must-revalidate"
+
     @html path / /index.html /offline.html
     header @html Cache-Control "no-cache, must-revalidate"
 
@@ -49,6 +53,12 @@ payrollmy.com {
     }
 
     handle /manifest.webmanifest {
+        file_server {
+            hide .* *.map
+        }
+    }
+
+    handle /version.json {
         file_server {
             hide .* *.map
         }

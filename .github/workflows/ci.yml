@@ -175,6 +175,8 @@ jobs:
       # Hardcoded-string + server-error-map + formatting gates; run from the repo root.
       - run: node scripts/i18n-scan.mjs --ci
         working-directory: ${{ github.workspace }}
+      - run: node scripts/version.mjs check
+        working-directory: ${{ github.workspace }}
       - run: bun ci --ignore-scripts
         working-directory: ${{ github.workspace }}
       - run: bunx prettier --check "*.{json,md,yml,yaml}" "docs/**/*.md"
@@ -197,6 +199,9 @@ jobs:
           bun-version-file: frontend/package.json
       - run: bun ci --ignore-scripts
       - run: bun run build
+        env:
+          APP_BUILD_SHA: ${{ github.sha }}
+      - run: test -f dist/version.json
 
   frontend-audit:
     name: Frontend Security Audit

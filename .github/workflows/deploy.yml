@@ -86,10 +86,12 @@ jobs:
 
       - name: Build frontend
         working-directory: frontend
+        env:
+          APP_BUILD_SHA: ${{ env.DEPLOY_SHA }}
         run: |
           bun ci
           bun run build
-          test -f dist/index.html
+          test -f dist/index.html && test -f dist/version.json
 
       - name: Package frontend archive
         id: package
@@ -228,7 +230,12 @@ jobs:
             --max-time 20 \
             https://payrollmy.com/sw.js)
           printf '%s' "$sw_headers" | grep -qiE '^content-type:.*javascript'
-          echo "Public HTTPS + PWA manifest/SW checks passed through Cloudflare."
+          version_json=$(curl --fail --silent --show-error \
+            --retry 10 --retry-delay 3 --retry-all-errors \
+            --max-time 20 \
+            "https://payrollmy.com/version.json?_=$(date +%s)")
+          DEPLOY_SHA="$DEPLOY_SHA" python3 -c 'import json, os, sys; d = json.loads(sys.argv[1]); assert d.get("revision") == os.environ["DEPLOY_SHA"], f"revision mismatch: {d}"; assert isinstance(d.get("version"), str) and d["version"]; assert isinstance(d.get("buildId"), str) and d["buildId"]' "$version_json"
+          echo "Public HTTPS + PWA manifest/SW + version.json checks passed through Cloudflare."
 
       - name: Remove remote staging files
         if: always()
