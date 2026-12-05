@@ -1,6 +1,5 @@
 //! Overtime admin CRUD + approval/reject workflow.
 
-use chrono::Datelike;
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -125,12 +124,12 @@ pub async fn update_overtime_admin(
         .start_time
         .as_deref()
         .map(str::to_string)
-        .unwrap_or_else(|| current.start_time.format("%H:%M").to_string());
+        .unwrap_or_else(|| crate::core::datetime::format_hm(current.start_time));
     let end_time_raw = req
         .end_time
         .as_deref()
         .map(str::to_string)
-        .unwrap_or_else(|| current.end_time.format("%H:%M").to_string());
+        .unwrap_or_else(|| crate::core::datetime::format_hm(current.end_time));
     let (start_time, end_time) = parse_overtime_times(&start_time_raw, &end_time_raw)?;
 
     let ot_type = req.ot_type.as_deref().unwrap_or(&current.ot_type);
@@ -588,12 +587,12 @@ pub async fn approve_overtime(
 
         Some(StagedOvertime {
             period_year: ot.ot_date.year(),
-            period_month: ot.ot_date.month0() as i32 + 1,
+            period_month: i32::from(u8::from(ot.ot_date.month())),
             description: format!(
                 "OT {} - {} ({} {}h @ {}x)",
                 ot.ot_date,
                 ot.ot_type.replace('_', " "),
-                ot.start_time.format("%H:%M"),
+                crate::core::datetime::format_hm(ot.start_time),
                 ot.hours,
                 multiplier.normalize()
             ),

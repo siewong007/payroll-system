@@ -1,7 +1,7 @@
 //! Data access for single-use server-tracked pre-2FA MFA challenges.
 
-use chrono::{DateTime, Utc};
 use sqlx::{Executor, Postgres};
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::core::error::AppResult;
@@ -11,16 +11,16 @@ pub struct MfaChallenge {
     pub jti: Uuid,
     pub user_id: Uuid,
     pub attempts: i32,
-    pub expires_at: DateTime<Utc>,
-    pub consumed_at: Option<DateTime<Utc>>,
-    pub created_at: DateTime<Utc>,
+    pub expires_at: OffsetDateTime,
+    pub consumed_at: Option<OffsetDateTime>,
+    pub created_at: OffsetDateTime,
 }
 
 pub async fn insert(
     executor: impl Executor<'_, Database = Postgres>,
     jti: Uuid,
     user_id: Uuid,
-    expires_at: DateTime<Utc>,
+    expires_at: OffsetDateTime,
 ) -> AppResult<()> {
     sqlx::query!(
         r#"INSERT INTO mfa_challenges (jti, user_id, expires_at)

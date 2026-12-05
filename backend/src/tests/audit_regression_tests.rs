@@ -1,6 +1,6 @@
-use chrono::{NaiveDate, NaiveTime, Utc};
 use rust_decimal::Decimal;
 use rust_decimal_macros::dec;
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::core::config::AppConfig;
@@ -69,7 +69,7 @@ async fn approvals_list_and_approve_succeed_when_employee_email_is_null() {
     .bind(claim_id)
     .bind(employee_id)
     .bind(company_id)
-    .bind(NaiveDate::from_ymd_opt(2024, 6, 4).unwrap())
+    .bind(crate::core::datetime::ymd(2024, 6, 4).unwrap())
     .execute(&pool)
     .await
     .expect("insert pending claim");
@@ -83,7 +83,7 @@ async fn approvals_list_and_approve_succeed_when_employee_email_is_null() {
     .bind(ot_id)
     .bind(employee_id)
     .bind(company_id)
-    .bind(NaiveDate::from_ymd_opt(2024, 6, 4).unwrap())
+    .bind(crate::core::datetime::ymd(2024, 6, 4).unwrap())
     .execute(&pool)
     .await
     .expect("insert pending overtime");
@@ -223,8 +223,8 @@ async fn backup_roundtrip_preserves_cancelled_run_salary_approver_and_unpaid_bre
         &pool,
         source_company,
         "Flex Shift",
-        NaiveTime::from_hms_opt(9, 0, 0).unwrap(),
-        NaiveTime::from_hms_opt(18, 0, 0).unwrap(),
+        crate::core::datetime::hms(9, 0, 0).unwrap(),
+        crate::core::datetime::hms(18, 0, 0).unwrap(),
         15,
         4.0,
         "Asia/Kuala_Lumpur",
@@ -233,7 +233,7 @@ async fn backup_roundtrip_preserves_cancelled_run_salary_approver_and_unpaid_bre
     .await
     .expect("seed schedule with unpaid break");
 
-    let cancelled_at = Utc::now();
+    let cancelled_at = OffsetDateTime::now_utc();
     sqlx::query(
         r#"INSERT INTO payroll_runs
            (company_id, payroll_group_id, period_year, period_month,
@@ -243,8 +243,8 @@ async fn backup_roundtrip_preserves_cancelled_run_salary_approver_and_unpaid_bre
     )
     .bind(source_company)
     .bind(group_id)
-    .bind(NaiveDate::from_ymd_opt(2024, 6, 1).unwrap())
-    .bind(NaiveDate::from_ymd_opt(2024, 6, 30).unwrap())
+    .bind(crate::core::datetime::ymd(2024, 6, 1).unwrap())
+    .bind(crate::core::datetime::ymd(2024, 6, 30).unwrap())
     .bind(cancelled_at)
     .execute(&pool)
     .await
@@ -258,7 +258,7 @@ async fn backup_roundtrip_preserves_cancelled_run_salary_approver_and_unpaid_bre
     .bind(Uuid::new_v4())
     .bind(employee_id)
     .bind(source_company)
-    .bind(NaiveDate::from_ymd_opt(2024, 6, 1).unwrap())
+    .bind(crate::core::datetime::ymd(2024, 6, 1).unwrap())
     .bind(admin_id)
     .execute(&pool)
     .await
@@ -283,23 +283,23 @@ async fn backup_roundtrip_preserves_cancelled_run_salary_approver_and_unpaid_bre
     .expect("read restored schedule");
     assert_eq!(break_minutes, 45);
 
-    let (restored_cancelled_at, restored_reason): (Option<chrono::DateTime<Utc>>, Option<String>) =
-        sqlx::query_as("SELECT cancelled_at, cancel_reason FROM payroll_runs WHERE company_id = $1")
-            .bind(restored_company)
-            .fetch_one(&pool)
-            .await
-            .expect("read restored payroll run");
-    assert!(restored_cancelled_at.is_some());
-    assert_eq!(restored_reason.as_deref(), Some("Plans changed"));
-
-    let (restored_approved_by, restored_approved_at): (
-        Option<Uuid>,
-        Option<chrono::DateTime<Utc>>,
-    ) = sqlx::query_as("SELECT approved_by, approved_at FROM salary_history WHERE company_id = $1")
+    let (restored_cancelled_at, restored_reason): (Option<time::OffsetDateTime>, Option<String>) =
+        sqlx::query_as(
+            "SELECT cancelled_at, cancel_reason FROM payroll_runs WHERE company_id = $1",
+        )
         .bind(restored_company)
         .fetch_one(&pool)
         .await
-        .expect("read restored salary_history");
+        .expect("read restored payroll run");
+    assert!(restored_cancelled_at.is_some());
+    assert_eq!(restored_reason.as_deref(), Some("Plans changed"));
+
+    let (restored_approved_by, restored_approved_at): (Option<Uuid>, Option<time::OffsetDateTime>) =
+        sqlx::query_as("SELECT approved_by, approved_at FROM salary_history WHERE company_id = $1")
+            .bind(restored_company)
+            .fetch_one(&pool)
+            .await
+            .expect("read restored salary_history");
     assert!(restored_approved_by.is_none());
     assert!(restored_approved_at.is_some());
 }
@@ -332,7 +332,7 @@ async fn half_day_unpaid_leave_deducts_half_daily_rate() {
     .await
     .expect("seed unpaid leave type");
 
-    let leave_date = NaiveDate::from_ymd_opt(2024, 6, 5).unwrap(); // Wednesday
+    let leave_date = crate::core::datetime::ymd(2024, 6, 5).unwrap(); // Wednesday
     let request_id: Uuid = sqlx::query_scalar(
         r#"INSERT INTO leave_requests
            (employee_id, company_id, leave_type_id, start_date, end_date, days, status)
@@ -367,7 +367,7 @@ async fn half_day_unpaid_leave_deducts_half_daily_rate() {
         group_id,
         2024,
         6,
-        NaiveDate::from_ymd_opt(2024, 6, 28).unwrap(),
+        crate::core::datetime::ymd(2024, 6, 28).unwrap(),
         payroll_user_id,
         None,
         None,
@@ -421,7 +421,7 @@ async fn portal_create_claim_rejects_zero_and_negative_amounts() {
                 category: None,
                 receipt_url: None,
                 receipt_file_name: None,
-                expense_date: NaiveDate::from_ymd_opt(2024, 6, 10).unwrap(),
+                expense_date: crate::core::datetime::ymd(2024, 6, 10).unwrap(),
             },
             &access,
         )

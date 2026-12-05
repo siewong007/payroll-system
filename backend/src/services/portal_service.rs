@@ -1,4 +1,3 @@
-use chrono::Datelike;
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -60,7 +59,7 @@ pub async fn create_leave_request(
     access: &crate::models::upload::UploadAccess,
 ) -> AppResult<LeaveRequest> {
     // Before the calendar is read, not after: the count walks the range a day
-    // at a time, and this endpoint takes a bare `NaiveDate` pair from any
+    // at a time, and this endpoint takes a bare `Date` pair from any
     // employee token.
     crate::services::leave_rules::validate_range(req.start_date, req.end_date)?;
     let working_days = crate::services::calendar_service::count_working_days_between(
@@ -175,7 +174,7 @@ pub async fn cancel_leave_request(
         );
         let tz = crate::core::timezone::parse(&tz_name)
             .unwrap_or_else(crate::core::timezone::default_zone);
-        let today_local = crate::core::timezone::local_date(chrono::Utc::now(), &tz);
+        let today_local = crate::core::timezone::local_date(time::OffsetDateTime::now_utc(), &tz);
         if today_local >= lr.start_date {
             return Err(AppError::BadRequest(
                 "Approved leave cannot be cancelled once it has started; contact HR".into(),
@@ -453,10 +452,10 @@ pub async fn create_overtime_application(
     actor_user_id: Uuid,
     req: CreateOvertimeRequest,
 ) -> AppResult<OvertimeApplication> {
-    let start_time = chrono::NaiveTime::parse_from_str(&req.start_time, "%H:%M")
-        .map_err(|_| AppError::BadRequest("Invalid start_time format, expected HH:MM".into()))?;
-    let end_time = chrono::NaiveTime::parse_from_str(&req.end_time, "%H:%M")
-        .map_err(|_| AppError::BadRequest("Invalid end_time format, expected HH:MM".into()))?;
+    let start_time = crate::core::datetime::parse_hm(&req.start_time)
+        .ok_or_else(|| AppError::BadRequest("Invalid start_time format, expected HH:MM".into()))?;
+    let end_time = crate::core::datetime::parse_hm(&req.end_time)
+        .ok_or_else(|| AppError::BadRequest("Invalid end_time format, expected HH:MM".into()))?;
 
     let ot_type = req.ot_type.as_deref().unwrap_or("normal");
     ensure_overtime_hours_within_window(req.hours, start_time, end_time)?;
@@ -694,7 +693,7 @@ pub async fn delete_overtime_application(
 /// Formula: default_days × remaining_months / 12, rounded to nearest 0.5
 pub fn calculate_prorated_days(
     default_days: rust_decimal::Decimal,
-    date_joined: chrono::NaiveDate,
+    date_joined: time::Date,
     year: i32,
 ) -> rust_decimal::Decimal {
     let join_year = date_joined.year();
@@ -721,7 +720,7 @@ pub fn calculate_prorated_days(
 pub(crate) async fn initialize_leave_balances_with_types(
     pool: &PgPool,
     employee_id: Uuid,
-    date_joined: chrono::NaiveDate,
+    date_joined: time::Date,
     year: i32,
     leave_types: &[LeaveType],
 ) -> AppResult<Vec<LeaveBalance>> {
@@ -747,7 +746,7 @@ pub async fn initialize_leave_balances(
     pool: &PgPool,
     employee_id: Uuid,
     company_id: Uuid,
-    date_joined: chrono::NaiveDate,
+    date_joined: time::Date,
     year: i32,
 ) -> AppResult<Vec<LeaveBalance>> {
     initialize_leave_balances_audited(pool, employee_id, company_id, date_joined, year, None, None)
@@ -758,7 +757,7 @@ pub async fn initialize_leave_balances_audited(
     pool: &PgPool,
     employee_id: Uuid,
     company_id: Uuid,
-    date_joined: chrono::NaiveDate,
+    date_joined: time::Date,
     year: i32,
     actor_id: Option<Uuid>,
     audit_meta: Option<&AuditRequestMeta>,
@@ -927,14 +926,14 @@ pub async fn get_team_calendar(
     year: i32,
     month: u32,
 ) -> AppResult<Vec<TeamLeaveEntry>> {
-    let period_start = chrono::NaiveDate::from_ymd_opt(year, month, 1)
+    let period_start = crate::core::datetime::ymd(year, month, 1)
         .ok_or_else(|| AppError::BadRequest("Invalid month".into()))?;
     let period_end = if month == 12 {
-        chrono::NaiveDate::from_ymd_opt(year + 1, 1, 1)
+        crate::core::datetime::ymd(year + 1, 1, 1)
     } else {
-        chrono::NaiveDate::from_ymd_opt(year, month + 1, 1)
+        crate::core::datetime::ymd(year, month + 1, 1)
     }
-    .and_then(|d| d.pred_opt())
+    .and_then(|d| d.previous_day())
     .ok_or_else(|| AppError::BadRequest("Invalid month".into()))?;
 
     let entries =

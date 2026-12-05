@@ -1,10 +1,10 @@
-use chrono::Utc;
 use lettre::address::AddressError;
 use lettre::message::Mailbox;
 use lettre::message::header::ContentType;
 use lettre::transport::smtp::authentication::Credentials;
 use lettre::{Address, AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor};
 use sqlx::PgPool;
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 use super::templates::{redact_smtp_error, sanitize_header_text};
@@ -230,7 +230,7 @@ pub async fn send_email(
         None,
         1,
         3,
-        Some(Utc::now() + chrono::Duration::minutes(5)),
+        Some(OffsetDateTime::now_utc() + time::Duration::minutes(5)),
         created_by,
     )
     .await?;
@@ -249,7 +249,7 @@ pub async fn send_email(
             Ok(log)
         }
         Err(error_msg) => {
-            let next_retry = Utc::now() + chrono::Duration::seconds(60);
+            let next_retry = OffsetDateTime::now_utc() + time::Duration::seconds(60);
             let safe_err = redact_smtp_error(&error_msg);
             let log = email_logs::schedule_retry(pool, log.id, 1, next_retry, safe_err)
                 .await?

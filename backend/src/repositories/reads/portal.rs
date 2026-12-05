@@ -93,8 +93,8 @@ pub async fn team_calendar(
     executor: impl Executor<'_, Database = Postgres>,
     employee_id: Uuid,
     company_id: Uuid,
-    period_start: chrono::NaiveDate,
-    period_end: chrono::NaiveDate,
+    period_start: time::Date,
+    period_end: time::Date,
 ) -> AppResult<Vec<TeamLeaveEntry>> {
     let entries = sqlx::query_as!(
         TeamLeaveEntry,

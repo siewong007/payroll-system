@@ -1,5 +1,5 @@
-use chrono::NaiveDate;
 use sqlx::PgPool;
+use time::Date;
 
 use crate::core::error::{AppError, AppResult};
 use crate::models::statutory::{SocsoCategory, SocsoContribution};
@@ -19,7 +19,7 @@ pub async fn calculate_socso(
     wage: i64,
     age: i32,
     is_foreigner: bool,
-    effective_date: NaiveDate,
+    effective_date: Date,
 ) -> AppResult<SocsoContribution> {
     statutory_rules::require_verified(pool, statutory_rules::SOCSO, effective_date).await?;
     let tables = StatutoryTables::load(pool, effective_date).await?;

@@ -1,7 +1,7 @@
 //! Data access for the `pcb_brackets` table (progressive tax brackets).
 
-use chrono::NaiveDate;
 use sqlx::{Executor, Postgres};
+use time::Date;
 
 use crate::core::error::AppResult;
 use crate::models::statutory::PcbBracketLookup;
@@ -10,7 +10,7 @@ use crate::models::statutory::PcbBracketLookup;
 pub async fn list_for_year(
     executor: impl Executor<'_, Database = Postgres>,
     tax_year: i32,
-    effective_date: NaiveDate,
+    effective_date: Date,
 ) -> AppResult<Vec<PcbBracketLookup>> {
     let brackets = sqlx::query_as!(
         PcbBracketLookup,

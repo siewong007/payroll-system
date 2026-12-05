@@ -1,6 +1,6 @@
-use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+use time::{Date, OffsetDateTime, Time};
 use uuid::Uuid;
 
 #[derive(Deserialize, validator::Validate)]
@@ -28,7 +28,8 @@ impl std::fmt::Debug for ExportBackupRequest {
 #[derive(Debug, Serialize, Deserialize)]
 pub struct BackupMetadata {
     pub format_version: String,
-    pub exported_at: DateTime<Utc>,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub exported_at: OffsetDateTime,
     pub source_company_id: Uuid,
     pub source_company_name: String,
     pub record_counts: HashMap<String, usize>,
@@ -103,8 +104,10 @@ pub struct CompanyExport {
     pub hrdf_enabled: Option<bool>,
     pub unpaid_leave_divisor: Option<i32>,
     pub is_active: Option<bool>,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub created_at: OffsetDateTime,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub updated_at: OffsetDateTime,
     // Attendance configuration, captured from format 1.1 onwards. `timezone` and
     // `geofence_mode` are NOT NULL in the database, so `None` here means "this
     // archive predates capture" rather than "the column was null" — a different
@@ -120,7 +123,7 @@ pub struct CompanyExport {
     #[serde(default)]
     pub attendance_network_mode: Option<String>,
     #[serde(default)]
-    pub auto_absent_last_run_date: Option<NaiveDate>,
+    pub auto_absent_last_run_date: Option<Date>,
     #[serde(default)]
     pub attendance_device_mode: Option<String>,
     #[serde(default)]
@@ -148,16 +151,20 @@ pub struct CompanyWorkScheduleExport {
     pub id: Uuid,
     pub company_id: Uuid,
     pub name: String,
-    pub start_time: NaiveTime,
-    pub end_time: NaiveTime,
+    #[serde(with = "crate::core::datetime::serde_time")]
+    pub start_time: Time,
+    #[serde(with = "crate::core::datetime::serde_time")]
+    pub end_time: Time,
     pub grace_minutes: i32,
     #[serde(default = "default_unpaid_break_minutes")]
     pub unpaid_break_minutes: i32,
     pub half_day_hours: rust_decimal::Decimal,
     pub timezone: String,
     pub is_default: bool,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub created_at: OffsetDateTime,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub updated_at: OffsetDateTime,
 }
 
 /// A geofence anchor. `latitude`/`longitude` are `double precision` in the
@@ -172,8 +179,10 @@ pub struct CompanyLocationExport {
     pub longitude: f64,
     pub radius_meters: i32,
     pub is_active: bool,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub created_at: OffsetDateTime,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub updated_at: OffsetDateTime,
 }
 
 #[derive(Debug, Serialize, Deserialize, sqlx::FromRow)]
@@ -185,8 +194,10 @@ pub struct PayrollGroupExport {
     pub cutoff_day: i32,
     pub payment_day: i32,
     pub is_active: Option<bool>,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub created_at: OffsetDateTime,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub updated_at: OffsetDateTime,
 }
 
 #[derive(Debug, Serialize, Deserialize, sqlx::FromRow)]
@@ -197,7 +208,7 @@ pub struct EmployeeExport {
     pub full_name: String,
     pub ic_number: Option<String>,
     pub passport_number: Option<String>,
-    pub date_of_birth: Option<NaiveDate>,
+    pub date_of_birth: Option<Date>,
     pub gender: Option<String>,
     pub nationality: Option<String>,
     pub race: Option<String>,
@@ -215,11 +226,11 @@ pub struct EmployeeExport {
     pub cost_centre: Option<String>,
     pub branch: Option<String>,
     pub employment_type: String,
-    pub date_joined: NaiveDate,
-    pub probation_start: Option<NaiveDate>,
-    pub probation_end: Option<NaiveDate>,
-    pub confirmation_date: Option<NaiveDate>,
-    pub date_resigned: Option<NaiveDate>,
+    pub date_joined: Date,
+    pub probation_start: Option<Date>,
+    pub probation_end: Option<Date>,
+    pub confirmation_date: Option<Date>,
+    pub date_resigned: Option<Date>,
     pub resignation_reason: Option<String>,
     pub basic_salary: i64,
     pub hourly_rate: Option<i64>,
@@ -243,12 +254,15 @@ pub struct EmployeeExport {
     pub payroll_group_id: Option<Uuid>,
     pub salary_group: Option<String>,
     pub is_active: Option<bool>,
-    pub deleted_at: Option<DateTime<Utc>>,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
+    #[serde(default, with = "crate::core::datetime::serde_rfc3339::option")]
+    pub deleted_at: Option<OffsetDateTime>,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub created_at: OffsetDateTime,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub updated_at: OffsetDateTime,
     /// Absent on backups taken before archive existed.
-    #[serde(default)]
-    pub archived_at: Option<DateTime<Utc>>,
+    #[serde(default, with = "crate::core::datetime::serde_rfc3339::option")]
+    pub archived_at: Option<OffsetDateTime>,
 }
 
 #[derive(Debug, Serialize, Deserialize, sqlx::FromRow)]
@@ -261,11 +275,13 @@ pub struct EmployeeAllowanceExport {
     pub amount: i64,
     pub is_taxable: Option<bool>,
     pub is_recurring: Option<bool>,
-    pub effective_from: NaiveDate,
-    pub effective_to: Option<NaiveDate>,
+    pub effective_from: Date,
+    pub effective_to: Option<Date>,
     pub is_active: Option<bool>,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub created_at: OffsetDateTime,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub updated_at: OffsetDateTime,
 }
 
 #[derive(Debug, Serialize, Deserialize, sqlx::FromRow)]
@@ -274,7 +290,7 @@ pub struct SalaryHistoryExport {
     pub employee_id: Uuid,
     pub old_salary: i64,
     pub new_salary: i64,
-    pub effective_date: NaiveDate,
+    pub effective_date: Date,
     pub reason: Option<String>,
     /// `#[serde(default)]` keeps backups written before migration 1025
     /// importable — their rows restore with the `adjustment` column default.
@@ -284,9 +300,10 @@ pub struct SalaryHistoryExport {
     pub notes: Option<String>,
     #[serde(default)]
     pub approved_by: Option<Uuid>,
-    #[serde(default)]
-    pub approved_at: Option<DateTime<Utc>>,
-    pub created_at: DateTime<Utc>,
+    #[serde(default, with = "crate::core::datetime::serde_rfc3339::option")]
+    pub approved_at: Option<OffsetDateTime>,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub created_at: OffsetDateTime,
 }
 
 #[derive(Debug, Serialize, Deserialize, sqlx::FromRow)]
@@ -300,7 +317,8 @@ pub struct Tp3RecordExport {
     pub previous_pcb_ytd: i64,
     pub previous_socso_ytd: i64,
     pub previous_zakat_ytd: i64,
-    pub created_at: DateTime<Utc>,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub created_at: OffsetDateTime,
 }
 
 #[derive(Debug, Serialize, Deserialize, sqlx::FromRow)]
@@ -318,8 +336,10 @@ pub struct LeaveTypeExport {
     pub carry_forward_expiry_months: i32,
     #[serde(default)]
     pub is_system: bool,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub created_at: OffsetDateTime,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub updated_at: OffsetDateTime,
 }
 
 #[derive(Debug, Serialize, Deserialize, sqlx::FromRow)]
@@ -332,8 +352,10 @@ pub struct LeaveBalanceExport {
     pub taken_days: rust_decimal::Decimal,
     pub pending_days: rust_decimal::Decimal,
     pub carried_forward: rust_decimal::Decimal,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub created_at: OffsetDateTime,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub updated_at: OffsetDateTime,
 }
 
 #[derive(Debug, Serialize, Deserialize, sqlx::FromRow)]
@@ -342,16 +364,18 @@ pub struct LeaveRequestExport {
     pub employee_id: Uuid,
     pub company_id: Uuid,
     pub leave_type_id: Uuid,
-    pub start_date: NaiveDate,
-    pub end_date: NaiveDate,
+    pub start_date: Date,
+    pub end_date: Date,
     pub days: rust_decimal::Decimal,
     pub reason: Option<String>,
     pub status: String,
     pub review_notes: Option<String>,
     pub attachment_url: Option<String>,
     pub attachment_name: Option<String>,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub created_at: OffsetDateTime,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub updated_at: OffsetDateTime,
 }
 
 #[derive(Debug, Serialize, Deserialize, sqlx::FromRow)]
@@ -365,14 +389,17 @@ pub struct ClaimExport {
     pub category: Option<String>,
     pub receipt_url: Option<String>,
     pub receipt_file_name: Option<String>,
-    pub expense_date: NaiveDate,
+    pub expense_date: Date,
     pub status: String,
-    pub submitted_at: Option<DateTime<Utc>>,
+    #[serde(default, with = "crate::core::datetime::serde_rfc3339::option")]
+    pub submitted_at: Option<OffsetDateTime>,
     #[serde(default)]
     pub payroll_run_id: Option<Uuid>,
     pub review_notes: Option<String>,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub created_at: OffsetDateTime,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub updated_at: OffsetDateTime,
 }
 
 #[derive(Debug, Serialize, Deserialize, sqlx::FromRow)]
@@ -380,9 +407,11 @@ pub struct OvertimeExport {
     pub id: Uuid,
     pub employee_id: Uuid,
     pub company_id: Uuid,
-    pub ot_date: NaiveDate,
-    pub start_time: NaiveTime,
-    pub end_time: NaiveTime,
+    pub ot_date: Date,
+    #[serde(with = "crate::core::datetime::serde_time")]
+    pub start_time: Time,
+    #[serde(with = "crate::core::datetime::serde_time")]
+    pub end_time: Time,
     pub hours: rust_decimal::Decimal,
     pub ot_type: String,
     pub reason: Option<String>,
@@ -390,8 +419,10 @@ pub struct OvertimeExport {
     #[serde(default)]
     pub payroll_run_id: Option<Uuid>,
     pub review_notes: Option<String>,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub created_at: OffsetDateTime,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub updated_at: OffsetDateTime,
 }
 
 #[derive(Debug, Serialize, Deserialize, sqlx::FromRow)]
@@ -401,9 +432,9 @@ pub struct PayrollRunExport {
     pub payroll_group_id: Uuid,
     pub period_year: i32,
     pub period_month: i32,
-    pub period_start: NaiveDate,
-    pub period_end: NaiveDate,
-    pub pay_date: NaiveDate,
+    pub period_start: Date,
+    pub period_end: Date,
+    pub pay_date: Date,
     pub status: String,
     pub total_gross: i64,
     pub total_net: i64,
@@ -419,8 +450,8 @@ pub struct PayrollRunExport {
     pub employee_count: i32,
     pub version: i32,
     pub notes: Option<String>,
-    #[serde(default)]
-    pub cancelled_at: Option<DateTime<Utc>>,
+    #[serde(default, with = "crate::core::datetime::serde_rfc3339::option")]
+    pub cancelled_at: Option<OffsetDateTime>,
     #[serde(default)]
     pub cancel_reason: Option<String>,
     #[serde(default)]
@@ -443,8 +474,10 @@ pub struct PayrollRunExport {
     pub external_source_sha256: Option<String>,
     #[serde(default)]
     pub external_review_notes: Option<String>,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub created_at: OffsetDateTime,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub updated_at: OffsetDateTime,
 }
 
 #[derive(Debug, Serialize, Deserialize, sqlx::FromRow)]
@@ -502,8 +535,10 @@ pub struct PayrollItemExport {
     pub bank_account_number: Option<String>,
     #[serde(default)]
     pub bank_account_type: Option<String>,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub created_at: OffsetDateTime,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub updated_at: OffsetDateTime,
 }
 
 #[derive(Debug, Serialize, Deserialize, sqlx::FromRow)]
@@ -516,7 +551,8 @@ pub struct PayrollItemDetailExport {
     pub amount: i64,
     pub is_taxable: Option<bool>,
     pub is_statutory: Option<bool>,
-    pub created_at: DateTime<Utc>,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub created_at: OffsetDateTime,
 }
 
 #[derive(Debug, Serialize, Deserialize, sqlx::FromRow)]
@@ -539,8 +575,10 @@ pub struct PayrollEntryExport {
     pub overtime_application_id: Option<Uuid>,
     #[serde(default)]
     pub leave_request_id: Option<Uuid>,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub created_at: OffsetDateTime,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub updated_at: OffsetDateTime,
 }
 
 #[derive(Debug, Serialize, Deserialize, sqlx::FromRow)]
@@ -550,7 +588,8 @@ pub struct DocumentCategoryExport {
     pub name: String,
     pub description: Option<String>,
     pub is_active: Option<bool>,
-    pub created_at: DateTime<Utc>,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub created_at: OffsetDateTime,
 }
 
 #[derive(Debug, Serialize, Deserialize, sqlx::FromRow)]
@@ -566,13 +605,16 @@ pub struct DocumentExport {
     pub file_size: Option<i64>,
     pub mime_type: Option<String>,
     pub status: String,
-    pub issue_date: Option<NaiveDate>,
-    pub expiry_date: Option<NaiveDate>,
+    pub issue_date: Option<Date>,
+    pub expiry_date: Option<Date>,
     pub is_confidential: Option<bool>,
     pub tags: Option<String>,
-    pub deleted_at: Option<DateTime<Utc>>,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
+    #[serde(default, with = "crate::core::datetime::serde_rfc3339::option")]
+    pub deleted_at: Option<OffsetDateTime>,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub created_at: OffsetDateTime,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub updated_at: OffsetDateTime,
 }
 
 #[derive(Debug, Serialize, Deserialize, sqlx::FromRow)]
@@ -583,8 +625,10 @@ pub struct TeamExport {
     pub description: Option<String>,
     pub tag: String,
     pub is_active: bool,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub created_at: OffsetDateTime,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub updated_at: OffsetDateTime,
 }
 
 #[derive(Debug, Serialize, Deserialize, sqlx::FromRow)]
@@ -593,7 +637,8 @@ pub struct TeamMemberExport {
     pub team_id: Uuid,
     pub employee_id: Uuid,
     pub role: String,
-    pub joined_at: DateTime<Utc>,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub joined_at: OffsetDateTime,
 }
 
 #[derive(Debug, Serialize, Deserialize, sqlx::FromRow)]
@@ -601,13 +646,15 @@ pub struct HolidayExport {
     pub id: Uuid,
     pub company_id: Uuid,
     pub name: String,
-    pub date: NaiveDate,
+    pub date: Date,
     pub holiday_type: String,
     pub description: Option<String>,
     pub is_recurring: bool,
     pub state: Option<String>,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub created_at: OffsetDateTime,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub updated_at: OffsetDateTime,
 }
 
 #[derive(Debug, Serialize, Deserialize, sqlx::FromRow)]
@@ -616,8 +663,10 @@ pub struct WorkingDayConfigExport {
     pub company_id: Uuid,
     pub day_of_week: i16,
     pub is_working_day: bool,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub created_at: OffsetDateTime,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub updated_at: OffsetDateTime,
 }
 
 #[derive(Debug, Serialize, Deserialize, sqlx::FromRow)]
@@ -629,8 +678,10 @@ pub struct EmailTemplateExport {
     pub subject: String,
     pub body_html: String,
     pub is_active: Option<bool>,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub created_at: OffsetDateTime,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub updated_at: OffsetDateTime,
 }
 
 #[derive(Debug, Serialize, Deserialize, sqlx::FromRow)]
@@ -642,5 +693,6 @@ pub struct CompanySettingExport {
     pub value: serde_json::Value,
     pub label: Option<String>,
     pub description: Option<String>,
-    pub updated_at: DateTime<Utc>,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub updated_at: OffsetDateTime,
 }

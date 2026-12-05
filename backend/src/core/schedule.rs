@@ -6,7 +6,10 @@
 //! scheduling loop degrades into a busy spin that starves the runtime, which is
 //! exactly the failure mode these tests pin down.
 
-use chrono::{DateTime, Duration, Utc};
+use time::{Duration, OffsetDateTime, UtcOffset};
+
+#[cfg(test)]
+use crate::core::datetime;
 
 /// Next occurrence of `hour:minute:00` UTC strictly after `now`.
 ///
@@ -14,12 +17,15 @@ use chrono::{DateTime, Duration, Utc};
 /// result is never equal to `now`, so the delay derived from it is always
 /// strictly positive — a tick that fires exactly at the target schedules the
 /// following day rather than re-arming for "now".
-pub fn next_daily_run_utc(now: DateTime<Utc>, hour: u32, minute: u32) -> DateTime<Utc> {
+pub fn next_daily_run_utc(now: OffsetDateTime, hour: u32, minute: u32) -> OffsetDateTime {
+    let h = u8::try_from(hour).expect("valid wall-clock hour");
+    let m = u8::try_from(minute).expect("valid wall-clock minute");
     let today_target = now
-        .date_naive()
-        .and_hms_opt(hour, minute, 0)
+        .to_offset(UtcOffset::UTC)
+        .date()
+        .with_hms(h, m, 0)
         .expect("valid wall-clock time of day")
-        .and_utc();
+        .assume_utc();
 
     if today_target > now {
         today_target
@@ -31,10 +37,9 @@ pub fn next_daily_run_utc(now: DateTime<Utc>, hour: u32, minute: u32) -> DateTim
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::TimeZone;
 
-    fn at(y: i32, mo: u32, d: u32, h: u32, mi: u32, s: u32) -> DateTime<Utc> {
-        Utc.with_ymd_and_hms(y, mo, d, h, mi, s).unwrap()
+    fn at(y: i32, mo: u32, d: u32, h: u32, mi: u32, s: u32) -> OffsetDateTime {
+        datetime::utc_ymd_hms(y, mo, d, h, mi, s).unwrap()
     }
 
     #[test]
@@ -87,7 +92,7 @@ mod tests {
                 let now = base + Duration::minutes(minutes) + Duration::nanoseconds(extra_nanos);
                 let next = next_daily_run_utc(now, 4, 30);
                 let delay = next - now;
-                assert!(delay > Duration::zero(), "zero/negative delay at {now}");
+                assert!(delay > Duration::ZERO, "zero/negative delay at {now}");
                 assert!(delay <= Duration::days(1), "over-long delay at {now}");
             }
         }

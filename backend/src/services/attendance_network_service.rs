@@ -751,7 +751,7 @@ fn anchored_employees_met(candidate: &crate::models::company_network::NetworkCan
 mod tests {
     use super::*;
     use crate::models::company_network::NetworkCandidate;
-    use chrono::Utc;
+    use time::OffsetDateTime;
 
     fn candidate(employees: i64, observations: i64, anchored: i64) -> NetworkCandidate {
         NetworkCandidate {
@@ -763,8 +763,8 @@ mod tests {
             anchored_count: anchored,
             denied_count: 0,
             distinct_denied_employees: 0,
-            first_seen_at: Utc::now(),
-            last_seen_at: Utc::now(),
+            first_seen_at: OffsetDateTime::now_utc(),
+            last_seen_at: OffsetDateTime::now_utc(),
         }
     }
 

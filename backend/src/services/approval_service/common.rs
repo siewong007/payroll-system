@@ -1,8 +1,8 @@
 //! Shared helpers used by leave / claim / overtime approval submodules.
 
-use chrono::{Datelike, NaiveDate, NaiveTime};
 use rust_decimal::Decimal;
 use sqlx::PgPool;
+use time::{Date, Time};
 use uuid::Uuid;
 
 use crate::core::error::{AppError, AppResult};
@@ -73,7 +73,7 @@ pub fn validate_overtime_type(ot_type: &str) -> AppResult<()> {
 pub async fn validate_overtime_type_for_date(
     pool: &PgPool,
     company_id: Uuid,
-    ot_date: NaiveDate,
+    ot_date: Date,
     ot_type: &str,
 ) -> AppResult<()> {
     validate_overtime_type(ot_type)?;
@@ -97,7 +97,7 @@ pub async fn validate_overtime_type_for_date(
                     working_days_of_week[c.day_of_week as usize] = c.is_working_day;
                 }
             }
-            let dow = ot_date.weekday().num_days_from_sunday() as usize;
+            let dow = ot_date.weekday().number_days_from_sunday() as usize;
             if working_days_of_week[dow] {
                 return Err(AppError::BadRequest(
                     "Overtime type 'rest_day' requires ot_date to fall on a non-working day".into(),
@@ -112,11 +112,11 @@ pub async fn validate_overtime_type_for_date(
 pub(super) fn parse_overtime_times(
     start_time: &str,
     end_time: &str,
-) -> AppResult<(chrono::NaiveTime, chrono::NaiveTime)> {
-    let start = chrono::NaiveTime::parse_from_str(start_time, "%H:%M")
-        .map_err(|_| AppError::BadRequest("Invalid start_time format, expected HH:MM".into()))?;
-    let end = chrono::NaiveTime::parse_from_str(end_time, "%H:%M")
-        .map_err(|_| AppError::BadRequest("Invalid end_time format, expected HH:MM".into()))?;
+) -> AppResult<(time::Time, time::Time)> {
+    let start = crate::core::datetime::parse_hm(start_time)
+        .ok_or_else(|| AppError::BadRequest("Invalid start_time format, expected HH:MM".into()))?;
+    let end = crate::core::datetime::parse_hm(end_time)
+        .ok_or_else(|| AppError::BadRequest("Invalid end_time format, expected HH:MM".into()))?;
     Ok((start, end))
 }
 
@@ -141,10 +141,10 @@ pub(super) fn parse_overtime_times(
 /// outright, matching migration 1011's `hours > 0` CHECK.
 pub fn ensure_overtime_hours_within_window(
     hours: Decimal,
-    start: NaiveTime,
-    end: NaiveTime,
+    start: Time,
+    end: Time,
 ) -> AppResult<()> {
-    let declared_minutes = (end - start).num_minutes();
+    let declared_minutes = (end - start).whole_minutes();
     let declared_minutes = if declared_minutes < 0 {
         declared_minutes + 24 * 60
     } else {

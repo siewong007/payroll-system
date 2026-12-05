@@ -14,6 +14,7 @@
 //! a loop over every company can skip the one bad zone instead of having the
 //! whole query aborted by it.
 
+use crate::core::datetime;
 use crate::core::error::{AppError, AppResult};
 
 pub type Tz = jiff::tz::TimeZone;
@@ -37,23 +38,20 @@ pub fn parse(tz: &str) -> Option<Tz> {
     (zone.iana_name() == Some(tz)).then_some(zone)
 }
 
-/// Resolve a UTC instant into its local `(NaiveDate, NaiveTime)` in `zone`.
-pub fn local_naive_date_time(
-    dt: chrono::DateTime<chrono::Utc>,
-    zone: &Tz,
-) -> (chrono::NaiveDate, chrono::NaiveTime) {
-    let nanos = i32::try_from(dt.timestamp_subsec_nanos().min(999_999_999)).unwrap_or(0);
-    if let Ok(ts) = jiff::Timestamp::new(dt.timestamp(), nanos) {
+/// Resolve a UTC instant into its local `(Date, Time)` in `zone`.
+pub fn local_naive_date_time(dt: time::OffsetDateTime, zone: &Tz) -> (time::Date, time::Time) {
+    let nanos = i32::try_from(dt.nanosecond().min(999_999_999)).unwrap_or(0);
+    if let Ok(ts) = jiff::Timestamp::new(dt.unix_timestamp(), nanos) {
         let local_dt = zone.to_datetime(ts);
         let d = local_dt.date();
         let t = local_dt.time();
         if let (Some(nd), Some(nt)) = (
-            chrono::NaiveDate::from_ymd_opt(
+            datetime::ymd(
                 i32::from(d.year()),
                 u32::try_from(d.month()).unwrap_or(1),
                 u32::try_from(d.day()).unwrap_or(1),
             ),
-            chrono::NaiveTime::from_hms_nano_opt(
+            datetime::hms_nano(
                 u32::try_from(t.hour()).unwrap_or(0),
                 u32::try_from(t.minute()).unwrap_or(0),
                 u32::try_from(t.second()).unwrap_or(0),
@@ -63,21 +61,19 @@ pub fn local_naive_date_time(
             return (nd, nt);
         }
     }
-    (dt.date_naive(), dt.time())
+    let utc = dt.to_offset(time::UtcOffset::UTC);
+    (utc.date(), utc.time())
 }
 
 /// Resolve a UTC instant into its local calendar date in `zone`.
-pub fn local_date(dt: chrono::DateTime<chrono::Utc>, zone: &Tz) -> chrono::NaiveDate {
+pub fn local_date(dt: time::OffsetDateTime, zone: &Tz) -> time::Date {
     local_naive_date_time(dt, zone).0
 }
 
 /// Format a UTC instant in `zone` as `(YYYY-MM-DD, HH:MM:SS)`.
-pub fn local_date_and_time(dt: chrono::DateTime<chrono::Utc>, zone: &Tz) -> (String, String) {
+pub fn local_date_and_time(dt: time::OffsetDateTime, zone: &Tz) -> (String, String) {
     let (d, t) = local_naive_date_time(dt, zone);
-    (
-        d.format("%Y-%m-%d").to_string(),
-        t.format("%H:%M:%S").to_string(),
-    )
+    (datetime::format_ymd(d), datetime::format_hms(t))
 }
 
 /// Write path: reject an unknown zone before it reaches the column.
@@ -159,8 +155,7 @@ mod tests {
     fn local_date_and_time_resolves_dst_and_zone_boundaries() {
         let jakarta = parse("Asia/Jakarta").expect("valid zone");
         let kl = default_zone();
-        let ts: chrono::DateTime<chrono::Utc> =
-            "2026-07-31T16:30:00Z".parse().expect("valid instant");
+        let ts = datetime::parse_rfc3339("2026-07-31T16:30:00Z").expect("valid instant");
         assert_eq!(
             local_date_and_time(ts, &jakarta),
             ("2026-07-31".into(), "23:30:00".into())
@@ -171,10 +166,8 @@ mod tests {
         );
 
         let london = parse("Europe/London").expect("valid zone");
-        let gmt: chrono::DateTime<chrono::Utc> =
-            "2026-03-29T00:30:00Z".parse().expect("valid instant");
-        let bst: chrono::DateTime<chrono::Utc> =
-            "2026-03-29T01:30:00Z".parse().expect("valid instant");
+        let gmt = datetime::parse_rfc3339("2026-03-29T00:30:00Z").expect("valid instant");
+        let bst = datetime::parse_rfc3339("2026-03-29T01:30:00Z").expect("valid instant");
         assert_eq!(
             local_date_and_time(gmt, &london),
             ("2026-03-29".into(), "00:30:00".into())
@@ -185,11 +178,10 @@ mod tests {
         );
 
         let la = parse("America/Los_Angeles").expect("valid zone");
-        let la_ts: chrono::DateTime<chrono::Utc> =
-            "2026-07-15T15:15:00Z".parse().expect("valid instant");
+        let la_ts = datetime::parse_rfc3339("2026-07-15T15:15:00Z").expect("valid instant");
         assert_eq!(
             local_date(la_ts, &la),
-            chrono::NaiveDate::from_ymd_opt(2026, 7, 15).expect("valid date")
+            datetime::ymd(2026, 7, 15).expect("valid date")
         );
     }
 }

@@ -454,10 +454,9 @@ fn spawn_auto_absent(
         }
 
         loop {
-            let now = chrono::Utc::now();
+            let now = time::OffsetDateTime::now_utc();
             let next = next_daily_run_utc(now, RUN_HOUR_UTC, RUN_MINUTE_UTC);
-            let delay = (next - now)
-                .to_std()
+            let delay = std::time::Duration::try_from(next - now)
                 .unwrap_or(std::time::Duration::from_secs(60))
                 .max(std::time::Duration::from_secs(60));
             tracing::info!(

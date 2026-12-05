@@ -34,7 +34,9 @@ pub async fn list_holidays(
     Query(q): Query<YearQuery>,
 ) -> AppResult<Json<Vec<Holiday>>> {
     let company_id = auth.authorize(Permission::ViewCalendar)?;
-    let year = q.year.unwrap_or_else(|| chrono::Utc::now().year());
+    let year = q
+        .year
+        .unwrap_or_else(|| time::OffsetDateTime::now_utc().year());
     let holidays = calendar_service::get_holidays(&state.pool, company_id, year).await?;
     Ok(Json(holidays))
 }
@@ -155,8 +157,6 @@ pub async fn get_month_calendar(
         calendar_service::get_month_calendar(&state.pool, company_id, q.year, q.month).await?;
     Ok(Json(cal))
 }
-
-use chrono::Datelike;
 
 // ─── ICS Import ───
 

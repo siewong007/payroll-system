@@ -1,11 +1,11 @@
 use axum::body::to_bytes;
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::IntoResponse;
-use chrono::{Duration, NaiveDate, Utc};
 use jsonwebtoken::{EncodingKey, Header, encode};
 use rust_decimal::Decimal;
 use rust_decimal_macros::dec;
 use serde_json::{Value, json};
+use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
 use crate::core::auth::{
@@ -37,8 +37,8 @@ fn claims_with_roles(roles: &[&str]) -> Claims {
         company_id: Some(Uuid::new_v4()),
         employee_id: Some(Uuid::new_v4()),
         sid: Uuid::new_v4(),
-        exp: (Utc::now() + Duration::hours(1)).timestamp(),
-        iat: Utc::now().timestamp(),
+        exp: (OffsetDateTime::now_utc() + Duration::hours(1)).unix_timestamp(),
+        iat: OffsetDateTime::now_utc().unix_timestamp(),
         iss: JWT_ISSUER.to_string(),
         aud: JWT_AUDIENCE.to_string(),
     }
@@ -105,7 +105,7 @@ fn jwt_rejects_wrong_secret_issuer_audience_and_expiry() {
     ));
 
     let mut expired = valid;
-    expired.exp = (Utc::now() - Duration::minutes(5)).timestamp();
+    expired.exp = (OffsetDateTime::now_utc() - Duration::minutes(5)).unix_timestamp();
     assert!(matches!(
         verify_token(&signed_token(&expired), TEST_SECRET),
         Err(AppError::Unauthorized(_))
@@ -459,19 +459,23 @@ fn leave_proration_handles_year_boundaries_and_half_day_rounding() {
     assert_eq!(
         calculate_prorated_days(
             dec!(12),
-            NaiveDate::from_ymd_opt(2025, 12, 31).unwrap(),
+            crate::core::datetime::ymd(2025, 12, 31).unwrap(),
             2026,
         ),
         dec!(12)
     );
     assert_eq!(
-        calculate_prorated_days(dec!(12), NaiveDate::from_ymd_opt(2027, 1, 1).unwrap(), 2026,),
+        calculate_prorated_days(
+            dec!(12),
+            crate::core::datetime::ymd(2027, 1, 1).unwrap(),
+            2026,
+        ),
         dec!(0)
     );
     assert_eq!(
         calculate_prorated_days(
             dec!(14),
-            NaiveDate::from_ymd_opt(2026, 7, 15).unwrap(),
+            crate::core::datetime::ymd(2026, 7, 15).unwrap(),
             2026,
         ),
         dec!(7)
@@ -479,7 +483,7 @@ fn leave_proration_handles_year_boundaries_and_half_day_rounding() {
     assert_eq!(
         calculate_prorated_days(
             dec!(14),
-            NaiveDate::from_ymd_opt(2026, 12, 1).unwrap(),
+            crate::core::datetime::ymd(2026, 12, 1).unwrap(),
             2026,
         ),
         dec!(1)
@@ -589,8 +593,8 @@ fn audit_metadata_without_any_address_records_none() {
     assert_eq!(meta.ip_address, None);
 }
 
-fn hhmm(value: &str) -> chrono::NaiveTime {
-    chrono::NaiveTime::parse_from_str(value, "%H:%M").expect("valid time")
+fn hhmm(value: &str) -> time::Time {
+    crate::core::datetime::parse_hm(value).expect("valid time")
 }
 
 /// `hours` is multiplied by an hourly rate to stage a payroll earning, and the
@@ -726,7 +730,7 @@ fn email_log_summary(status: &str, error_message: Option<&str>) -> EmailLogSumma
         status: status.to_string(),
         error_message: error_message.map(str::to_string),
         sent_at: None,
-        created_at: Utc::now(),
+        created_at: OffsetDateTime::now_utc(),
         created_by: None,
     }
 }

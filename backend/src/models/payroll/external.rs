@@ -1,5 +1,5 @@
-use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
+use time::Date;
 use uuid::Uuid;
 
 use super::preview::PayrollDiagnostic;
@@ -51,7 +51,7 @@ pub struct ImportExternalPayrollRequest {
     pub payroll_group_id: Uuid,
     pub period_year: i32,
     pub period_month: i32,
-    pub pay_date: Option<NaiveDate>,
+    pub pay_date: Option<Date>,
     pub tax_year: Option<i32>,
     pub contribution_year: Option<i32>,
     pub contribution_month: Option<i32>,

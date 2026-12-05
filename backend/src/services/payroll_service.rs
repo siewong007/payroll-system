@@ -1,10 +1,10 @@
 //! Read-side payroll-run management (summary, listing, items, groups). Run mutations
 //! live in payroll_lifecycle_service (transitions) and this service (delete / PCB edit).
 
-use chrono::Utc;
 use rust_decimal::Decimal;
 use rust_decimal::prelude::Zero;
 use sqlx::PgPool;
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::core::error::{AppError, AppResult};
@@ -750,7 +750,7 @@ pub async fn overview(pool: &PgPool, company_id: Uuid) -> AppResult<PayrollOverv
     let action_queue = build_action_queue(pool, company_id).await?;
 
     Ok(PayrollOverview {
-        generated_at: Utc::now(),
+        generated_at: OffsetDateTime::now_utc(),
         current_period,
         variance,
         pipeline,

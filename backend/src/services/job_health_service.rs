@@ -1,6 +1,6 @@
-use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
+use time::{Duration, OffsetDateTime};
 
 use crate::core::error::AppResult;
 use crate::repositories::platform_settings;
@@ -12,7 +12,8 @@ pub const JOB_PUSH_OUTBOX: &str = "job_health_push_outbox";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct JobHeartbeatRecord {
-    last_run_at: DateTime<Utc>,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    last_run_at: OffsetDateTime,
     ok: bool,
     last_error: Option<String>,
     processed: u64,
@@ -20,14 +21,16 @@ struct JobHeartbeatRecord {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct PublicJobHealth {
-    pub last_run_at: Option<DateTime<Utc>>,
+    #[serde(default, with = "crate::core::datetime::serde_rfc3339::option")]
+    pub last_run_at: Option<OffsetDateTime>,
     pub ok: Option<bool>,
     pub stale: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
 pub struct AdminJobHealth {
-    pub last_run_at: Option<DateTime<Utc>>,
+    #[serde(default, with = "crate::core::datetime::serde_rfc3339::option")]
+    pub last_run_at: Option<OffsetDateTime>,
     pub ok: Option<bool>,
     pub stale: bool,
     pub last_error: Option<String>,
@@ -78,7 +81,7 @@ pub async fn record_job_run(
             .collect::<String>()
     });
     let payload = JobHeartbeatRecord {
-        last_run_at: Utc::now(),
+        last_run_at: OffsetDateTime::now_utc(),
         ok,
         last_error: sanitized_error,
         processed,
@@ -94,7 +97,7 @@ pub async fn record_job_run(
 fn eval_admin_health(
     raw: Option<&str>,
     stale_after: Duration,
-    now: DateTime<Utc>,
+    now: OffsetDateTime,
 ) -> AdminJobHealth {
     let Some(raw) = raw else {
         return AdminJobHealth {
@@ -110,7 +113,7 @@ fn eval_admin_health(
         Ok(rec) => AdminJobHealth {
             last_run_at: Some(rec.last_run_at),
             ok: Some(rec.ok),
-            stale: now.signed_duration_since(rec.last_run_at) > stale_after,
+            stale: (now - rec.last_run_at) > stale_after,
             last_error: rec.last_error,
             processed: Some(rec.processed),
         },
@@ -149,7 +152,7 @@ pub async fn read_admin_job_health(pool: &PgPool) -> AppResult<AdminJobsStatus> 
             .find(|(k, _)| k == key)
             .map(|(_, v)| v.as_str())
     };
-    let now = Utc::now();
+    let now = OffsetDateTime::now_utc();
 
     Ok(AdminJobsStatus {
         retention_cleanup: eval_admin_health(find(JOB_RETENTION_CLEANUP), Duration::hours(36), now),

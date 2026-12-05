@@ -1,6 +1,6 @@
-use chrono::{Duration as ChronoDuration, NaiveDate, TimeZone, Utc};
 use rust_decimal_macros::dec;
 use sqlx::PgPool;
+use time::Duration as TimeDuration;
 use uuid::Uuid;
 
 use super::helpers::det_id;
@@ -104,7 +104,7 @@ pub(super) async fn seed_perf_scale(
     .await?;
 
     // 3. 15,000 attendance_records (30 days * 500 employees)
-    let base_day = Utc.with_ymd_and_hms(2026, 10, 1, 1, 0, 0).unwrap();
+    let base_day = payroll_system::core::datetime::utc_ymd_hms(2026, 10, 1, 1, 0, 0).unwrap();
     for day in 0..30_i64 {
         let mut ar_ids = Vec::with_capacity(500);
         let mut ar_eids = Vec::with_capacity(500);
@@ -116,11 +116,10 @@ pub(super) async fn seed_perf_scale(
         for (i, eid) in emp_ids.iter().enumerate() {
             ar_ids.push(det_id(&format!("perf-att:{day}:{i:04}")));
             ar_eids.push(*eid);
-            let cin =
-                base_day + ChronoDuration::days(day) + ChronoDuration::minutes((i % 25) as i64);
+            let cin = base_day + TimeDuration::days(day) + TimeDuration::minutes((i % 25) as i64);
             let cout = cin
-                + ChronoDuration::hours(9)
-                + ChronoDuration::minutes(if i % 5 == 0 { 60 } else { 0 });
+                + TimeDuration::hours(9)
+                + TimeDuration::minutes(if i % 5 == 0 { 60 } else { 0 });
             ar_cin.push(cin);
             ar_cout.push(cout);
             ar_stat.push(if i % 7 == 0 { "late" } else { "present" }.to_string());
@@ -178,22 +177,22 @@ pub(super) async fn seed_perf_scale(
     let mut pe_ids = Vec::with_capacity(2000);
     let mut pe_amt = Vec::with_capacity(2000);
 
-    let jan1 = NaiveDate::from_ymd_opt(2026, 1, 5).unwrap();
+    let jan1 = payroll_system::core::datetime::ymd(2026, 1, 5).unwrap();
     for i in 0..2000_usize {
         let eid = emp_ids[i % 500];
         let offset = (i % 280) as i64;
         lr_ids.push(det_id(&format!("perf-lr:{i}")));
         lr_eids.push(eid);
-        lr_sdate.push(jan1 + ChronoDuration::days(offset));
+        lr_sdate.push(jan1 + TimeDuration::days(offset));
         lr_st.push(lr_statuses[i % lr_statuses.len()].to_string());
 
         cl_ids.push(det_id(&format!("perf-cl:{i}")));
         cl_amt.push(5_000 + ((i as i64 % 25) * 1_500));
-        cl_date.push(jan1 + ChronoDuration::days(offset));
+        cl_date.push(jan1 + TimeDuration::days(offset));
         cl_st.push(cl_statuses[i % cl_statuses.len()].to_string());
 
         ot_ids.push(det_id(&format!("perf-ot:{i}")));
-        ot_date.push(jan1 + ChronoDuration::days(offset));
+        ot_date.push(jan1 + TimeDuration::days(offset));
         ot_st.push(lr_statuses[i % lr_statuses.len()].to_string());
 
         pe_ids.push(det_id(&format!("perf-pe:{i}")));

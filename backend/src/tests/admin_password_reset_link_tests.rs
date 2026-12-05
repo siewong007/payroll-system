@@ -10,7 +10,7 @@ use std::net::SocketAddr;
 use axum::body::{Body, to_bytes};
 use axum::extract::ConnectInfo;
 use axum::http::{Request, StatusCode, header};
-use chrono::{Duration, Utc};
+use time::{Duration, OffsetDateTime};
 use tower::ServiceExt;
 use uuid::Uuid;
 
@@ -118,7 +118,7 @@ fn reset_link_url_trims_trailing_slash_and_uses_hash() {
 fn admin_reset_link_debug_redacts_the_url() {
     let issued = password_reset_service::AdminResetLink {
         reset_url: "https://payrollmy.com/reset-password#token=rst_secret_secret".into(),
-        expires_at: Utc::now(),
+        expires_at: OffsetDateTime::now_utc(),
     };
     let debug = format!("{issued:?}");
     assert!(debug.contains("[redacted]"), "Debug should redact the URL");
@@ -150,7 +150,7 @@ async fn generate_admin_reset_link_reuses_token_rules_and_audits_without_the_tok
     .await
     .expect("first link");
     assert_reset_url_shape(&first.reset_url, "https://payrollmy.com");
-    let skew = first.expires_at - Utc::now();
+    let skew = first.expires_at - OffsetDateTime::now_utc();
     assert!(
         skew > Duration::minutes(55) && skew < Duration::minutes(65),
         "expiry must be about one hour"

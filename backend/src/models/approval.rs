@@ -1,5 +1,5 @@
-use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
+use time::Date;
 use uuid::Uuid;
 
 #[derive(Debug, Deserialize)]
@@ -24,8 +24,8 @@ impl StatusQuery {
 pub struct AdminLeaveRequest {
     pub employee_id: Uuid,
     pub leave_type_id: Uuid,
-    pub start_date: NaiveDate,
-    pub end_date: NaiveDate,
+    pub start_date: Date,
+    pub end_date: Date,
     pub days: rust_decimal::Decimal,
     pub reason: Option<String>,
     pub attachment_url: Option<String>,
@@ -41,13 +41,13 @@ pub struct AdminClaimRequest {
     pub category: Option<String>,
     pub receipt_url: Option<String>,
     pub receipt_file_name: Option<String>,
-    pub expense_date: NaiveDate,
+    pub expense_date: Date,
 }
 
 #[derive(Debug, Deserialize)]
 pub struct AdminOvertimeRequest {
     pub employee_id: Uuid,
-    pub ot_date: NaiveDate,
+    pub ot_date: Date,
     pub start_time: String,
     pub end_time: String,
     pub hours: rust_decimal::Decimal,
@@ -66,18 +66,21 @@ pub struct LeaveRequestWithEmployee {
     pub employee_id: Uuid,
     pub company_id: Uuid,
     pub leave_type_id: Uuid,
-    pub start_date: chrono::NaiveDate,
-    pub end_date: chrono::NaiveDate,
+    pub start_date: time::Date,
+    pub end_date: time::Date,
     pub days: rust_decimal::Decimal,
     pub reason: Option<String>,
     pub status: String,
     pub reviewed_by: Option<Uuid>,
-    pub reviewed_at: Option<chrono::DateTime<chrono::Utc>>,
+    #[serde(default, with = "crate::core::datetime::serde_rfc3339::option")]
+    pub reviewed_at: Option<time::OffsetDateTime>,
     pub review_notes: Option<String>,
     pub attachment_url: Option<String>,
     pub attachment_name: Option<String>,
-    pub created_at: chrono::DateTime<chrono::Utc>,
-    pub updated_at: chrono::DateTime<chrono::Utc>,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub created_at: time::OffsetDateTime,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub updated_at: time::OffsetDateTime,
     pub created_by: Option<Uuid>,
     pub updated_by: Option<Uuid>,
     #[serde(skip_serializing)]
@@ -99,18 +102,23 @@ pub struct OvertimeWithEmployee {
     pub id: Uuid,
     pub employee_id: Uuid,
     pub company_id: Uuid,
-    pub ot_date: chrono::NaiveDate,
-    pub start_time: chrono::NaiveTime,
-    pub end_time: chrono::NaiveTime,
+    pub ot_date: time::Date,
+    #[serde(with = "crate::core::datetime::serde_time")]
+    pub start_time: time::Time,
+    #[serde(with = "crate::core::datetime::serde_time")]
+    pub end_time: time::Time,
     pub hours: rust_decimal::Decimal,
     pub ot_type: String,
     pub reason: Option<String>,
     pub status: String,
     pub reviewed_by: Option<Uuid>,
-    pub reviewed_at: Option<chrono::DateTime<chrono::Utc>>,
+    #[serde(default, with = "crate::core::datetime::serde_rfc3339::option")]
+    pub reviewed_at: Option<time::OffsetDateTime>,
     pub review_notes: Option<String>,
-    pub created_at: chrono::DateTime<chrono::Utc>,
-    pub updated_at: chrono::DateTime<chrono::Utc>,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub created_at: time::OffsetDateTime,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub updated_at: time::OffsetDateTime,
     pub created_by: Option<Uuid>,
     pub updated_by: Option<Uuid>,
     #[serde(skip_serializing)]
@@ -131,14 +139,18 @@ pub struct ClaimWithEmployee {
     pub category: Option<String>,
     pub receipt_url: Option<String>,
     pub receipt_file_name: Option<String>,
-    pub expense_date: chrono::NaiveDate,
+    pub expense_date: time::Date,
     pub status: String,
-    pub submitted_at: Option<chrono::DateTime<chrono::Utc>>,
+    #[serde(default, with = "crate::core::datetime::serde_rfc3339::option")]
+    pub submitted_at: Option<time::OffsetDateTime>,
     pub reviewed_by: Option<Uuid>,
-    pub reviewed_at: Option<chrono::DateTime<chrono::Utc>>,
+    #[serde(default, with = "crate::core::datetime::serde_rfc3339::option")]
+    pub reviewed_at: Option<time::OffsetDateTime>,
     pub review_notes: Option<String>,
-    pub created_at: chrono::DateTime<chrono::Utc>,
-    pub updated_at: chrono::DateTime<chrono::Utc>,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub created_at: time::OffsetDateTime,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub updated_at: time::OffsetDateTime,
     /// Between `updated_at` and the joined employee columns: the reads select
     /// `c.*`, and the column was added by `ALTER TABLE`.
     pub payroll_run_id: Option<Uuid>,

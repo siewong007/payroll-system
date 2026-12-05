@@ -2,9 +2,9 @@ use std::collections::{BTreeMap, HashSet};
 use std::io::Cursor;
 
 use calamine::{DataRef, Reader, Xlsx, open_workbook_from_rs};
-use chrono::{Datelike, Duration, NaiveDate, NaiveTime, Weekday};
 use rust_xlsxwriter::{DataValidation, DataValidationErrorStyle, Format, Workbook, XlsxError};
 use sqlx::PgPool;
+use time::{Date, Duration, Time, Weekday};
 use uuid::Uuid;
 
 use crate::core::error::{AppError, AppResult};
@@ -47,8 +47,8 @@ fn invalid(message: impl Into<String>) -> AppError {
 
 pub fn parse_roster_workbook(
     bytes: &[u8],
-    effective_from: NaiveDate,
-    today: NaiveDate,
+    effective_from: Date,
+    today: Date,
     scope: RosterScope,
 ) -> AppResult<RosterImportBatch> {
     validate_xlsx_archive(bytes)?;
@@ -80,7 +80,7 @@ pub fn parse_roster_workbook(
     };
     let first_day = match scope {
         RosterScope::RepeatWeekly => 0,
-        RosterScope::WeekOnly => effective_from.weekday().num_days_from_monday() as usize,
+        RosterScope::WeekOnly => effective_from.weekday().number_days_from_monday() as usize,
     };
     let mut assignments = Vec::new();
     for (row, cells) in rows {
@@ -191,12 +191,13 @@ fn excel_time(value: f64, row: usize) -> AppResult<String> {
             "Shift settings row {row}: enter a time of day"
         )));
     }
-    let time = NaiveTime::from_num_seconds_from_midnight_opt(seconds.round() as u32, 0).unwrap();
+    let secs = seconds.round() as u32;
+    let time = crate::core::datetime::hms(secs / 3600, (secs % 3600) / 60, secs % 60).unwrap();
     Ok(format_time(time))
 }
 
-fn format_time(time: NaiveTime) -> String {
-    let display = time.format("%H:%M:%S").to_string();
+fn format_time(time: Time) -> String {
+    let display = crate::core::datetime::format_hms(time);
     display.strip_suffix(":00").unwrap_or(&display).to_owned()
 }
 
@@ -334,7 +335,7 @@ pub(super) fn validate_settings(settings: &[RosterSetting]) -> AppResult<()> {
 
 enum RosterLayout {
     Weekdays,
-    Dates([NaiveDate; 7]),
+    Dates([Date; 7]),
 }
 
 fn roster_layout(header: &[String; MAX_COLUMNS]) -> AppResult<RosterLayout> {
@@ -344,7 +345,7 @@ fn roster_layout(header: &[String; MAX_COLUMNS]) -> AppResult<RosterLayout> {
         ));
     }
     if header[1].eq_ignore_ascii_case(NAME_HEADER) {
-        let mut dates = [NaiveDate::from_ymd_opt(1970, 1, 1).expect("valid date"); 7];
+        let mut dates = [crate::core::datetime::ymd(1970, 1, 1).expect("valid date"); 7];
         for (index, cell) in header[2..].iter().enumerate() {
             dates[index] = date_header(cell).ok_or_else(|| {
                 invalid(
@@ -352,7 +353,7 @@ fn roster_layout(header: &[String; MAX_COLUMNS]) -> AppResult<RosterLayout> {
                 )
             })?;
         }
-        if dates[0].weekday() != Weekday::Mon
+        if dates[0].weekday() != Weekday::Monday
             || dates
                 .windows(2)
                 .any(|pair| pair[1] != pair[0] + Duration::days(1))
@@ -376,13 +377,13 @@ fn roster_layout(header: &[String; MAX_COLUMNS]) -> AppResult<RosterLayout> {
 }
 
 /// `Mon 2026-12-07` or `2026-12-07`.
-fn date_header(cell: &str) -> Option<NaiveDate> {
+fn date_header(cell: &str) -> Option<Date> {
     let (label, date) = cell
         .split_once(' ')
         .map(|(label, date)| (Some(label), date))
         .unwrap_or((None, cell));
-    let date = NaiveDate::parse_from_str(date, "%Y-%m-%d").ok()?;
-    let expected = WEEKDAYS[date.weekday().num_days_from_monday() as usize];
+    let date = crate::core::datetime::parse_ymd(date)?;
+    let expected = WEEKDAYS[date.weekday().number_days_from_monday() as usize];
     if label.is_some_and(|label| !label.eq_ignore_ascii_case(expected)) {
         return None;
     }
@@ -428,11 +429,11 @@ struct RosterSheetRow {
 pub async fn download_template(
     pool: &PgPool,
     company: Uuid,
-    week_of: Option<NaiveDate>,
+    week_of: Option<Date>,
 ) -> AppResult<Vec<u8>> {
     let today = super::company_today(pool, company).await?;
     let start = monday_on_or_before(week_of.unwrap_or(today));
-    let dates: Vec<NaiveDate> = (0..7)
+    let dates: Vec<Date> = (0..7)
         .map(|offset| start + Duration::days(offset))
         .collect();
     let anchor = dates
@@ -471,8 +472,8 @@ pub async fn download_template(
     build_roster_workbook(start, &rows, &templates)
 }
 
-fn monday_on_or_before(date: NaiveDate) -> NaiveDate {
-    date - Duration::days(date.weekday().num_days_from_monday() as i64)
+fn monday_on_or_before(date: Date) -> Date {
+    date - Duration::days(date.weekday().number_days_from_monday() as i64)
 }
 
 fn template_token(name: &str) -> String {
@@ -487,7 +488,7 @@ fn template_token(name: &str) -> String {
     }
 }
 
-fn custom_token(start: NaiveTime, end: NaiveTime, grace: i32) -> String {
+fn custom_token(start: Time, end: Time, grace: i32) -> String {
     let range = format!("{}-{}", format_time(start), format_time(end));
     if grace == 15 {
         range
@@ -532,7 +533,7 @@ fn roster_cell_token(
 }
 
 fn build_roster_workbook(
-    start: NaiveDate,
+    start: Date,
     staff: &[RosterSheetRow],
     templates: &[crate::models::shift::ShiftTemplate],
 ) -> AppResult<Vec<u8>> {
@@ -560,7 +561,11 @@ fn build_roster_workbook(
         .into_iter()
         .chain((0..7).map(|offset| {
             let date = start + Duration::days(offset);
-            format!("{} {}", WEEKDAYS[offset as usize], date.format("%Y-%m-%d"))
+            format!(
+                "{} {}",
+                WEEKDAYS[offset as usize],
+                crate::core::datetime::format_ymd(date)
+            )
         }));
     for (index, title) in headers.enumerate() {
         roster
@@ -721,7 +726,7 @@ fn classify_cell(
     Err(())
 }
 
-fn custom_times(value: &str) -> Option<(NaiveTime, NaiveTime, i32)> {
+fn custom_times(value: &str) -> Option<(Time, Time, i32)> {
     let (range, grace) = match value.rsplit_once(" grace ") {
         Some((range, grace)) => (range, grace.parse::<i32>().ok()?),
         None => (value, 15),
@@ -914,7 +919,6 @@ mod tests {
     use super::*;
     use crate::core::error::AppError;
     use crate::models::shift::{EmployeeShiftOverviewRow, ShiftTemplate};
-    use chrono::{TimeZone, Utc};
 
     fn row(number: &str, name: &str, cells: [&str; 7]) -> RosterSheetRow {
         RosterSheetRow {
@@ -925,14 +929,14 @@ mod tests {
     }
 
     fn morning() -> ShiftTemplate {
-        let at = Utc.with_ymd_and_hms(2026, 12, 2, 0, 0, 0).unwrap();
+        let at = crate::core::datetime::utc_ymd_hms(2026, 12, 2, 0, 0, 0).unwrap();
         ShiftTemplate {
             id: Uuid::nil(),
             company_id: Uuid::nil(),
             name: "Morning".into(),
             is_open: false,
-            start_time: NaiveTime::from_hms_opt(9, 0, 0).unwrap(),
-            end_time: NaiveTime::from_hms_opt(18, 0, 0).unwrap(),
+            start_time: crate::core::datetime::hms(9, 0, 0).unwrap(),
+            end_time: crate::core::datetime::hms(18, 0, 0).unwrap(),
             grace_minutes: 15,
             created_at: at,
             updated_at: at,
@@ -941,8 +945,8 @@ mod tests {
 
     #[test]
     fn dated_roster_round_trips_the_name_and_skips_past_dates() {
-        let monday = NaiveDate::from_ymd_opt(2026, 11, 30).unwrap();
-        let today = NaiveDate::from_ymd_opt(2026, 12, 2).unwrap();
+        let monday = crate::core::datetime::ymd(2026, 11, 30).unwrap();
+        let today = crate::core::datetime::ymd(2026, 12, 2).unwrap();
         let bytes = build_roster_workbook(
             monday,
             &[row(
@@ -978,7 +982,7 @@ mod tests {
 
         let batch = parse_roster_workbook(
             &bytes,
-            NaiveDate::from_ymd_opt(2026, 1, 1).unwrap(),
+            crate::core::datetime::ymd(2026, 1, 1).unwrap(),
             today,
             RosterScope::WeekOnly,
         )
@@ -1001,7 +1005,7 @@ mod tests {
 
     #[test]
     fn repeating_week_keeps_monday_when_activation_is_midweek() {
-        let monday = NaiveDate::from_ymd_opt(2026, 12, 7).unwrap();
+        let monday = crate::core::datetime::ymd(2026, 12, 7).unwrap();
         let wednesday = monday + Duration::days(2);
         let bytes = build_roster_workbook(
             monday,
@@ -1028,7 +1032,7 @@ mod tests {
 
     #[test]
     fn reserved_template_names_and_open_settings_round_trip() {
-        let monday = NaiveDate::from_ymd_opt(2026, 12, 7).unwrap();
+        let monday = crate::core::datetime::ymd(2026, 12, 7).unwrap();
         let mut shift = morning();
         shift.name = "Flexi".into();
         shift.is_open = true;
@@ -1074,7 +1078,7 @@ mod tests {
 
     #[test]
     fn a_future_week_starts_on_its_monday() {
-        let monday = NaiveDate::from_ymd_opt(2026, 12, 7).unwrap();
+        let monday = crate::core::datetime::ymd(2026, 12, 7).unwrap();
         let bytes = build_roster_workbook(
             monday,
             &[row("E01", "Aina", ["Flexi", "", "", "", "", "", ""])],
@@ -1084,7 +1088,7 @@ mod tests {
         let batch = parse_roster_workbook(
             &bytes,
             monday,
-            NaiveDate::from_ymd_opt(2026, 12, 2).unwrap(),
+            crate::core::datetime::ymd(2026, 12, 2).unwrap(),
             RosterScope::WeekOnly,
         )
         .unwrap();
@@ -1114,11 +1118,11 @@ mod tests {
         sheet.write_string(1, 0, "E01").unwrap();
         sheet.write_string(1, 1, "Flexi").unwrap();
         let bytes = workbook.save_to_buffer().unwrap();
-        let start = NaiveDate::from_ymd_opt(2026, 12, 8).unwrap();
+        let start = crate::core::datetime::ymd(2026, 12, 8).unwrap();
         let batch = parse_roster_workbook(
             &bytes,
             start,
-            NaiveDate::from_ymd_opt(2026, 12, 2).unwrap(),
+            crate::core::datetime::ymd(2026, 12, 2).unwrap(),
             RosterScope::RepeatWeekly,
         )
         .unwrap();
@@ -1128,7 +1132,7 @@ mod tests {
 
     #[test]
     fn a_past_week_is_rejected() {
-        let monday = NaiveDate::from_ymd_opt(2026, 11, 23).unwrap();
+        let monday = crate::core::datetime::ymd(2026, 11, 23).unwrap();
         let bytes = build_roster_workbook(
             monday,
             &[row("E01", "Aina", ["Flexi", "", "", "", "", "", ""])],
@@ -1138,7 +1142,7 @@ mod tests {
         let error = parse_roster_workbook(
             &bytes,
             monday,
-            NaiveDate::from_ymd_opt(2026, 12, 2).unwrap(),
+            crate::core::datetime::ymd(2026, 12, 2).unwrap(),
             RosterScope::WeekOnly,
         )
         .unwrap_err();
@@ -1147,7 +1151,7 @@ mod tests {
 
     #[test]
     fn every_template_includes_an_example_shift_that_is_not_imported() {
-        let monday = NaiveDate::from_ymd_opt(2026, 12, 7).unwrap();
+        let monday = crate::core::datetime::ymd(2026, 12, 7).unwrap();
         let bytes = build_roster_workbook(monday, &[], &[morning()]).unwrap();
         let mut workbook: Xlsx<_> = open_workbook_from_rs(Cursor::new(bytes.as_slice())).unwrap();
         let sheet = workbook.worksheet_range(SETTINGS_SHEET).unwrap();
@@ -1186,7 +1190,7 @@ mod tests {
 
     #[test]
     fn hour_numbers_from_1_to_24_configure_a_new_shift() {
-        let monday = NaiveDate::from_ymd_opt(2026, 12, 7).unwrap();
+        let monday = crate::core::datetime::ymd(2026, 12, 7).unwrap();
         let bytes = settings_workbook(|settings| {
             settings.write_string(1, 0, "Night").unwrap();
             settings.write_string(1, 1, "work").unwrap();
@@ -1241,7 +1245,7 @@ mod tests {
 
     #[test]
     fn a_saved_example_night_template_still_round_trips() {
-        let monday = NaiveDate::from_ymd_opt(2026, 12, 7).unwrap();
+        let monday = crate::core::datetime::ymd(2026, 12, 7).unwrap();
         let kept = settings_workbook(|settings| {
             settings.write_string(1, 0, SAMPLE_SHIFT).unwrap();
             settings.write_string(1, 1, "work").unwrap();
@@ -1341,8 +1345,8 @@ mod tests {
         person.row_grace_minutes = Some(named.grace_minutes);
         assert_eq!(roster_cell_token(&person, Some(&named)), "Shift: Flexi");
         person.row_template_name = None;
-        person.row_start_time = Some(NaiveTime::from_hms_opt(9, 0, 0).unwrap());
-        person.row_end_time = Some(NaiveTime::from_hms_opt(18, 0, 0).unwrap());
+        person.row_start_time = Some(crate::core::datetime::hms(9, 0, 0).unwrap());
+        person.row_end_time = Some(crate::core::datetime::hms(18, 0, 0).unwrap());
         person.row_grace_minutes = Some(15);
         assert_eq!(roster_cell_token(&person, None), "09:00-18:00");
         person.row_grace_minutes = Some(10);

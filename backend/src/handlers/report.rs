@@ -2,7 +2,7 @@ use axum::{
     Json,
     extract::{Path, Query, State},
 };
-use chrono::{Datelike, NaiveDate, Utc};
+use time::OffsetDateTime;
 
 use crate::core::app_state::AppState;
 use crate::core::auth::{AuthUser, Permission};
@@ -12,7 +12,7 @@ use crate::services::cp22_service;
 use crate::services::report_service::{self, *};
 
 fn current_year_month() -> (i32, i32) {
-    let now = Utc::now().date_naive();
+    let now = OffsetDateTime::now_utc().date();
     (now.year(), now.month() as i32)
 }
 
@@ -76,11 +76,11 @@ pub async fn claims_report(
     let company_id = auth.authorize(Permission::ViewReports)?;
     let current_year = current_year();
     let start = q.start_date.unwrap_or(
-        NaiveDate::from_ymd_opt(current_year, 1, 1)
+        crate::core::datetime::ymd(current_year, 1, 1)
             .ok_or_else(|| crate::core::error::AppError::BadRequest("Invalid year".into()))?,
     );
     let end = q.end_date.unwrap_or(
-        NaiveDate::from_ymd_opt(current_year, 12, 31)
+        crate::core::datetime::ymd(current_year, 12, 31)
             .ok_or_else(|| crate::core::error::AppError::BadRequest("Invalid year".into()))?,
     );
     if start > end {
@@ -88,7 +88,7 @@ pub async fn claims_report(
             "start_date must be on or before end_date".into(),
         ));
     }
-    if (end - start).num_days() > 366 {
+    if (end - start).whole_days() > 366 {
         return Err(crate::core::error::AppError::BadRequest(
             "Claims report date range cannot exceed 366 days".into(),
         ));

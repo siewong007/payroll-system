@@ -1,5 +1,5 @@
-use chrono::NaiveDate;
 use sqlx::PgPool;
+use time::Date;
 use uuid::Uuid;
 
 use crate::core::error::{AppError, AppResult};
@@ -195,7 +195,7 @@ pub async fn notify_auto_absent(
     pool: &PgPool,
     company_id: Uuid,
     employee_ids: &[Uuid],
-    date: NaiveDate,
+    date: Date,
 ) -> AppResult<()> {
     if employee_ids.is_empty() {
         return Ok(());

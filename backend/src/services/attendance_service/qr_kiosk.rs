@@ -1,8 +1,8 @@
 use std::net::IpAddr;
 use std::time::Duration;
 
-use chrono::{DateTime, Utc};
 use sqlx::PgPool;
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 use super::checkin::{
@@ -60,7 +60,7 @@ async fn mint_qr_token_on(
 
     let token = Uuid::new_v4().to_string().replace('-', "");
     let token_hash = sha256_hex(token.as_bytes());
-    let expires_at = Utc::now() + chrono::Duration::seconds(ttl_seconds);
+    let expires_at = OffsetDateTime::now_utc() + time::Duration::seconds(ttl_seconds);
 
     attendance_qr_tokens::insert(
         &mut **tx,
@@ -225,7 +225,7 @@ pub async fn validate_qr_token_for_employee(
 }
 
 pub async fn validate_qr_token(pool: &PgPool, token: &str, company_id: Uuid) -> AppResult<Uuid> {
-    validate_qr_token_at(pool, token, company_id, Utc::now()).await
+    validate_qr_token_at(pool, token, company_id, OffsetDateTime::now_utc()).await
 }
 
 /// Same as [`validate_qr_token`], evaluated at an explicit instant so tests can
@@ -234,7 +234,7 @@ pub async fn validate_qr_token_at(
     pool: &PgPool,
     token: &str,
     company_id: Uuid,
-    at: DateTime<Utc>,
+    at: OffsetDateTime,
 ) -> AppResult<Uuid> {
     let (token_id, _) = validate_live_qr_token(pool, token, company_id, None, at).await?;
     Ok(token_id)
@@ -247,7 +247,15 @@ pub(super) async fn validate_qr_token_details(
     employee_id: Uuid,
     user_id: Option<Uuid>,
 ) -> AppResult<(Uuid, Option<Uuid>)> {
-    validate_qr_token_details_at(pool, token, company_id, employee_id, user_id, Utc::now()).await
+    validate_qr_token_details_at(
+        pool,
+        token,
+        company_id,
+        employee_id,
+        user_id,
+        OffsetDateTime::now_utc(),
+    )
+    .await
 }
 
 pub(super) async fn validate_qr_token_details_at(
@@ -256,7 +264,7 @@ pub(super) async fn validate_qr_token_details_at(
     company_id: Uuid,
     employee_id: Uuid,
     user_id: Option<Uuid>,
-    at: DateTime<Utc>,
+    at: OffsetDateTime,
 ) -> AppResult<(Uuid, Option<Uuid>)> {
     let prefix = qr_token_prefix(token);
     let row = load_qr_token(pool, token).await?;
@@ -319,7 +327,7 @@ async fn validate_live_qr_token(
     token: &str,
     company_id: Uuid,
     user_id: Option<Uuid>,
-    at: DateTime<Utc>,
+    at: OffsetDateTime,
 ) -> AppResult<(Uuid, Option<Uuid>)> {
     let prefix = qr_token_prefix(token);
     let row = load_qr_token(pool, token).await?;
@@ -379,7 +387,15 @@ pub async fn claim_qr_token(
     employee_id: Uuid,
     user_id: Option<Uuid>,
 ) -> AppResult<ClaimQrResponse> {
-    claim_qr_token_at(pool, token, company_id, employee_id, user_id, Utc::now()).await
+    claim_qr_token_at(
+        pool,
+        token,
+        company_id,
+        employee_id,
+        user_id,
+        OffsetDateTime::now_utc(),
+    )
+    .await
 }
 
 pub async fn claim_qr_token_at(
@@ -388,7 +404,7 @@ pub async fn claim_qr_token_at(
     company_id: Uuid,
     employee_id: Uuid,
     user_id: Option<Uuid>,
-    at: DateTime<Utc>,
+    at: OffsetDateTime,
 ) -> AppResult<ClaimQrResponse> {
     // A claim is only accepted while the displayed token is still live.
     // Completing check-in later is allowed via the claim window.
@@ -403,7 +419,7 @@ pub async fn claim_qr_token_at(
             QR_INVALID_OR_USED_MSG,
         ));
     }
-    let expires_at = at + chrono::Duration::seconds(QR_TOKEN_CLAIM_TTL_SECONDS);
+    let expires_at = at + time::Duration::seconds(QR_TOKEN_CLAIM_TTL_SECONDS);
     let claim = attendance_qr_token_claims::upsert_claim(
         pool,
         company_id,
@@ -423,7 +439,7 @@ pub async fn claim_qr_token_at(
             QR_INVALID_OR_USED_MSG,
         ));
     }
-    let ttl_seconds = (claim.expires_at - at).num_seconds().max(0);
+    let ttl_seconds = (claim.expires_at - at).whole_seconds().max(0);
     Ok(ClaimQrResponse {
         expires_at: claim.expires_at,
         ttl_seconds,
@@ -436,8 +452,14 @@ pub(super) async fn mark_qr_token_consumed(
     token_id: Uuid,
     employee_id: Uuid,
 ) -> AppResult<()> {
-    attendance_qr_token_claims::mark_consumed(pool, company_id, token_id, employee_id, Utc::now())
-        .await
+    attendance_qr_token_claims::mark_consumed(
+        pool,
+        company_id,
+        token_id,
+        employee_id,
+        OffsetDateTime::now_utc(),
+    )
+    .await
 }
 
 // ─── Kiosk Credentials (public-URL kiosk display) ───
@@ -540,7 +562,7 @@ pub async fn revoke_kiosk_credential(
             "company_id": existing.company_id,
             "label": existing.label,
             "token_prefix": existing.token_prefix,
-            "revoked_at": existing.revoked_at,
+            "revoked_at": existing.revoked_at.map(crate::core::datetime::format_rfc3339),
         })),
         Some(serde_json::json!({ "revoked": true })),
         Some("Attendance kiosk credential revoked"),
@@ -644,7 +666,8 @@ pub async fn create_personal_qr_token(
 
     let token = Uuid::new_v4().simple().to_string();
     let token_hash = sha256_hex(token.as_bytes());
-    let expires_at = Utc::now() + chrono::Duration::seconds(PERSONAL_QR_TOKEN_TTL_SECONDS);
+    let expires_at =
+        OffsetDateTime::now_utc() + time::Duration::seconds(PERSONAL_QR_TOKEN_TTL_SECONDS);
 
     let mut tx = pool.begin().await?;
     employees::lock_for_update(&mut *tx, employee_id, company_id).await?;
@@ -835,7 +858,7 @@ pub async fn kiosk_camera_check_in(
     let photo_url = stored_photo.as_ref().map(|(_, url)| url.as_str());
     let photo_captured = photo_url.is_some();
 
-    let outcome: Result<(AttendanceRecord, DateTime<Utc>, String), AppError> = async {
+    let outcome: Result<(AttendanceRecord, OffsetDateTime, String), AppError> = async {
         if personal.action == "check_out" {
             let max_overtime_hours = settings_service::overtime_settings(pool, cred.company_id)
                 .await

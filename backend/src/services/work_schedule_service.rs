@@ -1,5 +1,5 @@
-use chrono::NaiveTime;
 use sqlx::PgPool;
+use time::Time;
 use uuid::Uuid;
 
 use crate::core::error::{AppError, AppResult};
@@ -10,10 +10,9 @@ use crate::models::work_schedule::{
 use crate::repositories::company_work_schedules;
 use crate::services::audit_service::{self, AuditRequestMeta};
 
-fn parse_time(s: &str) -> AppResult<NaiveTime> {
-    NaiveTime::parse_from_str(s, "%H:%M")
-        .or_else(|_| NaiveTime::parse_from_str(s, "%H:%M:%S"))
-        .map_err(|_| AppError::BadRequest(format!("Invalid time format '{}'. Use HH:MM", s)))
+fn parse_time(s: &str) -> AppResult<Time> {
+    crate::core::datetime::parse_hm_or_hms(s)
+        .ok_or_else(|| AppError::BadRequest(format!("Invalid time format '{}'. Use HH:MM", s)))
 }
 
 /// Get the default work schedule for a company
@@ -31,8 +30,8 @@ pub async fn list_schedules(pool: &PgPool, company_id: Uuid) -> AppResult<Vec<Wo
 
 fn validate_schedule_fields(
     name: &str,
-    start: NaiveTime,
-    end: NaiveTime,
+    start: Time,
+    end: Time,
     grace: i32,
     half_day: f64,
     unpaid_break: i32,

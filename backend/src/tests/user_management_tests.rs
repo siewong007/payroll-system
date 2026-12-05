@@ -5,7 +5,7 @@
 //! rule passes, each mutation is atomic, and any change to a user's authority
 //! ends their live sessions.
 
-use chrono::{Duration, Utc};
+use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
 use crate::core::error::AppError;
@@ -58,7 +58,7 @@ async fn seed_session(pool: &sqlx::PgPool, user_id: Uuid) -> (Uuid, String) {
         user_id,
         None,
         None,
-        Utc::now() + Duration::days(1),
+        OffsetDateTime::now_utc() + Duration::days(1),
     )
     .await
     .expect("insert session");
@@ -67,7 +67,7 @@ async fn seed_session(pool: &sqlx::PgPool, user_id: Uuid) -> (Uuid, String) {
         user_id,
         session_id,
         &token_hash,
-        Utc::now() + Duration::days(1),
+        OffsetDateTime::now_utc() + Duration::days(1),
     )
     .await
     .expect("insert refresh token");
@@ -1075,8 +1075,8 @@ async fn user_group_delete_and_remove_member_enforce_monotonic_delegation() {
                 company_id: Some(company_id),
                 employee_id: None,
                 sid: Uuid::new_v4(),
-                exp: (Utc::now() + Duration::hours(1)).timestamp(),
-                iat: Utc::now().timestamp(),
+                exp: (OffsetDateTime::now_utc() + Duration::hours(1)).unix_timestamp(),
+                iat: OffsetDateTime::now_utc().unix_timestamp(),
                 iss: "payroll-api".into(),
                 aud: "payroll-client".into(),
             },

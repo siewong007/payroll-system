@@ -356,7 +356,8 @@ pub async fn complete_login(
 
     if totp_service::is_enabled(pool, user.id).await? {
         let (mfa_token, jti) = create_mfa_pending_token(user.id, jwt_secret)?;
-        let expires_at = chrono::Utc::now() + chrono::Duration::minutes(MFA_PENDING_EXPIRY_MINUTES);
+        let expires_at =
+            time::OffsetDateTime::now_utc() + time::Duration::minutes(MFA_PENDING_EXPIRY_MINUTES);
         mfa_challenges::insert(pool, jti, user.id, expires_at).await?;
         return Ok(LoginOutcome::MfaRequired { mfa_token });
     }

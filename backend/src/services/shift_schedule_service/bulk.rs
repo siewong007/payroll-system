@@ -1,8 +1,8 @@
 use std::collections::{HashMap, HashSet};
 
-use chrono::{DateTime, Datelike, NaiveDate, Utc};
 use serde::Serialize;
 use sqlx::{PgConnection, PgPool};
+use time::{Date, OffsetDateTime};
 use uuid::Uuid;
 
 use crate::core::crypto::sha256_hex;
@@ -31,8 +31,8 @@ pub(super) enum Assignment {
     Default,
     /// Own hours that are not a named template.
     Custom {
-        start: chrono::NaiveTime,
-        end: chrono::NaiveTime,
+        start: time::Time,
+        end: time::Time,
         grace: i32,
     },
 }
@@ -40,7 +40,8 @@ pub(super) enum Assignment {
 #[derive(Serialize)]
 struct PlannedEmployee {
     review: BulkShiftEmployee,
-    baseline_saved_at: Option<DateTime<Utc>>,
+    #[serde(default, with = "crate::core::datetime::serde_rfc3339::option")]
+    baseline_saved_at: Option<OffsetDateTime>,
     days: Vec<ShiftDay>,
 }
 
@@ -70,9 +71,9 @@ async fn validate_batch(pool: &PgPool, company: Uuid, batch: &BulkShiftRequest) 
     validate_date(pool, company, batch.effective_from).await
 }
 
-pub(super) async fn validate_date(pool: &PgPool, company: Uuid, date: NaiveDate) -> AppResult<()> {
+pub(super) async fn validate_date(pool: &PgPool, company: Uuid, date: Date) -> AppResult<()> {
     let today = company_today(pool, company).await?;
-    if !(0..=MAX_FUTURE_DAYS).contains(&(date - today).num_days()) {
+    if !(0..=MAX_FUTURE_DAYS).contains(&(date - today).whole_days()) {
         return Err(invalid(
             "A bulk shift change must start within the next year",
         ));
@@ -111,16 +112,16 @@ fn dated_baseline(row: &EmployeeShiftOverviewRow, index: usize) -> ShiftDay {
     }
 }
 
-fn roster_date(start: NaiveDate, sunday_index: usize) -> NaiveDate {
+fn roster_date(start: Date, sunday_index: usize) -> Date {
     let offset = (sunday_index + 6) % 7;
     start
-        + chrono::Duration::days(offset as i64 - i64::from(start.weekday().num_days_from_monday()))
+        + time::Duration::days(offset as i64 - i64::from(start.weekday().number_days_from_monday()))
 }
 
 pub(super) async fn plan(
     conn: &mut PgConnection,
     company: Uuid,
-    effective_from: NaiveDate,
+    effective_from: Date,
     patterns: &[EmployeePattern],
     scope: RosterScope,
     templates: &[ShiftTemplate],
@@ -281,7 +282,7 @@ pub async fn preview_bulk(
 pub(super) async fn preview_patterns(
     pool: &PgPool,
     company: Uuid,
-    effective_from: NaiveDate,
+    effective_from: Date,
     patterns: &[EmployeePattern],
 ) -> AppResult<BulkShiftPreview> {
     let mut conn = pool.acquire().await?;
@@ -353,7 +354,7 @@ impl<'a> From<&'a PublishBulkShiftRequest> for Publication<'a> {
 pub(super) async fn publish_patterns(
     pool: &PgPool,
     company: Uuid,
-    effective_from: NaiveDate,
+    effective_from: Date,
     patterns: &[EmployeePattern],
     request: Publication<'_>,
     actor: Uuid,
@@ -394,7 +395,7 @@ pub(super) async fn publish_patterns(
 pub(super) async fn apply_plan(
     tx: &mut PgConnection,
     company: Uuid,
-    effective_from: NaiveDate,
+    effective_from: Date,
     scope: RosterScope,
     plan: BatchPlan,
     request: Publication<'_>,
@@ -454,8 +455,8 @@ pub(super) async fn apply_plan(
                 is_active: day.mode != ShiftDayMode::Default,
                 is_day_off: day.mode == ShiftDayMode::Off,
                 is_open: day.mode == ShiftDayMode::Open,
-                start_time: day.start_time.unwrap_or_default(),
-                end_time: day.end_time.unwrap_or_default(),
+                start_time: day.start_time.unwrap_or(time::Time::MIDNIGHT),
+                end_time: day.end_time.unwrap_or(time::Time::MIDNIGHT),
                 grace_minutes: day.grace_minutes.unwrap_or_default(),
                 shift_template_id: day.shift_template_id,
             };

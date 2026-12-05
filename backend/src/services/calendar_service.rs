@@ -1,5 +1,5 @@
-use chrono::{Datelike, NaiveDate};
 use sqlx::PgPool;
+use time::Date;
 use uuid::Uuid;
 
 use crate::core::error::{AppError, AppResult};
@@ -26,7 +26,7 @@ pub async fn create_holiday(
     pool: &PgPool,
     company_id: Uuid,
     name: &str,
-    date: NaiveDate,
+    date: Date,
     holiday_type: &str,
     description: Option<&str>,
     is_recurring: bool,
@@ -72,7 +72,7 @@ pub async fn update_holiday(
     company_id: Uuid,
     id: Uuid,
     name: Option<&str>,
-    date: Option<NaiveDate>,
+    date: Option<Date>,
     holiday_type: Option<&str>,
     description: Option<&str>,
     is_recurring: Option<bool>,
@@ -237,7 +237,7 @@ pub async fn get_month_calendar(
     // Filter holidays to this month
     let month_holidays: Vec<Holiday> = holidays
         .into_iter()
-        .filter(|h| h.date.month() == month)
+        .filter(|h| crate::core::datetime::month_num(h.date) == month)
         .collect();
 
     let working_days =
@@ -259,20 +259,19 @@ fn count_working_days_in_month(
     config: &[WorkingDayConfig],
     holidays: &[Holiday],
 ) -> i32 {
-    let first_day = match NaiveDate::from_ymd_opt(year, month, 1) {
+    let first_day = match crate::core::datetime::ymd(year, month, 1) {
         Some(d) => d,
         None => return 0,
     };
     let last_day = if month == 12 {
-        NaiveDate::from_ymd_opt(year + 1, 1, 1)
+        crate::core::datetime::ymd(year + 1, 1, 1)
     } else {
-        NaiveDate::from_ymd_opt(year, month + 1, 1)
+        crate::core::datetime::ymd(year, month + 1, 1)
     }
-    .and_then(|d| d.pred_opt())
+    .and_then(|d| d.previous_day())
     .unwrap_or(first_day);
 
-    let holiday_dates: std::collections::HashSet<NaiveDate> =
-        holidays.iter().map(|h| h.date).collect();
+    let holiday_dates: std::collections::HashSet<Date> = holidays.iter().map(|h| h.date).collect();
 
     // Build working day lookup (default: Mon-Fri)
     let mut working_days_of_week = [false; 7];
@@ -289,11 +288,11 @@ fn count_working_days_in_month(
     let mut count = 0;
     let mut d = first_day;
     while d <= last_day {
-        let dow = d.weekday().num_days_from_sunday() as usize;
+        let dow = d.weekday().number_days_from_sunday() as usize;
         if working_days_of_week[dow] && !holiday_dates.contains(&d) {
             count += 1;
         }
-        match d.succ_opt() {
+        match d.next_day() {
             Some(next) => d = next,
             None => break,
         }
@@ -314,10 +313,10 @@ const MAX_CALENDAR_SPAN_DAYS: i64 = 3_660;
 pub async fn count_working_days_between(
     pool: &PgPool,
     company_id: Uuid,
-    start_date: NaiveDate,
-    end_date: NaiveDate,
+    start_date: Date,
+    end_date: Date,
 ) -> AppResult<i32> {
-    if (end_date - start_date).num_days() > MAX_CALENDAR_SPAN_DAYS {
+    if (end_date - start_date).whole_days() > MAX_CALENDAR_SPAN_DAYS {
         return Err(AppError::BadRequest(
             "Date range is too large to evaluate".into(),
         ));
@@ -330,7 +329,7 @@ pub async fn count_working_days_between(
     // pooled connection and ran a non-sargable seq scan once per year in it.
     let all_holidays = holiday_repo::list_for_range(pool, company_id, start_date, end_date).await?;
 
-    let holiday_dates: std::collections::HashSet<NaiveDate> =
+    let holiday_dates: std::collections::HashSet<Date> =
         all_holidays.iter().map(|h| h.date).collect();
 
     let mut working_days_of_week = [false; 7];
@@ -347,11 +346,11 @@ pub async fn count_working_days_between(
     let mut count = 0;
     let mut d = start_date;
     while d <= end_date {
-        let dow = d.weekday().num_days_from_sunday() as usize;
+        let dow = d.weekday().number_days_from_sunday() as usize;
         if working_days_of_week[dow] && !holiday_dates.contains(&d) {
             count += 1;
         }
-        match d.succ_opt() {
+        match d.next_day() {
             Some(next) => d = next,
             None => break,
         }
@@ -401,14 +400,14 @@ fn unfold_ics_lines(ics_text: &str) -> AppResult<Vec<String>> {
     Ok(unfolded)
 }
 
-fn parse_ics_date(val: &str) -> Option<NaiveDate> {
+fn parse_ics_date(val: &str) -> Option<Date> {
     let digits = val.trim().get(..8)?;
-    NaiveDate::parse_from_str(digits, "%Y%m%d").ok()
+    crate::core::datetime::parse_ymd_compact(digits)
 }
 
 struct ParsedIcsHoliday {
     name: String,
-    date: NaiveDate,
+    date: Date,
     description: Option<String>,
 }
 
@@ -425,7 +424,7 @@ pub async fn import_from_ics_text(
     let mut event_count: usize = 0;
     let mut in_event = false;
     let mut name = String::new();
-    let mut date: Option<NaiveDate> = None;
+    let mut date: Option<Date> = None;
     let mut description: Option<String> = None;
 
     for raw_line in unfold_ics_lines(ics_text)? {
@@ -487,8 +486,7 @@ pub async fn import_from_ics_text(
     }
 
     let mut tx = pool.begin().await?;
-    let pairs: Vec<(NaiveDate, String)> =
-        parsed.iter().map(|ev| (ev.date, ev.name.clone())).collect();
+    let pairs: Vec<(Date, String)> = parsed.iter().map(|ev| (ev.date, ev.name.clone())).collect();
     let mut existing = holiday_repo::find_existing_pairs(&mut *tx, company_id, &pairs).await?;
     let mut holidays = Vec::new();
     for ev in parsed {
@@ -546,14 +544,14 @@ pub async fn get_working_days_in_month(
             "Year must be between 1900 and 2100".into(),
         ));
     }
-    let first_day = NaiveDate::from_ymd_opt(year, month, 1)
+    let first_day = crate::core::datetime::ymd(year, month, 1)
         .ok_or_else(|| AppError::BadRequest("Invalid month".into()))?;
     let last_day = if month == 12 {
-        NaiveDate::from_ymd_opt(year + 1, 1, 1)
+        crate::core::datetime::ymd(year + 1, 1, 1)
     } else {
-        NaiveDate::from_ymd_opt(year, month + 1, 1)
+        crate::core::datetime::ymd(year, month + 1, 1)
     }
-    .and_then(|d| d.pred_opt())
+    .and_then(|d| d.previous_day())
     .ok_or_else(|| AppError::BadRequest("Invalid month".into()))?;
 
     count_working_days_between(pool, company_id, first_day, last_day).await
@@ -561,7 +559,7 @@ pub async fn get_working_days_in_month(
 
 #[cfg(test)]
 mod tests {
-    use chrono::{NaiveDate, Utc};
+    use time::OffsetDateTime;
     use uuid::Uuid;
 
     use super::count_working_days_in_month;
@@ -573,8 +571,8 @@ mod tests {
             company_id: Uuid::nil(),
             day_of_week,
             is_working_day,
-            created_at: Utc::now(),
-            updated_at: Utc::now(),
+            created_at: OffsetDateTime::now_utc(),
+            updated_at: OffsetDateTime::now_utc(),
         }
     }
 
@@ -588,13 +586,14 @@ mod tests {
             id: Uuid::nil(),
             company_id: Uuid::nil(),
             name: "Test Holiday".to_string(),
-            date: NaiveDate::from_ymd_opt(year, month, day_of_month).expect("valid holiday date"),
+            date: crate::core::datetime::ymd(year, month, day_of_month)
+                .expect("valid holiday date"),
             holiday_type: "public_holiday".to_string(),
             description: None,
             is_recurring: false,
             state: None,
-            created_at: Utc::now(),
-            updated_at: Utc::now(),
+            created_at: OffsetDateTime::now_utc(),
+            updated_at: OffsetDateTime::now_utc(),
             created_by: None,
             updated_by: None,
         }

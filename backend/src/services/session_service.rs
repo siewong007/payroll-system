@@ -1,5 +1,5 @@
-use chrono::{Duration, Utc};
 use sqlx::{PgConnection, PgPool};
+use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
 use crate::core::crypto::sha256_hex;
@@ -46,7 +46,7 @@ pub async fn create_refresh_token(
 ) -> AppResult<String> {
     let raw_token = format!("rt_{}_{}", Uuid::new_v4(), Uuid::new_v4());
     let token_hash = sha256_hex(raw_token.as_bytes());
-    let expires_at = Utc::now() + Duration::days(REFRESH_TOKEN_DAYS);
+    let expires_at = OffsetDateTime::now_utc() + Duration::days(REFRESH_TOKEN_DAYS);
 
     user_sessions::insert(
         pool, session_id, user_id, user_agent, ip_address, expires_at,
@@ -91,7 +91,7 @@ pub async fn issue_rotated(
 ) -> AppResult<String> {
     let raw_token = format!("rt_{}_{}", Uuid::new_v4(), Uuid::new_v4());
     let token_hash = sha256_hex(raw_token.as_bytes());
-    let desired_expires = Utc::now() + Duration::days(REFRESH_TOKEN_DAYS);
+    let desired_expires = OffsetDateTime::now_utc() + Duration::days(REFRESH_TOKEN_DAYS);
     let expires_at =
         user_sessions::touch(&mut *conn, session_id, desired_expires, ip_address).await?;
 

@@ -1,5 +1,5 @@
-use chrono::{Datelike, NaiveDate, Utc};
 use sqlx::PgPool;
+use time::{Date, OffsetDateTime};
 use uuid::Uuid;
 
 use crate::core::error::{AppError, AppResult};
@@ -29,7 +29,7 @@ pub fn band_for_score(score: i64) -> &'static str {
     }
 }
 
-pub fn month_bounds(month: &str) -> AppResult<(NaiveDate, NaiveDate)> {
+pub fn month_bounds(month: &str) -> AppResult<(Date, Date)> {
     if month.len() != 7 || month.as_bytes().get(4) != Some(&b'-') {
         return Err(AppError::Validation("Month must be YYYY-MM".into()));
     }
@@ -39,19 +39,19 @@ pub fn month_bounds(month: &str) -> AppResult<(NaiveDate, NaiveDate)> {
     let mon: u32 = month[5..]
         .parse()
         .map_err(|_| AppError::Validation("Month must be YYYY-MM".into()))?;
-    let start = NaiveDate::from_ymd_opt(year, mon, 1)
+    let start = crate::core::datetime::ymd(year, mon, 1)
         .ok_or_else(|| AppError::Validation("Month must be YYYY-MM".into()))?;
     let end = if mon == 12 {
-        NaiveDate::from_ymd_opt(year + 1, 1, 1)
+        crate::core::datetime::ymd(year + 1, 1, 1)
     } else {
-        NaiveDate::from_ymd_opt(year, mon + 1, 1)
+        crate::core::datetime::ymd(year, mon + 1, 1)
     }
     .ok_or_else(|| AppError::Validation("Month is out of range".into()))?;
     Ok((start, end))
 }
 
 pub fn current_month() -> String {
-    let today = Utc::now().date_naive();
+    let today = OffsetDateTime::now_utc().date();
     format!("{:04}-{:02}", today.year(), today.month())
 }
 

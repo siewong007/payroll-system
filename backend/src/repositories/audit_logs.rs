@@ -1,7 +1,7 @@
 //! Data access for the `audit_logs` table. Single-table writes/counts live here;
 //! the user-joined read model is in `reads::audit`.
 
-use chrono::NaiveDate;
+use time::Date;
 use uuid::Uuid;
 
 use crate::core::error::AppResult;
@@ -17,8 +17,8 @@ pub async fn count_filtered(
     entity_id: Option<Uuid>,
     action: Option<&str>,
     user_id: Option<Uuid>,
-    start_date: Option<NaiveDate>,
-    end_date: Option<NaiveDate>,
+    start_date: Option<Date>,
+    end_date: Option<Date>,
 ) -> AppResult<i64> {
     count_filtered_scoped(
         executor,
@@ -42,8 +42,8 @@ pub async fn count_filtered_scoped(
     entity_id: Option<Uuid>,
     action: Option<&str>,
     user_id: Option<Uuid>,
-    start_date: Option<NaiveDate>,
-    end_date: Option<NaiveDate>,
+    start_date: Option<Date>,
+    end_date: Option<Date>,
     hide_privileged: bool,
 ) -> AppResult<i64> {
     let count = sqlx::query_scalar!(

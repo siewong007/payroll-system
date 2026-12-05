@@ -12,8 +12,8 @@ pub use bulk::{preview_bulk, publish_bulk};
 
 use std::collections::BTreeMap;
 
-use chrono::{Datelike, NaiveDate, NaiveTime};
 use sqlx::PgPool;
+use time::{Date, Time};
 use uuid::Uuid;
 
 use crate::core::error::{AppError, AppResult};
@@ -35,13 +35,13 @@ use crate::services::shift_rules::{DayPlan, ShiftTiming};
 const MAX_FUTURE_DAYS: i64 = 366;
 
 /// A shift edit, including a one-date off, can start today or within a year.
-pub(crate) fn ensure_editable_date(date: NaiveDate, today: NaiveDate) -> AppResult<()> {
+pub(crate) fn ensure_editable_date(date: Date, today: Date) -> AppResult<()> {
     if date < today {
         return Err(AppError::BadRequest(
             "A shift change can start today or later, not in the past".into(),
         ));
     }
-    if (date - today).num_days() > MAX_FUTURE_DAYS {
+    if (date - today).whole_days() > MAX_FUTURE_DAYS {
         return Err(AppError::BadRequest(
             "A shift change can be scheduled at most one year ahead".into(),
         ));
@@ -49,14 +49,12 @@ pub(crate) fn ensure_editable_date(date: NaiveDate, today: NaiveDate) -> AppResu
     Ok(())
 }
 
-fn parse_time(s: &str) -> AppResult<NaiveTime> {
-    let trimmed = s.trim();
-    NaiveTime::parse_from_str(trimmed, "%H:%M")
-        .or_else(|_| NaiveTime::parse_from_str(trimmed, "%H:%M:%S"))
-        .map_err(|_| AppError::BadRequest(format!("Invalid time format '{}'. Use HH:MM", s)))
+fn parse_time(s: &str) -> AppResult<Time> {
+    crate::core::datetime::parse_hm_or_hms(s)
+        .ok_or_else(|| AppError::BadRequest(format!("Invalid time format '{}'. Use HH:MM", s)))
 }
 
-fn validate_timing(start: NaiveTime, end: NaiveTime, grace: i32) -> AppResult<()> {
+fn validate_timing(start: Time, end: Time, grace: i32) -> AppResult<()> {
     if start == end {
         return Err(AppError::BadRequest(
             "Start time and end time cannot be the same".into(),
@@ -77,7 +75,7 @@ pub async fn resolve_day_plans(
     pool: &PgPool,
     employee_id: Uuid,
     company_id: Uuid,
-    dates: &[NaiveDate],
+    dates: &[Date],
 ) -> AppResult<Vec<DayPlan>> {
     let rows = employee_work_schedules::find_effective_for_dates(pool, employee_id, dates).await?;
     let needs_default = dates
@@ -112,7 +110,7 @@ pub async fn current_attendance_schedule(
     use crate::models::shift::AttendanceSchedule;
     let tz = get_company_timezone(pool, company_id).await;
     let (today, time) = clock::date_and_time_in_tz(pool, &tz).await?;
-    let dates = [today - chrono::Duration::days(1), today];
+    let dates = [today - time::Duration::days(1), today];
     let plans = resolve_day_plans(pool, employee_id, company_id, &dates).await?;
     let shift = |timing: ShiftTiming, outside_hours| AttendanceSchedule::Shift {
         start_time: timing.start,
@@ -134,7 +132,7 @@ pub async fn current_attendance_schedule(
     })
 }
 
-pub(crate) async fn company_today(pool: &PgPool, company_id: Uuid) -> AppResult<NaiveDate> {
+pub(crate) async fn company_today(pool: &PgPool, company_id: Uuid) -> AppResult<Date> {
     let tz = get_company_timezone(pool, company_id).await;
     let (today, _) = clock::date_and_time_in_tz(pool, &tz).await?;
     Ok(today)
@@ -173,8 +171,8 @@ fn validate_template(req: &ShiftTemplateRequest) -> AppResult<shift_templates::T
     if req.is_open {
         return Ok(shift_templates::TemplateValues {
             name,
-            start: NaiveTime::default(),
-            end: NaiveTime::default(),
+            start: Time::MIDNIGHT,
+            end: Time::MIDNIGHT,
             grace: 0,
             is_open: true,
         });
@@ -303,7 +301,7 @@ fn row_to_day(r: &EmployeeScheduleRow) -> ShiftDay {
 /// from a version (only possible for rows written before versioning) is shown
 /// as the company default.
 pub(crate) fn group_versions(rows: &[EmployeeScheduleRow]) -> Vec<ScheduleVersion> {
-    let mut by_date: BTreeMap<NaiveDate, Vec<&EmployeeScheduleRow>> = BTreeMap::new();
+    let mut by_date: BTreeMap<Date, Vec<&EmployeeScheduleRow>> = BTreeMap::new();
     for r in rows {
         by_date.entry(r.effective_from).or_default().push(r);
     }
@@ -311,7 +309,11 @@ pub(crate) fn group_versions(rows: &[EmployeeScheduleRow]) -> Vec<ScheduleVersio
         .into_iter()
         .rev()
         .map(|(effective_from, rows)| {
-            let saved_at = rows.iter().map(|r| r.created_at).max().unwrap_or_default();
+            let saved_at = rows
+                .iter()
+                .map(|r| r.created_at)
+                .max()
+                .unwrap_or(time::OffsetDateTime::UNIX_EPOCH);
             let days = (0..7i16)
                 .map(|dow| match rows.iter().find(|r| r.day_of_week == dow) {
                     Some(r) => row_to_day(r),
@@ -383,7 +385,7 @@ pub(crate) fn build_week_rows(
             ));
         }
         seen[d.day_of_week as usize] = true;
-        let placeholder = NaiveTime::from_hms_opt(0, 0, 0).expect("midnight");
+        let placeholder = crate::core::datetime::hms(0, 0, 0).expect("midnight");
         let linked = d
             .shift_template_id
             .map(|id| {
@@ -463,7 +465,7 @@ pub(crate) fn build_week_rows(
 pub(super) async fn clear_absence_for_rest_day(
     conn: &mut sqlx::PgConnection,
     employee_id: Uuid,
-    today: NaiveDate,
+    today: Date,
     tz: &str,
 ) -> AppResult<()> {
     let rows = employee_work_schedules::find_effective_for_dates(&mut *conn, employee_id, &[today])
@@ -515,7 +517,7 @@ pub async fn save_employee_shifts(
         )
         .await?;
     }
-    let today_row = &rows[today.weekday().num_days_from_sunday() as usize];
+    let today_row = &rows[today.weekday().number_days_from_sunday() as usize];
     if req.effective_from == today && (today_row.is_open || today_row.is_day_off) {
         clear_absence_for_rest_day(&mut tx, employee_id, today, &tz).await?;
     }
@@ -555,7 +557,7 @@ pub async fn delete_employee_shift_version(
     pool: &PgPool,
     company_id: Uuid,
     employee_id: Uuid,
-    effective_from: NaiveDate,
+    effective_from: Date,
     actor_id: Uuid,
     audit_meta: Option<&AuditRequestMeta>,
 ) -> AppResult<EmployeeShiftDetail> {
@@ -664,7 +666,7 @@ pub async fn set_off_days(
 pub async fn overview(
     pool: &PgPool,
     company_id: Uuid,
-    date: Option<NaiveDate>,
+    date: Option<Date>,
     hide_archived: bool,
 ) -> AppResult<ShiftOverviewResponse> {
     let date = match date {
@@ -741,7 +743,7 @@ mod tests {
 
     fn req(days: Vec<ShiftDayInput>) -> SaveEmployeeShiftsRequest {
         SaveEmployeeShiftsRequest {
-            effective_from: NaiveDate::from_ymd_opt(2026, 12, 7).unwrap(),
+            effective_from: crate::core::datetime::ymd(2026, 12, 7).unwrap(),
             days,
         }
     }
@@ -760,11 +762,11 @@ mod tests {
 
     #[test]
     fn a_day_off_can_start_today_and_not_before_or_past_a_year() {
-        let today = NaiveDate::from_ymd_opt(2026, 12, 3).unwrap();
+        let today = crate::core::datetime::ymd(2026, 12, 3).unwrap();
         assert!(ensure_editable_date(today, today).is_ok());
-        assert!(ensure_editable_date(today + chrono::Duration::days(366), today).is_ok());
-        assert!(ensure_editable_date(today - chrono::Duration::days(1), today).is_err());
-        assert!(ensure_editable_date(today + chrono::Duration::days(367), today).is_err());
+        assert!(ensure_editable_date(today + time::Duration::days(366), today).is_ok());
+        assert!(ensure_editable_date(today - time::Duration::days(1), today).is_err());
+        assert!(ensure_editable_date(today + time::Duration::days(367), today).is_err());
     }
 
     #[test]
@@ -774,9 +776,12 @@ mod tests {
         assert!(rows[0].is_day_off && rows[0].is_active);
         assert_eq!(
             rows[1].start_time,
-            NaiveTime::from_hms_opt(22, 0, 0).unwrap()
+            crate::core::datetime::hms(22, 0, 0).unwrap()
         );
-        assert_eq!(rows[1].end_time, NaiveTime::from_hms_opt(7, 0, 0).unwrap());
+        assert_eq!(
+            rows[1].end_time,
+            crate::core::datetime::hms(7, 0, 0).unwrap()
+        );
         assert_eq!(rows[1].grace_minutes, 15);
     }
 
@@ -807,11 +812,11 @@ mod tests {
             is_open: false,
             company_id: Uuid::nil(),
             name: "Night".into(),
-            start_time: NaiveTime::from_hms_opt(23, 0, 0).unwrap(),
-            end_time: NaiveTime::from_hms_opt(8, 0, 0).unwrap(),
+            start_time: crate::core::datetime::hms(23, 0, 0).unwrap(),
+            end_time: crate::core::datetime::hms(8, 0, 0).unwrap(),
             grace_minutes: 5,
-            created_at: Default::default(),
-            updated_at: Default::default(),
+            created_at: time::OffsetDateTime::UNIX_EPOCH,
+            updated_at: time::OffsetDateTime::UNIX_EPOCH,
         };
         let mut week = night_week();
         week[4] = ShiftDayInput {
@@ -832,16 +837,16 @@ mod tests {
     fn versions_group_newest_first_and_fill_missing_days_as_default() {
         let mk = |dow: i16, from: (i32, u32, u32)| EmployeeScheduleRow {
             day_of_week: dow,
-            effective_from: NaiveDate::from_ymd_opt(from.0, from.1, from.2).unwrap(),
+            effective_from: crate::core::datetime::ymd(from.0, from.1, from.2).unwrap(),
             is_active: true,
             is_day_off: false,
             is_open: false,
-            start_time: NaiveTime::from_hms_opt(9, 0, 0).unwrap(),
-            end_time: NaiveTime::from_hms_opt(18, 0, 0).unwrap(),
+            start_time: crate::core::datetime::hms(9, 0, 0).unwrap(),
+            end_time: crate::core::datetime::hms(18, 0, 0).unwrap(),
             grace_minutes: 15,
             shift_template_id: None,
             template_name: None,
-            created_at: Default::default(),
+            created_at: time::OffsetDateTime::UNIX_EPOCH,
         };
         let rows = vec![
             mk(1, (1970, 1, 1)),
@@ -852,7 +857,7 @@ mod tests {
         assert_eq!(v.len(), 2);
         assert_eq!(
             v[0].effective_from,
-            NaiveDate::from_ymd_opt(2026, 12, 7).unwrap()
+            crate::core::datetime::ymd(2026, 12, 7).unwrap()
         );
         assert_eq!(v[1].days.len(), 7);
         assert_eq!(v[1].days[0].mode, ShiftDayMode::Default);

@@ -3,8 +3,8 @@
 
 use std::collections::BTreeMap;
 
-use chrono::{Datelike, NaiveDate, Utc};
 use sqlx::PgPool;
+use time::{Date, OffsetDateTime};
 use uuid::Uuid;
 
 use crate::core::error::AppResult;
@@ -44,8 +44,8 @@ pub async fn leave_report(
 pub async fn claims_report(
     pool: &PgPool,
     company_id: Uuid,
-    start_date: NaiveDate,
-    end_date: NaiveDate,
+    start_date: Date,
+    end_date: Date,
 ) -> AppResult<Vec<ClaimsReportRow>> {
     report_reads::claims_report(pool, company_id, start_date, end_date).await
 }
@@ -62,7 +62,7 @@ pub async fn statutory_report(
 // ─── Report Period Options ───
 
 pub fn current_report_year_month() -> (i32, i32) {
-    let now = Utc::now().date_naive();
+    let now = OffsetDateTime::now_utc().date();
     (now.year(), now.month() as i32)
 }
 

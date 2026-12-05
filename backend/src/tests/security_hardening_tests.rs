@@ -3,8 +3,8 @@ use std::net::IpAddr;
 
 use axum::body::{Body, to_bytes};
 use axum::http::{HeaderMap, Request, StatusCode, header};
-use chrono::{NaiveDate, Utc};
 use rust_decimal_macros::dec;
+use time::OffsetDateTime;
 use tower::ServiceExt;
 use uuid::Uuid;
 
@@ -83,7 +83,7 @@ fn sec_test_config(database_url: String) -> AppConfig {
 }
 
 fn fake_auth(user_id: Uuid, company_id: Uuid, role: &str) -> AuthUser {
-    let now = Utc::now().timestamp();
+    let now = OffsetDateTime::now_utc().unix_timestamp();
     let claims = Claims {
         sub: user_id,
         email: format!("{user_id}@example.invalid"),
@@ -311,7 +311,7 @@ async fn must_change_password_enforced_and_onboarding_uses_csprng_password() {
         full_name: "Onboard User".into(),
         ic_number: Some("900101-01-1234".into()),
         passport_number: None,
-        date_of_birth: NaiveDate::from_ymd_opt(1990, 1, 1),
+        date_of_birth: crate::core::datetime::ymd(1990, 1, 1),
         gender: None,
         nationality: None,
         race: None,
@@ -329,7 +329,7 @@ async fn must_change_password_enforced_and_onboarding_uses_csprng_password() {
         cost_centre: None,
         branch: None,
         employment_type: None,
-        date_joined: NaiveDate::from_ymd_opt(2025, 1, 1).unwrap(),
+        date_joined: crate::core::datetime::ymd(2025, 1, 1).unwrap(),
         probation_start: None,
         probation_end: None,
         basic_salary: 400_000,
@@ -378,8 +378,8 @@ async fn maker_checker_blocks_payroll_and_email_matched_claim_self_approval() {
     let approver_id = seed_user(&pool, company_id, "finance").await;
 
     let run_id = Uuid::new_v4();
-    let d1 = NaiveDate::from_ymd_opt(2026, 3, 1).unwrap();
-    let d2 = NaiveDate::from_ymd_opt(2026, 3, 31).unwrap();
+    let d1 = crate::core::datetime::ymd(2026, 3, 1).unwrap();
+    let d2 = crate::core::datetime::ymd(2026, 3, 31).unwrap();
     payroll_runs::insert_processing(
         &pool,
         run_id,
@@ -618,7 +618,8 @@ async fn totp_replay_lockout_backup_codes_and_passkey_challenge_binding() {
         .expect("totp row");
     assert_eq!(row.failed_attempts, 5);
     assert!(
-        row.locked_until.is_some_and(|t| t > Utc::now()),
+        row.locked_until
+            .is_some_and(|t| t > OffsetDateTime::now_utc()),
         "5 failures must trigger future lockout"
     );
 
@@ -835,7 +836,7 @@ async fn switch_company_preserves_jwt_exp_and_revokes_removed_company_access() {
     let (session_id, _) = session_service::create_session(&pool, user_id, None, None)
         .await
         .expect("create session");
-    let fixed_exp = Utc::now().timestamp() + 1800;
+    let fixed_exp = OffsetDateTime::now_utc().unix_timestamp() + 1800;
     let initial_token = create_token_with_exp(
         user_id,
         "switch@example.invalid",
@@ -935,7 +936,7 @@ async fn maker_checker_blocks_creator_and_editor_self_approval_on_leave_claim_an
             category: None,
             receipt_url: None,
             receipt_file_name: None,
-            expense_date: NaiveDate::from_ymd_opt(2026, 3, 10).unwrap(),
+            expense_date: crate::core::datetime::ymd(2026, 3, 10).unwrap(),
         },
         actor_id,
         &access,
@@ -957,8 +958,8 @@ async fn maker_checker_blocks_creator_and_editor_self_approval_on_leave_claim_an
         emp_user_id,
         CreateLeaveRequest {
             leave_type_id,
-            start_date: NaiveDate::from_ymd_opt(2026, 3, 11).unwrap(),
-            end_date: NaiveDate::from_ymd_opt(2026, 3, 11).unwrap(),
+            start_date: crate::core::datetime::ymd(2026, 3, 11).unwrap(),
+            end_date: crate::core::datetime::ymd(2026, 3, 11).unwrap(),
             days: dec!(1),
             reason: Some("Personal".into()),
             attachment_url: None,
@@ -1004,7 +1005,7 @@ async fn maker_checker_blocks_creator_and_editor_self_approval_on_leave_claim_an
         company_id,
         emp_user_id,
         CreateOvertimeRequest {
-            ot_date: NaiveDate::from_ymd_opt(2026, 3, 12).unwrap(),
+            ot_date: crate::core::datetime::ymd(2026, 3, 12).unwrap(),
             start_time: "18:00".into(),
             end_time: "20:00".into(),
             hours: dec!(2),
@@ -1049,7 +1050,7 @@ async fn maker_checker_blocks_creator_and_editor_self_approval_on_leave_claim_an
             category: None,
             receipt_url: None,
             receipt_file_name: None,
-            expense_date: NaiveDate::from_ymd_opt(2026, 3, 13).unwrap(),
+            expense_date: crate::core::datetime::ymd(2026, 3, 13).unwrap(),
         },
         emp_user_id,
         &upload_service::access_from_auth(
@@ -1237,7 +1238,7 @@ async fn confidential_sibling_ref_blocks_read_and_unindexed_upload_attach_fails_
     )
     .bind(emp_id)
     .bind(company_id)
-    .bind(NaiveDate::from_ymd_opt(2026, 3, 1).unwrap())
+    .bind(crate::core::datetime::ymd(2026, 3, 1).unwrap())
     .bind(&file_url)
     .execute(&pool)
     .await
@@ -1310,7 +1311,7 @@ async fn sod_rejection_mfa_challenge_single_use_and_step_up_passwords() {
         &pool,
         jti,
         admin_id,
-        Utc::now() + chrono::Duration::minutes(5),
+        OffsetDateTime::now_utc() + time::Duration::minutes(5),
     )
     .await
     .expect("insert mfa challenge");
@@ -1359,7 +1360,7 @@ async fn sod_rejection_mfa_challenge_single_use_and_step_up_passwords() {
         None,
         sid,
         JWT_SECRET,
-        Utc::now().timestamp() + 3600,
+        OffsetDateTime::now_utc().unix_timestamp() + 3600,
     )
     .unwrap();
 
@@ -1531,8 +1532,8 @@ async fn audit_redacts_extended_sensitive_keys_and_run_audit_masks_privileged_ac
     let admin_id = seed_user(&pool, company_id, "admin").await;
     let group_id = seed_payroll_group(&pool, company_id).await;
     let run_id = Uuid::new_v4();
-    let d1 = NaiveDate::from_ymd_opt(2026, 4, 1).unwrap();
-    let d2 = NaiveDate::from_ymd_opt(2026, 4, 30).unwrap();
+    let d1 = crate::core::datetime::ymd(2026, 4, 1).unwrap();
+    let d2 = crate::core::datetime::ymd(2026, 4, 30).unwrap();
     payroll_runs::insert_processing(
         &pool, run_id, company_id, group_id, 2026, 4, d1, d2, d2, admin_id, None,
     )
@@ -1596,7 +1597,7 @@ async fn audit_redacts_extended_sensitive_keys_and_run_audit_masks_privileged_ac
             ip_address: None,
             user_agent: None,
             description: None,
-            created_at: Utc::now(),
+            created_at: OffsetDateTime::now_utc(),
             user_email: None,
             user_full_name: None,
         },
@@ -1671,7 +1672,7 @@ async fn email_preview_and_send_with_employee_id_require_view_employees() {
         None,
         sid,
         JWT_SECRET,
-        Utc::now().timestamp() + 3600,
+        OffsetDateTime::now_utc().unix_timestamp() + 3600,
     )
     .unwrap();
 
@@ -1844,7 +1845,7 @@ async fn refresh_session_revokes_or_rescopes_when_company_membership_removed() {
         .expect_err("user with no remaining company access must fail refresh");
     assert!(matches!(solo_err, AppError::Unauthorized(_)));
 
-    let revoked_at: Option<chrono::DateTime<Utc>> =
+    let revoked_at: Option<time::OffsetDateTime> =
         sqlx::query_scalar("SELECT revoked_at FROM user_sessions WHERE id = $1")
             .bind(solo_sid)
             .fetch_one(&pool)
@@ -2059,7 +2060,7 @@ async fn attendance_self_edit_future_timestamps_and_qr_fragment_url_enforced() {
         company_id,
         crate::models::attendance::ManualAttendanceRequest {
             employee_id: hr_emp,
-            check_in_at: Utc::now() - chrono::Duration::hours(2),
+            check_in_at: OffsetDateTime::now_utc() - time::Duration::hours(2),
             check_out_at: None,
             status: Some("present".into()),
             notes: None,
@@ -2076,7 +2077,7 @@ async fn attendance_self_edit_future_timestamps_and_qr_fragment_url_enforced() {
         company_id,
         crate::models::attendance::ManualAttendanceRequest {
             employee_id: other_emp,
-            check_in_at: Utc::now() + chrono::Duration::hours(2),
+            check_in_at: OffsetDateTime::now_utc() + time::Duration::hours(2),
             check_out_at: None,
             status: Some("present".into()),
             notes: None,
@@ -2124,7 +2125,7 @@ fn upload_url_https_only_ipv6_allowlist_and_audit_redaction_hardening() {
             ip_address: None,
             user_agent: None,
             description: None,
-            created_at: Utc::now(),
+            created_at: OffsetDateTime::now_utc(),
             user_email: Some("admin@example.com".into()),
             user_full_name: Some("Admin".into()),
         },
@@ -2144,7 +2145,7 @@ fn upload_url_https_only_ipv6_allowlist_and_audit_redaction_hardening() {
             ip_address: None,
             user_agent: None,
             description: None,
-            created_at: Utc::now(),
+            created_at: OffsetDateTime::now_utc(),
             user_email: None,
             user_full_name: None,
         },
@@ -2270,7 +2271,7 @@ fn audit_redaction_masks_foreign_company_ids_and_opening_balance_payroll_fields(
             ip_address: None,
             user_agent: None,
             description: None,
-            created_at: Utc::now(),
+            created_at: OffsetDateTime::now_utc(),
             user_email: None,
             user_full_name: None,
         },
@@ -2288,7 +2289,7 @@ fn audit_redaction_masks_foreign_company_ids_and_opening_balance_payroll_fields(
             ip_address: None,
             user_agent: None,
             description: None,
-            created_at: Utc::now(),
+            created_at: OffsetDateTime::now_utc(),
             user_email: None,
             user_full_name: None,
         },
@@ -2383,7 +2384,7 @@ async fn merit_self_targeting_and_external_payroll_pcb_mutations_are_blocked() {
         crate::models::merit::RecordMeritEntryRequest {
             employee_id: emp_id,
             item_id,
-            occurred_on: NaiveDate::from_ymd_opt(2026, 12, 1).unwrap(),
+            occurred_on: crate::core::datetime::ymd(2026, 12, 1).unwrap(),
             quantity: Some(1),
             note: None,
         },

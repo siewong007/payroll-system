@@ -383,7 +383,7 @@ pub(super) async fn restore_backup_files(
 mod tests {
     use super::*;
 
-    use chrono::Utc;
+    use time::OffsetDateTime;
     use uuid::Uuid;
 
     fn document_with_url(file_url: &str) -> DocumentExport {
@@ -404,8 +404,8 @@ mod tests {
             is_confidential: None,
             tags: None,
             deleted_at: None,
-            created_at: Utc::now(),
-            updated_at: Utc::now(),
+            created_at: OffsetDateTime::now_utc(),
+            updated_at: OffsetDateTime::now_utc(),
         }
     }
 

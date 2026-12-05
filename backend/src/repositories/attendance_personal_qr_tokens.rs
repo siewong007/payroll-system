@@ -1,7 +1,7 @@
 //! Data access for single-use personal rotating QR passes scanned by kiosks.
 
-use chrono::{DateTime, Utc};
 use sqlx::{Executor, Postgres};
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::core::error::AppResult;
@@ -37,7 +37,7 @@ pub async fn insert(
     session_id: Option<Uuid>,
     passkey_id: Option<Uuid>,
     user_agent: Option<&str>,
-    expires_at: DateTime<Utc>,
+    expires_at: OffsetDateTime,
 ) -> AppResult<AttendancePersonalQrToken> {
     let row = sqlx::query_as!(
         AttendancePersonalQrToken,

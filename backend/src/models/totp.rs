@@ -1,5 +1,5 @@
-use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
+use time::{Date, OffsetDateTime};
 use uuid::Uuid;
 
 #[derive(Debug, Clone, sqlx::FromRow)]
@@ -8,14 +8,14 @@ pub struct UserTotp {
     pub user_id: Uuid,
     pub secret_encrypted: String,
     pub enabled: bool,
-    pub confirmed_at: Option<DateTime<Utc>>,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
+    pub confirmed_at: Option<OffsetDateTime>,
+    pub created_at: OffsetDateTime,
+    pub updated_at: OffsetDateTime,
     pub last_used_step: Option<i64>,
     pub failed_attempts: i32,
-    pub locked_until: Option<DateTime<Utc>>,
+    pub locked_until: Option<OffsetDateTime>,
     pub code_login_failed_attempts: i32,
-    pub code_login_locked_until: Option<DateTime<Utc>>,
+    pub code_login_locked_until: Option<OffsetDateTime>,
 }
 
 #[derive(Debug, Clone, sqlx::FromRow)]
@@ -24,8 +24,8 @@ pub struct TotpBackupCode {
     pub user_id: Uuid,
     pub code_hash: String,
     pub code_lookup_hash: Option<String>,
-    pub used_at: Option<DateTime<Utc>>,
-    pub created_at: DateTime<Utc>,
+    pub used_at: Option<OffsetDateTime>,
+    pub created_at: OffsetDateTime,
 }
 
 /// Returned when starting enrollment. The raw secret and QR are only ever
@@ -148,7 +148,7 @@ impl std::fmt::Debug for TotpRegenerateBackupCodesRequest {
 #[derive(Debug, Serialize)]
 pub struct TwoFactorPolicyResponse {
     pub enforce: bool,
-    pub grace_until: Option<NaiveDate>,
+    pub grace_until: Option<Date>,
     /// Privileged-role accounts with no enabled enrolment — the exact set a
     /// hard cut would refuse. Emails only: this endpoint is platform-admin
     /// gated and exists precisely to name them.
@@ -160,7 +160,7 @@ pub struct TwoFactorPolicyRequest {
     pub enforce: bool,
     /// `Some(date)` sets/extends the grace window; `None` means a hard cut —
     /// refused while any privileged account still lacks an enrolment.
-    pub grace_until: Option<NaiveDate>,
+    pub grace_until: Option<Date>,
     #[serde(default)]
     pub actor_password: Option<String>,
     #[serde(default)]

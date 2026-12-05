@@ -3,7 +3,6 @@ use std::sync::Arc;
 use axum::Extension;
 use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
-use chrono::NaiveDate;
 use tower::ServiceExt;
 use url::Url;
 use webauthn_rs::prelude::*;
@@ -350,7 +349,7 @@ async fn finance_can_approve_but_not_prepare_payroll_routes() {
         group_id,
         2024,
         6,
-        NaiveDate::from_ymd_opt(2024, 7, 5).unwrap(),
+        crate::core::datetime::ymd(2024, 7, 5).unwrap(),
         processor_id,
         None,
         None,
@@ -844,7 +843,7 @@ async fn seed_claim_with_receipt(
     )
     .bind(employee_id)
     .bind(company_id)
-    .bind(NaiveDate::from_ymd_opt(2026, 1, 15).unwrap())
+    .bind(crate::core::datetime::ymd(2026, 1, 15).unwrap())
     .bind(format!("/api/uploads/{stored_name}"))
     .execute(pool)
     .await

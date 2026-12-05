@@ -1,5 +1,5 @@
-use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
+use time::OffsetDateTime;
 use uuid::Uuid;
 use validator::Validate;
 
@@ -27,7 +27,8 @@ pub struct UserWithCompanies {
     pub company_id: Option<Uuid>,
     pub employee_id: Option<Uuid>,
     pub is_active: Option<bool>,
-    pub created_at: DateTime<Utc>,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub created_at: OffsetDateTime,
     // populated separately
     pub companies: Vec<CompanySummary>,
 }
@@ -45,7 +46,7 @@ pub struct UserRow {
     pub company_id: Option<Uuid>,
     pub employee_id: Option<Uuid>,
     pub is_active: Option<bool>,
-    pub created_at: DateTime<Utc>,
+    pub created_at: OffsetDateTime,
 }
 
 impl UserRow {

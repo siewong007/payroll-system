@@ -1,5 +1,5 @@
-use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 #[derive(Debug, Clone, sqlx::FromRow)]
@@ -8,9 +8,9 @@ pub struct UserSession {
     pub user_id: Uuid,
     pub user_agent: Option<String>,
     pub ip_address: Option<String>,
-    pub created_at: DateTime<Utc>,
-    pub last_seen_at: DateTime<Utc>,
-    pub expires_at: DateTime<Utc>,
+    pub created_at: OffsetDateTime,
+    pub last_seen_at: OffsetDateTime,
+    pub expires_at: OffsetDateTime,
 }
 
 #[derive(Debug, Serialize)]
@@ -18,9 +18,12 @@ pub struct UserSessionResponse {
     pub id: Uuid,
     pub user_agent: Option<String>,
     pub ip_address: Option<String>,
-    pub created_at: DateTime<Utc>,
-    pub last_seen_at: DateTime<Utc>,
-    pub expires_at: DateTime<Utc>,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub created_at: OffsetDateTime,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub last_seen_at: OffsetDateTime,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub expires_at: OffsetDateTime,
     pub current: bool,
 }
 
@@ -45,12 +48,16 @@ pub struct PasswordResetRequest {
     pub id: Uuid,
     pub user_id: Uuid,
     pub status: String,
-    pub requested_at: DateTime<Utc>,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub requested_at: OffsetDateTime,
     pub reviewed_by: Option<Uuid>,
-    pub reviewed_at: Option<DateTime<Utc>>,
+    #[serde(default, with = "crate::core::datetime::serde_rfc3339::option")]
+    pub reviewed_at: Option<OffsetDateTime>,
     pub reset_token_hash: Option<String>,
-    pub reset_token_expires_at: Option<DateTime<Utc>>,
-    pub completed_at: Option<DateTime<Utc>>,
+    #[serde(default, with = "crate::core::datetime::serde_rfc3339::option")]
+    pub reset_token_expires_at: Option<OffsetDateTime>,
+    #[serde(default, with = "crate::core::datetime::serde_rfc3339::option")]
+    pub completed_at: Option<OffsetDateTime>,
 }
 
 // ─── Request/Response DTOs ───

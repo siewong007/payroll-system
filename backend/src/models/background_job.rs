@@ -1,5 +1,5 @@
-use chrono::{DateTime, Utc};
 use serde::Serialize;
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 /// A unit of work running outside the request that submitted it.
@@ -22,9 +22,12 @@ pub struct BackgroundJob {
     pub result: Option<serde_json::Value>,
     pub error: Option<String>,
     pub created_by: Uuid,
-    pub created_at: DateTime<Utc>,
-    pub started_at: Option<DateTime<Utc>>,
-    pub finished_at: Option<DateTime<Utc>>,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub created_at: OffsetDateTime,
+    #[serde(default, with = "crate::core::datetime::serde_rfc3339::option")]
+    pub started_at: Option<OffsetDateTime>,
+    #[serde(default, with = "crate::core::datetime::serde_rfc3339::option")]
+    pub finished_at: Option<OffsetDateTime>,
 }
 
 pub mod job_type {

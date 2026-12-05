@@ -1,6 +1,6 @@
-use chrono::NaiveDate;
 use rust_decimal::Decimal;
 use rust_decimal_macros::dec;
+use time::Date;
 
 use crate::services::pdf_helpers::unclassified_earnings;
 use crate::services::{payroll_engine, payroll_service};
@@ -28,7 +28,7 @@ async fn process_payroll_single_employee_rm5000() {
         group_id,
         2024,
         1,
-        NaiveDate::from_ymd_opt(2024, 2, 5).unwrap(),
+        crate::core::datetime::ymd(2024, 2, 5).unwrap(),
         user_id,
         None,
         None,
@@ -129,7 +129,7 @@ async fn process_payroll_rejects_duplicate_period() {
         group_id,
         2024,
         2,
-        NaiveDate::from_ymd_opt(2024, 3, 5).unwrap(),
+        crate::core::datetime::ymd(2024, 3, 5).unwrap(),
         user_id,
         None,
         None,
@@ -143,7 +143,7 @@ async fn process_payroll_rejects_duplicate_period() {
         group_id,
         2024,
         2,
-        NaiveDate::from_ymd_opt(2024, 3, 5).unwrap(),
+        crate::core::datetime::ymd(2024, 3, 5).unwrap(),
         user_id,
         None,
         None,
@@ -174,7 +174,7 @@ async fn process_payroll_rejects_empty_group() {
         group_id,
         2024,
         3,
-        NaiveDate::from_ymd_opt(2024, 4, 5).unwrap(),
+        crate::core::datetime::ymd(2024, 4, 5).unwrap(),
         user_id,
         None,
         None,
@@ -205,7 +205,7 @@ async fn mid_period_joiner_basic_salary_is_prorated() {
     // Joined on the last day of a 31-day month → 1 of 31 days.
     sqlx::query("UPDATE employees SET date_joined = $2 WHERE id = $1")
         .bind(employee_id)
-        .bind(NaiveDate::from_ymd_opt(2024, 5, 31).unwrap())
+        .bind(crate::core::datetime::ymd(2024, 5, 31).unwrap())
         .execute(&pool)
         .await
         .expect("set date_joined");
@@ -216,7 +216,7 @@ async fn mid_period_joiner_basic_salary_is_prorated() {
         group_id,
         2024,
         5,
-        NaiveDate::from_ymd_opt(2024, 6, 5).unwrap(),
+        crate::core::datetime::ymd(2024, 6, 5).unwrap(),
         user_id,
         None,
         None,
@@ -282,7 +282,7 @@ async fn committed_payslip_stores_a_reconciling_breakdown() {
         group_id,
         2024,
         7,
-        NaiveDate::from_ymd_opt(2024, 8, 5).unwrap(),
+        crate::core::datetime::ymd(2024, 8, 5).unwrap(),
         user_id,
         None,
         None,
@@ -384,7 +384,7 @@ async fn committed_run_records_its_calculation_provenance() {
         group_id,
         2024,
         8,
-        NaiveDate::from_ymd_opt(2024, 9, 5).unwrap(),
+        crate::core::datetime::ymd(2024, 9, 5).unwrap(),
         user_id,
         None,
         None,
@@ -448,7 +448,7 @@ async fn preview_projects_the_run_without_committing_it() {
         group_id,
         2024,
         9,
-        NaiveDate::from_ymd_opt(2024, 10, 5).unwrap(),
+        crate::core::datetime::ymd(2024, 10, 5).unwrap(),
     )
     .await
     .expect("preview_payroll");
@@ -477,7 +477,7 @@ async fn preview_projects_the_run_without_committing_it() {
         group_id,
         2024,
         9,
-        NaiveDate::from_ymd_opt(2024, 10, 5).unwrap(),
+        crate::core::datetime::ymd(2024, 10, 5).unwrap(),
         user_id,
         None,
         None,
@@ -531,7 +531,7 @@ async fn preview_and_process_report_all_failing_employees_together() {
         group_id,
         2024,
         10,
-        NaiveDate::from_ymd_opt(2024, 11, 5).unwrap(),
+        crate::core::datetime::ymd(2024, 11, 5).unwrap(),
     )
     .await
     .expect("preview_payroll");
@@ -564,7 +564,7 @@ async fn preview_and_process_report_all_failing_employees_together() {
         group_id,
         2024,
         10,
-        NaiveDate::from_ymd_opt(2024, 11, 5).unwrap(),
+        crate::core::datetime::ymd(2024, 11, 5).unwrap(),
         user_id,
         None,
         None,
@@ -618,7 +618,7 @@ async fn preview_warns_about_entries_staged_outside_the_run() {
         group_id,
         2024,
         11,
-        NaiveDate::from_ymd_opt(2024, 12, 5).unwrap(),
+        crate::core::datetime::ymd(2024, 12, 5).unwrap(),
     )
     .await
     .expect("preview_payroll");
@@ -654,7 +654,7 @@ async fn full_month_employee_is_not_prorated() {
         group_id,
         2024,
         5,
-        NaiveDate::from_ymd_opt(2024, 6, 5).unwrap(),
+        crate::core::datetime::ymd(2024, 6, 5).unwrap(),
         user_id,
         None,
         None,
@@ -716,7 +716,7 @@ async fn overtime_is_excluded_from_the_epf_wage_but_not_socso_eis_pcb() {
         group_id,
         2024,
         4,
-        NaiveDate::from_ymd_opt(2024, 5, 5).unwrap(),
+        crate::core::datetime::ymd(2024, 5, 5).unwrap(),
         user_id,
         None,
         None,
@@ -796,7 +796,7 @@ async fn epf_band_does_not_shift_with_attendance_overtime() {
         group_id,
         2024,
         6,
-        NaiveDate::from_ymd_opt(2024, 7, 5).unwrap(),
+        crate::core::datetime::ymd(2024, 7, 5).unwrap(),
         user_id,
         None,
         None,
@@ -865,7 +865,7 @@ async fn payroll_run_is_blocked_when_an_employee_has_no_date_of_birth() {
         group_id,
         2024,
         4,
-        NaiveDate::from_ymd_opt(2024, 5, 5).unwrap(),
+        crate::core::datetime::ymd(2024, 5, 5).unwrap(),
         user_id,
         None,
         None,
@@ -913,7 +913,7 @@ async fn preview_blocks_and_names_employees_missing_a_date_of_birth() {
         group_id,
         2024,
         4,
-        NaiveDate::from_ymd_opt(2024, 5, 5).unwrap(),
+        crate::core::datetime::ymd(2024, 5, 5).unwrap(),
     )
     .await
     .expect("preview_payroll");
@@ -980,7 +980,7 @@ async fn preview_still_prices_the_other_employees_when_one_is_missing_a_dob() {
         group_id,
         2024,
         4,
-        NaiveDate::from_ymd_opt(2024, 5, 5).unwrap(),
+        crate::core::datetime::ymd(2024, 5, 5).unwrap(),
     )
     .await
     .expect("preview_payroll");
@@ -1008,7 +1008,7 @@ async fn seed_unrated_overtime_record(
     pool: &sqlx::PgPool,
     company_id: uuid::Uuid,
     employee_id: uuid::Uuid,
-    date: NaiveDate,
+    date: Date,
 ) {
     sqlx::query(
         r#"INSERT INTO attendance_records
@@ -1047,7 +1047,7 @@ async fn unrated_overtime_is_not_paid() {
         &pool,
         company_id,
         employee_id,
-        NaiveDate::from_ymd_opt(2024, 6, 10).unwrap(),
+        crate::core::datetime::ymd(2024, 6, 10).unwrap(),
     )
     .await;
 
@@ -1057,7 +1057,7 @@ async fn unrated_overtime_is_not_paid() {
         group_id,
         2024,
         6,
-        NaiveDate::from_ymd_opt(2024, 7, 5).unwrap(),
+        crate::core::datetime::ymd(2024, 7, 5).unwrap(),
         user_id,
         None,
         None,
@@ -1102,7 +1102,7 @@ async fn payroll_reads_survive_an_employee_whose_only_overtime_is_null() {
         &pool,
         company_id,
         employee_id,
-        NaiveDate::from_ymd_opt(2024, 6, 10).unwrap(),
+        crate::core::datetime::ymd(2024, 6, 10).unwrap(),
     )
     .await;
 
@@ -1110,8 +1110,8 @@ async fn payroll_reads_survive_an_employee_whose_only_overtime_is_null() {
         &pool,
         company_id,
         &[employee_id],
-        NaiveDate::from_ymd_opt(2024, 6, 1).unwrap(),
-        NaiveDate::from_ymd_opt(2024, 6, 30).unwrap(),
+        crate::core::datetime::ymd(2024, 6, 1).unwrap(),
+        crate::core::datetime::ymd(2024, 6, 30).unwrap(),
         "Asia/Kuala_Lumpur",
         Decimal::from(4),
     )
@@ -1144,7 +1144,7 @@ async fn preview_warns_about_unrated_overtime() {
         &pool,
         company_id,
         employee_id,
-        NaiveDate::from_ymd_opt(2024, 6, 10).unwrap(),
+        crate::core::datetime::ymd(2024, 6, 10).unwrap(),
     )
     .await;
 
@@ -1154,7 +1154,7 @@ async fn preview_warns_about_unrated_overtime() {
         group_id,
         2024,
         6,
-        NaiveDate::from_ymd_opt(2024, 7, 5).unwrap(),
+        crate::core::datetime::ymd(2024, 7, 5).unwrap(),
     )
     .await
     .expect("preview_payroll");
@@ -1188,8 +1188,8 @@ async fn seed_recurring_line(
     category: &str,
     name: &str,
     amount: i64,
-    effective_from: NaiveDate,
-    effective_to: Option<NaiveDate>,
+    effective_from: Date,
+    effective_to: Option<Date>,
 ) {
     sqlx::query(
         r#"INSERT INTO employee_allowances
@@ -1227,7 +1227,7 @@ async fn leaver_allowance_ending_mid_month_is_prorated_not_dropped() {
     let employee_id = seed_employee(&pool, company_id, Some(group_id), 500_000).await;
     let user_id = seed_user(&pool, company_id, "payroll_admin").await;
 
-    let last_day = NaiveDate::from_ymd_opt(2024, 7, 15).unwrap();
+    let last_day = crate::core::datetime::ymd(2024, 7, 15).unwrap();
     sqlx::query("UPDATE employees SET date_resigned = $2 WHERE id = $1")
         .bind(employee_id)
         .bind(last_day)
@@ -1244,7 +1244,7 @@ async fn leaver_allowance_ending_mid_month_is_prorated_not_dropped() {
         "earning",
         "Travel allowance",
         31_000,
-        NaiveDate::from_ymd_opt(2020, 1, 1).unwrap(),
+        crate::core::datetime::ymd(2020, 1, 1).unwrap(),
         Some(last_day),
     )
     .await;
@@ -1255,7 +1255,7 @@ async fn leaver_allowance_ending_mid_month_is_prorated_not_dropped() {
         group_id,
         2024,
         7,
-        NaiveDate::from_ymd_opt(2024, 8, 5).unwrap(),
+        crate::core::datetime::ymd(2024, 8, 5).unwrap(),
         user_id,
         None,
         None,
@@ -1322,7 +1322,7 @@ async fn allowance_granted_mid_month_is_not_paid_in_full() {
         "earning",
         "Site allowance",
         31_000,
-        NaiveDate::from_ymd_opt(2024, 7, 25).unwrap(),
+        crate::core::datetime::ymd(2024, 7, 25).unwrap(),
         None,
     )
     .await;
@@ -1333,7 +1333,7 @@ async fn allowance_granted_mid_month_is_not_paid_in_full() {
         group_id,
         2024,
         7,
-        NaiveDate::from_ymd_opt(2024, 8, 5).unwrap(),
+        crate::core::datetime::ymd(2024, 8, 5).unwrap(),
         user_id,
         None,
         None,
@@ -1387,8 +1387,8 @@ async fn recurring_deduction_window_prorates_the_same_way() {
         "deduction",
         "Staff loan",
         31_000,
-        NaiveDate::from_ymd_opt(2020, 1, 1).unwrap(),
-        Some(NaiveDate::from_ymd_opt(2024, 7, 15).unwrap()),
+        crate::core::datetime::ymd(2020, 1, 1).unwrap(),
+        Some(crate::core::datetime::ymd(2024, 7, 15).unwrap()),
     )
     .await;
 
@@ -1398,7 +1398,7 @@ async fn recurring_deduction_window_prorates_the_same_way() {
         group_id,
         2024,
         7,
-        NaiveDate::from_ymd_opt(2024, 8, 5).unwrap(),
+        crate::core::datetime::ymd(2024, 8, 5).unwrap(),
         user_id,
         None,
         None,
@@ -1459,7 +1459,7 @@ async fn an_unclassified_earning_reconciles_in_the_breakdown_and_as_a_residual()
         group_id,
         2024,
         3,
-        NaiveDate::from_ymd_opt(2024, 4, 5).unwrap(),
+        crate::core::datetime::ymd(2024, 4, 5).unwrap(),
         user_id,
         None,
         None,
@@ -1532,7 +1532,7 @@ async fn processed_run_for_pcb_edit(
         group_id,
         2024,
         month,
-        NaiveDate::from_ymd_opt(2024, 12, 5).unwrap(),
+        crate::core::datetime::ymd(2024, 12, 5).unwrap(),
         user_id,
         None,
         None,
@@ -1766,7 +1766,7 @@ async fn run_with_staged_earning(
         group_id,
         2024,
         month,
-        NaiveDate::from_ymd_opt(2024, 12, 5).unwrap(),
+        crate::core::datetime::ymd(2024, 12, 5).unwrap(),
         user_id,
         None,
         None,
@@ -1920,7 +1920,7 @@ async fn unpaid_leave_is_stored_and_split_out_of_other_deductions() {
         group_id,
         2024,
         5,
-        NaiveDate::from_ymd_opt(2024, 6, 5).unwrap(),
+        crate::core::datetime::ymd(2024, 6, 5).unwrap(),
         user_id,
         None,
         None,
@@ -2045,7 +2045,7 @@ async fn a_non_taxable_earning_leaves_the_pcb_base_but_not_gross_or_the_contribu
             group_id,
             2024,
             4,
-            NaiveDate::from_ymd_opt(2024, 5, 5).unwrap(),
+            crate::core::datetime::ymd(2024, 5, 5).unwrap(),
             user_id,
             None,
             None,
@@ -2107,7 +2107,7 @@ async fn a_period_behind_a_committed_run_is_refused() {
         group_id,
         2024,
         3,
-        NaiveDate::from_ymd_opt(2024, 4, 5).unwrap(),
+        crate::core::datetime::ymd(2024, 4, 5).unwrap(),
         user_id,
         None,
         None,
@@ -2121,7 +2121,7 @@ async fn a_period_behind_a_committed_run_is_refused() {
         group_id,
         2024,
         2,
-        NaiveDate::from_ymd_opt(2024, 3, 5).unwrap(),
+        crate::core::datetime::ymd(2024, 3, 5).unwrap(),
         user_id,
         None,
         None,
@@ -2156,7 +2156,7 @@ async fn a_period_behind_a_committed_run_is_refused() {
         group_id,
         2024,
         2,
-        NaiveDate::from_ymd_opt(2024, 3, 5).unwrap(),
+        crate::core::datetime::ymd(2024, 3, 5).unwrap(),
     )
     .await
     .expect("preview");
@@ -2191,7 +2191,7 @@ async fn a_later_period_still_processes_normally() {
             group_id,
             2024,
             month,
-            NaiveDate::from_ymd_opt(2024, pay_month, 5).unwrap(),
+            crate::core::datetime::ymd(2024, pay_month, 5).unwrap(),
             user_id,
             None,
             None,
@@ -2220,7 +2220,7 @@ async fn a_skipped_earlier_period_is_a_warning_not_a_blocker() {
         group_id,
         2024,
         3,
-        NaiveDate::from_ymd_opt(2024, 4, 5).unwrap(),
+        crate::core::datetime::ymd(2024, 4, 5).unwrap(),
     )
     .await
     .expect("preview");
@@ -2256,7 +2256,7 @@ async fn attendance_overtime_is_bucketed_by_day_type() {
         pool: &sqlx::PgPool,
         company_id: uuid::Uuid,
         employee_id: uuid::Uuid,
-        date: NaiveDate,
+        date: Date,
         hours: f64,
     ) {
         sqlx::query(
@@ -2283,7 +2283,7 @@ async fn attendance_overtime_is_bucketed_by_day_type() {
         &pool,
         company_id,
         employee_id,
-        NaiveDate::from_ymd_opt(2024, 6, 5).unwrap(),
+        crate::core::datetime::ymd(2024, 6, 5).unwrap(),
         2.0,
     )
     .await;
@@ -2291,7 +2291,7 @@ async fn attendance_overtime_is_bucketed_by_day_type() {
         &pool,
         company_id,
         employee_id,
-        NaiveDate::from_ymd_opt(2024, 6, 9).unwrap(),
+        crate::core::datetime::ymd(2024, 6, 9).unwrap(),
         3.0,
     )
     .await;
@@ -2299,7 +2299,7 @@ async fn attendance_overtime_is_bucketed_by_day_type() {
         &pool,
         company_id,
         employee_id,
-        NaiveDate::from_ymd_opt(2024, 6, 10).unwrap(),
+        crate::core::datetime::ymd(2024, 6, 10).unwrap(),
         1.5,
     )
     .await;
@@ -2318,7 +2318,7 @@ async fn attendance_overtime_is_bucketed_by_day_type() {
          VALUES ($1, 'Test Holiday', $2, 'public_holiday', FALSE, NULL)",
     )
     .bind(company_id)
-    .bind(NaiveDate::from_ymd_opt(2024, 6, 10).unwrap())
+    .bind(crate::core::datetime::ymd(2024, 6, 10).unwrap())
     .execute(&pool)
     .await
     .expect("seed the holiday");
@@ -2327,8 +2327,8 @@ async fn attendance_overtime_is_bucketed_by_day_type() {
         &pool,
         company_id,
         &[employee_id],
-        NaiveDate::from_ymd_opt(2024, 6, 1).unwrap(),
-        NaiveDate::from_ymd_opt(2024, 6, 30).unwrap(),
+        crate::core::datetime::ymd(2024, 6, 1).unwrap(),
+        crate::core::datetime::ymd(2024, 6, 30).unwrap(),
         "Asia/Kuala_Lumpur",
         Decimal::from(4),
     )

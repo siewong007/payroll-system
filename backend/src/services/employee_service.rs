@@ -1,4 +1,3 @@
-use chrono::Datelike;
 use sqlx::{Executor, PgPool, Postgres};
 use uuid::Uuid;
 
@@ -81,10 +80,10 @@ fn validate_employee_fields(
     zakat_monthly_amount: Option<i64>,
     ptptn_monthly_amount: Option<i64>,
     tabung_haji_amount: Option<i64>,
-    date_joined: chrono::NaiveDate,
-    probation_start: Option<chrono::NaiveDate>,
-    probation_end: Option<chrono::NaiveDate>,
-    confirmation_date: Option<chrono::NaiveDate>,
+    date_joined: time::Date,
+    probation_start: Option<time::Date>,
+    probation_end: Option<time::Date>,
+    confirmation_date: Option<time::Date>,
 ) -> AppResult<()> {
     if basic_salary < 0 {
         return Err(AppError::Validation(
@@ -227,7 +226,7 @@ pub async fn create_employee(
     // account, and no leave entitlement — used to produce no output at any level.
     // Still non-fatal: the employee and their account exist and are usable, and
     // balances can be re-initialised from the UI.
-    let current_year = chrono::Utc::now().year();
+    let current_year = time::OffsetDateTime::now_utc().year();
     if let Err(e) = crate::services::portal_service::initialize_leave_balances(
         pool,
         emp.id,
@@ -717,7 +716,7 @@ pub async fn archive_employee(
         "employee",
         Some(id),
         Some(serde_json::to_value(&existing).unwrap_or_default()),
-        Some(serde_json::json!({ "archived_at": updated.archived_at })),
+        Some(serde_json::json!({ "archived_at": updated.archived_at.map(crate::core::datetime::format_rfc3339) })),
         Some(&format!(
             "Archived employee {} ({})",
             existing.full_name, existing.employee_number
@@ -760,8 +759,8 @@ pub async fn unarchive_employee(
         "unarchive_employee",
         "employee",
         Some(id),
-        Some(serde_json::json!({ "archived_at": existing.archived_at })),
-        Some(serde_json::json!({ "archived_at": updated.archived_at })),
+        Some(serde_json::json!({ "archived_at": existing.archived_at.map(crate::core::datetime::format_rfc3339) })),
+        Some(serde_json::json!({ "archived_at": updated.archived_at.map(crate::core::datetime::format_rfc3339) })),
         Some(&format!(
             "Restored employee {} ({})",
             existing.full_name, existing.employee_number

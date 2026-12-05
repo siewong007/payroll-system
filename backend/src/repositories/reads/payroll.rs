@@ -4,8 +4,8 @@
 //!
 //! NOTE: query indentation matches the byte-exact SQL in the offline `.sqlx` cache.
 
-use chrono::NaiveDate;
 use sqlx::{Executor, Postgres};
+use time::Date;
 use uuid::Uuid;
 
 use crate::core::error::AppResult;
@@ -33,8 +33,8 @@ use crate::models::report::DepartmentPayrollRow;
 pub async fn recurring_allowance_lines(
     executor: impl Executor<'_, Database = Postgres>,
     employee_ids: &[Uuid],
-    period_start: NaiveDate,
-    period_end: NaiveDate,
+    period_start: Date,
+    period_end: Date,
 ) -> AppResult<Vec<PayslipSourceLine>> {
     let rows = sqlx::query_as!(
         PayslipSourceLine,
@@ -144,8 +144,8 @@ pub async fn attendance_ot_hours(
     executor: impl Executor<'_, Database = Postgres>,
     company_id: Uuid,
     employee_ids: &[Uuid],
-    period_start: NaiveDate,
-    period_end: NaiveDate,
+    period_start: Date,
+    period_end: Date,
     tz: &str,
     max_overtime_hours: rust_decimal::Decimal,
 ) -> AppResult<Vec<EmployeeHours>> {
@@ -239,8 +239,8 @@ pub async fn attendance_ot_hours(
 pub async fn unrated_overtime_records(
     executor: impl Executor<'_, Database = Postgres>,
     employee_ids: &[Uuid],
-    period_start: NaiveDate,
-    period_end: NaiveDate,
+    period_start: Date,
+    period_end: Date,
     tz: &str,
     max_overtime_hours: rust_decimal::Decimal,
 ) -> AppResult<Vec<EmployeeUnratedOvertime>> {
@@ -283,7 +283,7 @@ pub async fn payable_overtime_applications(
     executor: impl Executor<'_, Database = Postgres>,
     employee_ids: &[Uuid],
     company_id: Uuid,
-    period_end: NaiveDate,
+    period_end: Date,
 ) -> AppResult<Vec<PayableOvertime>> {
     if employee_ids.is_empty() {
         return Ok(Vec::new());
@@ -324,7 +324,7 @@ pub async fn payable_claims(
     executor: impl Executor<'_, Database = Postgres>,
     employee_ids: &[Uuid],
     company_id: Uuid,
-    period_end: NaiveDate,
+    period_end: Date,
 ) -> AppResult<Vec<PayableClaim>> {
     let rows = sqlx::query_as!(
         PayableClaim,
@@ -355,8 +355,8 @@ pub async fn approved_claims_outside_run(
     executor: impl Executor<'_, Database = Postgres>,
     company_id: Uuid,
     payroll_group_id: Uuid,
-    period_start: NaiveDate,
-    period_end: NaiveDate,
+    period_start: Date,
+    period_end: Date,
 ) -> AppResult<Vec<OrphanedEntryEmployee>> {
     let rows = sqlx::query_as!(
         OrphanedEntryEmployee,
@@ -405,8 +405,8 @@ pub async fn staged_entries_outside_run(
     payroll_group_id: Uuid,
     year: i32,
     month: i32,
-    period_start: NaiveDate,
-    period_end: NaiveDate,
+    period_start: Date,
+    period_end: Date,
 ) -> AppResult<Vec<OrphanedEntryEmployee>> {
     let rows = sqlx::query_as!(
         OrphanedEntryEmployee,

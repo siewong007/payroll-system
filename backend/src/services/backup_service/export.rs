@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
-use chrono::Utc;
 use sqlx::PgPool;
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 use super::files;
@@ -87,7 +87,7 @@ pub async fn export_company(pool: &PgPool, company_id: Uuid) -> AppResult<Compan
     // is a different fact from them being unset, and it is treated as such.
     let metadata = BackupMetadata {
         format_version: "1.1".into(),
-        exported_at: Utc::now(),
+        exported_at: OffsetDateTime::now_utc(),
         source_company_id: company_id,
         source_company_name: company.name.clone(),
         record_counts,

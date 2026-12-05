@@ -1,5 +1,5 @@
-use chrono::{Datelike, NaiveDate};
 use rust_decimal::Decimal;
+use time::Date;
 
 use super::types::{ComputedPayslip, RunInputs, RunPeriod, checked_add_money, checked_sub_money};
 use crate::core::error::{AppError, AppResult};
@@ -89,12 +89,12 @@ pub(super) fn compute_payslip(
     // count of the period. Employees selected for the run may have joined after
     // period_start or resigned before period_end; paying the full basic in those
     // months also over-stated every statutory contribution derived from gross.
-    let period_days = (_period_end - _period_start).num_days() + 1;
+    let period_days = (_period_end - _period_start).whole_days() + 1;
     let worked_from = emp.date_joined.max(_period_start);
     let worked_to = emp
         .date_resigned
         .map_or(_period_end, |resigned| resigned.min(_period_end));
-    let days_worked = ((worked_to - worked_from).num_days() + 1).clamp(0, period_days);
+    let days_worked = ((worked_to - worked_from).whole_days() + 1).clamp(0, period_days);
     let is_prorated = days_worked < period_days;
 
     let basic = if is_prorated {
@@ -150,7 +150,7 @@ pub(super) fn compute_payslip(
     for line in bulk.recurring_lines.get(&emp.id).into_iter().flatten() {
         let covered_from = line.effective_from.unwrap_or(worked_from).max(worked_from);
         let covered_to = line.effective_to.unwrap_or(worked_to).min(worked_to);
-        let covered_days = ((covered_to - covered_from).num_days() + 1).clamp(0, period_days);
+        let covered_days = ((covered_to - covered_from).whole_days() + 1).clamp(0, period_days);
 
         let (amount, description) = if covered_days == period_days {
             (line.amount, line.description.clone())
@@ -696,11 +696,8 @@ pub(super) fn trim_decimal(value: Decimal) -> String {
 ///   including micro-enterprises <5 employees from `2025-08-01`).
 /// - Before `2025-02-01`: **RM1,500.00** (`150_000` sen) under the *Minimum
 ///   Wages Order 2022 [P.U. (A) 140/2022]*.
-pub(super) fn statutory_minimum_wage_sen(as_of: NaiveDate) -> i64 {
-    const MWO_2024_EFFECTIVE: NaiveDate = match NaiveDate::from_ymd_opt(2025, 2, 1) {
-        Some(d) => d,
-        None => unreachable!(),
-    };
+pub(super) fn statutory_minimum_wage_sen(as_of: Date) -> i64 {
+    const MWO_2024_EFFECTIVE: Date = time::macros::date!(2025 - 02 - 01);
     if as_of >= MWO_2024_EFFECTIVE {
         170_000
     } else {
@@ -708,10 +705,10 @@ pub(super) fn statutory_minimum_wage_sen(as_of: NaiveDate) -> i64 {
     }
 }
 
-/// Takes a `NaiveDate`, not an `Option`, so the "assume 30" fallback this
+/// Takes a `Date`, not an `Option`, so the "assume 30" fallback this
 /// function used to carry is unrepresentable. The caller decides what a missing
 /// date of birth means, and for payroll it means the employee cannot be rated.
-pub(super) fn calculate_age(dob: NaiveDate, as_of: NaiveDate) -> i32 {
+pub(super) fn calculate_age(dob: Date, as_of: Date) -> i32 {
     let mut age = as_of.year() - dob.year();
     if (as_of.month(), as_of.day()) < (dob.month(), dob.day()) {
         age -= 1;

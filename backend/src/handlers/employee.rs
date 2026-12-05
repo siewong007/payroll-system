@@ -393,7 +393,9 @@ pub async fn initialize_balances(
     let emp =
         employee_service::get_visible_employee(&state.pool, id, company_id, hide_archived(&auth))
             .await?;
-    let year = q.year.unwrap_or_else(|| chrono::Utc::now().year());
+    let year = q
+        .year
+        .unwrap_or_else(|| time::OffsetDateTime::now_utc().year());
     let balances = portal_service::initialize_leave_balances_audited(
         &state.pool,
         id,
@@ -490,5 +492,3 @@ pub async fn unarchive(
     }
     Ok(Json(emp))
 }
-
-use chrono::Datelike;

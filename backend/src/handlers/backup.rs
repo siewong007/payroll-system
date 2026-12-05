@@ -5,7 +5,7 @@ use axum::{
     http::header,
     response::IntoResponse,
 };
-use chrono::Utc;
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::core::app_state::AppState;
@@ -86,7 +86,7 @@ pub async fn export_company(
             .source_company_name
             .replace(' ', "_")
             .replace(|c: char| !c.is_ascii_alphanumeric() && c != '_', ""),
-        Utc::now().format("%Y%m%d_%H%M%S")
+        crate::core::datetime::format_backup_stamp(OffsetDateTime::now_utc())
     );
     drop(backup);
 

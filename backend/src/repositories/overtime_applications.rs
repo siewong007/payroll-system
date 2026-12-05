@@ -1,8 +1,8 @@
 //! Data access for the `overtime_applications` table.
 
-use chrono::{NaiveDate, NaiveTime};
 use rust_decimal::Decimal;
 use sqlx::{Executor, Postgres};
+use time::{Date, Time};
 use uuid::Uuid;
 
 use crate::core::error::AppResult;
@@ -13,9 +13,9 @@ pub async fn insert(
     executor: impl Executor<'_, Database = Postgres>,
     employee_id: Uuid,
     company_id: Uuid,
-    ot_date: NaiveDate,
-    start_time: NaiveTime,
-    end_time: NaiveTime,
+    ot_date: Date,
+    start_time: Time,
+    end_time: Time,
     hours: Decimal,
     ot_type: &str,
     reason: Option<String>,
@@ -46,7 +46,7 @@ pub async fn lock_payable(
     executor: impl Executor<'_, Database = Postgres>,
     employee_ids: &[Uuid],
     company_id: Uuid,
-    period_end: NaiveDate,
+    period_end: Date,
 ) -> AppResult<()> {
     if employee_ids.is_empty() {
         return Ok(());
@@ -115,9 +115,9 @@ pub async fn revert_for_run(
 pub async fn has_overlapping_window(
     executor: impl Executor<'_, Database = Postgres>,
     employee_id: Uuid,
-    ot_date: NaiveDate,
-    start_time: NaiveTime,
-    end_time: NaiveTime,
+    ot_date: Date,
+    start_time: Time,
+    end_time: Time,
     exclude_id: Option<Uuid>,
 ) -> AppResult<bool> {
     let exists = sqlx::query_scalar!(
@@ -164,7 +164,7 @@ pub async fn has_overlapping_window(
 pub async fn exists_replacement_granted_for_date(
     executor: impl Executor<'_, Database = Postgres>,
     employee_id: Uuid,
-    ot_date: NaiveDate,
+    ot_date: Date,
     exclude_id: Uuid,
 ) -> AppResult<bool> {
     let exists = sqlx::query_scalar!(
@@ -283,9 +283,9 @@ pub async fn update_full(
     ot_id: Uuid,
     company_id: Uuid,
     employee_id: Option<Uuid>,
-    ot_date: Option<NaiveDate>,
-    start_time: NaiveTime,
-    end_time: NaiveTime,
+    ot_date: Option<Date>,
+    start_time: Time,
+    end_time: Time,
     hours: Option<Decimal>,
     ot_type: &str,
     reason: Option<String>,

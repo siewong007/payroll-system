@@ -1,5 +1,5 @@
-use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
+use time::{Date, OffsetDateTime};
 use uuid::Uuid;
 
 #[derive(Debug, Clone, Serialize, sqlx::FromRow)]
@@ -15,8 +15,10 @@ pub struct MeritItem {
     pub template_key: Option<String>,
     pub sort_order: i32,
     pub is_active: bool,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub created_at: OffsetDateTime,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub updated_at: OffsetDateTime,
 }
 
 #[derive(Debug, Clone)]
@@ -64,12 +66,13 @@ pub struct MeritEntry {
     pub company_id: Uuid,
     pub employee_id: Uuid,
     pub item_id: Uuid,
-    pub occurred_on: NaiveDate,
+    pub occurred_on: Date,
     pub quantity: i32,
     pub points_applied: i32,
     pub note: Option<String>,
     pub recorded_by: Option<Uuid>,
-    pub created_at: DateTime<Utc>,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub created_at: OffsetDateTime,
 }
 
 #[derive(Debug, Clone, Serialize, sqlx::FromRow)]
@@ -78,12 +81,13 @@ pub struct MeritEntryView {
     pub company_id: Uuid,
     pub employee_id: Uuid,
     pub item_id: Uuid,
-    pub occurred_on: NaiveDate,
+    pub occurred_on: Date,
     pub quantity: i32,
     pub points_applied: i32,
     pub note: Option<String>,
     pub recorded_by: Option<Uuid>,
-    pub created_at: DateTime<Utc>,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub created_at: OffsetDateTime,
     pub item_name: String,
     pub polarity: String,
     pub score_mode: String,
@@ -96,7 +100,7 @@ pub struct MeritEntryView {
 pub struct RecordMeritEntryRequest {
     pub employee_id: Uuid,
     pub item_id: Uuid,
-    pub occurred_on: NaiveDate,
+    pub occurred_on: Date,
     pub quantity: Option<i32>,
     pub note: Option<String>,
 }

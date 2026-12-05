@@ -5,8 +5,8 @@ mod validate;
 
 use std::collections::{HashMap, HashSet};
 
-use chrono::Utc;
 use sqlx::PgPool;
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 use super::files;
@@ -214,7 +214,7 @@ pub async fn import_company(
     let mut accounts_linked = 0usize;
     let mut deleted_accounts_skipped = 0usize;
     let mut conflicting_accounts_skipped = 0usize;
-    let now = Utc::now();
+    let now = OffsetDateTime::now_utc();
 
     // Captured before the wipe destroys the employee rows these point at, and
     // swept once the employee loop has had its chance to re-link them. Empty on

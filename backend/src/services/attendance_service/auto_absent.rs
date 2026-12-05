@@ -1,4 +1,3 @@
-use chrono::Utc;
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -26,7 +25,7 @@ const MAX_ABSENT_BACKFILL_DAYS: i64 = 90;
 pub async fn mark_absent_for_date(
     pool: &PgPool,
     tz: &str,
-    date: chrono::NaiveDate,
+    date: time::Date,
     company_id: Option<Uuid>,
 ) -> AppResult<i64> {
     Ok(attendance_records::mark_absent(pool, tz, date, company_id).await? as i64)
@@ -39,7 +38,7 @@ pub async fn mark_absent_for_date(
 pub async fn mark_absent_for_company_date(
     pool: &PgPool,
     company_id: Uuid,
-    date: chrono::NaiveDate,
+    date: time::Date,
 ) -> AppResult<i64> {
     let tz = get_company_timezone(pool, company_id).await;
     let (today, _) = clock::date_and_time_in_tz(pool, &tz).await?;
@@ -48,7 +47,7 @@ pub async fn mark_absent_for_company_date(
             "Cannot mark absences for a future date".into(),
         ));
     }
-    if (today - date).num_days() > MAX_ABSENT_BACKFILL_DAYS {
+    if (today - date).whole_days() > MAX_ABSENT_BACKFILL_DAYS {
         return Err(AppError::BadRequest(format!(
             "Absences can only be backfilled up to {MAX_ABSENT_BACKFILL_DAYS} days in the past"
         )));
@@ -72,10 +71,10 @@ pub async fn mark_absent_for_company_date(
 /// skips a day forever), and neither outcome is visible in a log line.
 /// Returns `None` when nothing is due.
 pub(super) fn auto_absent_due_range(
-    today: chrono::NaiveDate,
-    now_local: chrono::NaiveTime,
-    last_run: Option<chrono::NaiveDate>,
-) -> Option<(chrono::NaiveDate, chrono::NaiveDate)> {
+    today: time::Date,
+    now_local: time::Time,
+    last_run: Option<time::Date>,
+) -> Option<(time::Date, time::Date)> {
     // Daily cutoff, in each company's *own* local time. Today is only due
     // after it — marking absences at 09:00 would flag everyone who simply
     // hasn't arrived yet.
@@ -85,14 +84,14 @@ pub(super) fn auto_absent_due_range(
     let last_due = if now_local >= cutoff {
         today
     } else {
-        today - chrono::Duration::days(1)
+        today - time::Duration::days(1)
     };
 
-    let backfill_floor = last_due - chrono::Duration::days(AUTO_ABSENT_MAX_BACKFILL_DAYS);
+    let backfill_floor = last_due - time::Duration::days(AUTO_ABSENT_MAX_BACKFILL_DAYS);
     let start = match last_run {
         // Never let a long outage (or a hand-edited bookmark) turn into an
         // unbounded backfill.
-        Some(done) => (done + chrono::Duration::days(1)).max(backfill_floor),
+        Some(done) => (done + time::Duration::days(1)).max(backfill_floor),
         // First run ever: no history to reconstruct, start with the current due day.
         None => last_due,
     };
@@ -127,8 +126,7 @@ pub async fn run_auto_absent_catchup_with_health(pool: &PgPool) -> AppResult<(i6
     // tenant back in one failure domain — a single unparseable stored zone
     // aborts the query for all of them.
     let (utc_date, utc_time) = clock::date_and_time_in_tz(pool, "UTC").await?;
-    let now_utc =
-        chrono::DateTime::<Utc>::from_naive_utc_and_offset(utc_date.and_time(utc_time), Utc);
+    let now_utc = utc_date.with_time(utc_time).assume_utc();
 
     let targets = attendance_reads::auto_absent_targets(pool).await?;
     let mut total = 0i64;
@@ -158,7 +156,7 @@ pub async fn run_auto_absent_catchup_with_health(pool: &PgPool) -> AppResult<(i6
             // Evening / overnight shifts that started the day before have now
             // ended (see `mark_absent_late_shift_returning`). Idempotent, so
             // re-running a date after a failure is harmless.
-            let late_date = date - chrono::Duration::days(1);
+            let late_date = date - time::Duration::days(1);
             match attendance_records::mark_absent_late_shift_returning(
                 pool,
                 zone_name,
@@ -253,7 +251,7 @@ pub async fn run_auto_absent_catchup_with_health(pool: &PgPool) -> AppResult<(i6
                 );
             }
             total += marked;
-            date += chrono::Duration::days(1);
+            date += time::Duration::days(1);
         }
     }
 

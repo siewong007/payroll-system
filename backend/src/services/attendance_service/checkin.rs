@@ -132,14 +132,14 @@ pub(crate) async fn determine_checkin_status(
     // Local date and time per the DB clock, in one round trip.
     let (today, now_local) = clock::date_and_time_in_tz(pool, tz).await?;
     let dates = [
-        today - chrono::Duration::days(1),
+        today - time::Duration::days(1),
         today,
-        today + chrono::Duration::days(1),
+        today + time::Duration::days(1),
     ];
     let plans =
         shift_schedule_service::resolve_day_plans(pool, employee_id, company_id, &dates).await?;
     let status =
-        shift_rules::arrival_status(today.and_time(now_local), plans[0], plans[1], plans[2]);
+        shift_rules::arrival_status(today.with_time(now_local), plans[0], plans[1], plans[2]);
     Ok(status.as_str().to_string())
 }
 

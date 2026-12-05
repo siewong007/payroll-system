@@ -1,6 +1,6 @@
-use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
 use serde::Serialize;
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 use super::run::PayrollRun;
@@ -94,7 +94,8 @@ pub struct PayrollPeriodVariance {
 /// estimated or projected.
 #[derive(Debug, Serialize)]
 pub struct PayrollOverview {
-    pub generated_at: DateTime<Utc>,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub generated_at: OffsetDateTime,
     /// Totals for the most recent period with a committed run. `None` for a
     /// company that has never processed payroll.
     pub current_period: Option<PayrollPeriodTotals>,

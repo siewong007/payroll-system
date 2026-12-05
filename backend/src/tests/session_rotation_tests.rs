@@ -1,8 +1,8 @@
 //! Refresh-token rotation: atomicity, reuse detection, and the terminated-
 //! employee gate that every session-minting path now shares.
 
-use chrono::{Duration, Utc};
 use sqlx::PgPool;
+use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
 use crate::core::error::AppError;
@@ -59,7 +59,7 @@ async fn live_tokens(pool: &PgPool, session_id: Uuid) -> i64 {
 }
 
 async fn session_is_revoked(pool: &PgPool, session_id: Uuid) -> bool {
-    let revoked_at: Option<chrono::DateTime<Utc>> =
+    let revoked_at: Option<time::OffsetDateTime> =
         sqlx::query_scalar("SELECT revoked_at FROM user_sessions WHERE id = $1")
             .bind(session_id)
             .fetch_one(pool)
@@ -175,7 +175,7 @@ async fn revoking_an_already_revoked_hash_reports_no_rows() {
         user_id,
         session_id,
         &token_hash,
-        Utc::now() + Duration::days(1),
+        OffsetDateTime::now_utc() + Duration::days(1),
     )
     .await
     .expect("insert token");

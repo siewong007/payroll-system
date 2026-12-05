@@ -126,7 +126,7 @@ pub async fn get_attendance_bootstrap(
     let timezone = timezone::sanitize(default_schedule.as_ref().map(|s| s.timezone.clone()));
     let shift_start_time = default_schedule
         .as_ref()
-        .map(|s| s.start_time.format("%H:%M:%S").to_string());
+        .map(|s| crate::core::datetime::format_hms(s.start_time));
     let grace_minutes = default_schedule.map(|s| s.grace_minutes);
 
     Ok(AttendanceMethodResponse {

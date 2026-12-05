@@ -1,5 +1,5 @@
-use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
+use time::Date;
 use uuid::Uuid;
 
 #[derive(Debug, Deserialize)]
@@ -15,8 +15,8 @@ pub struct YearMonthQuery {
 
 #[derive(Debug, Deserialize)]
 pub struct DateRangeQuery {
-    pub start_date: Option<NaiveDate>,
-    pub end_date: Option<NaiveDate>,
+    pub start_date: Option<Date>,
+    pub end_date: Option<Date>,
 }
 
 #[derive(Debug, Deserialize)]

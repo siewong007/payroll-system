@@ -129,7 +129,7 @@ fn code_for_secret_offset(secret_b32: &str, offset_secs: i64) -> String {
         .with_account_name("test")
         .build()
         .expect("build totp");
-    let ts = (chrono::Utc::now().timestamp() + offset_secs).max(0) as u64;
+    let ts = (time::OffsetDateTime::now_utc().unix_timestamp() + offset_secs).max(0) as u64;
     totp.generate(ts).to_string()
 }
 
@@ -374,7 +374,7 @@ async fn break_glass_reset_unlocks_login_and_revokes_sessions() {
     );
 
     // The pre-existing session was revoked with the credential.
-    let revoked_at: Option<chrono::DateTime<chrono::Utc>> =
+    let revoked_at: Option<time::OffsetDateTime> =
         sqlx::query_scalar("SELECT revoked_at FROM user_sessions WHERE id = $1")
             .bind(session_id)
             .fetch_one(&pool)
@@ -1043,8 +1043,8 @@ async fn enforcement_refuses_hard_cut_and_gates_only_privileged_logins() {
     assert_eq!(resp.status(), StatusCode::UNPROCESSABLE_ENTITY);
 
     // With a live grace window the same switch is accepted...
-    let tomorrow = (chrono::Utc::now() + chrono::Duration::days(1))
-        .date_naive()
+    let tomorrow = (time::OffsetDateTime::now_utc() + time::Duration::days(1))
+        .date()
         .to_string();
     let resp = app
         .clone()

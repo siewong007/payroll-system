@@ -1,5 +1,5 @@
-use chrono::NaiveDate;
 use sqlx::PgPool;
+use time::Date;
 
 use crate::core::error::{AppError, AppResult};
 use crate::models::statutory::EpfContribution;
@@ -9,10 +9,7 @@ use crate::services::statutory_tables::StatutoryTables;
 /// Effective date of mandatory EPF Third Schedule Part F (2% employee + 2%
 /// employer) for non-Malaysian citizen employees under age 75 holding valid
 /// work passes (*Employees Provident Fund (Amendment) Act 2025*).
-pub const PART_F_EFFECTIVE_FROM: NaiveDate = match NaiveDate::from_ymd_opt(2025, 10, 1) {
-    Some(d) => d,
-    None => unreachable!(),
-};
+pub const PART_F_EFFECTIVE_FROM: Date = time::macros::date!(2025 - 10 - 01);
 
 /// Upper statutory age limit under *EPF Act 1991 (Act 452) s.43(1)*: once an
 /// employee attains 75 years of age, mandatory statutory EPF contributions
@@ -39,7 +36,7 @@ pub const STATUTORY_MAX_AGE: i32 = 75;
 pub(crate) fn derive_category_for(
     age: i32,
     residency_status: &str,
-    effective_date: NaiveDate,
+    effective_date: Date,
 ) -> Option<&'static str> {
     if age >= STATUTORY_MAX_AGE {
         return None;
@@ -86,7 +83,7 @@ pub async fn calculate_epf(
     age: i32,
     residency_status: &str,
     override_category: Option<&str>, // employees.epf_category, when HR has set one
-    effective_date: NaiveDate,
+    effective_date: Date,
 ) -> AppResult<EpfContribution> {
     statutory_rules::require_verified(pool, statutory_rules::EPF, effective_date).await?;
     let tables = StatutoryTables::load(pool, effective_date).await?;

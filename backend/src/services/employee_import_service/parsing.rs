@@ -377,7 +377,7 @@ pub(crate) fn validate_xlsx_archive(data: &[u8]) -> AppResult<()> {
     Ok(())
 }
 
-fn excel_serial_to_date(serial: f64) -> Option<chrono::NaiveDate> {
+fn excel_serial_to_date(serial: f64) -> Option<time::Date> {
     if !serial.is_finite() || !(1.0..=2_958_465.0).contains(&serial) {
         return None;
     }
@@ -385,11 +385,11 @@ fn excel_serial_to_date(serial: f64) -> Option<chrono::NaiveDate> {
     // Excel's 1900 epoch counts 1900-02-29 as serial 60, so dates >= 60 anchor
     // to 1899-12-30.
     let epoch = if whole >= 60 {
-        chrono::NaiveDate::from_ymd_opt(1899, 12, 30)?
+        crate::core::datetime::ymd(1899, 12, 30)?
     } else {
-        chrono::NaiveDate::from_ymd_opt(1899, 12, 31)?
+        crate::core::datetime::ymd(1899, 12, 31)?
     };
-    epoch.checked_add_signed(chrono::Duration::days(whole))
+    epoch.checked_add(time::Duration::days(whole))
 }
 
 fn check_xlsx_raw_cell_len(cell: &DataRef<'_>) -> AppResult<()> {
@@ -411,7 +411,7 @@ fn check_xlsx_raw_cell_len(cell: &DataRef<'_>) -> AppResult<()> {
 fn format_xlsx_cell_ref(cell: &DataRef<'_>) -> String {
     match cell {
         DataRef::DateTime(dt) => excel_serial_to_date(dt.as_f64())
-            .map(|d| d.format("%Y-%m-%d").to_string())
+            .map(crate::core::datetime::format_ymd)
             .unwrap_or_else(|| dt.to_string()),
         DataRef::DateTimeIso(s) => s.trim().get(..10).unwrap_or(s.trim()).to_string(),
         DataRef::DurationIso(s) => s.trim().to_string(),

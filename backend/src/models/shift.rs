@@ -1,7 +1,7 @@
 //! Per-employee shift schedules and reusable shift templates.
 
-use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
 use serde::{Deserialize, Serialize};
+use time::{Date, OffsetDateTime, Time};
 use uuid::Uuid;
 
 #[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
@@ -10,11 +10,15 @@ pub struct ShiftTemplate {
     pub id: Uuid,
     pub company_id: Uuid,
     pub name: String,
-    pub start_time: NaiveTime,
-    pub end_time: NaiveTime,
+    #[serde(with = "crate::core::datetime::serde_time")]
+    pub start_time: Time,
+    #[serde(with = "crate::core::datetime::serde_time")]
+    pub end_time: Time,
     pub grace_minutes: i32,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub created_at: OffsetDateTime,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub updated_at: OffsetDateTime,
 }
 
 #[derive(Debug, Deserialize)]
@@ -35,16 +39,16 @@ pub struct ShiftTemplateRequest {
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct EmployeeScheduleRow {
     pub day_of_week: i16,
-    pub effective_from: NaiveDate,
+    pub effective_from: Date,
     pub is_active: bool,
     pub is_day_off: bool,
     pub is_open: bool,
-    pub start_time: NaiveTime,
-    pub end_time: NaiveTime,
+    pub start_time: Time,
+    pub end_time: Time,
     pub grace_minutes: i32,
     pub shift_template_id: Option<Uuid>,
     pub template_name: Option<String>,
-    pub created_at: DateTime<Utc>,
+    pub created_at: OffsetDateTime,
 }
 
 /// `default` = company default schedule, `work` = own shift, `off` = rest day.
@@ -62,8 +66,10 @@ pub struct ShiftDay {
     /// 0 = Sunday … 6 = Saturday
     pub day_of_week: i16,
     pub mode: ShiftDayMode,
-    pub start_time: Option<NaiveTime>,
-    pub end_time: Option<NaiveTime>,
+    #[serde(default, with = "crate::core::datetime::serde_time::option")]
+    pub start_time: Option<Time>,
+    #[serde(default, with = "crate::core::datetime::serde_time::option")]
+    pub end_time: Option<Time>,
     pub grace_minutes: Option<i32>,
     pub shift_template_id: Option<Uuid>,
     pub template_name: Option<String>,
@@ -71,10 +77,11 @@ pub struct ShiftDay {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct ScheduleVersion {
-    pub effective_from: NaiveDate,
+    pub effective_from: Date,
     /// Always seven entries, Sunday first.
     pub days: Vec<ShiftDay>,
-    pub saved_at: DateTime<Utc>,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub saved_at: OffsetDateTime,
 }
 
 #[derive(Debug, Serialize)]
@@ -82,8 +89,8 @@ pub struct ScheduleVersion {
 pub enum AttendanceSchedule {
     Open,
     Shift {
-        start_time: NaiveTime,
-        end_time: NaiveTime,
+        start_time: Time,
+        end_time: Time,
         overnight: bool,
         outside_hours: bool,
     },
@@ -92,8 +99,10 @@ pub enum AttendanceSchedule {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct CompanyDefaultTiming {
-    pub start_time: NaiveTime,
-    pub end_time: NaiveTime,
+    #[serde(with = "crate::core::datetime::serde_time")]
+    pub start_time: Time,
+    #[serde(with = "crate::core::datetime::serde_time")]
+    pub end_time: Time,
     pub grace_minutes: i32,
 }
 
@@ -103,10 +112,10 @@ pub struct EmployeeShiftDetail {
     pub full_name: String,
     pub employee_number: String,
     /// Company-local date the "current" version is judged against.
-    pub today: NaiveDate,
+    pub today: Date,
     pub company_default: Option<CompanyDefaultTiming>,
     /// Effective date of the version in force today, if any.
-    pub current_effective_from: Option<NaiveDate>,
+    pub current_effective_from: Option<Date>,
     /// Newest first.
     pub versions: Vec<ScheduleVersion>,
 }
@@ -124,13 +133,13 @@ pub struct ShiftDayInput {
 #[derive(Debug, Deserialize)]
 pub struct SaveEmployeeShiftsRequest {
     /// First date the new week applies. Today or later (company time).
-    pub effective_from: NaiveDate,
+    pub effective_from: Date,
     pub days: Vec<ShiftDayInput>,
 }
 
 #[derive(Debug, Deserialize)]
 pub struct ShiftOverviewQuery {
-    pub date: Option<NaiveDate>,
+    pub date: Option<Date>,
 }
 
 /// One staff member's shift for a given date, for the list view.
@@ -145,16 +154,18 @@ pub struct EmployeeShiftOverviewRow {
     pub row_is_active: Option<bool>,
     pub row_is_day_off: Option<bool>,
     pub row_is_open: Option<bool>,
-    pub row_start_time: Option<NaiveTime>,
-    pub row_end_time: Option<NaiveTime>,
+    #[serde(default, with = "crate::core::datetime::serde_time::option")]
+    pub row_start_time: Option<Time>,
+    #[serde(default, with = "crate::core::datetime::serde_time::option")]
+    pub row_end_time: Option<Time>,
     pub row_grace_minutes: Option<i32>,
     pub has_date_override: bool,
     pub row_template_id: Option<Uuid>,
     pub row_template_name: Option<String>,
     /// True when this date has a one-date off, independent of the weekly pattern.
     pub off_once: bool,
-    pub current_effective_from: Option<NaiveDate>,
-    pub next_effective_from: Option<NaiveDate>,
+    pub current_effective_from: Option<Date>,
+    pub next_effective_from: Option<Date>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -164,15 +175,17 @@ pub struct EmployeeShiftOverview {
     pub employee_number: String,
     pub department: Option<String>,
     pub mode: ShiftDayMode,
-    pub start_time: Option<NaiveTime>,
-    pub end_time: Option<NaiveTime>,
+    #[serde(default, with = "crate::core::datetime::serde_time::option")]
+    pub start_time: Option<Time>,
+    #[serde(default, with = "crate::core::datetime::serde_time::option")]
+    pub end_time: Option<Time>,
     pub grace_minutes: Option<i32>,
     pub template_name: Option<String>,
     /// True when the employee has their own schedule version in force.
     pub has_own_schedule: bool,
-    pub current_effective_from: Option<NaiveDate>,
+    pub current_effective_from: Option<Date>,
     /// A saved change that starts after `date`, if any.
-    pub next_effective_from: Option<NaiveDate>,
+    pub next_effective_from: Option<Date>,
     /// This date is off on its own. Later weeks keep the usual weekday.
     pub off_once: bool,
 }
@@ -180,20 +193,20 @@ pub struct EmployeeShiftOverview {
 /// Mark or clear a day off that applies to one date, not every later week.
 #[derive(Debug, Deserialize)]
 pub struct SetShiftOffDaysRequest {
-    pub date: NaiveDate,
+    pub date: Date,
     pub employee_ids: Vec<Uuid>,
     pub off: bool,
 }
 
 #[derive(Debug, Serialize)]
 pub struct SetShiftOffDaysResult {
-    pub date: NaiveDate,
+    pub date: Date,
     pub updated: i64,
 }
 
 #[derive(Debug, Clone, Serialize)]
 pub struct ShiftOverviewResponse {
-    pub date: NaiveDate,
+    pub date: Date,
     pub company_default: Option<CompanyDefaultTiming>,
     pub employees: Vec<EmployeeShiftOverview>,
 }
@@ -202,7 +215,7 @@ pub struct ShiftOverviewResponse {
 pub struct BulkShiftRequest {
     pub employee_ids: Vec<Uuid>,
     pub template_id: Uuid,
-    pub effective_from: NaiveDate,
+    pub effective_from: Date,
     pub weekdays: Vec<i16>,
 }
 
@@ -225,7 +238,7 @@ pub struct BulkShiftPreview {
 pub struct BulkShiftEmployee {
     pub employee_id: Uuid,
     pub replaces_existing: bool,
-    pub next_effective_from: Option<NaiveDate>,
+    pub next_effective_from: Option<Date>,
     pub changes: Vec<BulkShiftDayChange>,
 }
 
@@ -273,7 +286,7 @@ pub struct RosterImportBatch {
     pub scope: RosterScope,
     #[serde(default)]
     pub settings: Vec<RosterSetting>,
-    pub effective_from: NaiveDate,
+    pub effective_from: Date,
     pub rows: Vec<RosterImportRow>,
 }
 
@@ -304,8 +317,10 @@ pub struct PublishRosterImport {
 pub struct RosterSettingChange {
     pub name: String,
     pub mode: ShiftDayMode,
-    pub start_time: Option<NaiveTime>,
-    pub end_time: Option<NaiveTime>,
+    #[serde(default, with = "crate::core::datetime::serde_time::option")]
+    pub start_time: Option<Time>,
+    #[serde(default, with = "crate::core::datetime::serde_time::option")]
+    pub end_time: Option<Time>,
     pub grace_minutes: Option<i32>,
     pub created: bool,
 }

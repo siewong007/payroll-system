@@ -1,5 +1,5 @@
-use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
+use time::{Date, OffsetDateTime};
 use uuid::Uuid;
 
 // ─── QR Token ───
@@ -9,10 +9,12 @@ pub struct AttendanceQrToken {
     pub id: Uuid,
     pub company_id: Uuid,
     pub token: String,
-    pub expires_at: DateTime<Utc>,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub expires_at: OffsetDateTime,
     pub used: bool,
     pub kiosk_credential_id: Option<Uuid>,
-    pub created_at: DateTime<Utc>,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub created_at: OffsetDateTime,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
@@ -21,9 +23,12 @@ pub struct AttendanceQrTokenClaim {
     pub company_id: Uuid,
     pub token_id: Uuid,
     pub employee_id: Uuid,
-    pub claimed_at: DateTime<Utc>,
-    pub expires_at: DateTime<Utc>,
-    pub consumed_at: Option<DateTime<Utc>>,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub claimed_at: OffsetDateTime,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub expires_at: OffsetDateTime,
+    #[serde(default, with = "crate::core::datetime::serde_rfc3339::option")]
+    pub consumed_at: Option<OffsetDateTime>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -33,7 +38,8 @@ pub struct ClaimQrRequest {
 
 #[derive(Debug, Serialize)]
 pub struct ClaimQrResponse {
-    pub expires_at: DateTime<Utc>,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub expires_at: OffsetDateTime,
     pub ttl_seconds: i64,
 }
 
@@ -44,8 +50,10 @@ pub struct AttendanceRecord {
     pub id: Uuid,
     pub company_id: Uuid,
     pub employee_id: Uuid,
-    pub check_in_at: DateTime<Utc>,
-    pub check_out_at: Option<DateTime<Utc>>,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub check_in_at: OffsetDateTime,
+    #[serde(default, with = "crate::core::datetime::serde_rfc3339::option")]
+    pub check_out_at: Option<OffsetDateTime>,
     pub method: String,
     pub status: String,
     pub latitude: Option<f64>,
@@ -75,10 +83,14 @@ pub struct AttendanceRecord {
     pub anomaly_flags: Vec<String>,
     pub check_in_photo_url: Option<String>,
     pub check_out_photo_url: Option<String>,
-    pub check_in_photo_purged_at: Option<DateTime<Utc>>,
-    pub check_out_photo_purged_at: Option<DateTime<Utc>>,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
+    #[serde(default, with = "crate::core::datetime::serde_rfc3339::option")]
+    pub check_in_photo_purged_at: Option<OffsetDateTime>,
+    #[serde(default, with = "crate::core::datetime::serde_rfc3339::option")]
+    pub check_out_photo_purged_at: Option<OffsetDateTime>,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub created_at: OffsetDateTime,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub updated_at: OffsetDateTime,
 }
 
 impl AttendanceRecord {
@@ -103,8 +115,10 @@ pub struct AttendanceRecordWithEmployee {
     pub employee_number: String,
     pub full_name: String,
     pub department: Option<String>,
-    pub check_in_at: DateTime<Utc>,
-    pub check_out_at: Option<DateTime<Utc>>,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub check_in_at: OffsetDateTime,
+    #[serde(default, with = "crate::core::datetime::serde_rfc3339::option")]
+    pub check_out_at: Option<OffsetDateTime>,
     pub method: String,
     pub status: String,
     pub latitude: Option<f64>,
@@ -127,9 +141,12 @@ pub struct AttendanceRecordWithEmployee {
     pub anomaly_flags: Vec<String>,
     pub check_in_photo_url: Option<String>,
     pub check_out_photo_url: Option<String>,
-    pub check_in_photo_purged_at: Option<DateTime<Utc>>,
-    pub check_out_photo_purged_at: Option<DateTime<Utc>>,
-    pub created_at: DateTime<Utc>,
+    #[serde(default, with = "crate::core::datetime::serde_rfc3339::option")]
+    pub check_in_photo_purged_at: Option<OffsetDateTime>,
+    #[serde(default, with = "crate::core::datetime::serde_rfc3339::option")]
+    pub check_out_photo_purged_at: Option<OffsetDateTime>,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub created_at: OffsetDateTime,
 }
 
 // ─── Requests ───
@@ -201,8 +218,10 @@ pub struct CheckOutRequest {
 #[derive(Debug, Deserialize)]
 pub struct ManualAttendanceRequest {
     pub employee_id: Uuid,
-    pub check_in_at: DateTime<Utc>,
-    pub check_out_at: Option<DateTime<Utc>>,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub check_in_at: OffsetDateTime,
+    #[serde(default, with = "crate::core::datetime::serde_rfc3339::option")]
+    pub check_out_at: Option<OffsetDateTime>,
     pub status: Option<String>,
     pub notes: Option<String>,
 }
@@ -210,8 +229,8 @@ pub struct ManualAttendanceRequest {
 #[derive(Debug, Deserialize)]
 pub struct AttendanceListQuery {
     pub employee_id: Option<Uuid>,
-    pub date_from: Option<NaiveDate>,
-    pub date_to: Option<NaiveDate>,
+    pub date_from: Option<Date>,
+    pub date_to: Option<Date>,
     pub status: Option<String>,
     pub method: Option<String>,
     /// Only sessions that were never checked out (stale-session triage)
@@ -246,8 +265,10 @@ pub struct PaginatedAttendance<T: Serialize> {
 
 #[derive(Debug, Deserialize)]
 pub struct UpdateAttendanceRecordRequest {
-    pub check_in_at: Option<DateTime<Utc>>,
-    pub check_out_at: Option<DateTime<Utc>>,
+    #[serde(default, with = "crate::core::datetime::serde_rfc3339::option")]
+    pub check_in_at: Option<OffsetDateTime>,
+    #[serde(default, with = "crate::core::datetime::serde_rfc3339::option")]
+    pub check_out_at: Option<OffsetDateTime>,
     pub status: Option<String>,
     pub notes: Option<String>,
     /// Explicitly clear the check-out (reopen the session). `check_out_at: None`
@@ -299,7 +320,8 @@ pub struct SetCompanyAttendanceMethodRequest {
 #[derive(Debug, Serialize)]
 pub struct QrTokenResponse {
     pub token: String,
-    pub expires_at: DateTime<Utc>,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub expires_at: OffsetDateTime,
     /// The full URL the QR code should encode (employee scans this)
     pub scan_url: String,
     /// Token lifetime in seconds — clients use this for progress bar calculations
@@ -310,8 +332,8 @@ pub struct QrTokenResponse {
 
 #[derive(Debug, Deserialize)]
 pub struct AttendanceSummaryQuery {
-    pub date_from: NaiveDate,
-    pub date_to: NaiveDate,
+    pub date_from: Date,
+    pub date_to: Date,
     pub employee_id: Option<Uuid>,
     pub department: Option<String>,
 }
@@ -335,8 +357,8 @@ pub struct AttendanceSummaryItem {
 
 #[derive(Debug, Deserialize)]
 pub struct AttendanceExportQuery {
-    pub date_from: Option<NaiveDate>,
-    pub date_to: Option<NaiveDate>,
+    pub date_from: Option<Date>,
+    pub date_to: Option<Date>,
     pub employee_id: Option<Uuid>,
     pub status: Option<String>,
     /// Mirrors the table's method filter; without it an export taken while the
@@ -379,7 +401,7 @@ pub struct AttendanceMethodResponse {
 #[derive(Debug, Deserialize)]
 pub struct AbsentRunRequest {
     /// Local calendar date (company timezone) to mark absences for
-    pub date: NaiveDate,
+    pub date: Date,
 }
 
 // ─── Anti-Buddy-Punching: Device Binding, Kiosk Pass, Security & Anomalies ───
@@ -398,8 +420,10 @@ pub struct AttendancePersonalQrToken {
     pub passkey_id: Option<Uuid>,
     pub user_agent: Option<String>,
     pub used: bool,
-    pub expires_at: DateTime<Utc>,
-    pub created_at: DateTime<Utc>,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub expires_at: OffsetDateTime,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub created_at: OffsetDateTime,
 }
 
 #[derive(Debug, Deserialize)]
@@ -415,7 +439,8 @@ pub struct PersonalQrResponse {
     pub token: String,
     pub qr_payload: String,
     pub action: String,
-    pub expires_at: DateTime<Utc>,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub expires_at: OffsetDateTime,
     pub ttl_seconds: i64,
 }
 
@@ -431,7 +456,8 @@ pub struct KioskCheckInResponse {
     pub action: String,
     pub employee_name: String,
     pub employee_number: String,
-    pub timestamp: DateTime<Utc>,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub timestamp: OffsetDateTime,
     pub status: String,
     pub photo_captured: bool,
 }
@@ -462,7 +488,8 @@ pub struct DeviceChallengeRequest {
 pub struct DeviceChallengeResponse {
     pub challenge_id: Uuid,
     pub nonce: String,
-    pub expires_at: DateTime<Utc>,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub expires_at: OffsetDateTime,
 }
 
 #[derive(Debug, Deserialize)]
@@ -488,12 +515,16 @@ pub struct EmployeeAttendanceDevice {
     pub cookie_device_id: Option<Uuid>,
     pub status: String,
     pub approved_by: Option<Uuid>,
-    pub approved_at: Option<DateTime<Utc>>,
+    #[serde(default, with = "crate::core::datetime::serde_rfc3339::option")]
+    pub approved_at: Option<OffsetDateTime>,
     pub revoked_by: Option<Uuid>,
-    pub revoked_at: Option<DateTime<Utc>>,
+    #[serde(default, with = "crate::core::datetime::serde_rfc3339::option")]
+    pub revoked_at: Option<OffsetDateTime>,
     pub revoke_reason: Option<String>,
-    pub last_used_at: Option<DateTime<Utc>>,
-    pub created_at: DateTime<Utc>,
+    #[serde(default, with = "crate::core::datetime::serde_rfc3339::option")]
+    pub last_used_at: Option<OffsetDateTime>,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub created_at: OffsetDateTime,
 }
 
 #[derive(Debug, Serialize, sqlx::FromRow)]
@@ -509,12 +540,16 @@ pub struct EmployeeAttendanceDeviceWithEmployee {
     pub user_agent: Option<String>,
     pub status: String,
     pub approved_by: Option<Uuid>,
-    pub approved_at: Option<DateTime<Utc>>,
+    #[serde(default, with = "crate::core::datetime::serde_rfc3339::option")]
+    pub approved_at: Option<OffsetDateTime>,
     pub revoked_by: Option<Uuid>,
-    pub revoked_at: Option<DateTime<Utc>>,
+    #[serde(default, with = "crate::core::datetime::serde_rfc3339::option")]
+    pub revoked_at: Option<OffsetDateTime>,
     pub revoke_reason: Option<String>,
-    pub last_used_at: Option<DateTime<Utc>>,
-    pub created_at: DateTime<Utc>,
+    #[serde(default, with = "crate::core::datetime::serde_rfc3339::option")]
+    pub last_used_at: Option<OffsetDateTime>,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub created_at: OffsetDateTime,
 }
 
 #[derive(Debug, Deserialize)]
@@ -524,8 +559,8 @@ pub struct RevokeDeviceRequest {
 
 #[derive(Debug, Deserialize)]
 pub struct AttendanceAnomaliesQuery {
-    pub date_from: Option<NaiveDate>,
-    pub date_to: Option<NaiveDate>,
+    pub date_from: Option<Date>,
+    pub date_to: Option<Date>,
 }
 
 #[derive(Debug, Serialize)]
@@ -541,12 +576,13 @@ pub struct SharedDeviceEmployeeEntry {
     pub employee_id: Uuid,
     pub employee_number: String,
     pub full_name: String,
-    pub check_in_at: DateTime<Utc>,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub check_in_at: OffsetDateTime,
 }
 
 #[derive(Debug, Serialize)]
 pub struct SharedDeviceEvent {
-    pub local_date: NaiveDate,
+    pub local_date: Date,
     pub device_tag: String,
     pub employee_count: i64,
     pub employees: Vec<SharedDeviceEmployeeEntry>,
@@ -564,13 +600,13 @@ pub struct PairedCheckInCluster {
     pub paired_checkout_days: i64,
     pub co_located_days: i64,
     pub avg_gap_seconds: i64,
-    pub last_paired_date: NaiveDate,
+    pub last_paired_date: Date,
 }
 
 #[derive(Debug, Serialize)]
 pub struct AttendanceAnomaliesReport {
-    pub date_from: NaiveDate,
-    pub date_to: NaiveDate,
+    pub date_from: Date,
+    pub date_to: Date,
     pub summary: AnomalyReportSummary,
     pub shared_device_events: Vec<SharedDeviceEvent>,
     pub paired_checkins: Vec<PairedCheckInCluster>,

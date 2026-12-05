@@ -18,7 +18,7 @@ async fn recurring_holidays_appear_in_later_years_without_their_original() {
         &pool,
         company_id,
         "Labour Day",
-        chrono::NaiveDate::from_ymd_opt(2024, 5, 1).unwrap(),
+        crate::core::datetime::ymd(2024, 5, 1).unwrap(),
         "public_holiday",
         None,
         true,
@@ -46,8 +46,8 @@ async fn recurring_holidays_appear_in_later_years_without_their_original() {
     let span = holidays::list_for_range(
         &pool,
         company_id,
-        chrono::NaiveDate::from_ymd_opt(2027, 1, 1).unwrap(),
-        chrono::NaiveDate::from_ymd_opt(2029, 12, 31).unwrap(),
+        crate::core::datetime::ymd(2027, 1, 1).unwrap(),
+        crate::core::datetime::ymd(2029, 12, 31).unwrap(),
     )
     .await
     .expect("list span");
@@ -71,7 +71,7 @@ async fn non_recurring_holidays_stay_confined_to_their_own_date() {
         &pool,
         company_id,
         "One-off company day",
-        chrono::NaiveDate::from_ymd_opt(2025, 7, 20).unwrap(),
+        crate::core::datetime::ymd(2025, 7, 20).unwrap(),
         "company_holiday",
         None,
         false,
@@ -99,7 +99,7 @@ async fn february_twenty_ninth_recurrence_is_skipped_not_shifted() {
         &pool,
         company_id,
         "Leap Day",
-        chrono::NaiveDate::from_ymd_opt(2024, 2, 29).unwrap(),
+        crate::core::datetime::ymd(2024, 2, 29).unwrap(),
         "public_holiday",
         None,
         true,

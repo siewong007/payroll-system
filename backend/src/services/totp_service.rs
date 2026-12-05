@@ -215,7 +215,7 @@ pub async fn confirm_setup_with_session(
     let totp = build_totp(parse_secret(&secret_b32)?, "")?;
 
     let trimmed = code.trim();
-    let now_step = chrono::Utc::now().timestamp() / 30;
+    let now_step = time::OffsetDateTime::now_utc().unix_timestamp() / 30;
     let mut matched_step: Option<i64> = None;
     for offset in [-1i64, 0, 1] {
         let step = now_step + offset;
@@ -359,7 +359,7 @@ async fn verify_code_mode(
             ));
         };
         if challenge.consumed_at.is_some()
-            || challenge.expires_at <= chrono::Utc::now()
+            || challenge.expires_at <= time::OffsetDateTime::now_utc()
             || challenge.attempts >= MAX_2FA_ATTEMPTS
         {
             return Err(AppError::Unauthorized(
@@ -384,7 +384,7 @@ async fn verify_code_mode(
     } else {
         row.locked_until
     };
-    if locked_until.is_some_and(|until| until > chrono::Utc::now()) {
+    if locked_until.is_some_and(|until| until > time::OffsetDateTime::now_utc()) {
         drop(tx);
         if mode == TotpVerificationMode::CodeLogin && !six_digits {
             equalize_backup_code_timing(trimmed).await;
@@ -399,7 +399,7 @@ async fn verify_code_mode(
             .and_then(|secret_b32| build_totp(parse_secret(&secret_b32)?, ""))
         {
             Ok(totp) => {
-                let now_step = chrono::Utc::now().timestamp() / 30;
+                let now_step = time::OffsetDateTime::now_utc().unix_timestamp() / 30;
                 let mut matched_step: Option<i64> = None;
                 for offset in [-1i64, 0, 1] {
                     let step = now_step + offset;
@@ -503,7 +503,7 @@ async fn verify_code_mode(
             ));
         };
         if challenge.consumed_at.is_some()
-            || challenge.expires_at <= chrono::Utc::now()
+            || challenge.expires_at <= time::OffsetDateTime::now_utc()
             || challenge.attempts > MAX_2FA_ATTEMPTS
         {
             return Err(AppError::Unauthorized(

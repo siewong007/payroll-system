@@ -1,5 +1,5 @@
-use chrono::{Duration, Utc};
 use sqlx::PgPool;
+use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
 use crate::core::crypto::sha256_hex;
@@ -51,7 +51,7 @@ pub async fn request_reset(
         None::<serde_json::Value>,
         Some(serde_json::json!({
             "email": crate::core::redact::email(&contact.email),
-            "expires_at": expires_at,
+            "expires_at": crate::core::datetime::format_rfc3339(expires_at),
         })),
         Some("Password reset requested"),
         audit_meta,
@@ -126,10 +126,10 @@ pub async fn reset_password(
     Ok(())
 }
 
-fn mint_reset_token() -> (String, String, chrono::DateTime<Utc>) {
+fn mint_reset_token() -> (String, String, time::OffsetDateTime) {
     let raw_token = format!("rst_{}_{}", Uuid::new_v4(), Uuid::new_v4());
     let token_hash = sha256_hex(raw_token.as_bytes());
-    let expires_at = Utc::now() + Duration::hours(RESET_TOKEN_HOURS);
+    let expires_at = OffsetDateTime::now_utc() + Duration::hours(RESET_TOKEN_HOURS);
     (raw_token, token_hash, expires_at)
 }
 
@@ -149,7 +149,7 @@ pub fn reset_link_url(frontend_url: &str, raw_token: &str) -> String {
 /// band; it is never written to the audit log or to application logs.
 pub struct AdminResetLink {
     pub reset_url: String,
-    pub expires_at: chrono::DateTime<Utc>,
+    pub expires_at: time::OffsetDateTime,
 }
 
 impl std::fmt::Debug for AdminResetLink {
@@ -198,7 +198,7 @@ pub async fn generate_admin_reset_link(
         None::<serde_json::Value>,
         Some(serde_json::json!({
             "email": crate::core::redact::email(&locked_user.email),
-            "expires_at": expires_at,
+            "expires_at": crate::core::datetime::format_rfc3339(expires_at),
         })),
         Some("Administrator generated a password reset link"),
         audit_meta,

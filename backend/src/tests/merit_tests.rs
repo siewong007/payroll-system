@@ -1,7 +1,5 @@
 //! Mata Merit scoring: the printed sheet, monthly base of 100, and tenant scope.
 
-use chrono::NaiveDate;
-
 use crate::core::error::AppError;
 use crate::models::merit::RecordMeritEntryRequest;
 use crate::services::merit_catalog::HOTEL_SHEET;
@@ -48,7 +46,7 @@ async fn hotel_sheet_scores_a_month_from_one_hundred_and_reloads_in_place() {
         .iter()
         .find(|item| item.template_key.as_deref() == Some("hk.d.02"))
         .expect("fixed demerit");
-    let day = NaiveDate::from_ymd_opt(2026, 11, 2).unwrap();
+    let day = crate::core::datetime::ymd(2026, 11, 2).unwrap();
 
     for (item_id, quantity) in [(thorough.id, 1), (late.id, 4), (blood.id, 1)] {
         merit_service::record_entry(
@@ -126,7 +124,7 @@ async fn another_company_cannot_read_or_record_marks() {
         RecordMeritEntryRequest {
             employee_id,
             item_id,
-            occurred_on: NaiveDate::from_ymd_opt(2026, 11, 3).unwrap(),
+            occurred_on: crate::core::datetime::ymd(2026, 11, 3).unwrap(),
             quantity: Some(1),
             note: None,
         },
@@ -180,7 +178,7 @@ async fn an_inactive_item_cannot_be_recorded() {
         RecordMeritEntryRequest {
             employee_id,
             item_id: item.id,
-            occurred_on: NaiveDate::from_ymd_opt(2026, 11, 4).unwrap(),
+            occurred_on: crate::core::datetime::ymd(2026, 11, 4).unwrap(),
             quantity: None,
             note: Some("  ".into()),
         },
@@ -202,7 +200,7 @@ async fn an_inactive_item_cannot_be_recorded() {
         RecordMeritEntryRequest {
             employee_id,
             item_id: item.id,
-            occurred_on: NaiveDate::from_ymd_opt(2026, 11, 5).unwrap(),
+            occurred_on: crate::core::datetime::ymd(2026, 11, 5).unwrap(),
             quantity: Some(1),
             note: None,
         },

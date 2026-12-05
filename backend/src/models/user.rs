@@ -1,5 +1,5 @@
-use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
+use time::OffsetDateTime;
 use uuid::Uuid;
 use validator::Validate;
 
@@ -17,17 +17,20 @@ pub struct User {
     pub employee_id: Option<Uuid>,
     pub is_active: Option<bool>,
     pub must_change_password: bool,
-    pub last_login: Option<DateTime<Utc>>,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
+    #[serde(default, with = "crate::core::datetime::serde_rfc3339::option")]
+    pub last_login: Option<OffsetDateTime>,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub created_at: OffsetDateTime,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub updated_at: OffsetDateTime,
     #[serde(skip_serializing)]
     pub failed_login_attempts: i32,
     #[serde(skip_serializing)]
-    pub login_locked_until: Option<DateTime<Utc>>,
+    pub login_locked_until: Option<OffsetDateTime>,
     #[serde(skip_serializing)]
     pub step_up_failed_attempts: i32,
     #[serde(skip_serializing)]
-    pub step_up_locked_until: Option<DateTime<Utc>>,
+    pub step_up_locked_until: Option<OffsetDateTime>,
 }
 
 impl std::fmt::Debug for User {

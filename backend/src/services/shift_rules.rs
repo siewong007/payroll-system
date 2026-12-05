@@ -6,20 +6,20 @@
 //! means the shift ends on the next calendar day (e.g. 22:00–07:00), and the
 //! shift belongs to the date it *starts* on.
 
-use chrono::{Duration, NaiveDate, NaiveDateTime, NaiveTime, Timelike};
+use time::{Date, Duration, PrimitiveDateTime, Time};
 
 /// Arrivals up to this long before a shift starts count as on time for it.
 pub const EARLY_WINDOW_MINUTES: i64 = 6 * 60;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ShiftTiming {
-    pub start: NaiveTime,
-    pub end: NaiveTime,
+    pub start: Time,
+    pub end: Time,
     pub grace_minutes: i32,
 }
 
 impl ShiftTiming {
-    pub fn new(start: NaiveTime, end: NaiveTime, grace_minutes: i32) -> Self {
+    pub fn new(start: Time, end: Time, grace_minutes: i32) -> Self {
         Self {
             start,
             end,
@@ -67,25 +67,25 @@ impl ArrivalStatus {
 
 /// Minutes from `start` to `end`, wrapping past midnight. Equal times are
 /// treated as a full 24h shift (validation rejects them on write).
-pub fn shift_length_minutes(start: NaiveTime, end: NaiveTime) -> i64 {
+pub fn shift_length_minutes(start: Time, end: Time) -> i64 {
     let s = minutes_of(start);
     let e = minutes_of(end);
     let len = (e - s).rem_euclid(1440);
     if len == 0 { 1440 } else { len }
 }
 
-fn minutes_of(t: NaiveTime) -> i64 {
-    (t.hour() * 60 + t.minute()) as i64
+fn minutes_of(t: Time) -> i64 {
+    i64::from(t.hour()) * 60 + i64::from(t.minute())
 }
 
 struct Instance {
-    early_from: NaiveDateTime,
-    late_after: NaiveDateTime,
-    end: NaiveDateTime,
+    early_from: PrimitiveDateTime,
+    late_after: PrimitiveDateTime,
+    end: PrimitiveDateTime,
 }
 
-fn instance(date: NaiveDate, timing: &ShiftTiming) -> Instance {
-    let start = date.and_time(timing.start);
+fn instance(date: Date, timing: &ShiftTiming) -> Instance {
+    let start = date.with_time(timing.start);
     Instance {
         early_from: start - Duration::minutes(EARLY_WINDOW_MINUTES),
         late_after: start + Duration::minutes(timing.grace_minutes.max(0) as i64),
@@ -108,7 +108,7 @@ fn instance(date: NaiveDate, timing: &ShiftTiming) -> Instance {
 ///    behaviour for e.g. a 09:00–18:00 worker arriving at 20:00), otherwise
 ///    present — turning up on a rest day is never "late".
 pub fn arrival_status(
-    now: NaiveDateTime,
+    now: PrimitiveDateTime,
     yesterday: DayPlan,
     today: DayPlan,
     tomorrow: DayPlan,
@@ -150,15 +150,14 @@ mod tests {
     use super::*;
     use proptest::prelude::*;
 
-    fn t(h: u32, m: u32) -> NaiveTime {
-        NaiveTime::from_hms_opt(h, m, 0).unwrap()
+    fn t(h: u32, m: u32) -> Time {
+        crate::core::datetime::hms(h, m, 0).unwrap()
     }
 
-    fn at(d: u32, h: u32, m: u32, s: u32) -> NaiveDateTime {
-        NaiveDate::from_ymd_opt(2026, 12, d)
+    fn at(d: u32, h: u32, m: u32, s: u32) -> PrimitiveDateTime {
+        crate::core::datetime::ymd(2026, 12, d)
             .unwrap()
-            .and_hms_opt(h, m, s)
-            .unwrap()
+            .with_time(crate::core::datetime::hms(h, m, s).unwrap())
     }
 
     fn work(sh: u32, sm: u32, eh: u32, em: u32, grace: i32) -> DayPlan {
@@ -316,7 +315,7 @@ mod tests {
 
     /// The pre-shift-scheduling rule, kept verbatim as an oracle: one timing
     /// applied to every day.
-    fn legacy_is_late(now: NaiveTime, start: NaiveTime, end: NaiveTime, grace: i32) -> bool {
+    fn legacy_is_late(now: Time, start: Time, end: Time, grace: i32) -> bool {
         let start_mins = minutes_of(start);
         let end_mins = minutes_of(end);
         let now_mins = minutes_of(now);
@@ -346,9 +345,9 @@ mod tests {
             let start_t = t(start / 60, start % 60);
             let end_m = (start as i64 + len).rem_euclid(1440) as u32;
             let end_t = t(end_m / 60, end_m % 60);
-            let now_t = NaiveTime::from_hms_opt(now_min / 60, now_min % 60, now_sec).unwrap();
+            let now_t = crate::core::datetime::hms(now_min / 60, now_min % 60, now_sec).unwrap();
             let plan = DayPlan::Work(ShiftTiming::new(start_t, end_t, grace));
-            let now = NaiveDate::from_ymd_opt(2026, 12, 2).unwrap().and_time(now_t);
+            let now = crate::core::datetime::ymd(2026, 12, 2).unwrap().with_time(now_t);
             let got = arrival_status(now, plan, plan, plan) == Late;
             prop_assert_eq!(got, legacy_is_late(now_t, start_t, end_t, grace));
         }

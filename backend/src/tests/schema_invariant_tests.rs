@@ -1,4 +1,3 @@
-use chrono::NaiveDate;
 use uuid::Uuid;
 
 use crate::tests::support::{seed_company, seed_employee, seed_payroll_group, skip_if_no_db};
@@ -26,7 +25,7 @@ async fn tenant_scoped_foreign_keys_reject_cross_company_rows() {
     )
     .bind(employee_b)
     .bind(company_a)
-    .bind(NaiveDate::from_ymd_opt(2026, 1, 1).unwrap())
+    .bind(crate::core::datetime::ymd(2026, 1, 1).unwrap())
     .execute(&pool)
     .await
     .unwrap_err();
@@ -275,7 +274,7 @@ async fn overtime_hours_check_rejects_out_of_range_insert() {
         )))
         .bind(employee_id)
         .bind(company_id)
-        .bind(NaiveDate::from_ymd_opt(2026, 3, 4).unwrap())
+        .bind(crate::core::datetime::ymd(2026, 3, 4).unwrap())
         .execute(&pool)
         .await
         .unwrap_err();
@@ -298,7 +297,7 @@ async fn overtime_hours_check_rejects_out_of_range_insert() {
     )
     .bind(employee_id)
     .bind(company_id)
-    .bind(NaiveDate::from_ymd_opt(2026, 3, 5).unwrap())
+    .bind(crate::core::datetime::ymd(2026, 3, 5).unwrap())
     .execute(&pool)
     .await
     .expect("24 hours is the inclusive upper bound, not a violation");
@@ -366,7 +365,7 @@ async fn upload_url_columns_reject_traversal_payloads() {
     .bind(employee)
     .bind(company)
     .bind(leave_type)
-    .bind(NaiveDate::from_ymd_opt(2026, 3, 2).unwrap())
+    .bind(crate::core::datetime::ymd(2026, 3, 2).unwrap())
     .execute(&pool)
     .await
     .unwrap_err();
@@ -385,7 +384,7 @@ async fn upload_url_columns_reject_traversal_payloads() {
     )
     .bind(employee)
     .bind(company)
-    .bind(NaiveDate::from_ymd_opt(2026, 3, 2).unwrap())
+    .bind(crate::core::datetime::ymd(2026, 3, 2).unwrap())
     .execute(&pool)
     .await
     .unwrap_err();
@@ -435,7 +434,7 @@ async fn upload_url_columns_accept_stored_uploads_external_links_and_null() {
     .bind(employee)
     .bind(company)
     .bind(leave_type)
-    .bind(NaiveDate::from_ymd_opt(2026, 3, 3).unwrap())
+    .bind(crate::core::datetime::ymd(2026, 3, 3).unwrap())
     .execute(&pool)
     .await
     .expect("leave_requests rejected a NULL attachment_url");
@@ -449,7 +448,7 @@ async fn upload_url_columns_accept_stored_uploads_external_links_and_null() {
     )
     .bind(employee)
     .bind(company)
-    .bind(NaiveDate::from_ymd_opt(2026, 3, 3).unwrap())
+    .bind(crate::core::datetime::ymd(2026, 3, 3).unwrap())
     .execute(&pool)
     .await
     .expect("claims rejected a permitted receipt_url");
@@ -534,8 +533,8 @@ async fn a_company_that_has_run_payroll_can_still_be_deleted() {
     )
     .bind(company_id)
     .bind(group_id)
-    .bind(NaiveDate::from_ymd_opt(2026, 1, 1).unwrap())
-    .bind(NaiveDate::from_ymd_opt(2026, 1, 31).unwrap())
+    .bind(crate::core::datetime::ymd(2026, 1, 1).unwrap())
+    .bind(crate::core::datetime::ymd(2026, 1, 31).unwrap())
     .fetch_one(&pool)
     .await
     .expect("payroll run seeds");

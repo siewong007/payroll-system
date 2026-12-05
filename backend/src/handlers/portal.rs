@@ -4,8 +4,6 @@ use axum::{
 };
 use uuid::Uuid;
 
-use chrono::Datelike;
-
 use crate::core::app_state::AppState;
 use crate::core::auth::{AuthUser, Permission};
 use crate::core::error::{AppError, AppResult, multipart_error};
@@ -75,7 +73,9 @@ pub async fn leave_balances(
     Query(q): Query<LeaveBalanceQuery>,
 ) -> AppResult<Json<Vec<LeaveBalanceWithType>>> {
     let employee_id = get_employee_id(&auth)?;
-    let year = q.year.unwrap_or_else(|| chrono::Utc::now().year());
+    let year = q
+        .year
+        .unwrap_or_else(|| time::OffsetDateTime::now_utc().year());
     let balances = portal_service::get_leave_balances(&state.pool, employee_id, year).await?;
     Ok(Json(balances))
 }
@@ -365,9 +365,11 @@ pub async fn team_calendar(
 ) -> AppResult<Json<Vec<TeamLeaveEntry>>> {
     let employee_id = get_employee_id(&auth)?;
     let company_id = get_company_id(&auth)?;
-    let now = chrono::Utc::now();
+    let now = time::OffsetDateTime::now_utc();
     let year = q.year.unwrap_or(now.year());
-    let month = q.month.unwrap_or(now.month());
+    let month = q
+        .month
+        .unwrap_or(crate::core::datetime::month_num(now.date()));
     let entries =
         portal_service::get_team_calendar(&state.pool, employee_id, company_id, year, month)
             .await?;
@@ -389,7 +391,7 @@ pub async fn portal_holidays(
     Query(q): Query<TeamCalendarQuery>,
 ) -> AppResult<Json<Vec<crate::models::calendar::Holiday>>> {
     let company_id = get_company_id(&auth)?;
-    let year = q.year.unwrap_or(chrono::Utc::now().year());
+    let year = q.year.unwrap_or(time::OffsetDateTime::now_utc().year());
     let holidays =
         crate::services::calendar_service::get_holidays(&state.pool, company_id, year).await?;
     Ok(Json(holidays))
@@ -397,8 +399,8 @@ pub async fn portal_holidays(
 
 #[derive(serde::Deserialize)]
 pub struct PortalWorkingDaysQuery {
-    pub start_date: Option<chrono::NaiveDate>,
-    pub end_date: Option<chrono::NaiveDate>,
+    pub start_date: Option<time::Date>,
+    pub end_date: Option<time::Date>,
 }
 
 pub async fn portal_working_days(
@@ -470,7 +472,7 @@ pub async fn export_leave_ics(
     use axum::http::{Response, StatusCode, header};
 
     let employee_id = get_employee_id(&auth)?;
-    let year = q.year.unwrap_or(chrono::Utc::now().year());
+    let year = q.year.unwrap_or(time::OffsetDateTime::now_utc().year());
     if !(1900..=2100).contains(&year) {
         return Err(AppError::BadRequest(
             "Year must be between 1900 and 2100".into(),
@@ -491,12 +493,12 @@ pub async fn export_leave_ics(
     for lr in &leaves {
         let uid = lr.id;
         let summary = escape_ics_text(lr.leave_type_name.as_deref().unwrap_or("Leave"));
-        let dtstart = lr.start_date.format("%Y%m%d");
+        let dtstart = crate::core::datetime::format_ymd_compact(lr.start_date);
         // DTEND in VEVENT DATE type is exclusive, so add 1 day
         let dtend = lr
             .end_date
-            .succ_opt()
-            .map(|d| d.format("%Y%m%d").to_string())
+            .next_day()
+            .map(crate::core::datetime::format_ymd_compact)
             .unwrap_or_default();
         let description = escape_ics_text(lr.reason.as_deref().unwrap_or(""));
 
@@ -571,7 +573,9 @@ pub async fn download_my_ea_form(
 
     let employee_id = get_employee_id(&auth)?;
     let company_id = get_company_id(&auth)?;
-    let year = q.year.unwrap_or_else(|| chrono::Utc::now().year());
+    let year = q
+        .year
+        .unwrap_or_else(|| time::OffsetDateTime::now_utc().year());
     let data = crate::services::ea_form_service::get_portal_ea_form_data(
         &state.pool,
         company_id,

@@ -9,9 +9,9 @@ use std::time::Duration;
 use aws_lc_rs::signature::{ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use chrono::{Duration as ChronoDuration, Utc};
 use serde::Serialize;
 use sqlx::PgPool;
+use time::{Duration as TimeDuration, OffsetDateTime};
 use url::Url;
 use uuid::Uuid;
 
@@ -342,8 +342,8 @@ async fn apply_delivery_outcome(
                 let backoff_idx = (next_attempts as usize)
                     .saturating_sub(1)
                     .min(RETRY_BACKOFF_SECS.len() - 1);
-                let next_retry =
-                    Utc::now() + ChronoDuration::seconds(RETRY_BACKOFF_SECS[backoff_idx]);
+                let next_retry = OffsetDateTime::now_utc()
+                    + TimeDuration::seconds(RETRY_BACKOFF_SECS[backoff_idx]);
                 if let Err(e) =
                     push_outbox::mark_retry(pool, row.id, next_attempts, next_retry, &err).await
                 {

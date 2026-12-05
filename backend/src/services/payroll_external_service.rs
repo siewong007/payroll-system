@@ -3,9 +3,9 @@
 
 use std::collections::{HashMap, HashSet};
 
-use chrono::{Datelike, NaiveDate};
 use sha2::{Digest, Sha256};
 use sqlx::PgPool;
+use time::Date;
 use uuid::Uuid;
 
 use crate::core::crypto::hex_encode;
@@ -34,19 +34,19 @@ fn checked_sub(a: i64, b: i64, ctx: &str) -> AppResult<i64> {
         .ok_or_else(|| AppError::BadRequest(format!("Payroll calculation overflow in {ctx}")))
 }
 
-fn period_bounds(year: i32, month: i32) -> AppResult<(NaiveDate, NaiveDate)> {
+fn period_bounds(year: i32, month: i32) -> AppResult<(Date, Date)> {
     let month_u32 = u32::try_from(month)
         .ok()
         .filter(|m| (1..=12).contains(m))
         .ok_or_else(|| AppError::BadRequest(format!("Invalid period month: {month}")))?;
-    let start = NaiveDate::from_ymd_opt(year, month_u32, 1)
+    let start = crate::core::datetime::ymd(year, month_u32, 1)
         .ok_or_else(|| AppError::BadRequest("Invalid period".into()))?;
     let end = if month == 12 {
-        NaiveDate::from_ymd_opt(year + 1, 1, 1)
+        crate::core::datetime::ymd(year + 1, 1, 1)
     } else {
-        NaiveDate::from_ymd_opt(year, month_u32 + 1, 1)
+        crate::core::datetime::ymd(year, month_u32 + 1, 1)
     }
-    .and_then(|d| d.pred_opt())
+    .and_then(|d| d.previous_day())
     .ok_or_else(|| AppError::BadRequest("Invalid period".into()))?;
     Ok((start, end))
 }
@@ -75,7 +75,8 @@ pub async fn import_external_verified_run(
 
     let (period_start, period_end) = period_bounds(req.period_year, req.period_month)?;
     let pay_date = req.pay_date.unwrap_or_else(|| {
-        NaiveDate::from_ymd_opt(req.period_year, req.period_month as u32, 28).unwrap_or(period_end)
+        crate::core::datetime::ymd(req.period_year, req.period_month as u32, 28)
+            .unwrap_or(period_end)
     });
     let tax_year = req.tax_year.unwrap_or_else(|| pay_date.year());
     let contribution_year = req.contribution_year.unwrap_or(req.period_year);

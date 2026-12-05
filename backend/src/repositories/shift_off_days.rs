@@ -1,7 +1,7 @@
 //! One-date shift offs. A row covers that date only.
 
-use chrono::NaiveDate;
 use sqlx::{Executor, Postgres};
+use time::Date;
 use uuid::Uuid;
 
 use crate::core::error::AppResult;
@@ -33,7 +33,7 @@ pub async fn insert_many(
     executor: impl Executor<'_, Database = Postgres>,
     company_id: Uuid,
     employee_ids: &[Uuid],
-    work_date: NaiveDate,
+    work_date: Date,
     created_by: Uuid,
 ) -> AppResult<u64> {
     let result = sqlx::query!(
@@ -60,7 +60,7 @@ pub async fn delete_many(
     executor: impl Executor<'_, Database = Postgres>,
     company_id: Uuid,
     employee_ids: &[Uuid],
-    work_date: NaiveDate,
+    work_date: Date,
 ) -> AppResult<u64> {
     let result = sqlx::query!(
         r#"DELETE FROM employee_shift_off_days

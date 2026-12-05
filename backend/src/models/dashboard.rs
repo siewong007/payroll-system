@@ -1,5 +1,5 @@
-use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
+use time::Date;
 use uuid::Uuid;
 
 /// Query for `GET /api/dashboard/summary`.
@@ -157,7 +157,7 @@ pub struct ExpiringDocumentAlert {
     pub employee_name: Option<String>,
     pub title: String,
     pub category: Option<String>,
-    pub expiry_date: NaiveDate,
+    pub expiry_date: Date,
     pub days_remaining: i64,
 }
 
@@ -168,7 +168,7 @@ pub struct ExpiringDocumentAlertRow {
     pub employee_name: Option<String>,
     pub title: String,
     pub category: Option<String>,
-    pub expiry_date: NaiveDate,
+    pub expiry_date: Date,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -178,8 +178,8 @@ pub struct EndingProbationAlert {
     pub full_name: String,
     pub department: Option<String>,
     pub designation: Option<String>,
-    pub date_joined: NaiveDate,
-    pub probation_end: NaiveDate,
+    pub date_joined: Date,
+    pub probation_end: Date,
     pub days_remaining: i64,
 }
 
@@ -190,8 +190,8 @@ pub struct EndingProbationAlertRow {
     pub full_name: String,
     pub department: Option<String>,
     pub designation: Option<String>,
-    pub date_joined: NaiveDate,
-    pub probation_end: NaiveDate,
+    pub date_joined: Date,
+    pub probation_end: Date,
 }
 
 #[derive(Debug, Clone, Serialize)]

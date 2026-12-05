@@ -1,5 +1,5 @@
-use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 /// A network an administrator has approved as "the office".
@@ -17,12 +17,15 @@ pub struct CompanyNetwork {
     pub prefix_len: i16,
     pub is_active: bool,
     pub approved_by: Option<Uuid>,
-    pub approved_at: DateTime<Utc>,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub approved_at: OffsetDateTime,
     /// True when this entry started life as a learned proposal rather than a
     /// typed-in block. Worth surfacing when auditing why a network is trusted.
     pub learned_from_observation: bool,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub created_at: OffsetDateTime,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub updated_at: OffsetDateTime,
 }
 
 #[derive(Debug, Deserialize)]
@@ -88,8 +91,10 @@ pub struct NetworkCandidate {
     pub denied_count: i64,
     #[serde(default)]
     pub distinct_denied_employees: i64,
-    pub first_seen_at: DateTime<Utc>,
-    pub last_seen_at: DateTime<Utc>,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub first_seen_at: OffsetDateTime,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub last_seen_at: OffsetDateTime,
 }
 
 /// A candidate plus the verdict on whether it is worth proposing.

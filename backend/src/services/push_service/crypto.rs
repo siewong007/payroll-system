@@ -6,7 +6,7 @@ use aws_lc_rs::hkdf::{self, HKDF_SHA256, KeyType};
 use aws_lc_rs::rand::{SecureRandom, SystemRandom};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use chrono::{Duration as ChronoDuration, Utc};
+use time::{Duration as TimeDuration, OffsetDateTime};
 use url::Url;
 
 use super::{PushClientInner, internal_err};
@@ -170,7 +170,7 @@ pub(super) fn build_vapid_authorization(
     };
 
     let header_json = serde_json::json!({ "typ": "JWT", "alg": "ES256" }).to_string();
-    let exp = (Utc::now() + ChronoDuration::hours(12)).timestamp();
+    let exp = (OffsetDateTime::now_utc() + TimeDuration::hours(12)).unix_timestamp();
     let claims_json = serde_json::json!({
         "aud": aud,
         "exp": exp,

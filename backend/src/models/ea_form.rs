@@ -71,7 +71,7 @@ pub struct EaEmployeeRow {
     pub city: Option<String>,
     pub state: Option<String>,
     pub postcode: Option<String>,
-    pub date_joined: chrono::NaiveDate,
+    pub date_joined: time::Date,
 }
 
 #[derive(Debug, sqlx::FromRow)]

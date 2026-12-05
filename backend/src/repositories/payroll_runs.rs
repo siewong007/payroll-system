@@ -1,7 +1,7 @@
 //! Data access for the `payroll_runs` table.
 
-use chrono::{Datelike, NaiveDate};
 use sqlx::{Executor, Postgres};
+use time::Date;
 use uuid::Uuid;
 
 use crate::core::error::{AppError, AppResult};
@@ -46,8 +46,8 @@ pub async fn has_non_draft_covering_dates(
     executor: impl Executor<'_, Database = Postgres>,
     company_id: Uuid,
     employee_id: Uuid,
-    start_date: NaiveDate,
-    end_date: NaiveDate,
+    start_date: Date,
+    end_date: Date,
 ) -> AppResult<bool> {
     let exists = sqlx::query_scalar!(
         r#"SELECT EXISTS(
@@ -104,9 +104,9 @@ pub async fn insert_processing(
     payroll_group_id: Uuid,
     year: i32,
     month: i32,
-    period_start: NaiveDate,
-    period_end: NaiveDate,
-    pay_date: NaiveDate,
+    period_start: Date,
+    period_end: Date,
+    pay_date: Date,
     processed_by: Uuid,
     notes: Option<String>,
 ) -> AppResult<()> {
@@ -142,9 +142,9 @@ pub async fn insert_processing_with_dimensions(
     tax_year: i32,
     contribution_year: i32,
     contribution_month: i32,
-    period_start: NaiveDate,
-    period_end: NaiveDate,
-    pay_date: NaiveDate,
+    period_start: Date,
+    period_end: Date,
+    pay_date: Date,
     processed_by: Uuid,
     notes: Option<String>,
 ) -> AppResult<()> {
@@ -193,9 +193,9 @@ pub async fn insert_external_run(
     tax_year: i32,
     contribution_year: i32,
     contribution_month: i32,
-    period_start: NaiveDate,
-    period_end: NaiveDate,
-    pay_date: NaiveDate,
+    period_start: Date,
+    period_end: Date,
+    pay_date: Date,
     total_gross: i64,
     total_net: i64,
     total_employer_cost: i64,

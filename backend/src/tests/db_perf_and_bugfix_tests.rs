@@ -1,9 +1,9 @@
 //! Regression tests for database performance rewrites, concurrency locking,
 //! constraint hardening, backup fidelity fields, and domain bug fixes.
 
-use chrono::{Duration, NaiveDate, NaiveTime, Utc};
 use rust_decimal_macros::dec;
 use serde_json::json;
+use time::{Date, Duration, OffsetDateTime};
 use uuid::Uuid;
 
 use crate::core::auth::{AuthUser, Claims, JWT_AUDIENCE, JWT_ISSUER};
@@ -68,8 +68,8 @@ fn auth_for(user_id: Uuid, company_id: Option<Uuid>, roles: &[&str]) -> AuthUser
             company_id,
             employee_id: None,
             sid: Uuid::new_v4(),
-            exp: (Utc::now() + Duration::hours(1)).timestamp(),
-            iat: Utc::now().timestamp(),
+            exp: (OffsetDateTime::now_utc() + Duration::hours(1)).unix_timestamp(),
+            iat: OffsetDateTime::now_utc().unix_timestamp(),
             iss: JWT_ISSUER.into(),
             aud: JWT_AUDIENCE.into(),
         },
@@ -102,7 +102,7 @@ async fn tax_year_lock_and_cross_year_cancel_allowed() {
         group_id,
         2024,
         12,
-        NaiveDate::from_ymd_opt(2024, 12, 28).unwrap(),
+        crate::core::datetime::ymd(2024, 12, 28).unwrap(),
         payroll_admin_id,
         None,
         None,
@@ -219,7 +219,7 @@ async fn payroll_staged_overtime_processed_without_double_count_and_monthly_allo
         group_id,
         2024,
         6,
-        NaiveDate::from_ymd_opt(2024, 6, 28).unwrap(),
+        crate::core::datetime::ymd(2024, 6, 28).unwrap(),
         payroll_admin_id,
         None,
         None,
@@ -279,7 +279,7 @@ async fn ea_form_retains_soft_deleted_paid_employee_and_payslip_uses_bank_snapsh
         group_id,
         2024,
         3,
-        NaiveDate::from_ymd_opt(2024, 3, 28).unwrap(),
+        crate::core::datetime::ymd(2024, 3, 28).unwrap(),
         payroll_admin_id,
         None,
         None,
@@ -511,9 +511,9 @@ async fn overtime_overlap_detects_midnight_crossing() {
     let overlaps = overtime_applications::has_overlapping_window(
         &pool,
         emp_id,
-        NaiveDate::from_ymd_opt(2024, 5, 11).unwrap(),
-        NaiveTime::from_hms_opt(1, 0, 0).unwrap(),
-        NaiveTime::from_hms_opt(3, 0, 0).unwrap(),
+        crate::core::datetime::ymd(2024, 5, 11).unwrap(),
+        crate::core::datetime::hms(1, 0, 0).unwrap(),
+        crate::core::datetime::hms(3, 0, 0).unwrap(),
         None,
     )
     .await
@@ -524,9 +524,9 @@ async fn overtime_overlap_detects_midnight_crossing() {
     let disjoint = overtime_applications::has_overlapping_window(
         &pool,
         emp_id,
-        NaiveDate::from_ymd_opt(2024, 5, 11).unwrap(),
-        NaiveTime::from_hms_opt(3, 0, 0).unwrap(),
-        NaiveTime::from_hms_opt(5, 0, 0).unwrap(),
+        crate::core::datetime::ymd(2024, 5, 11).unwrap(),
+        crate::core::datetime::hms(3, 0, 0).unwrap(),
+        crate::core::datetime::hms(5, 0, 0).unwrap(),
         None,
     )
     .await
@@ -561,7 +561,7 @@ async fn reviewer_may_self_approve_respected() {
         company_id,
         hr_user_id,
         CreateOvertimeRequest {
-            ot_date: NaiveDate::from_ymd_opt(2026, 3, 2).unwrap(),
+            ot_date: crate::core::datetime::ymd(2026, 3, 2).unwrap(),
             start_time: "18:00".into(),
             end_time: "20:00".into(),
             hours: dec!(2),
@@ -616,8 +616,8 @@ async fn reviewer_may_self_approve_respected() {
         emp_id,
         CreateLeaveRequest {
             leave_type_id: lt_id,
-            start_date: NaiveDate::from_ymd_opt(2026, 3, 18).unwrap(),
-            end_date: NaiveDate::from_ymd_opt(2026, 3, 18).unwrap(),
+            start_date: crate::core::datetime::ymd(2026, 3, 18).unwrap(),
+            end_date: crate::core::datetime::ymd(2026, 3, 18).unwrap(),
             days: dec!(1),
             reason: Some("Test".into()),
             attachment_url: None,
@@ -705,8 +705,8 @@ async fn attendance_sargable_today_and_summary_range_validation() {
         &pool,
         company_id,
         &AttendanceSummaryQuery {
-            date_from: NaiveDate::from_ymd_opt(2026, 5, 10).unwrap(),
-            date_to: NaiveDate::from_ymd_opt(2026, 5, 1).unwrap(),
+            date_from: crate::core::datetime::ymd(2026, 5, 10).unwrap(),
+            date_to: crate::core::datetime::ymd(2026, 5, 1).unwrap(),
             employee_id: None,
             department: None,
         },
@@ -719,8 +719,8 @@ async fn attendance_sargable_today_and_summary_range_validation() {
         &pool,
         company_id,
         &AttendanceSummaryQuery {
-            date_from: NaiveDate::from_ymd_opt(2025, 1, 1).unwrap(),
-            date_to: NaiveDate::from_ymd_opt(2026, 6, 1).unwrap(),
+            date_from: crate::core::datetime::ymd(2025, 1, 1).unwrap(),
+            date_to: crate::core::datetime::ymd(2026, 6, 1).unwrap(),
             employee_id: None,
             department: None,
         },
@@ -751,8 +751,8 @@ async fn holidays_recurring_span_and_working_days_limit() {
     let list = holidays::list_for_range(
         &pool,
         company_id,
-        NaiveDate::from_ymd_opt(2026, 1, 1).unwrap(),
-        NaiveDate::from_ymd_opt(2026, 1, 31).unwrap(),
+        crate::core::datetime::ymd(2026, 1, 1).unwrap(),
+        crate::core::datetime::ymd(2026, 1, 31).unwrap(),
     )
     .await
     .expect("list holidays in 2026 span");
@@ -838,7 +838,7 @@ async fn employee_soft_delete_idempotent_and_revokes_mfa_and_push() {
         "mfa_challenges row must be deleted on soft-delete"
     );
 
-    let push_revoked: Option<chrono::DateTime<Utc>> =
+    let push_revoked: Option<time::OffsetDateTime> =
         sqlx::query_scalar("SELECT revoked_at FROM push_subscriptions WHERE id = $1")
             .bind(sub_id)
             .fetch_one(&pool)
@@ -1181,7 +1181,7 @@ async fn backup_roundtrip_preserves_network_mode_snapshot_and_entry_links() {
         group_id,
         2024,
         4,
-        NaiveDate::from_ymd_opt(2024, 4, 28).unwrap(),
+        crate::core::datetime::ymd(2024, 4, 28).unwrap(),
         admin_id,
         Some("Snapshot roundtrip".into()),
         None,
@@ -1206,7 +1206,7 @@ async fn backup_roundtrip_preserves_network_mode_snapshot_and_entry_links() {
     );
     assert_eq!(
         backup.company.auto_absent_last_run_date,
-        Some(NaiveDate::from_ymd_opt(2024, 4, 20).unwrap())
+        Some(crate::core::datetime::ymd(2024, 4, 20).unwrap())
     );
     assert!(
         backup
@@ -1225,7 +1225,7 @@ async fn backup_roundtrip_preserves_network_mode_snapshot_and_entry_links() {
         .await
         .expect("import company");
 
-    let (dst_net_mode, dst_bookmark): (String, Option<NaiveDate>) = sqlx::query_as(
+    let (dst_net_mode, dst_bookmark): (String, Option<Date>) = sqlx::query_as(
         "SELECT attendance_network_mode, auto_absent_last_run_date FROM companies WHERE id = $1",
     )
     .bind(dst_company)
@@ -1235,7 +1235,7 @@ async fn backup_roundtrip_preserves_network_mode_snapshot_and_entry_links() {
     assert_eq!(dst_net_mode, "enforce");
     assert_eq!(
         dst_bookmark,
-        Some(NaiveDate::from_ymd_opt(2024, 4, 20).unwrap())
+        Some(crate::core::datetime::ymd(2024, 4, 20).unwrap())
     );
 
     let dst_snap: Option<serde_json::Value> = sqlx::query_scalar(
@@ -1305,7 +1305,7 @@ async fn monthly_allowance_staged_entry_paid_and_money_bounds_enforced() {
         group_id,
         2024,
         4,
-        NaiveDate::from_ymd_opt(2024, 4, 28).unwrap(),
+        crate::core::datetime::ymd(2024, 4, 28).unwrap(),
         admin_id,
         None,
         None,

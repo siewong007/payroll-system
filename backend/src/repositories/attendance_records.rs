@@ -3,8 +3,8 @@
 //! NOTE: several query strings carry indentation matched to the byte-exact SQL in the
 //! offline `.sqlx` cache (hashing is whitespace-sensitive). Do not reflow them.
 
-use chrono::{DateTime, Utc};
 use sqlx::{Executor, Postgres};
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::core::error::AppResult;
@@ -513,7 +513,7 @@ pub async fn find_open_with_local_date(
     executor: impl Executor<'_, Database = Postgres>,
     employee_id: Uuid,
     tz: &str,
-) -> AppResult<Option<(AttendanceRecord, chrono::NaiveDate, bool)>> {
+) -> AppResult<Option<(AttendanceRecord, time::Date, bool)>> {
     let row = sqlx::query!(
         r#"SELECT id, company_id, employee_id, check_in_at, check_out_at, method, status,
                   latitude, longitude, checkout_latitude, checkout_longitude, notes, qr_token_id,
@@ -684,8 +684,8 @@ pub async fn insert_manual(
     executor: impl Executor<'_, Database = Postgres>,
     company_id: Uuid,
     employee_id: Uuid,
-    check_in_at: DateTime<Utc>,
-    check_out_at: Option<DateTime<Utc>>,
+    check_in_at: OffsetDateTime,
+    check_out_at: Option<OffsetDateTime>,
     status: &str,
     notes: Option<&str>,
     created_by: Uuid,
@@ -743,8 +743,8 @@ pub async fn update(
     executor: impl Executor<'_, Database = Postgres>,
     record_id: Uuid,
     company_id: Uuid,
-    check_in_at: DateTime<Utc>,
-    check_out_at: Option<DateTime<Utc>>,
+    check_in_at: OffsetDateTime,
+    check_out_at: Option<OffsetDateTime>,
     status: &str,
     notes: Option<&str>,
 ) -> AppResult<AttendanceRecord> {
@@ -817,8 +817,8 @@ pub const AUTO_ABSENT_NOTE: &str = "Auto-marked absent (no check-in recorded)";
 /// ([`mark_absent_late_shift_returning`]).
 pub const AUTO_ABSENT_CUTOFF_HM: (u32, u32) = (12, 30);
 
-pub fn auto_absent_cutoff() -> chrono::NaiveTime {
-    chrono::NaiveTime::from_hms_opt(AUTO_ABSENT_CUTOFF_HM.0, AUTO_ABSENT_CUTOFF_HM.1, 0)
+pub fn auto_absent_cutoff() -> time::Time {
+    crate::core::datetime::hms(AUTO_ABSENT_CUTOFF_HM.0, AUTO_ABSENT_CUTOFF_HM.1, 0)
         .expect("valid cutoff time")
 }
 
@@ -863,7 +863,7 @@ pub async fn delete_auto_absent_today(
 pub async fn mark_absent(
     executor: impl Executor<'_, Database = Postgres>,
     tz: &str,
-    target_date: chrono::NaiveDate,
+    target_date: time::Date,
     company_id: Option<Uuid>,
 ) -> AppResult<u64> {
     let rows = mark_absent_returning(executor, tz, target_date, company_id).await?;
@@ -873,7 +873,7 @@ pub async fn mark_absent(
 pub async fn mark_absent_returning(
     executor: impl Executor<'_, Database = Postgres>,
     tz: &str,
-    target_date: chrono::NaiveDate,
+    target_date: time::Date,
     company_id: Option<Uuid>,
 ) -> AppResult<Vec<(Uuid, Uuid)>> {
     let late_shift_from = auto_absent_cutoff();
@@ -1067,7 +1067,7 @@ pub async fn mark_absent_returning(
 pub async fn mark_absent_late_shift_returning(
     executor: impl Executor<'_, Database = Postgres>,
     tz: &str,
-    target_date: chrono::NaiveDate,
+    target_date: time::Date,
     company_id: Option<Uuid>,
 ) -> AppResult<Vec<(Uuid, Uuid)>> {
     let late_shift_from = auto_absent_cutoff();

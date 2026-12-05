@@ -4,9 +4,9 @@ use std::process;
 use aws_lc_rs::agreement::{ECDH_P256, EphemeralPrivateKey};
 use aws_lc_rs::rand::SystemRandom;
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
-use chrono::{Duration as ChronoDuration, Utc};
 use payroll_system::core::auth::{AuthUser, Claims, JWT_AUDIENCE, JWT_ISSUER};
 use sha2::{Digest, Sha256};
+use time::{Duration as TimeDuration, OffsetDateTime};
 use url::Url;
 use uuid::Uuid;
 
@@ -162,8 +162,8 @@ pub(super) fn auth_for(
             company_id,
             employee_id: None,
             sid: det_id(&format!("claim-sid:{user_id}")),
-            exp: (Utc::now() + ChronoDuration::hours(8)).timestamp(),
-            iat: Utc::now().timestamp(),
+            exp: (OffsetDateTime::now_utc() + TimeDuration::hours(8)).unix_timestamp(),
+            iat: OffsetDateTime::now_utc().unix_timestamp(),
             iss: JWT_ISSUER.into(),
             aud: JWT_AUDIENCE.into(),
         },

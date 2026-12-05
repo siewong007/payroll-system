@@ -1,7 +1,7 @@
 //! Data access for the `refresh_tokens` table.
 
-use chrono::{DateTime, Utc};
 use sqlx::{Executor, Postgres};
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::core::error::AppResult;
@@ -17,7 +17,7 @@ pub async fn insert(
     user_id: Uuid,
     session_id: Uuid,
     token_hash: &str,
-    expires_at: DateTime<Utc>,
+    expires_at: OffsetDateTime,
 ) -> AppResult<()> {
     sqlx::query("INSERT INTO refresh_tokens (user_id, session_id, token_hash, expires_at) VALUES ($1, $2, $3, $4)")
         .bind(user_id).bind(session_id).bind(token_hash).bind(expires_at)

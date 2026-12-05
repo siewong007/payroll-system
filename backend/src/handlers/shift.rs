@@ -5,7 +5,7 @@ use axum::{
     Json,
     extract::{Path, Query, State},
 };
-use chrono::NaiveDate;
+use time::Date;
 use uuid::Uuid;
 
 use crate::core::app_state::AppState;
@@ -149,7 +149,7 @@ pub async fn delete_employee_version(
     State(state): State<AppState>,
     auth: AuthUser,
     audit_meta: AuditRequestMeta,
-    Path((employee_id, effective_from)): Path<(Uuid, NaiveDate)>,
+    Path((employee_id, effective_from)): Path<(Uuid, Date)>,
 ) -> AppResult<Json<EmployeeShiftDetail>> {
     let company_id = auth.company_id()?;
     auth.require_permission(Permission::ManageWorkSchedules)?;
@@ -219,7 +219,7 @@ pub async fn publish_bulk(
 
 #[derive(serde::Deserialize)]
 pub struct RosterTemplateQuery {
-    week_of: Option<NaiveDate>,
+    week_of: Option<Date>,
 }
 
 pub async fn download_roster_template(
@@ -278,7 +278,7 @@ pub async fn preview_roster_import(
 pub struct RosterImportDate {
     #[serde(default)]
     scope: crate::models::shift::RosterScope,
-    effective_from: NaiveDate,
+    effective_from: Date,
 }
 
 pub async fn publish_roster_import(

@@ -1,5 +1,5 @@
-use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 #[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
@@ -11,7 +11,8 @@ pub struct CompanySetting {
     pub value: serde_json::Value,
     pub label: Option<String>,
     pub description: Option<String>,
-    pub updated_at: DateTime<Utc>,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub updated_at: OffsetDateTime,
     pub updated_by: Option<Uuid>,
 }
 

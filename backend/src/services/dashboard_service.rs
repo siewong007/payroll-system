@@ -2,7 +2,6 @@
 //! employer cost, and department breakdown. Payroll figures are gated by the
 //! caller's privilege (the `exec` role must not see them).
 
-use chrono::Datelike;
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -35,7 +34,7 @@ pub async fn summary(
     // exception window use the tenant's local calendar (e.g. MYT on Jan 1 00:00–07:59).
     let tz = attendance_service::get_company_timezone(pool, company_id).await;
     let parsed_tz = timezone::parse(&tz).unwrap_or_else(timezone::default_zone);
-    let today = timezone::local_date(chrono::Utc::now(), &parsed_tz);
+    let today = timezone::local_date(time::OffsetDateTime::now_utc(), &parsed_tz);
     let current_year = today.year();
 
     // Group queries into at most 2 concurrent pool branches (instead of 6 simultaneous
@@ -77,7 +76,7 @@ pub async fn summary(
             )
         };
         let exceptions = if can_view_attendance {
-            let date_from = today - chrono::Duration::days(window_days - 1);
+            let date_from = today - time::Duration::days(window_days - 1);
             dashboard_reads::attendance_exception_totals(pool, company_id, &tz, date_from, today)
                 .await?
         } else {
@@ -165,8 +164,8 @@ pub async fn hr_alerts(
     let clamped_days = window_days.clamp(1, 90);
     let tz = attendance_service::get_company_timezone(pool, company_id).await;
     let parsed_tz = timezone::parse(&tz).unwrap_or_else(timezone::default_zone);
-    let today = timezone::local_date(chrono::Utc::now(), &parsed_tz);
-    let cutoff = today + chrono::Duration::days(i64::from(clamped_days));
+    let today = timezone::local_date(time::OffsetDateTime::now_utc(), &parsed_tz);
+    let cutoff = today + time::Duration::days(i64::from(clamped_days));
 
     let probations_fut =
         dashboard_reads::ending_probations(pool, company_id, cutoff, hide_archived);
@@ -190,7 +189,7 @@ pub async fn hr_alerts(
     let ending_probations = probation_rows
         .into_iter()
         .map(|row| EndingProbationAlert {
-            days_remaining: (row.probation_end - today).num_days(),
+            days_remaining: (row.probation_end - today).whole_days(),
             employee_id: row.employee_id,
             employee_number: row.employee_number,
             full_name: row.full_name,
@@ -204,7 +203,7 @@ pub async fn hr_alerts(
     let expiring_documents = doc_rows
         .into_iter()
         .map(|row| ExpiringDocumentAlert {
-            days_remaining: (row.expiry_date - today).num_days(),
+            days_remaining: (row.expiry_date - today).whole_days(),
             id: row.id,
             employee_id: row.employee_id,
             employee_name: row.employee_name,

@@ -1,5 +1,5 @@
-use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 #[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
@@ -11,8 +11,10 @@ pub struct EmailTemplate {
     pub subject: String,
     pub body_html: String,
     pub is_active: Option<bool>,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub created_at: OffsetDateTime,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub updated_at: OffsetDateTime,
     pub created_by: Option<Uuid>,
     pub updated_by: Option<Uuid>,
 }
@@ -58,12 +60,15 @@ pub struct EmailLog {
     pub body_html: String,
     pub status: String,
     pub error_message: Option<String>,
-    pub sent_at: Option<DateTime<Utc>>,
-    pub created_at: DateTime<Utc>,
+    #[serde(default, with = "crate::core::datetime::serde_rfc3339::option")]
+    pub sent_at: Option<OffsetDateTime>,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub created_at: OffsetDateTime,
     pub created_by: Option<Uuid>,
     pub attempts: i32,
     pub max_attempts: i32,
-    pub next_retry_at: Option<DateTime<Utc>>,
+    #[serde(default, with = "crate::core::datetime::serde_rfc3339::option")]
+    pub next_retry_at: Option<OffsetDateTime>,
 }
 
 /// An `email_logs` row without `body_html` — the shape every API response uses.
@@ -85,8 +90,10 @@ pub struct EmailLogSummary {
     pub subject: String,
     pub status: String,
     pub error_message: Option<String>,
-    pub sent_at: Option<DateTime<Utc>>,
-    pub created_at: DateTime<Utc>,
+    #[serde(default, with = "crate::core::datetime::serde_rfc3339::option")]
+    pub sent_at: Option<OffsetDateTime>,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub created_at: OffsetDateTime,
     pub created_by: Option<Uuid>,
 }
 

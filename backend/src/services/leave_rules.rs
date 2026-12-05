@@ -1,5 +1,5 @@
-use chrono::NaiveDate;
 use rust_decimal::Decimal;
+use time::Date;
 use uuid::Uuid;
 
 use crate::core::error::{AppError, AppResult};
@@ -76,13 +76,13 @@ pub const MAX_LEAVE_SPAN_DAYS: i64 = 366;
 /// and a dozen concurrent requests stalled every tenant. This is the gate that
 /// has to come first, so it is deliberately pure and cheap; `validate_period`
 /// stays the balance-versus-calendar reconciliation it already is.
-pub fn validate_range(start_date: NaiveDate, end_date: NaiveDate) -> AppResult<()> {
+pub fn validate_range(start_date: Date, end_date: Date) -> AppResult<()> {
     if start_date > end_date {
         return Err(AppError::BadRequest(
             "Leave start date must not be after the end date".into(),
         ));
     }
-    let span = (end_date - start_date).num_days() + 1;
+    let span = (end_date - start_date).whole_days() + 1;
     if span > MAX_LEAVE_SPAN_DAYS {
         return Err(AppError::BadRequest(format!(
             "A leave request may not span more than {MAX_LEAVE_SPAN_DAYS} days ({span} requested)"
@@ -105,8 +105,8 @@ pub fn validate_range(start_date: NaiveDate, end_date: NaiveDate) -> AppResult<(
 /// A half-day tolerance is allowed so partial-day leave (`days = 0.5` on a
 /// single working day) stays valid.
 pub fn validate_period(
-    start_date: NaiveDate,
-    end_date: NaiveDate,
+    start_date: Date,
+    end_date: Date,
     days: Decimal,
     working_days: i32,
 ) -> AppResult<()> {
@@ -145,8 +145,8 @@ pub fn validate_period(
 mod tests {
     use super::*;
 
-    fn d(y: i32, m: u32, day: u32) -> NaiveDate {
-        NaiveDate::from_ymd_opt(y, m, day).unwrap()
+    fn d(y: i32, m: u32, day: u32) -> Date {
+        crate::core::datetime::ymd(y, m, day).unwrap()
     }
 
     /// The reported defect: a month-long range claimed as half a day deducts
@@ -186,7 +186,7 @@ mod tests {
         assert!(validate_period(d(2026, 7, 1), d(2026, 7, 5), Decimal::ZERO, 5).is_err());
     }
 
-    /// The reported defect: the widest range `NaiveDate` can express, submitted
+    /// The reported defect: the widest range `Date` can express, submitted
     /// by a bare `employee` token, used to reach the calendar loop.
     #[test]
     fn rejects_the_widest_expressible_range() {
@@ -198,8 +198,8 @@ mod tests {
     fn the_span_bound_is_inclusive_of_both_ends() {
         let start = d(2026, 1, 1);
         // 366 days inclusive is the widest accepted request.
-        assert!(validate_range(start, start + chrono::Duration::days(365)).is_ok());
-        assert!(validate_range(start, start + chrono::Duration::days(366)).is_err());
+        assert!(validate_range(start, start + time::Duration::days(365)).is_ok());
+        assert!(validate_range(start, start + time::Duration::days(366)).is_err());
     }
 
     #[test]

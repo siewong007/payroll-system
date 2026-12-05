@@ -1,5 +1,5 @@
-use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 #[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
@@ -9,10 +9,13 @@ pub struct KioskCredential {
     pub label: String,
     pub token_prefix: String,
     pub created_by: Uuid,
-    pub created_at: DateTime<Utc>,
-    pub last_used_at: Option<DateTime<Utc>>,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub created_at: OffsetDateTime,
+    #[serde(default, with = "crate::core::datetime::serde_rfc3339::option")]
+    pub last_used_at: Option<OffsetDateTime>,
     pub last_used_ip: Option<String>,
-    pub revoked_at: Option<DateTime<Utc>>,
+    #[serde(default, with = "crate::core::datetime::serde_rfc3339::option")]
+    pub revoked_at: Option<OffsetDateTime>,
 }
 
 #[derive(Deserialize)]

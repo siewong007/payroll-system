@@ -14,9 +14,9 @@
 //!   NULLs `users.employee_id` — so anyone hired after the backup was taken kept
 //!   a working login with no employee record behind it.
 
-use chrono::{DateTime, NaiveTime, TimeZone, Utc};
 use rust_decimal_macros::dec;
 use sqlx::PgPool;
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::repositories::reads::approvals;
@@ -26,16 +26,16 @@ use crate::tests::support::{seed_company, seed_employee, seed_user, skip_if_no_d
 
 /// Instants the timestamp tests back-date rows to: distinct, and far enough in
 /// the past that they cannot be confused with the restore instant.
-fn archived_created_at() -> DateTime<Utc> {
-    Utc.with_ymd_and_hms(2021, 3, 4, 5, 6, 7).unwrap()
+fn archived_created_at() -> OffsetDateTime {
+    crate::core::datetime::utc_ymd_hms(2021, 3, 4, 5, 6, 7).unwrap()
 }
 
-fn archived_updated_at() -> DateTime<Utc> {
-    Utc.with_ymd_and_hms(2022, 7, 8, 9, 10, 11).unwrap()
+fn archived_updated_at() -> OffsetDateTime {
+    crate::core::datetime::utc_ymd_hms(2022, 7, 8, 9, 10, 11).unwrap()
 }
 
-fn archived_submitted_at() -> DateTime<Utc> {
-    Utc.with_ymd_and_hms(2021, 1, 2, 3, 4, 5).unwrap()
+fn archived_submitted_at() -> OffsetDateTime {
+    crate::core::datetime::utc_ymd_hms(2021, 1, 2, 3, 4, 5).unwrap()
 }
 
 fn unique_email(prefix: &str) -> String {
@@ -47,8 +47,8 @@ fn restored_name() -> String {
 }
 
 async fn seed_schedule(pool: &PgPool, company_id: Uuid, name: &str, zone: &str) {
-    let start = NaiveTime::from_hms_opt(8, 0, 0).unwrap();
-    let end = NaiveTime::from_hms_opt(17, 0, 0).unwrap();
+    let start = crate::core::datetime::hms(8, 0, 0).unwrap();
+    let end = crate::core::datetime::hms(17, 0, 0).unwrap();
     company_work_schedules::upsert_default(pool, company_id, name, start, end, 5, 6.0, zone, 0)
         .await
         .expect("seed the default work schedule");
@@ -132,7 +132,7 @@ async fn login_state(pool: &PgPool, user_id: Uuid) -> LoginState {
 }
 
 /// Run a one-parameter scalar query returning a timestamp.
-async fn timestamp_of(pool: &PgPool, sql: &'static str, company_id: Uuid) -> DateTime<Utc> {
+async fn timestamp_of(pool: &PgPool, sql: &'static str, company_id: Uuid) -> OffsetDateTime {
     sqlx::query_scalar(sql)
         .bind(company_id)
         .fetch_one(pool)
@@ -190,8 +190,8 @@ async fn a_restored_tenant_keeps_its_timezone_schedule_and_geofence() {
         .await
         .expect("read the restored schedule")
         .expect("the restored company has a default schedule");
-    let start = NaiveTime::from_hms_opt(8, 0, 0).unwrap();
-    let end = NaiveTime::from_hms_opt(17, 0, 0).unwrap();
+    let start = crate::core::datetime::hms(8, 0, 0).unwrap();
+    let end = crate::core::datetime::hms(17, 0, 0).unwrap();
     assert_eq!(schedule.name, "Jakarta HQ");
     assert_eq!(schedule.start_time, start);
     assert_eq!(schedule.end_time, end);
@@ -469,7 +469,7 @@ async fn a_privileged_login_and_an_already_unlinked_login_survive_the_sweep() {
 
 // ─── R2-M12: the archive's own timestamps ───
 
-/// Every restored row used to carry `Utc::now()`. That made each restored batch
+/// Every restored row used to carry `OffsetDateTime::now_utc()`. That made each restored batch
 /// one fully tied set for every `ORDER BY created_at` list, and left every claim
 /// claiming to have been submitted years before it was created.
 #[tokio::test]

@@ -242,10 +242,10 @@ pub async fn seed_employee(
     .bind(company_id)
     .bind(&employee_number)
     .bind("Test Employee")
-    .bind(chrono::NaiveDate::from_ymd_opt(2020, 1, 1).unwrap())
+    .bind(crate::core::datetime::ymd(2020, 1, 1).unwrap())
     .bind(basic_salary_sen)
     .bind(group_id)
-    .bind(chrono::NaiveDate::from_ymd_opt(1990, 1, 1).unwrap())
+    .bind(crate::core::datetime::ymd(1990, 1, 1).unwrap())
     .execute(pool)
     .await
     .expect("insert employee");

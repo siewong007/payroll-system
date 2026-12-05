@@ -1,5 +1,5 @@
-use chrono::{Datelike, NaiveDate};
 use rust_decimal::Decimal;
+use time::Date;
 use uuid::Uuid;
 
 use crate::core::error::{AppError, AppResult};
@@ -23,28 +23,28 @@ pub(super) struct RunPeriod {
     pub(super) tax_year: i32,
     pub(super) contribution_year: i32,
     pub(super) contribution_month: i32,
-    pub(super) period_start: NaiveDate,
-    pub(super) period_end: NaiveDate,
-    pub(super) effective_date: NaiveDate,
+    pub(super) period_start: Date,
+    pub(super) period_end: Date,
+    pub(super) effective_date: Date,
 }
 
 impl RunPeriod {
     pub(super) fn resolve_with_dimensions(
         year: i32,
         month: i32,
-        pay_date: NaiveDate,
+        pay_date: Date,
         tax_year: Option<i32>,
         contribution_year: Option<i32>,
         contribution_month: Option<i32>,
     ) -> AppResult<Self> {
-        let period_start = NaiveDate::from_ymd_opt(year, month as u32, 1)
+        let period_start = crate::core::datetime::ymd(year, month as u32, 1)
             .ok_or_else(|| AppError::BadRequest("Invalid period".into()))?;
         let period_end = if month == 12 {
-            NaiveDate::from_ymd_opt(year + 1, 1, 1)
+            crate::core::datetime::ymd(year + 1, 1, 1)
         } else {
-            NaiveDate::from_ymd_opt(year, (month + 1) as u32, 1)
+            crate::core::datetime::ymd(year, (month + 1) as u32, 1)
         }
-        .and_then(|d| d.pred_opt())
+        .and_then(|d| d.previous_day())
         .ok_or_else(|| AppError::BadRequest("Invalid period".into()))?;
 
         let resolved_tax_year = tax_year.unwrap_or_else(|| pay_date.year());

@@ -3,8 +3,8 @@
 //! Rows are versioned by `effective_from`: the row in force for a date is the
 //! newest one for that weekday with `effective_from <= date` (migration 1046).
 
-use chrono::{NaiveDate, NaiveTime};
 use sqlx::{Executor, Postgres};
+use time::{Date, Time};
 use uuid::Uuid;
 
 use crate::core::error::AppResult;
@@ -13,12 +13,12 @@ use crate::models::shift::EmployeeScheduleRow;
 /// The weekday row in force on a date.
 #[derive(Debug, Clone, Copy)]
 pub struct EffectiveDayRow {
-    pub date: NaiveDate,
+    pub date: Date,
     pub is_active: bool,
     pub is_day_off: bool,
     pub is_open: bool,
-    pub start_time: NaiveTime,
-    pub end_time: NaiveTime,
+    pub start_time: Time,
+    pub end_time: Time,
     pub grace_minutes: i32,
 }
 
@@ -26,7 +26,7 @@ pub struct EffectiveDayRow {
 pub async fn find_effective_for_dates(
     executor: impl Executor<'_, Database = Postgres>,
     employee_id: Uuid,
-    dates: &[NaiveDate],
+    dates: &[Date],
 ) -> AppResult<Vec<EffectiveDayRow>> {
     let rows = sqlx::query!(
         r#"SELECT d.day AS "date!", s.is_active AS "is_active!", s.is_day_off AS "is_day_off!",
@@ -81,7 +81,7 @@ pub async fn delete_version(
     executor: impl Executor<'_, Database = Postgres>,
     company_id: Uuid,
     employee_id: Uuid,
-    effective_from: NaiveDate,
+    effective_from: Date,
 ) -> AppResult<u64> {
     let result = sqlx::query!(
         "DELETE FROM employee_work_schedules
@@ -100,8 +100,8 @@ pub struct NewScheduleRow {
     pub is_active: bool,
     pub is_day_off: bool,
     pub is_open: bool,
-    pub start_time: NaiveTime,
-    pub end_time: NaiveTime,
+    pub start_time: Time,
+    pub end_time: Time,
     pub grace_minutes: i32,
     pub shift_template_id: Option<Uuid>,
 }
@@ -110,7 +110,7 @@ pub async fn insert_row(
     executor: impl Executor<'_, Database = Postgres>,
     company_id: Uuid,
     employee_id: Uuid,
-    effective_from: NaiveDate,
+    effective_from: Date,
     created_by: Option<Uuid>,
     row: &NewScheduleRow,
 ) -> AppResult<()> {
@@ -142,7 +142,7 @@ pub async fn upsert_date(
     conn: &mut sqlx::PgConnection,
     company_id: Uuid,
     employee_id: Uuid,
-    work_date: NaiveDate,
+    work_date: Date,
     actor: Uuid,
     row: &NewScheduleRow,
 ) -> AppResult<()> {

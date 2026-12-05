@@ -6,8 +6,8 @@
 //! compile. Keep the four projections in sync until the enum-backed model cleanup
 //! described in `docs/architecture.md` removes these casts.
 
-use chrono::NaiveDate;
 use sqlx::{Executor, Postgres};
+use time::Date;
 use uuid::Uuid;
 
 use crate::core::error::AppResult;
@@ -311,8 +311,8 @@ pub async fn list_for_payroll_run(
     executor: impl Executor<'_, Database = Postgres>,
     company_id: Uuid,
     payroll_group_id: Uuid,
-    period_end: NaiveDate,
-    period_start: NaiveDate,
+    period_end: Date,
+    period_start: Date,
 ) -> AppResult<Vec<Employee>> {
     let employees = sqlx::query_as!(
         Employee,
@@ -363,7 +363,7 @@ pub async fn list_inactive_without_resignation_for_run(
     executor: impl Executor<'_, Database = Postgres>,
     company_id: Uuid,
     payroll_group_id: Uuid,
-    period_end: NaiveDate,
+    period_end: Date,
 ) -> AppResult<Vec<(Uuid, String, String)>> {
     let rows = sqlx::query!(
         r#"SELECT id, employee_number, full_name
@@ -951,7 +951,7 @@ pub async fn mark_attendance_device_enrolled_once(
 pub async fn list_active_ids_and_joined_dates(
     executor: impl Executor<'_, Database = Postgres>,
     company_id: Uuid,
-) -> AppResult<Vec<(Uuid, NaiveDate)>> {
+) -> AppResult<Vec<(Uuid, Date)>> {
     let rows = sqlx::query!(
         "SELECT id, date_joined FROM employees WHERE company_id = $1 AND is_active = TRUE AND deleted_at IS NULL AND archived_at IS NULL",
         company_id,

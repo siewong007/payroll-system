@@ -1,7 +1,7 @@
 //! Verification metadata for effective-dated statutory calculation rules.
 
-use chrono::{Datelike, NaiveDate};
 use sqlx::{Executor, Postgres};
+use time::Date;
 use uuid::Uuid;
 
 use crate::core::error::{AppError, AppResult};
@@ -14,7 +14,7 @@ use crate::models::statutory::{StatutoryRuleSetSummary, VerifiedRuleSet};
 /// say which schedule actually produced a historical payslip.
 pub async fn verified_for_date(
     executor: impl Executor<'_, Database = Postgres>,
-    effective_date: NaiveDate,
+    effective_date: Date,
 ) -> AppResult<Vec<VerifiedRuleSet>> {
     let rows = sqlx::query_as::<
         _,
@@ -24,8 +24,8 @@ pub async fn verified_for_date(
             String,
             Option<String>,
             Option<String>,
-            NaiveDate,
-            Option<NaiveDate>,
+            Date,
+            Option<Date>,
         ),
     >(
         r#"
@@ -64,7 +64,7 @@ pub async fn verified_for_date(
 pub async fn is_verified_for_date(
     executor: impl Executor<'_, Database = Postgres>,
     rule_code: &str,
-    effective_date: NaiveDate,
+    effective_date: Date,
 ) -> AppResult<bool> {
     let verified = sqlx::query_scalar::<_, bool>(
         r#"
@@ -89,7 +89,7 @@ pub async fn is_verified_for_date(
 /// Required statutory domains that do not have a verified rule set for a date.
 pub async fn missing_required_for_date(
     executor: impl Executor<'_, Database = Postgres>,
-    effective_date: NaiveDate,
+    effective_date: Date,
 ) -> AppResult<Vec<String>> {
     let missing = sqlx::query_scalar::<_, Vec<String>>(
         r#"
@@ -126,7 +126,7 @@ pub async fn pcb_status_and_rule_verified(
     executor: impl Executor<'_, Database = Postgres>,
     pcb_status_key: &str,
     rule_code: &str,
-    effective_date: NaiveDate,
+    effective_date: Date,
 ) -> AppResult<(Option<String>, bool)> {
     let row = sqlx::query!(
         r#"
@@ -246,8 +246,8 @@ pub async fn insert_prototype(
     executor: impl Executor<'_, Database = Postgres>,
     dataset_key: &str,
     rule_code: &str,
-    effective_from: NaiveDate,
-    effective_to: Option<NaiveDate>,
+    effective_from: Date,
+    effective_to: Option<Date>,
     source_url: Option<&str>,
     source_version: Option<&str>,
     source_sha256: Option<&str>,
@@ -291,8 +291,8 @@ pub async fn clone_domain_rows(
     rule_code: &str,
     source_id: Uuid,
     target_id: Uuid,
-    effective_from: NaiveDate,
-    effective_to: NaiveDate,
+    effective_from: Date,
+    effective_to: Date,
 ) -> AppResult<(u64, u64)> {
     match rule_code {
         "epf" => {
@@ -432,7 +432,7 @@ pub async fn clone_domain_rows(
 pub async fn mark_verified(
     executor: impl Executor<'_, Database = Postgres>,
     id: Uuid,
-    effective_to: NaiveDate,
+    effective_to: Date,
     source_url: &str,
     source_version: &str,
     source_sha256: &str,

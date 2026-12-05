@@ -1,5 +1,5 @@
-use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
+use time::{Date, OffsetDateTime};
 use uuid::Uuid;
 use validator::Validate;
 
@@ -16,7 +16,7 @@ pub struct EpfBand {
     pub wage_to: i64,
     pub employee_contribution: i64,
     pub employer_contribution: i64,
-    pub effective_from: NaiveDate,
+    pub effective_from: Date,
 }
 
 #[derive(Debug, Clone)]
@@ -26,7 +26,7 @@ pub struct SocsoBand {
     pub first_cat_employee: i64,
     pub first_cat_employer: i64,
     pub second_cat_employer: i64,
-    pub effective_from: NaiveDate,
+    pub effective_from: Date,
 }
 
 #[derive(Debug, Clone)]
@@ -35,7 +35,7 @@ pub struct EisBand {
     pub wage_to: i64,
     pub employee_contribution: i64,
     pub employer_contribution: i64,
-    pub effective_from: NaiveDate,
+    pub effective_from: Date,
 }
 
 #[derive(Debug, Clone)]
@@ -43,7 +43,7 @@ pub struct Lindung24hBand {
     pub wage_from: i64,
     pub wage_to: i64,
     pub employee_contribution: i64,
-    pub effective_from: NaiveDate,
+    pub effective_from: Date,
 }
 
 /// A verified rule set covering the run's effective date, recorded on the run so
@@ -55,8 +55,8 @@ pub struct VerifiedRuleSet {
     pub dataset_key: String,
     pub source_version: Option<String>,
     pub source_sha256: Option<String>,
-    pub effective_from: NaiveDate,
-    pub effective_to: Option<NaiveDate>,
+    pub effective_from: Date,
+    pub effective_to: Option<Date>,
 }
 
 #[derive(Debug, Clone)]
@@ -204,23 +204,26 @@ pub struct StatutoryRuleSetSummary {
     pub id: Uuid,
     pub dataset_key: String,
     pub rule_code: String,
-    pub effective_from: NaiveDate,
-    pub effective_to: Option<NaiveDate>,
+    pub effective_from: Date,
+    pub effective_to: Option<Date>,
     pub status: String,
     pub source_url: Option<String>,
     pub source_version: Option<String>,
     pub source_sha256: Option<String>,
     pub verification_notes: Option<String>,
-    pub verified_at: Option<DateTime<Utc>>,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
+    #[serde(default, with = "crate::core::datetime::serde_rfc3339::option")]
+    pub verified_at: Option<OffsetDateTime>,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub created_at: OffsetDateTime,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub updated_at: OffsetDateTime,
     pub row_count: i64,
     pub relief_count: i64,
 }
 
 #[derive(Debug, Clone, Serialize)]
 pub struct StatutoryCoverageCheck {
-    pub effective_date: NaiveDate,
+    pub effective_date: Date,
     pub required_domains: Vec<String>,
     pub missing_domains: Vec<String>,
     pub verified_rule_sets: Vec<VerifiedRuleSet>,
@@ -238,7 +241,7 @@ pub struct StatutoryGovernanceOverview {
 
 #[derive(Debug, Deserialize)]
 pub struct StatutoryGovernanceQuery {
-    pub date: Option<NaiveDate>,
+    pub date: Option<Date>,
 }
 
 #[derive(Deserialize, Validate)]
@@ -246,8 +249,8 @@ pub struct CloneStatutoryRuleSetRequest {
     pub source_rule_set_id: Uuid,
     #[validate(length(min = 3, max = 80, message = "dataset_key must be 3-80 characters"))]
     pub dataset_key: String,
-    pub effective_from: NaiveDate,
-    pub effective_to: NaiveDate,
+    pub effective_from: Date,
+    pub effective_to: Date,
     pub source_url: Option<String>,
     pub source_version: Option<String>,
     pub source_sha256: Option<String>,
@@ -274,7 +277,7 @@ impl std::fmt::Debug for CloneStatutoryRuleSetRequest {
 
 #[derive(Deserialize, Validate)]
 pub struct VerifyStatutoryRuleSetRequest {
-    pub effective_to: NaiveDate,
+    pub effective_to: Date,
     #[validate(length(min = 1, max = 500, message = "source_url is required"))]
     pub source_url: String,
     #[validate(length(min = 1, max = 100, message = "source_version is required"))]

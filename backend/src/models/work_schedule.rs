@@ -1,5 +1,5 @@
-use chrono::{DateTime, NaiveTime, Utc};
 use serde::{Deserialize, Serialize};
+use time::{OffsetDateTime, Time};
 use uuid::Uuid;
 
 #[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
@@ -7,8 +7,10 @@ pub struct WorkSchedule {
     pub id: Uuid,
     pub company_id: Uuid,
     pub name: String,
-    pub start_time: NaiveTime,
-    pub end_time: NaiveTime,
+    #[serde(with = "crate::core::datetime::serde_time")]
+    pub start_time: Time,
+    #[serde(with = "crate::core::datetime::serde_time")]
+    pub end_time: Time,
     pub grace_minutes: i32,
     pub half_day_hours: rust_decimal::Decimal,
     pub timezone: String,
@@ -16,8 +18,10 @@ pub struct WorkSchedule {
     /// overtime is rated (plan item 12). Not statutory: companies differ.
     pub unpaid_break_minutes: i32,
     pub is_default: bool,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub created_at: OffsetDateTime,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub updated_at: OffsetDateTime,
 }
 
 #[derive(Debug, Deserialize)]

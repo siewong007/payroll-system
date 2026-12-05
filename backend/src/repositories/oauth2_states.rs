@@ -1,7 +1,7 @@
 //! Data access for the `oauth2_states` table (PKCE state + code-verifier storage).
 
-use chrono::{DateTime, Utc};
 use sqlx::{Executor, Postgres};
+use time::OffsetDateTime;
 
 use crate::core::error::AppResult;
 
@@ -16,7 +16,7 @@ pub async fn insert(
     executor: impl Executor<'_, Database = Postgres>,
     state: &str,
     code_verifier: &str,
-    expires_at: DateTime<Utc>,
+    expires_at: OffsetDateTime,
 ) -> AppResult<()> {
     sqlx::query!(
         "INSERT INTO oauth2_states (state, code_verifier, expires_at) VALUES ($1, $2, $3)",

@@ -15,8 +15,8 @@
 
 use std::collections::BTreeMap;
 
-use chrono::NaiveDate;
 use sqlx::{Executor, PgPool, Postgres, QueryBuilder};
+use time::Date;
 use uuid::Uuid;
 
 use crate::core::error::AppResult;
@@ -36,7 +36,7 @@ pub struct AutoAbsentTarget {
     pub timezone: String,
     /// Last local date the job completed for this company; `None` on a company
     /// that has never been run.
-    pub last_run_date: Option<NaiveDate>,
+    pub last_run_date: Option<Date>,
 }
 
 /// Every active company with the zone and bookmark the auto-absent job needs.
@@ -82,7 +82,7 @@ fn resolve_pagination(q: &AttendanceListQuery) -> (i64, i64, i64) {
 }
 
 /// `ar.check_in_at >= <local midnight of date, in tz>`
-fn push_date_from(qb: &mut QueryBuilder<Postgres>, tz: &str, date_from: NaiveDate) {
+fn push_date_from(qb: &mut QueryBuilder<Postgres>, tz: &str, date_from: Date) {
     qb.push(" AND ar.check_in_at >= (");
     qb.push_bind(date_from);
     qb.push("::date)::timestamp AT TIME ZONE ");
@@ -90,7 +90,7 @@ fn push_date_from(qb: &mut QueryBuilder<Postgres>, tz: &str, date_from: NaiveDat
 }
 
 /// `ar.check_in_at < <local midnight after date, in tz>` (inclusive local date)
-fn push_date_to(qb: &mut QueryBuilder<Postgres>, tz: &str, date_to: NaiveDate) {
+fn push_date_to(qb: &mut QueryBuilder<Postgres>, tz: &str, date_to: Date) {
     qb.push(" AND ar.check_in_at < (");
     qb.push_bind(date_to);
     qb.push("::date + 1)::timestamp AT TIME ZONE ");
@@ -433,8 +433,8 @@ pub async fn count_flagged_records_in_range(
     executor: impl Executor<'_, Database = Postgres>,
     company_id: Uuid,
     tz: &str,
-    date_from: NaiveDate,
-    date_to: NaiveDate,
+    date_from: Date,
+    date_to: Date,
 ) -> AppResult<i64> {
     let count = sqlx::query_scalar!(
         r#"SELECT COUNT(*) AS "count!"
@@ -458,8 +458,8 @@ pub async fn shared_device_events(
     executor: impl Executor<'_, Database = Postgres>,
     company_id: Uuid,
     tz: &str,
-    date_from: NaiveDate,
-    date_to: NaiveDate,
+    date_from: Date,
+    date_to: Date,
 ) -> AppResult<Vec<SharedDeviceEvent>> {
     let rows = sqlx::query!(
         r#"WITH cookie_events AS (
@@ -514,8 +514,7 @@ pub async fn shared_device_events(
     .fetch_all(executor)
     .await?;
 
-    let mut grouped: BTreeMap<(NaiveDate, String), Vec<SharedDeviceEmployeeEntry>> =
-        BTreeMap::new();
+    let mut grouped: BTreeMap<(Date, String), Vec<SharedDeviceEmployeeEntry>> = BTreeMap::new();
     for r in rows {
         grouped
             .entry((r.local_date, r.device_tag))
@@ -545,8 +544,8 @@ pub async fn paired_checkins(
     executor: impl Executor<'_, Database = Postgres>,
     company_id: Uuid,
     tz: &str,
-    date_from: NaiveDate,
-    date_to: NaiveDate,
+    date_from: Date,
+    date_to: Date,
 ) -> AppResult<Vec<PairedCheckInCluster>> {
     let rows = sqlx::query_as!(
         PairedCheckInCluster,

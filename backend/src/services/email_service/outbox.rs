@@ -1,5 +1,5 @@
-use chrono::Utc;
 use sqlx::PgPool;
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 use super::mailer::{SharedMailer, mailbox};
@@ -144,7 +144,8 @@ pub async fn process_outbox_batch(
                 } else {
                     let backoff_secs =
                         60i64 * 5i64.saturating_pow((row.attempts - 1).max(0) as u32);
-                    let next_retry = Utc::now() + chrono::Duration::seconds(backoff_secs);
+                    let next_retry =
+                        OffsetDateTime::now_utc() + time::Duration::seconds(backoff_secs);
                     email_logs::schedule_retry(pool, row.id, row.attempts, next_retry, safe_err)
                         .await?;
                     tracing::warn!(

@@ -1,7 +1,7 @@
 //! Data access for short-lived WebCrypto attendance device challenges.
 
-use chrono::{DateTime, Utc};
 use sqlx::{Executor, Postgres};
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::core::error::AppResult;
@@ -19,7 +19,7 @@ pub async fn insert(
     employee_id: Uuid,
     nonce: &str,
     purpose: &str,
-    expires_at: DateTime<Utc>,
+    expires_at: OffsetDateTime,
 ) -> AppResult<Uuid> {
     insert_with_context(
         executor,
@@ -43,7 +43,7 @@ pub async fn insert_with_context(
     employee_id: Uuid,
     nonce: &str,
     purpose: &str,
-    expires_at: DateTime<Utc>,
+    expires_at: OffsetDateTime,
     session_id: Option<Uuid>,
     cookie_device_id: Option<Uuid>,
 ) -> AppResult<Uuid> {

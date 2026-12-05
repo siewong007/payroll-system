@@ -1,7 +1,7 @@
-use chrono::NaiveDate;
 use rust_decimal::Decimal;
 use rust_decimal::prelude::*;
 use sqlx::PgPool;
+use time::Date;
 
 use crate::core::error::{AppError, AppResult};
 use crate::models::statutory::PcbInput;
@@ -26,7 +26,7 @@ use crate::services::statutory_tables::StatutoryTables;
 pub async fn calculate_pcb(
     pool: &PgPool,
     input: &PcbInput,
-    effective_date: NaiveDate,
+    effective_date: Date,
 ) -> AppResult<i64> {
     statutory_rules::require_verified(pool, statutory_rules::PCB, effective_date).await?;
     let tables = StatutoryTables::load(pool, effective_date).await?;

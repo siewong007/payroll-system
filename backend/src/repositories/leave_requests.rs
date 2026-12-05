@@ -2,9 +2,9 @@
 //! `leave_types` only to denormalize `leave_type_name` onto the `LeaveRequest`
 //! model; the employee-facing list view lives in `reads::approvals`.
 
-use chrono::NaiveDate;
 use rust_decimal::Decimal;
 use sqlx::{Executor, Postgres};
+use time::Date;
 use uuid::Uuid;
 
 use crate::core::error::AppResult;
@@ -16,8 +16,8 @@ pub async fn insert_with_type(
     employee_id: Uuid,
     company_id: Uuid,
     leave_type_id: Uuid,
-    start_date: NaiveDate,
-    end_date: NaiveDate,
+    start_date: Date,
+    end_date: Date,
     days: Decimal,
     reason: Option<String>,
     attachment_url: Option<String>,
@@ -67,8 +67,8 @@ pub async fn insert_with_type(
 pub async fn overlaps_existing(
     executor: impl Executor<'_, Database = Postgres>,
     employee_id: Uuid,
-    start_date: NaiveDate,
-    end_date: NaiveDate,
+    start_date: Date,
+    end_date: Date,
     exclude_request_id: Option<Uuid>,
 ) -> AppResult<bool> {
     let exists = sqlx::query_scalar!(
@@ -203,8 +203,8 @@ pub async fn update_full(
     company_id: Uuid,
     employee_id: Uuid,
     leave_type_id: Uuid,
-    start_date: NaiveDate,
-    end_date: NaiveDate,
+    start_date: Date,
+    end_date: Date,
     days: Decimal,
     reason: Option<String>,
     attachment_url: Option<String>,
@@ -396,8 +396,8 @@ pub async fn insert_self_service(
     employee_id: Uuid,
     company_id: Uuid,
     leave_type_id: Uuid,
-    start_date: NaiveDate,
-    end_date: NaiveDate,
+    start_date: Date,
+    end_date: Date,
     days: Decimal,
     reason: Option<String>,
     attachment_url: Option<String>,

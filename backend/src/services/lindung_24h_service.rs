@@ -1,8 +1,8 @@
 //! PERKESO LINDUNG 24 JAM (Non-Employment Injury Scheme / Skim Kemalangan Bukan
 //! Bencana Kerja — SKBBK) calculator, effective 1 June 2026.
 
-use chrono::NaiveDate;
 use sqlx::PgPool;
+use time::Date;
 
 use crate::core::error::{AppError, AppResult};
 use crate::models::statutory::Lindung24hContribution;
@@ -24,7 +24,7 @@ pub async fn calculate_lindung_24h(
     wage: i64,
     is_foreigner: bool,
     opted_out: bool,
-    effective_date: NaiveDate,
+    effective_date: Date,
 ) -> AppResult<Lindung24hContribution> {
     if effective_date < statutory_rules::LINDUNG_24H_EFFECTIVE_FROM {
         return Ok(Lindung24hContribution { employee: 0 });

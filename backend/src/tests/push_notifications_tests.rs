@@ -1,6 +1,5 @@
 use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
-use chrono::NaiveDate;
 use tower::ServiceExt;
 use uuid::Uuid;
 
@@ -355,7 +354,7 @@ async fn notifications_and_payroll_paid_enqueue_push_outbox_and_deliver_via_work
         group_id,
         2024,
         5,
-        NaiveDate::from_ymd_opt(2024, 6, 5).unwrap(),
+        crate::core::datetime::ymd(2024, 6, 5).unwrap(),
         payroll_admin,
         None,
         None,
@@ -373,8 +372,8 @@ async fn notifications_and_payroll_paid_enqueue_push_outbox_and_deliver_via_work
             company_id: Some(company_id),
             employee_id: None,
             sid: Uuid::new_v4(),
-            exp: (chrono::Utc::now() + chrono::Duration::hours(1)).timestamp(),
-            iat: chrono::Utc::now().timestamp(),
+            exp: (time::OffsetDateTime::now_utc() + time::Duration::hours(1)).unix_timestamp(),
+            iat: time::OffsetDateTime::now_utc().unix_timestamp(),
             iss: crate::core::auth::JWT_ISSUER.into(),
             aud: crate::core::auth::JWT_AUDIENCE.into(),
         },

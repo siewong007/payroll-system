@@ -1,7 +1,7 @@
 //! Data access for the `password_reset_requests` table.
 
-use chrono::{DateTime, Utc};
 use sqlx::{Executor, Postgres};
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::core::error::AppResult;
@@ -26,7 +26,7 @@ pub async fn insert_approved(
     executor: impl Executor<'_, Database = Postgres>,
     user_id: Uuid,
     reset_token_hash: &str,
-    expires_at: DateTime<Utc>,
+    expires_at: OffsetDateTime,
 ) -> AppResult<()> {
     sqlx::query!(
         r#"INSERT INTO password_reset_requests (user_id, status, reset_token_hash, reset_token_expires_at)

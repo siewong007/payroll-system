@@ -1,7 +1,6 @@
 //! Golden & integration tests for statutory exports, EA forms, payslip PDFs,
 //! and admin report aggregations (plan item 46).
 
-use chrono::NaiveDate;
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -289,8 +288,8 @@ async fn report_service_aggregates_accurately_and_isolates_tenants() {
     let claims = report_service::claims_report(
         &pool,
         fx.company_id,
-        NaiveDate::from_ymd_opt(2025, 4, 1).unwrap(),
-        NaiveDate::from_ymd_opt(2025, 4, 30).unwrap(),
+        crate::core::datetime::ymd(2025, 4, 1).unwrap(),
+        crate::core::datetime::ymd(2025, 4, 30).unwrap(),
     )
     .await
     .expect("claims report");

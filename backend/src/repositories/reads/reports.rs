@@ -2,8 +2,8 @@
 //! leave, claims, statutory) and the report-period pickers. Each query is a
 //! cross-table aggregation that belongs to no single table.
 
-use chrono::NaiveDate;
 use sqlx::{Executor, Postgres};
+use time::Date;
 use uuid::Uuid;
 
 use crate::core::error::AppResult;
@@ -117,8 +117,8 @@ pub async fn leave_report(
 pub async fn claims_report(
     executor: impl Executor<'_, Database = Postgres>,
     company_id: Uuid,
-    start_date: NaiveDate,
-    end_date: NaiveDate,
+    start_date: Date,
+    end_date: Date,
 ) -> AppResult<Vec<ClaimsReportRow>> {
     let rows = sqlx::query_as!(
         ClaimsReportRow,

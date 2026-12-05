@@ -7,8 +7,8 @@ mod types;
 
 use std::collections::HashMap;
 
-use chrono::{Datelike, NaiveDate};
 use sqlx::PgPool;
+use time::Date;
 use tracing::info;
 use uuid::Uuid;
 
@@ -64,7 +64,7 @@ pub async fn preview_payroll(
     payroll_group_id: Uuid,
     year: i32,
     month: i32,
-    pay_date: NaiveDate,
+    pay_date: Date,
 ) -> AppResult<PayrollPreview> {
     preview_payroll_with_dimensions(
         pool,
@@ -90,7 +90,7 @@ pub async fn preview_payroll_with_dimensions(
     payroll_group_id: Uuid,
     year: i32,
     month: i32,
-    pay_date: NaiveDate,
+    pay_date: Date,
     tax_year: Option<i32>,
     contribution_year: Option<i32>,
     contribution_month: Option<i32>,
@@ -666,7 +666,7 @@ pub async fn process_payroll(
     payroll_group_id: Uuid,
     year: i32,
     month: i32,
-    pay_date: NaiveDate,
+    pay_date: Date,
     processed_by: Uuid,
     notes: Option<String>,
     audit_meta: Option<&AuditRequestMeta>,
@@ -700,7 +700,7 @@ pub(crate) async fn process_payroll_inner(
     payroll_group_id: Uuid,
     year: i32,
     month: i32,
-    pay_date: NaiveDate,
+    pay_date: Date,
     processed_by: Uuid,
     notes: Option<String>,
     audit_meta: Option<&AuditRequestMeta>,
@@ -733,7 +733,7 @@ pub(crate) async fn process_payroll_inner_with_dimensions(
     payroll_group_id: Uuid,
     year: i32,
     month: i32,
-    pay_date: NaiveDate,
+    pay_date: Date,
     tax_year: Option<i32>,
     contribution_year: Option<i32>,
     contribution_month: Option<i32>,

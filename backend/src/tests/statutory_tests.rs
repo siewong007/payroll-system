@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use chrono::NaiveDate;
+use time::Date;
 
 use crate::models::statutory::{PcbBracketLookup, PcbInput, SocsoCategory};
 use crate::services::eis_service;
@@ -27,8 +27,8 @@ fn test_pcb_rounding() {
 // EPF — values come from reference data in migrations/0002_seed.sql.
 // ---------------------------------------------------------------------------
 
-fn test_date() -> NaiveDate {
-    NaiveDate::from_ymd_opt(2024, 6, 15).unwrap()
+fn test_date() -> Date {
+    crate::core::datetime::ymd(2024, 6, 15).unwrap()
 }
 
 #[tokio::test]
@@ -37,7 +37,7 @@ async fn statutory_rules_outside_verified_interval_fail_closed() {
         return;
     };
 
-    let unsupported_date = NaiveDate::from_ymd_opt(2025, 1, 31).unwrap();
+    let unsupported_date = crate::core::datetime::ymd(2025, 1, 31).unwrap();
     let err = epf_service::calculate_epf(&pool, 250_000, 30, "citizen", None, unsupported_date)
         .await
         .unwrap_err();
@@ -125,8 +125,8 @@ async fn epf_invalid_category_errors() {
 
 #[test]
 fn epf_part_follows_age_residency_and_effective_date() {
-    let pre_2025 = NaiveDate::from_ymd_opt(2025, 9, 30).unwrap();
-    let post_oct_2025 = NaiveDate::from_ymd_opt(2025, 10, 1).unwrap();
+    let pre_2025 = crate::core::datetime::ymd(2025, 9, 30).unwrap();
+    let post_oct_2025 = crate::core::datetime::ymd(2025, 10, 1).unwrap();
 
     // Malaysian citizens: Part A (<60), Part E (60-74), exempt at 75+
     assert_eq!(
@@ -186,7 +186,7 @@ fn epf_part_follows_age_residency_and_effective_date() {
 #[test]
 fn epf_age_75_is_exempt_unless_explicitly_overridden() {
     let tables = StatutoryTables::for_tests(
-        NaiveDate::from_ymd_opt(2026, 6, 30).unwrap(),
+        crate::core::datetime::ymd(2026, 6, 30).unwrap(),
         Vec::new(),
         HashMap::new(),
     );
@@ -518,10 +518,13 @@ async fn pcb_canonical_rm5000_single_january() {
     input.socso_employee_monthly = 1_825;
     input.eis_employee_monthly = 990;
 
-    let pcb =
-        pcb_calculator::calculate_pcb(&pool, &input, NaiveDate::from_ymd_opt(2024, 1, 31).unwrap())
-            .await
-            .unwrap();
+    let pcb = pcb_calculator::calculate_pcb(
+        &pool,
+        &input,
+        crate::core::datetime::ymd(2024, 1, 31).unwrap(),
+    )
+    .await
+    .unwrap();
 
     assert_eq!(
         pcb, 10_900,
@@ -615,7 +618,7 @@ async fn a_bonus_is_taxed_as_additional_remuneration_not_annualised() {
     // Same effective date as `pcb_canonical_rm5000_single_january`, so the
     // no-bonus leg is that test's derived-and-pinned figure rather than a second
     // golden value to keep in step.
-    let effective = NaiveDate::from_ymd_opt(2024, 1, 31).unwrap();
+    let effective = crate::core::datetime::ymd(2024, 1, 31).unwrap();
     let base = pcb_calculator::calculate_pcb(&pool, &without_bonus, effective)
         .await
         .unwrap();
@@ -733,7 +736,7 @@ fn contiguous_brackets() -> Vec<PcbBracketLookup> {
 
 fn tables_with(brackets: Vec<PcbBracketLookup>, reliefs: HashMap<String, i64>) -> StatutoryTables {
     StatutoryTables::for_tests(
-        NaiveDate::from_ymd_opt(2024, 1, 31).unwrap(),
+        crate::core::datetime::ymd(2024, 1, 31).unwrap(),
         brackets,
         reliefs,
     )
@@ -934,7 +937,7 @@ async fn pcb_regression_vectors_reproduce_recorded_output() {
     let Some(pool) = skip_if_no_db().await else {
         return;
     };
-    let tables = StatutoryTables::load(&pool, NaiveDate::from_ymd_opt(2024, 6, 30).unwrap())
+    let tables = StatutoryTables::load(&pool, crate::core::datetime::ymd(2024, 6, 30).unwrap())
         .await
         .expect("load the seeded academic rule tables");
 
@@ -966,7 +969,7 @@ async fn pcb_record_vectors() {
     let Some(pool) = skip_if_no_db().await else {
         return;
     };
-    let tables = StatutoryTables::load(&pool, NaiveDate::from_ymd_opt(2024, 6, 30).unwrap())
+    let tables = StatutoryTables::load(&pool, crate::core::datetime::ymd(2024, 6, 30).unwrap())
         .await
         .expect("load tables");
     let file: PcbVectorFile = serde_json::from_str(PCB_VECTORS).expect("valid vectors file");
@@ -1000,7 +1003,7 @@ async fn pcb_gate_stays_closed_without_the_platform_setting() {
     let err = statutory_rules::require_verified(
         &mut *tx,
         statutory_rules::PCB,
-        NaiveDate::from_ymd_opt(2024, 6, 30).unwrap(),
+        crate::core::datetime::ymd(2024, 6, 30).unwrap(),
     )
     .await
     .expect_err("closed gate");

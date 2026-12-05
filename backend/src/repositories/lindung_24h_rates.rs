@@ -1,7 +1,7 @@
 //! Data access for the `lindung_24h_rates` table (PERKESO SKBBK, effective 2026-06-01).
 
-use chrono::NaiveDate;
 use sqlx::{Executor, Postgres};
+use time::Date;
 
 use crate::core::error::AppResult;
 use crate::models::statutory::Lindung24hBand;
@@ -9,7 +9,7 @@ use crate::models::statutory::Lindung24hBand;
 /// Every LINDUNG 24 JAM (SKBBK) band applicable on a date, newest schedule first.
 pub async fn list_bands(
     executor: impl Executor<'_, Database = Postgres>,
-    effective_date: NaiveDate,
+    effective_date: Date,
 ) -> AppResult<Vec<Lindung24hBand>> {
     let bands = sqlx::query_as!(
         Lindung24hBand,

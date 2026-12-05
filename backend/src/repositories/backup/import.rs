@@ -1,5 +1,5 @@
-use chrono::{DateTime, Utc};
 use sqlx::{Executor, Postgres};
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::core::error::AppResult;
@@ -71,7 +71,7 @@ pub async fn update_company(
     executor: impl Executor<'_, Database = Postgres>,
     id: Uuid,
     c: &CompanyExport,
-    now: DateTime<Utc>,
+    now: OffsetDateTime,
 ) -> AppResult<()> {
     sqlx::query!(
         r#"UPDATE companies SET registration_number=$2, tax_number=$3, epf_number=$4, socso_code=$5,

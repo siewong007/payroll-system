@@ -2,8 +2,8 @@
 //! row carries the actor's email/name. Backs both the filtered admin log viewer
 //! and the per-payroll-run history.
 
-use chrono::NaiveDate;
 use sqlx::{Executor, Postgres};
+use time::Date;
 use uuid::Uuid;
 
 use crate::core::error::AppResult;
@@ -19,8 +19,8 @@ pub async fn list_filtered(
     entity_id: Option<Uuid>,
     action: Option<&str>,
     user_id: Option<Uuid>,
-    start_date: Option<NaiveDate>,
-    end_date: Option<NaiveDate>,
+    start_date: Option<Date>,
+    end_date: Option<Date>,
     limit: i64,
     offset: i64,
 ) -> AppResult<Vec<AuditLogWithUser>> {
@@ -48,8 +48,8 @@ pub async fn list_filtered_scoped(
     entity_id: Option<Uuid>,
     action: Option<&str>,
     user_id: Option<Uuid>,
-    start_date: Option<NaiveDate>,
-    end_date: Option<NaiveDate>,
+    start_date: Option<Date>,
+    end_date: Option<Date>,
     hide_privileged: bool,
     limit: i64,
     offset: i64,

@@ -1,6 +1,6 @@
-use chrono::NaiveDate;
 use rust_decimal_macros::dec;
 use sqlx::PgPool;
+use time::Date;
 use uuid::Uuid;
 
 use crate::core::config::AppConfig;
@@ -84,7 +84,7 @@ async fn seed_claim(
     company_id: Uuid,
     employee_id: Uuid,
     amount: i64,
-    expense_date: NaiveDate,
+    expense_date: Date,
     status: &str,
 ) -> Uuid {
     let claim_id = Uuid::new_v4();
@@ -132,7 +132,7 @@ async fn run_payroll(
     month: u32,
     user_id: Uuid,
 ) -> crate::models::payroll::PayrollRun {
-    let pay_date = NaiveDate::from_ymd_opt(year, month, 28).expect("valid pay date");
+    let pay_date = crate::core::datetime::ymd(year, month, 28).expect("valid pay date");
     payroll_engine::process_payroll(
         pool,
         company_id,
@@ -171,7 +171,7 @@ async fn approved_claim_flows_into_payroll_item() {
     .bind(claim_id)
     .bind(employee_id)
     .bind(company_id)
-    .bind(NaiveDate::from_ymd_opt(2024, 4, 10).unwrap())
+    .bind(crate::core::datetime::ymd(2024, 4, 10).unwrap())
     .execute(&pool)
     .await
     .expect("insert claim");
@@ -182,7 +182,7 @@ async fn approved_claim_flows_into_payroll_item() {
         group_id,
         2024,
         4,
-        NaiveDate::from_ymd_opt(2024, 5, 5).unwrap(),
+        crate::core::datetime::ymd(2024, 5, 5).unwrap(),
         user_id,
         None,
         None,
@@ -247,7 +247,7 @@ async fn approved_overtime_rest_day_adds_2x_to_gross() {
     )
     .bind(employee_id)
     .bind(company_id)
-    .bind(NaiveDate::from_ymd_opt(2024, 5, 11).unwrap()) // a Saturday
+    .bind(crate::core::datetime::ymd(2024, 5, 11).unwrap()) // a Saturday
     .execute(&pool)
     .await
     .expect("insert OT");
@@ -258,7 +258,7 @@ async fn approved_overtime_rest_day_adds_2x_to_gross() {
         group_id,
         2024,
         5,
-        NaiveDate::from_ymd_opt(2024, 6, 5).unwrap(),
+        crate::core::datetime::ymd(2024, 6, 5).unwrap(),
         user_id,
         None,
         None,
@@ -313,7 +313,7 @@ async fn pending_overtime_does_not_affect_payroll() {
     )
     .bind(employee_id)
     .bind(company_id)
-    .bind(NaiveDate::from_ymd_opt(2024, 6, 15).unwrap())
+    .bind(crate::core::datetime::ymd(2024, 6, 15).unwrap())
     .execute(&pool)
     .await
     .unwrap();
@@ -324,7 +324,7 @@ async fn pending_overtime_does_not_affect_payroll() {
         group_id,
         2024,
         6,
-        NaiveDate::from_ymd_opt(2024, 7, 5).unwrap(),
+        crate::core::datetime::ymd(2024, 7, 5).unwrap(),
         user_id,
         None,
         None,
@@ -366,7 +366,7 @@ async fn approved_overtime_with_staged_entry_is_not_double_paid() {
     )
     .bind(employee_id)
     .bind(company_id)
-    .bind(NaiveDate::from_ymd_opt(2024, 5, 11).unwrap())
+    .bind(crate::core::datetime::ymd(2024, 5, 11).unwrap())
     .execute(&pool)
     .await
     .expect("insert OT");
@@ -391,7 +391,7 @@ async fn approved_overtime_with_staged_entry_is_not_double_paid() {
         group_id,
         2024,
         5,
-        NaiveDate::from_ymd_opt(2024, 6, 5).unwrap(),
+        crate::core::datetime::ymd(2024, 6, 5).unwrap(),
         user_id,
         None,
         None,
@@ -440,7 +440,7 @@ async fn approving_a_claim_stages_no_payroll_entry_and_pays_it_once() {
         company_id,
         employee_id,
         15_000,
-        NaiveDate::from_ymd_opt(2024, 4, 10).unwrap(),
+        crate::core::datetime::ymd(2024, 4, 10).unwrap(),
         "pending",
     )
     .await;
@@ -517,7 +517,7 @@ async fn claim_approved_after_its_expense_month_is_paid_by_the_next_run() {
         company_id,
         employee_id,
         15_000,
-        NaiveDate::from_ymd_opt(2024, 4, 10).unwrap(),
+        crate::core::datetime::ymd(2024, 4, 10).unwrap(),
         "approved",
     )
     .await;
@@ -537,7 +537,7 @@ async fn claim_approved_after_its_expense_month_is_paid_by_the_next_run() {
         company_id,
         employee_id,
         22_500,
-        NaiveDate::from_ymd_opt(2024, 4, 20).unwrap(),
+        crate::core::datetime::ymd(2024, 4, 20).unwrap(),
         "approved",
     )
     .await;
@@ -573,7 +573,7 @@ async fn paid_claim_is_not_paid_twice() {
         company_id,
         employee_id,
         15_000,
-        NaiveDate::from_ymd_opt(2024, 4, 10).unwrap(),
+        crate::core::datetime::ymd(2024, 4, 10).unwrap(),
         "approved",
     )
     .await;
@@ -611,7 +611,7 @@ async fn deleting_a_run_reverts_only_its_own_claims() {
         company_id,
         employee_id,
         15_000,
-        NaiveDate::from_ymd_opt(2024, 4, 10).unwrap(),
+        crate::core::datetime::ymd(2024, 4, 10).unwrap(),
         "approved",
     )
     .await;
@@ -622,7 +622,7 @@ async fn deleting_a_run_reverts_only_its_own_claims() {
         company_id,
         employee_id,
         22_500,
-        NaiveDate::from_ymd_opt(2024, 5, 6).unwrap(),
+        crate::core::datetime::ymd(2024, 5, 6).unwrap(),
         "approved",
     )
     .await;
@@ -662,7 +662,7 @@ async fn future_dated_approved_claim_is_not_paid_early() {
         company_id,
         employee_id,
         15_000,
-        NaiveDate::from_ymd_opt(2024, 5, 3).unwrap(),
+        crate::core::datetime::ymd(2024, 5, 3).unwrap(),
         "approved",
     )
     .await;
@@ -695,7 +695,7 @@ async fn approved_claim_can_be_cancelled_until_a_run_pays_it() {
         company_id,
         employee_id,
         15_000,
-        NaiveDate::from_ymd_opt(2024, 4, 10).unwrap(),
+        crate::core::datetime::ymd(2024, 4, 10).unwrap(),
         "approved",
     )
     .await;
@@ -710,7 +710,7 @@ async fn approved_claim_can_be_cancelled_until_a_run_pays_it() {
         company_id,
         employee_id,
         22_500,
-        NaiveDate::from_ymd_opt(2024, 4, 12).unwrap(),
+        crate::core::datetime::ymd(2024, 4, 12).unwrap(),
         "approved",
     )
     .await;
@@ -742,7 +742,7 @@ async fn each_reimbursed_claim_gets_its_own_payslip_line() {
             company_id,
             employee_id,
             amount,
-            NaiveDate::from_ymd_opt(2024, 4, day).unwrap(),
+            crate::core::datetime::ymd(2024, 4, day).unwrap(),
             "approved",
         )
         .await;
@@ -790,7 +790,7 @@ async fn admin_created_overtime_rejects_unbounded_hours() {
         company_id,
         employee_id,
         CreateOvertimeRequest {
-            ot_date: NaiveDate::from_ymd_opt(2024, 4, 10).unwrap(),
+            ot_date: crate::core::datetime::ymd(2024, 4, 10).unwrap(),
             start_time: "09:00".into(),
             end_time: "10:00".into(),
             hours: dec!(999.99),
@@ -828,7 +828,7 @@ async fn admin_overtime_update_rejects_negative_hours() {
         company_id,
         employee_id,
         CreateOvertimeRequest {
-            ot_date: NaiveDate::from_ymd_opt(2024, 4, 10).unwrap(),
+            ot_date: crate::core::datetime::ymd(2024, 4, 10).unwrap(),
             start_time: "18:00".into(),
             end_time: "20:00".into(),
             hours: dec!(2),
@@ -887,7 +887,7 @@ async fn admin_overtime_update_validates_effective_hours() {
         company_id,
         employee_id,
         CreateOvertimeRequest {
-            ot_date: NaiveDate::from_ymd_opt(2024, 4, 10).unwrap(),
+            ot_date: crate::core::datetime::ymd(2024, 4, 10).unwrap(),
             start_time: "18:00".into(),
             end_time: "22:00".into(),
             hours: dec!(4),
@@ -946,7 +946,7 @@ async fn approving_a_legacy_out_of_range_overtime_is_refused() {
     .bind(ot_id)
     .bind(employee_id)
     .bind(company_id)
-    .bind(NaiveDate::from_ymd_opt(2024, 4, 10).unwrap())
+    .bind(crate::core::datetime::ymd(2024, 4, 10).unwrap())
     .execute(&pool)
     .await
     .expect("20 h satisfies the database CHECK but not the declared window");
@@ -1002,7 +1002,7 @@ async fn approver_cannot_approve_own_claim() {
         company_id,
         employee_id,
         15_000,
-        NaiveDate::from_ymd_opt(2024, 4, 10).unwrap(),
+        crate::core::datetime::ymd(2024, 4, 10).unwrap(),
         "pending",
     )
     .await;
@@ -1050,7 +1050,7 @@ async fn guard_uses_the_database_link_not_the_token() {
         company_id,
         employee_id,
         15_000,
-        NaiveDate::from_ymd_opt(2024, 4, 10).unwrap(),
+        crate::core::datetime::ymd(2024, 4, 10).unwrap(),
         "pending",
     )
     .await;
@@ -1092,7 +1092,7 @@ async fn approver_can_approve_a_colleagues_claim() {
         company_id,
         colleague,
         15_000,
-        NaiveDate::from_ymd_opt(2024, 4, 10).unwrap(),
+        crate::core::datetime::ymd(2024, 4, 10).unwrap(),
         "pending",
     )
     .await;
@@ -1131,7 +1131,7 @@ async fn approver_with_no_employee_record_is_unaffected() {
         company_id,
         employee_id,
         15_000,
-        NaiveDate::from_ymd_opt(2024, 4, 10).unwrap(),
+        crate::core::datetime::ymd(2024, 4, 10).unwrap(),
         "pending",
     )
     .await;
@@ -1173,7 +1173,7 @@ async fn super_admin_may_approve_own_claim_and_the_override_is_audited() {
         company_id,
         employee_id,
         15_000,
-        NaiveDate::from_ymd_opt(2024, 4, 10).unwrap(),
+        crate::core::datetime::ymd(2024, 4, 10).unwrap(),
         "pending",
     )
     .await;
@@ -1224,7 +1224,7 @@ async fn approver_cannot_approve_own_overtime() {
         company_id,
         employee_id,
         CreateOvertimeRequest {
-            ot_date: NaiveDate::from_ymd_opt(2024, 4, 10).unwrap(),
+            ot_date: crate::core::datetime::ymd(2024, 4, 10).unwrap(),
             start_time: "18:00".into(),
             end_time: "20:00".into(),
             hours: dec!(2),
@@ -1309,7 +1309,7 @@ async fn approver_cannot_approve_own_leave() {
     .bind(employee_id)
     .bind(company_id)
     .bind(leave_type_id)
-    .bind(NaiveDate::from_ymd_opt(2024, 4, 10).unwrap())
+    .bind(crate::core::datetime::ymd(2024, 4, 10).unwrap())
     .fetch_one(&pool)
     .await
     .expect("create leave request");
@@ -1386,7 +1386,7 @@ async fn append_only_editor_ids_blocks_earlier_editor_after_second_editor() {
             category: Some("transport".into()),
             receipt_url: None,
             receipt_file_name: None,
-            expense_date: NaiveDate::from_ymd_opt(2024, 5, 13).unwrap(),
+            expense_date: crate::core::datetime::ymd(2024, 5, 13).unwrap(),
         },
         creator,
         &access_for(creator),
@@ -1483,7 +1483,7 @@ async fn append_only_editor_ids_blocks_earlier_editor_after_second_editor() {
         company_id,
         employee_id,
         CreateOvertimeRequest {
-            ot_date: NaiveDate::from_ymd_opt(2024, 5, 13).unwrap(),
+            ot_date: crate::core::datetime::ymd(2024, 5, 13).unwrap(),
             start_time: "18:00".into(),
             end_time: "20:00".into(),
             hours: dec!(2.0),
@@ -1597,8 +1597,8 @@ async fn append_only_editor_ids_blocks_earlier_editor_after_second_editor() {
         employee_id,
         crate::models::portal::CreateLeaveRequest {
             leave_type_id: lt_id,
-            start_date: NaiveDate::from_ymd_opt(2024, 5, 15).unwrap(),
-            end_date: NaiveDate::from_ymd_opt(2024, 5, 15).unwrap(),
+            start_date: crate::core::datetime::ymd(2024, 5, 15).unwrap(),
+            end_date: crate::core::datetime::ymd(2024, 5, 15).unwrap(),
             days: dec!(1.0),
             reason: Some("Original leave".into()),
             attachment_url: None,

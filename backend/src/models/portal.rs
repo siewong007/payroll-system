@@ -1,5 +1,5 @@
-use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
+use time::{Date, OffsetDateTime};
 use uuid::Uuid;
 
 // Leave
@@ -15,8 +15,10 @@ pub struct LeaveType {
     pub max_carry_forward: rust_decimal::Decimal,
     pub carry_forward_expiry_months: i32,
     pub is_system: bool,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub created_at: OffsetDateTime,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub updated_at: OffsetDateTime,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
@@ -29,8 +31,10 @@ pub struct LeaveBalance {
     pub taken_days: rust_decimal::Decimal,
     pub pending_days: rust_decimal::Decimal,
     pub carried_forward: rust_decimal::Decimal,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub created_at: OffsetDateTime,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub updated_at: OffsetDateTime,
 }
 
 #[derive(Debug, Clone, Serialize, sqlx::FromRow)]
@@ -52,18 +56,21 @@ pub struct LeaveRequest {
     pub employee_id: Uuid,
     pub company_id: Uuid,
     pub leave_type_id: Uuid,
-    pub start_date: NaiveDate,
-    pub end_date: NaiveDate,
+    pub start_date: Date,
+    pub end_date: Date,
     pub days: rust_decimal::Decimal,
     pub reason: Option<String>,
     pub status: String,
     pub reviewed_by: Option<Uuid>,
-    pub reviewed_at: Option<DateTime<Utc>>,
+    #[serde(default, with = "crate::core::datetime::serde_rfc3339::option")]
+    pub reviewed_at: Option<OffsetDateTime>,
     pub review_notes: Option<String>,
     pub attachment_url: Option<String>,
     pub attachment_name: Option<String>,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub created_at: OffsetDateTime,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub updated_at: OffsetDateTime,
     pub created_by: Option<Uuid>,
     pub updated_by: Option<Uuid>,
     #[serde(skip_serializing)]
@@ -75,8 +82,8 @@ pub struct LeaveRequest {
 #[derive(Debug, Deserialize)]
 pub struct CreateLeaveRequest {
     pub leave_type_id: Uuid,
-    pub start_date: NaiveDate,
-    pub end_date: NaiveDate,
+    pub start_date: Date,
+    pub end_date: Date,
     pub days: rust_decimal::Decimal,
     pub reason: Option<String>,
     pub attachment_url: Option<String>,
@@ -87,8 +94,8 @@ pub struct CreateLeaveRequest {
 pub struct UpdateLeaveRequest {
     pub employee_id: Option<Uuid>,
     pub leave_type_id: Option<Uuid>,
-    pub start_date: Option<NaiveDate>,
-    pub end_date: Option<NaiveDate>,
+    pub start_date: Option<Date>,
+    pub end_date: Option<Date>,
     pub days: Option<rust_decimal::Decimal>,
     pub reason: Option<String>,
     pub attachment_url: Option<String>,
@@ -112,14 +119,18 @@ pub struct Claim {
     pub category: Option<String>,
     pub receipt_url: Option<String>,
     pub receipt_file_name: Option<String>,
-    pub expense_date: NaiveDate,
+    pub expense_date: Date,
     pub status: String,
-    pub submitted_at: Option<DateTime<Utc>>,
+    #[serde(default, with = "crate::core::datetime::serde_rfc3339::option")]
+    pub submitted_at: Option<OffsetDateTime>,
     pub reviewed_by: Option<Uuid>,
-    pub reviewed_at: Option<DateTime<Utc>>,
+    #[serde(default, with = "crate::core::datetime::serde_rfc3339::option")]
+    pub reviewed_at: Option<OffsetDateTime>,
     pub review_notes: Option<String>,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub created_at: OffsetDateTime,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub updated_at: OffsetDateTime,
     /// The run that reimbursed this claim, set when it is marked `processed`.
     /// `claims` is the single authority for claim payment: this is the link
     /// `payroll_service::delete_run` reverts by, and the half of "not yet paid"
@@ -142,7 +153,7 @@ pub struct CreateClaimRequest {
     pub category: Option<String>,
     pub receipt_url: Option<String>,
     pub receipt_file_name: Option<String>,
-    pub expense_date: NaiveDate,
+    pub expense_date: Date,
 }
 
 #[derive(Debug, Deserialize)]
@@ -154,7 +165,7 @@ pub struct UpdateClaimRequest {
     pub category: Option<String>,
     pub receipt_url: Option<String>,
     pub receipt_file_name: Option<String>,
-    pub expense_date: Option<NaiveDate>,
+    pub expense_date: Option<Date>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -168,18 +179,23 @@ pub struct OvertimeApplication {
     pub id: Uuid,
     pub employee_id: Uuid,
     pub company_id: Uuid,
-    pub ot_date: NaiveDate,
-    pub start_time: chrono::NaiveTime,
-    pub end_time: chrono::NaiveTime,
+    pub ot_date: Date,
+    #[serde(with = "crate::core::datetime::serde_time")]
+    pub start_time: time::Time,
+    #[serde(with = "crate::core::datetime::serde_time")]
+    pub end_time: time::Time,
     pub hours: rust_decimal::Decimal,
     pub ot_type: String,
     pub reason: Option<String>,
     pub status: String,
     pub reviewed_by: Option<Uuid>,
-    pub reviewed_at: Option<DateTime<Utc>>,
+    #[serde(default, with = "crate::core::datetime::serde_rfc3339::option")]
+    pub reviewed_at: Option<OffsetDateTime>,
     pub review_notes: Option<String>,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub created_at: OffsetDateTime,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub updated_at: OffsetDateTime,
     pub created_by: Option<Uuid>,
     pub updated_by: Option<Uuid>,
     #[serde(skip_serializing)]
@@ -189,7 +205,7 @@ pub struct OvertimeApplication {
 
 #[derive(Debug, Deserialize)]
 pub struct CreateOvertimeRequest {
-    pub ot_date: NaiveDate,
+    pub ot_date: Date,
     pub start_time: String,
     pub end_time: String,
     pub hours: rust_decimal::Decimal,
@@ -200,7 +216,7 @@ pub struct CreateOvertimeRequest {
 #[derive(Debug, Deserialize)]
 pub struct UpdateOvertimeRequest {
     pub employee_id: Option<Uuid>,
-    pub ot_date: Option<NaiveDate>,
+    pub ot_date: Option<Date>,
     pub start_time: Option<String>,
     pub end_time: Option<String>,
     pub hours: Option<rust_decimal::Decimal>,
@@ -215,9 +231,9 @@ pub struct MyPayslip {
     pub payroll_run_id: Uuid,
     pub period_year: i32,
     pub period_month: i32,
-    pub period_start: NaiveDate,
-    pub period_end: NaiveDate,
-    pub pay_date: NaiveDate,
+    pub period_start: Date,
+    pub period_end: Date,
+    pub pay_date: Date,
 
     pub basic_salary: i64,
     pub gross_salary: i64,
@@ -268,8 +284,8 @@ pub struct TeamLeaveEntry {
     pub employee_name: String,
     pub department: Option<String>,
     pub leave_type_name: String,
-    pub start_date: NaiveDate,
-    pub end_date: NaiveDate,
+    pub start_date: Date,
+    pub end_date: Date,
     pub days: rust_decimal::Decimal,
     pub status: String,
 }

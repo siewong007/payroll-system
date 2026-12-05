@@ -59,7 +59,7 @@ pub async fn list_audit_logs_scoped(
     Ok((logs, count))
 }
 
-fn start_date_or_none(query: &AuditLogQuery) -> Option<chrono::NaiveDate> {
+fn start_date_or_none(query: &AuditLogQuery) -> Option<time::Date> {
     query.start_date
 }
 

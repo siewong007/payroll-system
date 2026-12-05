@@ -7,7 +7,7 @@ mod settings;
 #[cfg(test)]
 mod tests;
 
-use chrono::{DateTime, Utc};
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::models::attendance::DeviceProofRequest;
@@ -77,9 +77,9 @@ pub struct FaceIdVerification {
 
 pub(super) fn normalize_absent_check_out(
     status: &str,
-    check_in_at: DateTime<Utc>,
-    check_out_at: Option<DateTime<Utc>>,
-) -> Option<DateTime<Utc>> {
+    check_in_at: OffsetDateTime,
+    check_out_at: Option<OffsetDateTime>,
+) -> Option<OffsetDateTime> {
     if status == "absent" {
         Some(check_in_at)
     } else {

@@ -1,8 +1,8 @@
 //! Governance workflow for effective-dated statutory rule sets (EPF, SOCSO,
 //! EIS, LINDUNG 24h, PCB) and the automatic PCB calculator gate.
 
-use chrono::{Datelike, NaiveDate, Utc};
 use sqlx::{PgPool, Postgres, Transaction};
+use time::{Date, OffsetDateTime};
 use uuid::Uuid;
 
 use crate::core::error::{AppError, AppResult};
@@ -100,7 +100,7 @@ fn map_constraint_conflict(err: AppError) -> AppError {
 
 async fn build_coverage_check(
     pool: &PgPool,
-    effective_date: NaiveDate,
+    effective_date: Date,
     pcb_calculator_enabled: bool,
 ) -> AppResult<StatutoryCoverageCheck> {
     let mut required_domains = vec![
@@ -132,11 +132,11 @@ async fn build_coverage_check(
 /// Jan 1 of the following tax year) alongside all staged/verified/retired sets.
 pub async fn get_overview(
     pool: &PgPool,
-    check_date: Option<NaiveDate>,
+    check_date: Option<Date>,
 ) -> AppResult<StatutoryGovernanceOverview> {
-    let target_date = check_date.unwrap_or_else(|| Utc::now().date_naive());
+    let target_date = check_date.unwrap_or_else(|| OffsetDateTime::now_utc().date());
     let next_year_date =
-        NaiveDate::from_ymd_opt(target_date.year() + 1, 1, 1).ok_or_else(|| {
+        crate::core::datetime::ymd(target_date.year() + 1, 1, 1).ok_or_else(|| {
             AppError::Validation("Target date year is out of supported range.".into())
         })?;
 

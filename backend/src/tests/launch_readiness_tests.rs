@@ -1,6 +1,6 @@
-use chrono::{Duration, NaiveDate, Utc};
 use rust_decimal::Decimal;
 use sqlx::PgPool;
+use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
 use crate::core::auth::{AuthUser, Claims, JWT_AUDIENCE, JWT_ISSUER};
@@ -30,8 +30,8 @@ fn auth_for(user_id: Uuid, company_id: Uuid, roles: &[&str]) -> AuthUser {
             company_id: Some(company_id),
             employee_id: None,
             sid: Uuid::new_v4(),
-            exp: (Utc::now() + Duration::hours(1)).timestamp(),
-            iat: Utc::now().timestamp(),
+            exp: (OffsetDateTime::now_utc() + Duration::hours(1)).unix_timestamp(),
+            iat: OffsetDateTime::now_utc().unix_timestamp(),
             iss: JWT_ISSUER.into(),
             aud: JWT_AUDIENCE.into(),
         },
@@ -59,11 +59,11 @@ async fn ensure_2026_verified_fixtures(pool: &PgPool) {
                 .expect("acquire 2026 fixture advisory lock");
 
             for (dataset_key, rule_code, eff_from, eff_to, sha_fill) in [
-                ("test-fixture-epf-2026", "epf", NaiveDate::from_ymd_opt(2026, 1, 1).unwrap(), NaiveDate::from_ymd_opt(2026, 12, 31).unwrap(), "1".repeat(64)),
-                ("test-fixture-socso-2026", "socso", NaiveDate::from_ymd_opt(2026, 1, 1).unwrap(), NaiveDate::from_ymd_opt(2026, 12, 31).unwrap(), "2".repeat(64)),
-                ("test-fixture-eis-2026", "eis", NaiveDate::from_ymd_opt(2026, 1, 1).unwrap(), NaiveDate::from_ymd_opt(2026, 12, 31).unwrap(), "3".repeat(64)),
-                ("test-fixture-pcb-2026", "pcb", NaiveDate::from_ymd_opt(2026, 1, 1).unwrap(), NaiveDate::from_ymd_opt(2026, 12, 31).unwrap(), "4".repeat(64)),
-                ("test-fixture-lindung-24h-2026", "lindung_24h", NaiveDate::from_ymd_opt(2026, 6, 1).unwrap(), NaiveDate::from_ymd_opt(2026, 12, 31).unwrap(), "5".repeat(64)),
+                ("test-fixture-epf-2026", "epf", crate::core::datetime::ymd(2026, 1, 1).unwrap(), crate::core::datetime::ymd(2026, 12, 31).unwrap(), "1".repeat(64)),
+                ("test-fixture-socso-2026", "socso", crate::core::datetime::ymd(2026, 1, 1).unwrap(), crate::core::datetime::ymd(2026, 12, 31).unwrap(), "2".repeat(64)),
+                ("test-fixture-eis-2026", "eis", crate::core::datetime::ymd(2026, 1, 1).unwrap(), crate::core::datetime::ymd(2026, 12, 31).unwrap(), "3".repeat(64)),
+                ("test-fixture-pcb-2026", "pcb", crate::core::datetime::ymd(2026, 1, 1).unwrap(), crate::core::datetime::ymd(2026, 12, 31).unwrap(), "4".repeat(64)),
+                ("test-fixture-lindung-24h-2026", "lindung_24h", crate::core::datetime::ymd(2026, 6, 1).unwrap(), crate::core::datetime::ymd(2026, 12, 31).unwrap(), "5".repeat(64)),
             ] {
                 sqlx::query(
                     r#"
@@ -254,15 +254,17 @@ async fn statutory_finite_end_2026_and_fail_closed_2027() {
     );
 
     // 2026-12-31 passes with verified finite 2026 fixtures.
-    statutory_rules::require_all_verified(&pool, NaiveDate::from_ymd_opt(2026, 12, 31).unwrap())
+    statutory_rules::require_all_verified(&pool, crate::core::datetime::ymd(2026, 12, 31).unwrap())
         .await
         .expect("verified 2026 rule sets cover 2026-12-31");
 
     // 2027-01-31 fails closed because verified 2027 rules do not exist.
-    let err_2027 =
-        statutory_rules::require_all_verified(&pool, NaiveDate::from_ymd_opt(2027, 1, 31).unwrap())
-            .await
-            .unwrap_err();
+    let err_2027 = statutory_rules::require_all_verified(
+        &pool,
+        crate::core::datetime::ymd(2027, 1, 31).unwrap(),
+    )
+    .await
+    .unwrap_err();
     assert!(
         matches!(&err_2027, AppError::Validation(msg) if msg.contains("2027-01-31")),
         "expected fail-closed Validation error for 2027-01-31, got {err_2027:?}"
@@ -281,7 +283,7 @@ async fn statutory_finite_end_2026_and_fail_closed_2027() {
     let pcb_err = statutory_rules::require_verified(
         &mut *tx,
         statutory_rules::PCB,
-        NaiveDate::from_ymd_opt(2026, 12, 31).unwrap(),
+        crate::core::datetime::ymd(2026, 12, 31).unwrap(),
     )
     .await
     .unwrap_err();
@@ -297,7 +299,7 @@ async fn lindung_24h_effective_date_age_and_foreigner_opt_out_guards() {
     ensure_2026_verified_fixtures(&pool).await;
 
     // Before 2026-06-01, LINDUNG 24 JAM returns 0 sen even without verified rows.
-    let may_tables = StatutoryTables::load(&pool, NaiveDate::from_ymd_opt(2026, 5, 31).unwrap())
+    let may_tables = StatutoryTables::load(&pool, crate::core::datetime::ymd(2026, 5, 31).unwrap())
         .await
         .expect("load 2026-05-31 tables");
     let before_commencement =
@@ -305,9 +307,10 @@ async fn lindung_24h_effective_date_age_and_foreigner_opt_out_guards() {
             .expect("pre-commencement calculation");
     assert_eq!(before_commencement.employee, 0);
 
-    let dec_tables = StatutoryTables::load(&pool, NaiveDate::from_ymd_opt(2026, 12, 31).unwrap())
-        .await
-        .expect("load 2026-12-31 tables");
+    let dec_tables =
+        StatutoryTables::load(&pool, crate::core::datetime::ymd(2026, 12, 31).unwrap())
+            .await
+            .expect("load 2026-12-31 tables");
 
     // Citizen active -> 250 sen; citizen opted out -> 0 sen; foreigner opted out -> Validation error.
     let citizen =
@@ -359,7 +362,7 @@ async fn lindung_24h_effective_date_age_and_foreigner_opt_out_guards() {
         group_id,
         2026,
         12,
-        NaiveDate::from_ymd_opt(2026, 12, 28).unwrap(),
+        crate::core::datetime::ymd(2026, 12, 28).unwrap(),
         None,
         None,
         None,
@@ -632,7 +635,7 @@ async fn opening_balances_dec2026_payroll_annual_reporting_and_cross_year_reset(
     );
 
     // 3. Unreconciled draft blocks Dec 2026 preview and process.
-    let dec_pay_date = NaiveDate::from_ymd_opt(2026, 12, 28).unwrap();
+    let dec_pay_date = crate::core::datetime::ymd(2026, 12, 28).unwrap();
     let blocked_preview = payroll_engine::preview_payroll_with_dimensions(
         &pool,
         company_a,
@@ -980,7 +983,7 @@ async fn opening_balances_dec2026_payroll_annual_reporting_and_cross_year_reset(
     .await
     .expect("reconcile company B batch");
 
-    let jan5_pay_date = NaiveDate::from_ymd_opt(2027, 1, 5).unwrap();
+    let jan5_pay_date = crate::core::datetime::ymd(2027, 1, 5).unwrap();
     let cross_preview = payroll_engine::preview_payroll_with_dimensions(
         &pool,
         company_b,
@@ -1073,10 +1076,12 @@ async fn external_verified_payroll_import_and_parallel_run_validation() {
 
     // 1. Confirm 2025-02 is fail-closed under automatic statutory rules, yet
     // external-verified import still succeeds with four-eyes approval.
-    let unsupported_2025 =
-        statutory_rules::require_all_verified(&pool, NaiveDate::from_ymd_opt(2025, 2, 28).unwrap())
-            .await
-            .unwrap_err();
+    let unsupported_2025 = statutory_rules::require_all_verified(
+        &pool,
+        crate::core::datetime::ymd(2025, 2, 28).unwrap(),
+    )
+    .await
+    .unwrap_err();
     assert!(matches!(unsupported_2025, AppError::Validation(_)));
 
     let company_ext = seed_company(&pool).await;
@@ -1095,7 +1100,7 @@ async fn external_verified_payroll_import_and_parallel_run_validation() {
             payroll_group_id: group_ext,
             period_year: 2025,
             period_month: 2,
-            pay_date: Some(NaiveDate::from_ymd_opt(2025, 2, 28).unwrap()),
+            pay_date: Some(crate::core::datetime::ymd(2025, 2, 28).unwrap()),
             tax_year: None,
             contribution_year: None,
             contribution_month: None,
@@ -1145,7 +1150,7 @@ async fn external_verified_payroll_import_and_parallel_run_validation() {
             payroll_group_id: group_ext,
             period_year: 2025,
             period_month: 2,
-            pay_date: Some(NaiveDate::from_ymd_opt(2025, 2, 28).unwrap()),
+            pay_date: Some(crate::core::datetime::ymd(2025, 2, 28).unwrap()),
             tax_year: None,
             contribution_year: None,
             contribution_month: None,
@@ -1236,7 +1241,7 @@ async fn external_verified_payroll_import_and_parallel_run_validation() {
     let emp_par = seed_employee(&pool, company_par, Some(group_par), 500_000).await;
     let admin_par = seed_user(&pool, company_par, "payroll_admin").await;
 
-    let dec_pay_date = NaiveDate::from_ymd_opt(2026, 12, 28).unwrap();
+    let dec_pay_date = crate::core::datetime::ymd(2026, 12, 28).unwrap();
     let baseline = payroll_engine::preview_payroll_with_dimensions(
         &pool,
         company_par,

@@ -334,7 +334,8 @@ pub async fn reset_user_2fa(
 #[derive(serde::Serialize)]
 pub struct AdminPasswordResetLinkResponse {
     pub reset_url: String,
-    pub expires_at: chrono::DateTime<chrono::Utc>,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub expires_at: time::OffsetDateTime,
 }
 
 impl std::fmt::Debug for AdminPasswordResetLinkResponse {

@@ -669,7 +669,7 @@ pub async fn delete_cascade_for_actor(
 pub async fn set_auto_absent_last_run_date(
     executor: impl Executor<'_, Database = Postgres>,
     company_id: Uuid,
-    date: chrono::NaiveDate,
+    date: time::Date,
 ) -> AppResult<()> {
     sqlx::query!(
         "UPDATE companies SET auto_absent_last_run_date = $2 WHERE id = $1",

@@ -1,6 +1,6 @@
-use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 #[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
@@ -28,12 +28,16 @@ pub struct OpeningBalanceBatch {
     pub control_total_zakat: i64,
     pub notes: Option<String>,
     pub imported_by: Uuid,
-    pub imported_at: DateTime<Utc>,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub imported_at: OffsetDateTime,
     pub reconciled_by: Option<Uuid>,
-    pub reconciled_at: Option<DateTime<Utc>>,
+    #[serde(default, with = "crate::core::datetime::serde_rfc3339::option")]
+    pub reconciled_at: Option<OffsetDateTime>,
     pub reconciliation_notes: Option<String>,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub created_at: OffsetDateTime,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub updated_at: OffsetDateTime,
 }
 
 #[derive(Debug, Clone, Serialize, sqlx::FromRow)]
@@ -70,7 +74,8 @@ pub struct EmployeeOpeningBalanceView {
     pub tp1_relief_ytd: i64,
     pub source_reference: Option<String>,
     pub raw_source_json: serde_json::Value,
-    pub created_at: DateTime<Utc>,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub created_at: OffsetDateTime,
 }
 
 #[derive(Debug, Serialize)]
@@ -227,7 +232,8 @@ pub struct Tp1ClaimRecord {
     pub description: Option<String>,
     pub source_reference: Option<String>,
     pub created_by: Option<Uuid>,
-    pub created_at: DateTime<Utc>,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub created_at: OffsetDateTime,
 }
 
 #[derive(Debug, Deserialize)]
@@ -253,8 +259,10 @@ pub struct Cp38DirectiveRecord {
     pub is_active: bool,
     pub notes: Option<String>,
     pub created_by: Option<Uuid>,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub created_at: OffsetDateTime,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub updated_at: OffsetDateTime,
 }
 
 #[derive(Debug, Deserialize)]

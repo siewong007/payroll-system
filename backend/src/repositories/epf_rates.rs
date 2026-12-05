@@ -1,7 +1,7 @@
 //! Data access for the `epf_rates` table (EPF Third Schedule lookup).
 
-use chrono::NaiveDate;
 use sqlx::{Executor, Postgres};
+use time::Date;
 
 use crate::core::error::AppResult;
 use crate::models::statutory::EpfBand;
@@ -14,7 +14,7 @@ use crate::models::statutory::EpfBand;
 /// paths select from the same rows.
 pub async fn list_bands(
     executor: impl Executor<'_, Database = Postgres>,
-    effective_date: NaiveDate,
+    effective_date: Date,
 ) -> AppResult<Vec<EpfBand>> {
     let bands = sqlx::query_as!(
         EpfBand,

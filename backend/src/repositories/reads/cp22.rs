@@ -1,8 +1,8 @@
 //! Read model for LHDN Form CP22 (new hire notification) & Form CP22A
 //! (cessation of employment notification).
 
-use chrono::NaiveDate;
 use sqlx::{Executor, Postgres};
+use time::Date;
 use uuid::Uuid;
 
 use crate::core::error::AppResult;
@@ -27,7 +27,7 @@ pub struct Cp22EmployeeContext {
     pub full_name: String,
     pub ic_number: Option<String>,
     pub passport_number: Option<String>,
-    pub date_of_birth: Option<NaiveDate>,
+    pub date_of_birth: Option<Date>,
     pub nationality: Option<String>,
     pub residency_status: String,
     pub marital_status: String,
@@ -45,8 +45,8 @@ pub struct Cp22EmployeeContext {
     pub department: Option<String>,
     pub designation: Option<String>,
     pub employment_type: String,
-    pub date_joined: NaiveDate,
-    pub date_resigned: Option<NaiveDate>,
+    pub date_joined: Date,
+    pub date_resigned: Option<Date>,
     pub resignation_reason: Option<String>,
     pub basic_salary: i64,
 }

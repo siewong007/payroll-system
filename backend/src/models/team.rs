@@ -1,5 +1,5 @@
-use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 #[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
@@ -10,8 +10,10 @@ pub struct Team {
     pub description: Option<String>,
     pub tag: String,
     pub is_active: bool,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub created_at: OffsetDateTime,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub updated_at: OffsetDateTime,
     pub created_by: Option<Uuid>,
     pub updated_by: Option<Uuid>,
 }
@@ -24,8 +26,10 @@ pub struct TeamWithCount {
     pub description: Option<String>,
     pub tag: String,
     pub is_active: bool,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub created_at: OffsetDateTime,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub updated_at: OffsetDateTime,
     pub member_count: Option<i64>,
 }
 
@@ -35,7 +39,8 @@ pub struct TeamMember {
     pub team_id: Uuid,
     pub employee_id: Uuid,
     pub role: String,
-    pub joined_at: DateTime<Utc>,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub joined_at: OffsetDateTime,
     pub employee_name: Option<String>,
     pub employee_number: Option<String>,
     pub department: Option<String>,

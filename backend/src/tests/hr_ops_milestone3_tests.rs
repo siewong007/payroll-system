@@ -3,7 +3,7 @@ use std::net::SocketAddr;
 use axum::body::{Body, to_bytes};
 use axum::extract::ConnectInfo;
 use axum::http::{Request, StatusCode, header};
-use chrono::{Duration, Utc};
+use time::{Duration, OffsetDateTime};
 use tower::ServiceExt;
 use uuid::Uuid;
 
@@ -437,7 +437,7 @@ async fn dashboard_hr_alerts_returns_probations_and_scopes_documents_by_permissi
     let prob_emp = seed_employee(&pool, company_id, None, 350_000).await;
     let confirmed_emp = seed_employee(&pool, company_id, None, 350_000).await;
 
-    let today = Utc::now().date_naive();
+    let today = OffsetDateTime::now_utc().date();
     let due_soon = today + Duration::days(10);
     sqlx::query("UPDATE employees SET probation_end = $1, confirmation_date = NULL WHERE id = $2")
         .bind(due_soon)

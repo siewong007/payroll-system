@@ -1,8 +1,8 @@
 use std::net::IpAddr;
 
 use axum::http::{HeaderMap, header};
-use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
+use time::{Date, OffsetDateTime};
 use uuid::Uuid;
 
 use crate::core::client_ip::client_ip_with_header;
@@ -67,8 +67,8 @@ pub struct AuditLogQuery {
     pub entity_id: Option<Uuid>,
     pub action: Option<String>,
     pub user_id: Option<Uuid>,
-    pub start_date: Option<NaiveDate>,
-    pub end_date: Option<NaiveDate>,
+    pub start_date: Option<Date>,
+    pub end_date: Option<Date>,
     pub page: Option<i64>,
     pub per_page: Option<i64>,
 }
@@ -85,7 +85,8 @@ pub struct AuditLogWithUser {
     pub ip_address: Option<String>,
     pub user_agent: Option<String>,
     pub description: Option<String>,
-    pub created_at: DateTime<Utc>,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub created_at: OffsetDateTime,
     pub user_email: Option<String>,
     pub user_full_name: Option<String>,
 }

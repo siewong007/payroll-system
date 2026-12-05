@@ -7,17 +7,17 @@ use super::records::{
 use crate::core::error::AppError;
 use crate::core::timezone::{self, DEFAULT_TIMEZONE};
 use crate::models::attendance::AttendanceRecordWithEmployee;
-use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
+use time::{Date, OffsetDateTime, Time};
 use uuid::Uuid;
 
-fn date(y: i32, m: u32, d: u32) -> NaiveDate {
-    NaiveDate::from_ymd_opt(y, m, d).expect("valid date")
+fn date(y: i32, m: u32, d: u32) -> Date {
+    crate::core::datetime::ymd(y, m, d).expect("valid date")
 }
-fn time(h: u32, m: u32) -> NaiveTime {
-    NaiveTime::from_hms_opt(h, m, 0).expect("valid time")
+fn time(h: u32, m: u32) -> Time {
+    crate::core::datetime::hms(h, m, 0).expect("valid time")
 }
-fn instant(s: &str) -> DateTime<Utc> {
-    s.parse().expect("valid RFC 3339 instant")
+fn instant(s: &str) -> OffsetDateTime {
+    crate::core::datetime::parse_rfc3339(s).expect("valid RFC 3339 instant")
 }
 
 #[test]
@@ -50,7 +50,7 @@ fn backfill_is_capped_so_a_long_outage_cannot_run_away() {
     let (start, end) = due.expect("a range is due");
     assert_eq!(end, date(2026, 6, 10));
     assert_eq!(
-        (end - start).num_days(),
+        (end - start).whole_days(),
         AUTO_ABSENT_MAX_BACKFILL_DAYS,
         "the window must stay bounded by the backfill cap"
     );

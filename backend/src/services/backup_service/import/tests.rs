@@ -3,8 +3,6 @@ use super::validate::*;
 use super::*;
 use crate::core::upload_path;
 
-use chrono::NaiveDate;
-
 use base64::Engine;
 
 use crate::models::backup::{DocumentExport, EmployeeAllowanceExport};
@@ -27,11 +25,11 @@ fn forged_allowance(employee_id: Uuid) -> EmployeeAllowanceExport {
         amount: 999_999,
         is_taxable: Some(true),
         is_recurring: Some(true),
-        effective_from: NaiveDate::from_ymd_opt(2020, 1, 1).unwrap(),
+        effective_from: crate::core::datetime::ymd(2020, 1, 1).unwrap(),
         effective_to: None,
         is_active: Some(true),
-        created_at: Utc::now(),
-        updated_at: Utc::now(),
+        created_at: OffsetDateTime::now_utc(),
+        updated_at: OffsetDateTime::now_utc(),
     }
 }
 
@@ -55,8 +53,8 @@ fn document_export(title: &str, file_url: &str) -> DocumentExport {
         is_confidential: None,
         tags: None,
         deleted_at: None,
-        created_at: Utc::now(),
-        updated_at: Utc::now(),
+        created_at: OffsetDateTime::now_utc(),
+        updated_at: OffsetDateTime::now_utc(),
     }
 }
 

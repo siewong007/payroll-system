@@ -1,7 +1,6 @@
 //! LHDN Form CP22 (notification of new employee) and Form CP22A
 //! (notification of cessation of employment) data & PDF generation.
 
-use chrono::Datelike;
 use printpdf::*;
 use serde::Serialize;
 use sqlx::PgPool;

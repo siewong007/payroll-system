@@ -1,8 +1,8 @@
 use aws_lc_rs::rand::SystemRandom;
 use aws_lc_rs::signature::{ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair, KeyPair};
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
-use chrono::{Duration, NaiveDate, NaiveTime, Utc};
 use rust_decimal::Decimal;
+use time::{Date, Duration, OffsetDateTime, Time};
 use uuid::Uuid;
 
 use crate::core::error::AppError;
@@ -180,7 +180,7 @@ async fn mark_absent_skips_leave_existing_records_and_is_idempotent() {
     let emp_with_record = seed_employee(&pool, company_id, None, 500_000).await;
     seed_all_working_days(&pool, company_id).await;
 
-    let target = NaiveDate::from_ymd_opt(2026, 6, 3).unwrap();
+    let target = crate::core::datetime::ymd(2026, 6, 3).unwrap();
 
     // Approved leave covering the target date.
     let leave_type_id: uuid::Uuid = sqlx::query_scalar(
@@ -256,7 +256,7 @@ async fn mark_absent_respects_the_employment_window() {
 
     // Backfilling a date before the employee joined must not invent an
     // absence. seed_employee sets date_joined = 2020-01-01, so pick earlier.
-    let before_joining = NaiveDate::from_ymd_opt(2019, 6, 5).unwrap();
+    let before_joining = crate::core::datetime::ymd(2019, 6, 5).unwrap();
     let marked =
         attendance_service::mark_absent_for_date(&pool, KL, before_joining, Some(company_id))
             .await
@@ -270,12 +270,12 @@ async fn mark_absent_respects_the_employment_window() {
     let resigned = seed_employee(&pool, company_id, None, 500_000).await;
     sqlx::query("UPDATE employees SET date_resigned = $2 WHERE id = $1")
         .bind(resigned)
-        .bind(NaiveDate::from_ymd_opt(2026, 5, 31).unwrap())
+        .bind(crate::core::datetime::ymd(2026, 5, 31).unwrap())
         .execute(&pool)
         .await
         .expect("set date_resigned");
 
-    let after_leaving = NaiveDate::from_ymd_opt(2026, 6, 10).unwrap();
+    let after_leaving = crate::core::datetime::ymd(2026, 6, 10).unwrap();
     attendance_service::mark_absent_for_date(&pool, KL, after_leaving, Some(company_id))
         .await
         .expect("mark_absent should succeed");
@@ -314,7 +314,7 @@ async fn mark_absent_skips_recurring_holidays_from_prior_years() {
     .await
     .expect("insert holiday");
 
-    let target = NaiveDate::from_ymd_opt(2026, 6, 4).unwrap();
+    let target = crate::core::datetime::ymd(2026, 6, 4).unwrap();
     let marked = attendance_service::mark_absent_for_date(&pool, KL, target, Some(company_id))
         .await
         .expect("mark_absent should succeed");
@@ -333,11 +333,10 @@ async fn checkin_supersedes_todays_auto_absent_row() {
     let (company_id, employee_id) = seed_company_and_employee(&pool).await;
 
     // Simulate the cron having already marked the employee absent today.
-    let today: NaiveDate =
-        sqlx::query_scalar("SELECT (NOW() AT TIME ZONE 'Asia/Kuala_Lumpur')::date")
-            .fetch_one(&pool)
-            .await
-            .expect("query today");
+    let today: Date = sqlx::query_scalar("SELECT (NOW() AT TIME ZONE 'Asia/Kuala_Lumpur')::date")
+        .fetch_one(&pool)
+        .await
+        .expect("query today");
     let marked = attendance_service::mark_absent_for_date(&pool, KL, today, Some(company_id))
         .await
         .expect("mark absent today");
@@ -388,8 +387,8 @@ async fn summary_counts_distinct_days_with_status_precedence() {
     };
     let (company_id, employee_id) = seed_company_and_employee(&pool).await;
 
-    let day1 = NaiveDate::from_ymd_opt(2026, 6, 8).unwrap();
-    let day2 = NaiveDate::from_ymd_opt(2026, 6, 9).unwrap();
+    let day1 = crate::core::datetime::ymd(2026, 6, 8).unwrap();
+    let day2 = crate::core::datetime::ymd(2026, 6, 9).unwrap();
 
     // Day 1: auto-absent placeholder AND a late check-in (the cron-then-arrive case).
     sqlx::query(
@@ -469,7 +468,7 @@ async fn manual_attendance_rejects_cross_company_employee() {
 
     let req = ManualAttendanceRequest {
         employee_id: employee_b,
-        check_in_at: chrono::Utc::now(),
+        check_in_at: time::OffsetDateTime::now_utc(),
         check_out_at: None,
         status: Some("present".into()),
         notes: None,
@@ -772,7 +771,7 @@ async fn an_hr_correction_can_still_record_long_overtime() {
 
     let req = UpdateAttendanceRecordRequest {
         check_in_at: None,
-        check_out_at: Some(chrono::Utc::now()),
+        check_out_at: Some(time::OffsetDateTime::now_utc()),
         status: None,
         notes: None,
         clear_check_out: None,
@@ -821,7 +820,7 @@ async fn seed_default_schedule(pool: &sqlx::PgPool, company_id: uuid::Uuid, tz: 
 }
 
 /// `(local date, local time-of-day)` in `tz` per the database clock.
-async fn local_now(pool: &sqlx::PgPool, tz: &str) -> (NaiveDate, NaiveTime) {
+async fn local_now(pool: &sqlx::PgPool, tz: &str) -> (Date, Time) {
     sqlx::query_as("SELECT (NOW() AT TIME ZONE $1)::date, (NOW() AT TIME ZONE $1)::time")
         .bind(tz)
         .fetch_one(pool)
@@ -831,15 +830,15 @@ async fn local_now(pool: &sqlx::PgPool, tz: &str) -> (NaiveDate, NaiveTime) {
 
 /// Mirrors the service's cutoff rule: today is only owed once 12:30 local has
 /// passed, otherwise the last owed date is yesterday.
-fn expected_last_due(today: NaiveDate, now_local: NaiveTime) -> NaiveDate {
-    if now_local >= NaiveTime::from_hms_opt(12, 30, 0).expect("valid cutoff") {
+fn expected_last_due(today: Date, now_local: Time) -> Date {
+    if now_local >= crate::core::datetime::hms(12, 30, 0).expect("valid cutoff") {
         today
     } else {
         today - Duration::days(1)
     }
 }
 
-async fn set_absent_bookmark(pool: &sqlx::PgPool, company_id: uuid::Uuid, date: NaiveDate) {
+async fn set_absent_bookmark(pool: &sqlx::PgPool, company_id: uuid::Uuid, date: Date) {
     sqlx::query("UPDATE companies SET auto_absent_last_run_date = $2 WHERE id = $1")
         .bind(company_id)
         .bind(date)
@@ -848,7 +847,7 @@ async fn set_absent_bookmark(pool: &sqlx::PgPool, company_id: uuid::Uuid, date: 
         .expect("set the auto-absent bookmark");
 }
 
-async fn absent_bookmark(pool: &sqlx::PgPool, company_id: uuid::Uuid) -> Option<NaiveDate> {
+async fn absent_bookmark(pool: &sqlx::PgPool, company_id: uuid::Uuid) -> Option<Date> {
     sqlx::query_scalar("SELECT auto_absent_last_run_date FROM companies WHERE id = $1")
         .bind(company_id)
         .fetch_one(pool)
@@ -1217,7 +1216,7 @@ async fn insert_placeholder_row(
     pool: &sqlx::PgPool,
     company_id: uuid::Uuid,
     employee_id: uuid::Uuid,
-    at: chrono::DateTime<chrono::Utc>,
+    at: time::OffsetDateTime,
     notes: &str,
 ) -> Result<(), sqlx::Error> {
     sqlx::query(
@@ -1245,7 +1244,7 @@ async fn concurrent_absent_runs_insert_one_placeholder_not_two() {
     let (company_id, employee_id) = seed_company_and_employee(&pool).await;
     seed_all_working_days(&pool, company_id).await;
 
-    let target = NaiveDate::from_ymd_opt(2026, 6, 17).unwrap();
+    let target = crate::core::datetime::ymd(2026, 6, 17).unwrap();
     let (first, second) = tokio::join!(
         attendance_records::mark_absent(&pool, KL, target, Some(company_id)),
         attendance_records::mark_absent(&pool, KL, target, Some(company_id)),
@@ -1282,7 +1281,7 @@ async fn a_written_placeholder_carries_the_marker_note() {
     let (company_id, employee_id) = seed_company_and_employee(&pool).await;
     seed_all_working_days(&pool, company_id).await;
 
-    let target = NaiveDate::from_ymd_opt(2026, 6, 18).unwrap();
+    let target = crate::core::datetime::ymd(2026, 6, 18).unwrap();
     attendance_records::mark_absent(&pool, KL, target, Some(company_id))
         .await
         .expect("mark absent");
@@ -1339,7 +1338,7 @@ async fn the_placeholder_index_constrains_only_cron_written_rows() {
         return;
     };
     let (company_id, employee_id) = seed_company_and_employee(&pool).await;
-    let at = chrono::Utc::now() - Duration::days(400);
+    let at = time::OffsetDateTime::now_utc() - Duration::days(400);
     let marker = attendance_records::AUTO_ABSENT_NOTE;
 
     insert_placeholder_row(&pool, company_id, employee_id, at, marker)
@@ -1379,7 +1378,7 @@ async fn a_sixty_day_correction_is_refused_before_the_write() {
 
     let req = UpdateAttendanceRecordRequest {
         check_in_at: None,
-        check_out_at: Some(chrono::Utc::now() - Duration::days(1)),
+        check_out_at: Some(time::OffsetDateTime::now_utc() - Duration::days(1)),
         status: None,
         notes: None,
         clear_check_out: None,
@@ -1401,7 +1400,7 @@ async fn a_sixty_day_correction_is_refused_before_the_write() {
     }
 
     // Nothing may have been written: the transaction must never have opened.
-    let check_out: Option<chrono::DateTime<chrono::Utc>> =
+    let check_out: Option<time::OffsetDateTime> =
         sqlx::query_scalar("SELECT check_out_at FROM attendance_records WHERE id = $1")
             .bind(record_id)
             .fetch_one(&pool)
@@ -1432,7 +1431,7 @@ async fn closing_a_stale_session_requires_correcting_both_timestamps() {
     let admin = seed_user(&pool, company_id, "hr_manager").await;
 
     let record_id = insert_open_record(&pool, company_id, employee_id, 72).await;
-    let now = chrono::Utc::now();
+    let now = time::OffsetDateTime::now_utc();
 
     let stale = UpdateAttendanceRecordRequest {
         check_in_at: None,
@@ -1726,8 +1725,8 @@ async fn insert_record_at_local(
 
 fn export_range(from: &str, to: &str) -> AttendanceExportQuery {
     AttendanceExportQuery {
-        date_from: from.parse().ok(),
-        date_to: to.parse().ok(),
+        date_from: crate::core::datetime::parse_ymd(from),
+        date_to: crate::core::datetime::parse_ymd(to),
         employee_id: None,
         status: None,
         method: None,
@@ -1855,7 +1854,7 @@ async fn the_export_rejects_an_inverted_or_over_long_range() {
     assert!(matches!(err, AppError::BadRequest(_)), "got {err:?}");
 
     let cap = attendance_service::MAX_EXPORT_RANGE_DAYS;
-    let start = NaiveDate::from_ymd_opt(2025, 1, 1).unwrap();
+    let start = crate::core::datetime::ymd(2025, 1, 1).unwrap();
 
     let at_cap = AttendanceExportQuery {
         date_from: Some(start),
@@ -1965,7 +1964,7 @@ async fn mark_absent_for_past_date_anchors_overnight_open_session_check_to_targe
     .await
     .expect("seed today open checkin");
 
-    let past_target: NaiveDate =
+    let past_target: Date =
         sqlx::query_scalar("SELECT ((NOW() AT TIME ZONE 'Asia/Kuala_Lumpur')::date - 5)")
             .fetch_one(&pool)
             .await
@@ -2100,8 +2099,8 @@ fn assert_qr_bad_request(err: AppError, expected: &str) {
 async fn backdate_qr_token(
     pool: &sqlx::PgPool,
     raw_token: &str,
-    created_at: chrono::DateTime<Utc>,
-    expires_at: chrono::DateTime<Utc>,
+    created_at: time::OffsetDateTime,
+    expires_at: time::OffsetDateTime,
 ) {
     let hash = crate::core::crypto::sha256_hex(raw_token.as_bytes());
     let updated = sqlx::query(
@@ -2140,17 +2139,22 @@ async fn kiosk_qr_rotation_is_valid_at_0s_30s_35s_39s_and_expires_at_41s_46s() {
             .expect("first kiosk QR");
 
     // t = 0s: freshly minted token is valid.
-    attendance_service::validate_qr_token_at(&pool, &qr1.token, company_id, Utc::now())
-        .await
-        .expect("valid at 0s");
+    attendance_service::validate_qr_token_at(
+        &pool,
+        &qr1.token,
+        company_id,
+        OffsetDateTime::now_utc(),
+    )
+    .await
+    .expect("valid at 0s");
 
     // Rewind the first token so a remint now is a rotation at t = 30s.
     // Keep expires_at slightly in the future so retire still sees it as live.
     backdate_qr_token(
         &pool,
         &qr1.token,
-        Utc::now() - Duration::seconds(30),
-        Utc::now() + Duration::seconds(5),
+        OffsetDateTime::now_utc() - Duration::seconds(30),
+        OffsetDateTime::now_utc() + Duration::seconds(5),
     )
     .await;
 
@@ -2158,7 +2162,7 @@ async fn kiosk_qr_rotation_is_valid_at_0s_30s_35s_39s_and_expires_at_41s_46s() {
         attendance_service::generate_qr_via_kiosk(&pool, &secret, "https://app.example", None)
             .await
             .expect("rotation remint");
-    let rotated_at = Utc::now();
+    let rotated_at = OffsetDateTime::now_utc();
     attendance_service::validate_qr_token(&pool, &qr2.token, company_id)
         .await
         .expect("fresh token after rotation is valid");
@@ -2272,8 +2276,8 @@ async fn kiosk_qr_claim_survives_expiry_and_errors_are_split() {
     backdate_qr_token(
         &pool,
         &qr.token,
-        Utc::now() - Duration::seconds(40),
-        Utc::now() - Duration::seconds(2),
+        OffsetDateTime::now_utc() - Duration::seconds(40),
+        OffsetDateTime::now_utc() - Duration::seconds(2),
     )
     .await;
 
@@ -2756,7 +2760,7 @@ async fn personal_qr_kiosk_camera_checkin_stores_photo_and_purges_after_retentio
         .expect("purge expired photos");
     assert!(purged >= 1);
 
-    let after: (Option<String>, Option<chrono::DateTime<chrono::Utc>>) = sqlx::query_as(
+    let after: (Option<String>, Option<time::OffsetDateTime>) = sqlx::query_as(
         "SELECT check_in_photo_url, check_in_photo_purged_at FROM attendance_records WHERE id = $1",
     )
     .bind(open.id)
@@ -3025,7 +3029,7 @@ async fn insert_shift_row(
     company_id: uuid::Uuid,
     employee_id: uuid::Uuid,
     dow: i16,
-    effective_from: NaiveDate,
+    effective_from: Date,
     is_active: bool,
     is_day_off: bool,
     start: &str,
@@ -3050,8 +3054,8 @@ async fn insert_shift_row(
     .expect("insert employee shift row");
 }
 
-fn d(y: i32, m: u32, day: u32) -> NaiveDate {
-    NaiveDate::from_ymd_opt(y, m, day).unwrap()
+fn d(y: i32, m: u32, day: u32) -> Date {
+    crate::core::datetime::ymd(y, m, day).unwrap()
 }
 
 #[tokio::test]
@@ -3093,7 +3097,7 @@ async fn shift_resolution_follows_effective_dates_day_offs_and_the_default() {
     )
     .await
     .expect("resolve plans");
-    let t = |h| NaiveTime::from_hms_opt(h, 0, 0).unwrap();
+    let t = |h| crate::core::datetime::hms(h, 0, 0).unwrap();
     assert_eq!(plans[0], DayPlan::Work(ShiftTiming::new(t(22), t(7), 15)));
     assert_eq!(plans[1], DayPlan::Off);
     assert_eq!(plans[2], DayPlan::Work(ShiftTiming::new(t(9), t(18), 15)));
@@ -3194,7 +3198,7 @@ async fn auto_absent_respects_day_offs_weekend_shifts_and_defers_night_shifts() 
     .await
     .expect("insert after-midnight check-in");
 
-    let absent_on = |date: NaiveDate| {
+    let absent_on = |date: Date| {
         let pool = pool.clone();
         async move {
             let mut ids: Vec<uuid::Uuid> = sqlx::query_scalar(
@@ -3291,7 +3295,7 @@ async fn saving_open_attendance_today_clears_only_the_current_automatic_absence(
             .collect(),
     };
     let absences = || {
-        sqlx::query_as::<_, (NaiveDate, Option<Uuid>)>(
+        sqlx::query_as::<_, (Date, Option<Uuid>)>(
             "SELECT (check_in_at AT TIME ZONE 'Asia/Kuala_Lumpur')::date, created_by
          FROM attendance_records WHERE employee_id = $1 ORDER BY check_in_at",
         )
@@ -3341,7 +3345,7 @@ async fn shift_versions_cannot_be_backdated_and_only_upcoming_ones_can_be_remove
     let (company_id, emp) = seed_company_and_employee(&pool).await;
     let actor = seed_user(&pool, company_id, "admin").await;
     let (today, _) = local_now(&pool, KL).await;
-    let week = |from: NaiveDate| SaveEmployeeShiftsRequest {
+    let week = |from: Date| SaveEmployeeShiftsRequest {
         effective_from: from,
         days: (0..7)
             .map(|dow| ShiftDayInput {
@@ -3469,7 +3473,7 @@ async fn bulk_shift_publish_rejects_stale_conflicts_and_rolls_back_failed_writes
     let batch = BulkShiftRequest {
         employee_ids: vec![first, second],
         template_id: template.id,
-        effective_from: today + chrono::Days::new(7),
+        effective_from: today + time::Duration::days(7),
         weekdays: vec![1, 2],
     };
     let preview = shifts::preview_bulk(&pool, company_id, &batch)
@@ -3611,7 +3615,6 @@ async fn date_assignment_overrides_a_day_off_and_leaves_the_following_week_intac
         shift_rules::{DayPlan, ShiftTiming},
         shift_schedule_service,
     };
-    use chrono::NaiveTime;
     let _absent_guard = GLOBAL_ABSENT_TEST_LOCK.lock().await;
     let Some(pool) = skip_if_no_db().await else {
         return;
@@ -3631,8 +3634,8 @@ async fn date_assignment_overrides_a_day_off_and_leaves_the_following_week_intac
         is_active: true,
         is_day_off: false,
         is_open: false,
-        start_time: NaiveTime::from_hms_opt(22, 0, 0).unwrap(),
-        end_time: NaiveTime::from_hms_opt(6, 0, 0).unwrap(),
+        start_time: crate::core::datetime::hms(22, 0, 0).unwrap(),
+        end_time: crate::core::datetime::hms(6, 0, 0).unwrap(),
         grace_minutes: 5,
         shift_template_id: None,
     };
@@ -3694,14 +3697,13 @@ async fn roster_import_publishes_settings_and_applies_only_the_selected_scope() 
         ShiftDayMode,
     };
     use crate::services::shift_schedule_service::{self as shifts, import};
-    use chrono::Datelike;
     let Some(pool) = skip_if_no_db().await else {
         return;
     };
     let (company, employee) = seed_company_and_employee(&pool).await;
     let actor = seed_user(&pool, company, "admin").await;
     let (today, _) = local_now(&pool, KL).await;
-    let monday = today + Duration::days(7 - i64::from(today.weekday().num_days_from_monday()));
+    let monday = today + Duration::days(7 - i64::from(today.weekday().number_days_from_monday()));
     let number: String = sqlx::query_scalar("SELECT employee_number FROM employees WHERE id=$1")
         .bind(employee)
         .fetch_one(&pool)

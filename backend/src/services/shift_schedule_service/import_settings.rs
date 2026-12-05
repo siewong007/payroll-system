@@ -1,7 +1,7 @@
 //! Stage workbook definitions in memory so preview and publication resolve the same roster.
-use chrono::NaiveTime;
 use sha2::{Digest, Sha256};
 use sqlx::PgConnection;
+use time::Time;
 use uuid::Uuid;
 
 use crate::core::error::{AppError, AppResult};
@@ -114,7 +114,7 @@ pub(super) fn stage(
         let before = index.map(|i| templates[i].clone());
         let is_open = setting.mode == "open";
         let (start_time, end_time, grace_minutes) = if is_open {
-            (NaiveTime::default(), NaiveTime::default(), 0)
+            (Time::MIDNIGHT, Time::MIDNIGHT, 0)
         } else {
             let start = super::parse_time(setting.start_time.as_deref().unwrap_or(""))?;
             let end = super::parse_time(setting.end_time.as_deref().unwrap_or(""))?;
@@ -149,8 +149,14 @@ pub(super) fn stage(
             start_time,
             end_time,
             grace_minutes,
-            created_at: before.as_ref().map(|t| t.created_at).unwrap_or_default(),
-            updated_at: before.as_ref().map(|t| t.updated_at).unwrap_or_default(),
+            created_at: before
+                .as_ref()
+                .map(|t| t.created_at)
+                .unwrap_or(time::OffsetDateTime::UNIX_EPOCH),
+            updated_at: before
+                .as_ref()
+                .map(|t| t.updated_at)
+                .unwrap_or(time::OffsetDateTime::UNIX_EPOCH),
         };
         if let Some(i) = index {
             templates[i] = after.clone()

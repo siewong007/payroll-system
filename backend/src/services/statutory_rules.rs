@@ -1,7 +1,7 @@
 //! Fail-closed guard for statutory calculations.
 
-use chrono::NaiveDate;
 use sqlx::PgPool;
+use time::Date;
 
 use crate::core::error::{AppError, AppResult};
 use crate::repositories::statutory_rule_sets;
@@ -13,10 +13,7 @@ pub const PCB: &str = "pcb";
 pub const LINDUNG_24H: &str = "lindung_24h";
 
 /// LINDUNG 24 JAM (SKBBK) commenced on 1 June 2026.
-pub const LINDUNG_24H_EFFECTIVE_FROM: NaiveDate = match NaiveDate::from_ymd_opt(2026, 6, 1) {
-    Some(d) => d,
-    None => unreachable!(),
-};
+pub const LINDUNG_24H_EFFECTIVE_FROM: Date = time::macros::date!(2026 - 06 - 01);
 
 /// The platform setting that opens the automatic PCB gate (plan item 8).
 ///
@@ -54,7 +51,7 @@ async fn require_supported_calculator(pool: &PgPool) -> AppResult<()> {
 pub async fn require_verified(
     executor: impl sqlx::Executor<'_, Database = sqlx::Postgres>,
     rule_code: &str,
-    effective_date: NaiveDate,
+    effective_date: Date,
 ) -> AppResult<()> {
     let (pcb_status, verified) = statutory_rule_sets::pcb_status_and_rule_verified(
         executor,
@@ -78,7 +75,7 @@ pub async fn require_verified(
 }
 
 /// Verify all domains once before processing a payroll run.
-pub async fn require_all_verified(pool: &PgPool, effective_date: NaiveDate) -> AppResult<()> {
+pub async fn require_all_verified(pool: &PgPool, effective_date: Date) -> AppResult<()> {
     require_supported_calculator(pool).await?;
 
     let missing = statutory_rule_sets::missing_required_for_date(pool, effective_date).await?;

@@ -1,7 +1,7 @@
 //! Data access for persistent per-device user sessions.
 
-use chrono::{DateTime, Utc};
 use sqlx::{Executor, Postgres};
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::core::error::AppResult;
@@ -13,7 +13,7 @@ pub async fn insert(
     user_id: Uuid,
     user_agent: Option<&str>,
     ip_address: Option<&str>,
-    expires_at: DateTime<Utc>,
+    expires_at: OffsetDateTime,
 ) -> AppResult<()> {
     sqlx::query(
         "INSERT INTO user_sessions (id, user_id, user_agent, ip_address, expires_at) VALUES ($1, $2, $3, $4::inet, $5)",
@@ -100,10 +100,10 @@ pub async fn revoke_by_employee(
 pub async fn touch(
     executor: impl Executor<'_, Database = Postgres>,
     session_id: Uuid,
-    expires_at: DateTime<Utc>,
+    expires_at: OffsetDateTime,
     ip_address: Option<&str>,
-) -> AppResult<DateTime<Utc>> {
-    let clamped = sqlx::query_scalar::<_, DateTime<Utc>>(
+) -> AppResult<OffsetDateTime> {
+    let clamped = sqlx::query_scalar::<_, OffsetDateTime>(
         "UPDATE user_sessions SET last_seen_at = NOW(), expires_at = LEAST($2, created_at + INTERVAL '30 days'), ip_address = COALESCE($3::inet, ip_address) WHERE id = $1 RETURNING expires_at",
     )
     .bind(session_id)

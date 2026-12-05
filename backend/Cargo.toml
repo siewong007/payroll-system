@@ -30,7 +30,7 @@ sqlx = { version = "0.9", default-features = false, features = [
     "tls-rustls",
     "postgres",
     "uuid",
-    "chrono",
+    "time",
     "rust_decimal",
     "migrate",
     "json",
@@ -49,7 +49,7 @@ aes-gcm = "0.11"
 
 # Types
 uuid = { version = "1", features = ["v4", "v7", "serde"] }
-chrono = { version = "0.4", features = ["serde"] }
+time = { version = "0.3", features = ["serde-human-readable", "formatting", "parsing", "macros"] }
 # IANA tz database: validates a tenant-supplied zone before it reaches
 # `AT TIME ZONE`, and resolves each company's local date without a per-tenant
 # database round trip (see core::timezone). Bundled TZDB keeps minimal Docker

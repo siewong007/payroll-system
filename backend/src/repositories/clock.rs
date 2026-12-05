@@ -3,8 +3,8 @@
 //! Not table-scoped: these read the *database* clock so attendance logic agrees with
 //! server time regardless of the app process's timezone.
 
-use chrono::NaiveTime;
 use sqlx::{Executor, Postgres};
+use time::Time;
 
 use crate::core::error::AppResult;
 
@@ -14,7 +14,7 @@ use crate::core::error::AppResult;
 pub async fn date_and_time_in_tz(
     executor: impl Executor<'_, Database = Postgres>,
     tz: &str,
-) -> AppResult<(chrono::NaiveDate, NaiveTime)> {
+) -> AppResult<(time::Date, Time)> {
     let row = sqlx::query!(
         r#"SELECT (NOW() AT TIME ZONE $1)::date AS "today!",
                   (NOW() AT TIME ZONE $1)::time AS "now_local!""#,

@@ -1,7 +1,7 @@
 //! Data access for the `attendance_qr_tokens` table.
 
-use chrono::{DateTime, Utc};
 use sqlx::{Executor, Postgres};
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::core::error::AppResult;
@@ -91,7 +91,7 @@ pub async fn insert(
     executor: impl Executor<'_, Database = Postgres>,
     company_id: Uuid,
     token: &str,
-    expires_at: DateTime<Utc>,
+    expires_at: OffsetDateTime,
     kiosk_credential_id: Option<Uuid>,
 ) -> AppResult<()> {
     sqlx::query!(

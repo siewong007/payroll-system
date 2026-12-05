@@ -1,7 +1,7 @@
 //! Data access for the `push_outbox` delivery queue.
 
-use chrono::{DateTime, Utc};
 use sqlx::{Executor, PgPool, Postgres};
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::core::error::AppResult;
@@ -241,7 +241,7 @@ pub async fn mark_retry(
     executor: impl Executor<'_, Database = Postgres>,
     id: Uuid,
     attempts: i32,
-    next_retry_at: DateTime<Utc>,
+    next_retry_at: OffsetDateTime,
     error: &str,
 ) -> AppResult<()> {
     sqlx::query!(

@@ -73,7 +73,7 @@ pub(crate) async fn is_hard_2fa_enforced(conn: &mut sqlx::PgConnection) -> AppRe
     }
     let grace = settings.get(ENFORCE_2FA_GRACE_UNTIL_KEY).cloned();
     if let Some(until) = parse_grace(grace)
-        && chrono::Utc::now().date_naive() <= until
+        && time::OffsetDateTime::now_utc().date() <= until
     {
         return Ok(false);
     }
@@ -159,7 +159,7 @@ pub(crate) async fn enforce_two_factor_policy_with(
 
     let grace = settings.get(ENFORCE_2FA_GRACE_UNTIL_KEY).cloned();
     if let Some(until) = parse_grace(grace) {
-        let now_utc_date = chrono::Utc::now().date_naive();
+        let now_utc_date = time::OffsetDateTime::now_utc().date();
         if now_utc_date <= until {
             let _ = crate::services::audit_service::log_action_with_metadata(
                 &mut *conn,
@@ -227,7 +227,7 @@ pub async fn set_two_factor_policy(
 ) -> AppResult<crate::models::totp::TwoFactorPolicyResponse> {
     if req.enforce
         && let Some(until) = req.grace_until
-        && until < chrono::Utc::now().date_naive()
+        && until < time::OffsetDateTime::now_utc().date()
     {
         return Err(AppError::Validation(
             "grace_until must be today or a future date".into(),
@@ -299,7 +299,6 @@ async fn platform_settings_value(pool: &PgPool, key: &str) -> AppResult<Option<S
     crate::repositories::platform_settings::get_value(pool, key).await
 }
 
-fn parse_grace(raw: Option<String>) -> Option<chrono::NaiveDate> {
-    raw.as_deref()
-        .and_then(|v| chrono::NaiveDate::parse_from_str(v, "%Y-%m-%d").ok())
+fn parse_grace(raw: Option<String>) -> Option<time::Date> {
+    raw.as_deref().and_then(crate::core::datetime::parse_ymd)
 }

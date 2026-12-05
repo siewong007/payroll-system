@@ -19,8 +19,8 @@
 
 use std::collections::HashMap;
 
-use chrono::{Datelike, NaiveDate};
 use sqlx::PgPool;
+use time::Date;
 
 use crate::core::error::AppResult;
 use crate::models::statutory::{
@@ -33,7 +33,7 @@ use crate::repositories::{
 
 #[derive(Debug, Clone)]
 pub struct StatutoryTables {
-    pub effective_date: NaiveDate,
+    pub effective_date: Date,
     pub tax_year: i32,
     epf: Vec<EpfBand>,
     /// Already narrowed to the newest applicable schedule, as the SQL does.
@@ -61,10 +61,7 @@ impl StatutoryTables {
     /// Takes a reborrowable `&mut PgConnection` rather than `impl Executor`
     /// because it issues six sequential queries and `Executor` is consumed by
     /// value.
-    pub async fn load_on(
-        conn: &mut sqlx::PgConnection,
-        effective_date: NaiveDate,
-    ) -> AppResult<Self> {
+    pub async fn load_on(conn: &mut sqlx::PgConnection, effective_date: Date) -> AppResult<Self> {
         let tax_year = effective_date.year();
 
         let epf_all = epf_rates::list_bands(&mut *conn, effective_date).await?;
@@ -107,7 +104,7 @@ impl StatutoryTables {
     ///
     /// For the one-off calculator entry points, which hold no transaction. A
     /// caller that *is* inside one must use `load_on` with its own connection.
-    pub async fn load(pool: &PgPool, effective_date: NaiveDate) -> AppResult<Self> {
+    pub async fn load(pool: &PgPool, effective_date: Date) -> AppResult<Self> {
         let mut conn = pool.acquire().await?;
         Self::load_on(&mut conn, effective_date).await
     }
@@ -259,7 +256,7 @@ impl StatutoryTables {
     /// without a database.
     #[cfg(test)]
     pub(crate) fn for_tests(
-        effective_date: NaiveDate,
+        effective_date: Date,
         pcb_brackets: Vec<PcbBracketLookup>,
         pcb_reliefs: HashMap<String, i64>,
     ) -> Self {
@@ -285,7 +282,7 @@ impl StatutoryTables {
 /// older Category B schedule, and uncovered upper bands in a new schedule do
 /// not fall back to superseded historical rows.
 fn newest_epf_by_category(rows: Vec<EpfBand>) -> Vec<EpfBand> {
-    let mut newest_by_category: HashMap<String, NaiveDate> = HashMap::new();
+    let mut newest_by_category: HashMap<String, Date> = HashMap::new();
     for row in &rows {
         newest_by_category
             .entry(row.category.clone())
@@ -310,7 +307,7 @@ fn newest_epf_by_category(rows: Vec<EpfBand>) -> Vec<EpfBand> {
 /// SOCSO and EIS bands are versioned as whole schedules: mixing bands from two
 /// effective dates would let a wage fall into an old band that a newer schedule
 /// re-cut, so the SQL picks one `effective_from` and reads only its rows.
-fn newest_schedule<T>(rows: Vec<T>, effective_from: impl Fn(&T) -> NaiveDate) -> Vec<T> {
+fn newest_schedule<T>(rows: Vec<T>, effective_from: impl Fn(&T) -> Date) -> Vec<T> {
     let Some(newest) = rows.iter().map(&effective_from).max() else {
         return rows;
     };
@@ -330,7 +327,8 @@ mod tests {
             wage_to: to,
             employee_contribution: from / 10,
             employer_contribution: from / 8,
-            effective_from: NaiveDate::from_ymd_opt(effective.0, effective.1, effective.2).unwrap(),
+            effective_from: crate::core::datetime::ymd(effective.0, effective.1, effective.2)
+                .unwrap(),
         }
     }
 
@@ -341,7 +339,8 @@ mod tests {
             first_cat_employee: from / 100,
             first_cat_employer: from / 50,
             second_cat_employer: from / 80,
-            effective_from: NaiveDate::from_ymd_opt(effective.0, effective.1, effective.2).unwrap(),
+            effective_from: crate::core::datetime::ymd(effective.0, effective.1, effective.2)
+                .unwrap(),
         }
     }
 
@@ -350,7 +349,7 @@ mod tests {
         let socso = newest_schedule(socso, |band| band.effective_from);
         let socso_ceiling = socso.iter().map(|band| band.wage_to).max();
         StatutoryTables {
-            effective_date: NaiveDate::from_ymd_opt(2026, 6, 30).unwrap(),
+            effective_date: crate::core::datetime::ymd(2026, 6, 30).unwrap(),
             tax_year: 2026,
             epf,
             socso,
@@ -396,14 +395,14 @@ mod tests {
 
         assert_eq!(
             t.epf_band("A", 50_000).unwrap().effective_from,
-            NaiveDate::from_ymd_opt(2025, 10, 1).unwrap()
+            crate::core::datetime::ymd(2025, 10, 1).unwrap()
         );
         // Newer Category A schedule supersedes older Category A rows without
         // disturbing Category B's own newest schedule.
         assert!(t.epf_band("A", 200_000).is_none());
         assert_eq!(
             t.epf_band("B", 50_000).unwrap().effective_from,
-            NaiveDate::from_ymd_opt(2024, 1, 1).unwrap()
+            crate::core::datetime::ymd(2024, 1, 1).unwrap()
         );
     }
 
@@ -456,7 +455,7 @@ pub(crate) mod golden {
     use super::*;
 
     pub(crate) fn golden_fixture() -> StatutoryTables {
-        let eff = NaiveDate::from_ymd_opt(2025, 1, 1).unwrap();
+        let eff = crate::core::datetime::ymd(2025, 1, 1).unwrap();
         let mut epf = Vec::new();
         for category in ["A", "B", "C", "D", "E"] {
             for (from, to, employee_contribution, employer_contribution) in [

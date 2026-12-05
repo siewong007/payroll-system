@@ -1,7 +1,7 @@
 //! Data access for the `shift_templates` table.
 
-use chrono::NaiveTime;
 use sqlx::{Executor, Postgres};
+use time::Time;
 use uuid::Uuid;
 
 use crate::core::error::AppResult;
@@ -41,8 +41,8 @@ pub async fn get(
 
 pub struct TemplateValues<'a> {
     pub name: &'a str,
-    pub start: NaiveTime,
-    pub end: NaiveTime,
+    pub start: Time,
+    pub end: Time,
     pub grace: i32,
     pub is_open: bool,
 }

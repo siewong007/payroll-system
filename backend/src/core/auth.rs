@@ -2,9 +2,9 @@ use axum::{
     extract::FromRequestParts,
     http::{header, request::Parts},
 };
-use chrono::{Duration, Utc};
 use jsonwebtoken::{DecodingKey, EncodingKey, Header, Validation, decode, encode};
 use serde::{Deserialize, Serialize};
+use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
 use super::{
@@ -45,7 +45,7 @@ pub fn create_token(
     secret: &str,
     expiry_hours: i64,
 ) -> AppResult<String> {
-    let exp = (Utc::now() + Duration::hours(expiry_hours)).timestamp();
+    let exp = (OffsetDateTime::now_utc() + Duration::hours(expiry_hours)).unix_timestamp();
     create_token_with_exp(
         user_id,
         email,
@@ -69,7 +69,7 @@ pub fn create_token_with_exp(
     secret: &str,
     exp: i64,
 ) -> AppResult<String> {
-    let now = Utc::now();
+    let now = OffsetDateTime::now_utc();
     let claims = Claims {
         sub: user_id,
         email: email.to_string(),
@@ -78,7 +78,7 @@ pub fn create_token_with_exp(
         employee_id,
         sid: session_id,
         exp,
-        iat: now.timestamp(),
+        iat: now.unix_timestamp(),
         iss: JWT_ISSUER.to_string(),
         aud: JWT_AUDIENCE.to_string(),
     };
@@ -134,13 +134,13 @@ struct MfaPendingClaims {
 }
 
 pub fn create_mfa_pending_token(user_id: Uuid, secret: &str) -> AppResult<(String, Uuid)> {
-    let now = Utc::now();
+    let now = OffsetDateTime::now_utc();
     let jti = Uuid::new_v4();
     let claims = MfaPendingClaims {
         sub: user_id,
         jti,
-        exp: (now + Duration::minutes(MFA_PENDING_EXPIRY_MINUTES)).timestamp(),
-        iat: now.timestamp(),
+        exp: (now + Duration::minutes(MFA_PENDING_EXPIRY_MINUTES)).unix_timestamp(),
+        iat: now.unix_timestamp(),
         iss: MFA_PENDING_ISSUER.to_string(),
         aud: MFA_PENDING_AUDIENCE.to_string(),
     };

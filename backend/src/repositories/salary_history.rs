@@ -1,7 +1,7 @@
 //! Data access for the `salary_history` table.
 
-use chrono::NaiveDate;
 use sqlx::{Executor, Postgres};
+use time::Date;
 use uuid::Uuid;
 
 use crate::core::error::AppResult;
@@ -46,7 +46,7 @@ pub async fn insert_bulk_import_initial(
     employee_id: Uuid,
     company_id: Uuid,
     new_salary: i64,
-    effective_date: NaiveDate,
+    effective_date: Date,
     created_by: Uuid,
 ) -> AppResult<()> {
     sqlx::query!(

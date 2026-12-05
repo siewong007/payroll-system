@@ -1,7 +1,7 @@
 //! Data access for the `eis_rates` table.
 
-use chrono::NaiveDate;
 use sqlx::{Executor, Postgres};
+use time::Date;
 
 use crate::core::error::AppResult;
 use crate::models::statutory::EisBand;
@@ -12,7 +12,7 @@ use crate::models::statutory::EisBand;
 /// move to `services::statutory_tables` so a run reads the schedule once.
 pub async fn list_bands(
     executor: impl Executor<'_, Database = Postgres>,
-    effective_date: NaiveDate,
+    effective_date: Date,
 ) -> AppResult<Vec<EisBand>> {
     let bands = sqlx::query_as!(
         EisBand,

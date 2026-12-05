@@ -1,8 +1,8 @@
 use std::collections::HashMap;
 
-use chrono::{DateTime, NaiveDate, Utc};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
+use time::{Date, OffsetDateTime};
 use uuid::Uuid;
 
 use super::preview::{PayableClaim, PayableOvertime, PayrollItemSummary};
@@ -16,8 +16,10 @@ pub struct PayrollGroup {
     pub cutoff_day: i32,
     pub payment_day: i32,
     pub is_active: Option<bool>,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub created_at: OffsetDateTime,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub updated_at: OffsetDateTime,
     pub created_by: Option<Uuid>,
     pub updated_by: Option<Uuid>,
 }
@@ -71,9 +73,9 @@ pub struct PayrollRun {
     pub tax_year: i32,
     pub contribution_year: i32,
     pub contribution_month: i32,
-    pub period_start: NaiveDate,
-    pub period_end: NaiveDate,
-    pub pay_date: NaiveDate,
+    pub period_start: Date,
+    pub period_end: Date,
+    pub pay_date: Date,
     pub status: String,
 
     pub total_gross: i64,
@@ -98,20 +100,26 @@ pub struct PayrollRun {
     pub external_review_notes: Option<String>,
 
     pub processed_by: Option<Uuid>,
-    pub processed_at: Option<DateTime<Utc>>,
+    #[serde(default, with = "crate::core::datetime::serde_rfc3339::option")]
+    pub processed_at: Option<OffsetDateTime>,
     pub submitted_by: Option<Uuid>,
     pub approved_by: Option<Uuid>,
-    pub approved_at: Option<DateTime<Utc>>,
-    pub locked_at: Option<DateTime<Utc>>,
+    #[serde(default, with = "crate::core::datetime::serde_rfc3339::option")]
+    pub approved_at: Option<OffsetDateTime>,
+    #[serde(default, with = "crate::core::datetime::serde_rfc3339::option")]
+    pub locked_at: Option<OffsetDateTime>,
     pub locked_by: Option<Uuid>,
     pub cancelled_by: Option<Uuid>,
-    pub cancelled_at: Option<DateTime<Utc>>,
+    #[serde(default, with = "crate::core::datetime::serde_rfc3339::option")]
+    pub cancelled_at: Option<OffsetDateTime>,
     pub cancel_reason: Option<String>,
 
     pub notes: Option<String>,
 
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub created_at: OffsetDateTime,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub updated_at: OffsetDateTime,
     pub created_by: Option<Uuid>,
     pub updated_by: Option<Uuid>,
 }
@@ -167,8 +175,10 @@ pub struct PayrollItem {
     pub days_worked: Option<rust_decimal::Decimal>,
     pub is_prorated: Option<bool>,
 
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub created_at: OffsetDateTime,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub updated_at: OffsetDateTime,
     pub bank_name: Option<String>,
     pub bank_account_number: Option<String>,
     pub bank_account_type: Option<String>,
@@ -184,7 +194,8 @@ pub struct PayrollItemDetail {
     pub amount: i64,
     pub is_taxable: Option<bool>,
     pub is_statutory: Option<bool>,
-    pub created_at: DateTime<Utc>,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub created_at: OffsetDateTime,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
@@ -205,8 +216,10 @@ pub struct PayrollEntry {
     pub payroll_run_id: Option<Uuid>,
     pub overtime_application_id: Option<Uuid>,
     pub leave_request_id: Option<Uuid>,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub created_at: OffsetDateTime,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub updated_at: OffsetDateTime,
     pub created_by: Option<Uuid>,
     pub updated_by: Option<Uuid>,
     #[serde(skip_serializing, default)]
@@ -231,8 +244,10 @@ pub struct PayrollEntryWithEmployee {
     pub payroll_run_id: Option<Uuid>,
     pub overtime_application_id: Option<Uuid>,
     pub leave_request_id: Option<Uuid>,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub created_at: OffsetDateTime,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub updated_at: OffsetDateTime,
     pub created_by: Option<Uuid>,
     pub updated_by: Option<Uuid>,
     pub employee_name: Option<String>,
@@ -279,7 +294,7 @@ pub struct ProcessPayrollRequest {
     pub payroll_group_id: Uuid,
     pub period_year: i32,
     pub period_month: i32,
-    pub pay_date: Option<NaiveDate>,
+    pub pay_date: Option<Date>,
     #[serde(default)]
     pub tax_year: Option<i32>,
     #[serde(default)]
@@ -597,8 +612,8 @@ pub struct PayslipSourceLine {
     pub description: String,
     pub amount: i64,
     pub is_taxable: bool,
-    pub effective_from: Option<NaiveDate>,
-    pub effective_to: Option<NaiveDate>,
+    pub effective_from: Option<Date>,
+    pub effective_to: Option<Date>,
 }
 
 /// One raw unprocessed row from `payroll_entries` loaded in a single pass for `gather_run_inputs`.

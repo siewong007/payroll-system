@@ -6,10 +6,10 @@
 //! with no error and no preview diagnostic. The resignation date itself was also
 //! write-once, because `employees::update` folded it through a bare COALESCE.
 
-use chrono::NaiveDate;
 use rust_decimal::Decimal;
 use serde_json::json;
 use sqlx::PgPool;
+use time::Date;
 use uuid::Uuid;
 
 use crate::models::employee::UpdateEmployeeRequest;
@@ -29,7 +29,7 @@ fn update_request(body: serde_json::Value) -> UpdateEmployeeRequest {
 async fn set_lifecycle(
     pool: &PgPool,
     employee_id: Uuid,
-    date_resigned: Option<NaiveDate>,
+    date_resigned: Option<Date>,
     is_active: bool,
 ) {
     sqlx::query("UPDATE employees SET date_resigned = $2, is_active = $3 WHERE id = $1")
@@ -41,8 +41,8 @@ async fn set_lifecycle(
         .expect("update employment lifecycle fields");
 }
 
-fn date(year: i32, month: u32, day: u32) -> NaiveDate {
-    NaiveDate::from_ymd_opt(year, month, day).expect("valid date")
+fn date(year: i32, month: u32, day: u32) -> Date {
+    crate::core::datetime::ymd(year, month, day).expect("valid date")
 }
 
 /// A resignation can be recorded and then undone. Regression test for

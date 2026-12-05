@@ -1,7 +1,7 @@
 //! Data access for the `merit_entries` table.
 
-use chrono::NaiveDate;
 use sqlx::{Executor, Postgres};
+use time::Date;
 use uuid::Uuid;
 
 use crate::core::error::AppResult;
@@ -10,8 +10,8 @@ use crate::models::merit::{MeritEntry, MeritEntryView, MeritScoreTotals};
 pub async fn list_for_month(
     executor: impl Executor<'_, Database = Postgres>,
     company_id: Uuid,
-    start: NaiveDate,
-    end: NaiveDate,
+    start: Date,
+    end: Date,
     employee_id: Option<Uuid>,
 ) -> AppResult<Vec<MeritEntryView>> {
     let rows = sqlx::query_as!(
@@ -93,7 +93,7 @@ pub async fn insert(
     company_id: Uuid,
     employee_id: Uuid,
     item_id: Uuid,
-    occurred_on: NaiveDate,
+    occurred_on: Date,
     quantity: i32,
     points_applied: i32,
     note: Option<&str>,
@@ -163,8 +163,8 @@ pub async fn item_has_entries(
 pub async fn month_totals(
     executor: impl Executor<'_, Database = Postgres>,
     company_id: Uuid,
-    start: NaiveDate,
-    end: NaiveDate,
+    start: Date,
+    end: Date,
     department: Option<&str>,
 ) -> AppResult<Vec<MeritScoreTotals>> {
     let rows = sqlx::query_as!(

@@ -1,4 +1,3 @@
-use chrono::Datelike;
 use sqlx::{Executor, PgPool};
 
 /// One committed import row awaiting post-commit provisioning.
@@ -8,7 +7,7 @@ struct ProvisionRow {
     email: Option<String>,
     full_name: String,
     ic_number: Option<String>,
-    date_joined: chrono::NaiveDate,
+    date_joined: time::Date,
 }
 use uuid::Uuid;
 
@@ -77,7 +76,7 @@ fn row_to_create_request(row: &ImportRowRaw) -> CreateEmployeeRequest {
             .date_joined
             .as_ref()
             .and_then(|s| parse_date(s).ok())
-            .unwrap_or_else(|| chrono::Utc::now().date_naive()),
+            .unwrap_or_else(|| time::OffsetDateTime::now_utc().date()),
         probation_start: row
             .probation_start
             .as_ref()
@@ -180,7 +179,7 @@ pub(crate) async fn confirm_import_inner(
         )));
     }
 
-    if expires_at < chrono::Utc::now() {
+    if expires_at < time::OffsetDateTime::now_utc() {
         return Err(AppError::BadRequest(
             "Import session has expired. Please upload the file again.".into(),
         ));
@@ -334,7 +333,7 @@ pub(crate) async fn confirm_import_inner(
         None
     };
 
-    let current_year = chrono::Utc::now().year();
+    let current_year = time::OffsetDateTime::now_utc().year();
     let mut portal_accounts_created = 0usize;
     let mut leave_balances_created = 0usize;
     let mut provisioning_warnings = Vec::new();

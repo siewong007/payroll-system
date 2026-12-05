@@ -1,7 +1,7 @@
 //! Data access for the `pcb_reliefs` table (tax relief / rebate amounts).
 
-use chrono::NaiveDate;
 use sqlx::{Executor, Postgres};
+use time::Date;
 
 use crate::core::error::AppResult;
 
@@ -12,7 +12,7 @@ use crate::core::error::AppResult;
 pub async fn list_for_year(
     executor: impl Executor<'_, Database = Postgres>,
     tax_year: i32,
-    effective_date: NaiveDate,
+    effective_date: Date,
 ) -> AppResult<Vec<(String, i64)>> {
     let rows = sqlx::query!(
         r#"

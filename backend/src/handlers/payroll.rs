@@ -34,7 +34,7 @@ use crate::services::{
 /// huge `u32`) makes both `from_ymd_opt` calls return `None` — and the inner one
 /// used to be `.unwrap()`ed, panicking the handler task on both `process` and
 /// `preview` before any validation ran.
-fn default_pay_date(req: &ProcessPayrollRequest) -> AppResult<chrono::NaiveDate> {
+fn default_pay_date(req: &ProcessPayrollRequest) -> AppResult<time::Date> {
     if let Some(pay_date) = req.pay_date {
         return Ok(pay_date);
     }
@@ -45,8 +45,8 @@ fn default_pay_date(req: &ProcessPayrollRequest) -> AppResult<chrono::NaiveDate>
             AppError::BadRequest(format!("Invalid period month: {}", req.period_month))
         })?;
 
-    chrono::NaiveDate::from_ymd_opt(req.period_year, month, 28)
-        .or_else(|| chrono::NaiveDate::from_ymd_opt(req.period_year, month, 1))
+    crate::core::datetime::ymd(req.period_year, month, 28)
+        .or_else(|| crate::core::datetime::ymd(req.period_year, month, 1))
         .ok_or_else(|| AppError::BadRequest(format!("Invalid period year: {}", req.period_year)))
 }
 

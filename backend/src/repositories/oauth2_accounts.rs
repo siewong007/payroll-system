@@ -1,7 +1,7 @@
 //! Data access for the `oauth2_accounts` table.
 
-use chrono::{DateTime, Utc};
 use sqlx::{Executor, Postgres};
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::core::error::AppResult;
@@ -37,7 +37,7 @@ pub async fn upsert(
     avatar_url: Option<&str>,
     access_token_hash: Option<&str>,
     refresh_token_hash: Option<&str>,
-    token_expires_at: Option<DateTime<Utc>>,
+    token_expires_at: Option<OffsetDateTime>,
 ) -> AppResult<Option<OAuth2Account>> {
     let account = sqlx::query_as!(
         OAuth2Account,
@@ -72,7 +72,7 @@ pub async fn update_tokens(
     executor: impl Executor<'_, Database = Postgres>,
     access_token_hash: &str,
     refresh_token_hash: Option<&str>,
-    token_expires_at: Option<DateTime<Utc>>,
+    token_expires_at: Option<OffsetDateTime>,
     provider: &str,
     provider_user_id: &str,
 ) -> AppResult<()> {

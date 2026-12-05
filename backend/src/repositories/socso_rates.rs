@@ -1,7 +1,7 @@
 //! Data access for the `socso_rates` table.
 
-use chrono::NaiveDate;
 use sqlx::{Executor, Postgres};
+use time::Date;
 
 use crate::core::error::AppResult;
 use crate::models::statutory::SocsoBand;
@@ -13,7 +13,7 @@ use crate::models::statutory::SocsoBand;
 /// all employees from one read rather than one read each.
 pub async fn list_bands(
     executor: impl Executor<'_, Database = Postgres>,
-    effective_date: NaiveDate,
+    effective_date: Date,
 ) -> AppResult<Vec<SocsoBand>> {
     let bands = sqlx::query_as!(
         SocsoBand,

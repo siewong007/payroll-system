@@ -1,5 +1,5 @@
-use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 #[derive(Debug, Clone, Serialize, sqlx::FromRow)]
@@ -13,9 +13,12 @@ pub struct OAuth2Account {
     pub avatar_url: Option<String>,
     pub access_token_hash: Option<String>,
     pub refresh_token_hash: Option<String>,
-    pub token_expires_at: Option<DateTime<Utc>>,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
+    #[serde(default, with = "crate::core::datetime::serde_rfc3339::option")]
+    pub token_expires_at: Option<OffsetDateTime>,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub created_at: OffsetDateTime,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub updated_at: OffsetDateTime,
 }
 
 /// Google's userinfo response
@@ -131,5 +134,6 @@ pub struct LinkedAccount {
     pub provider_email: Option<String>,
     pub provider_name: Option<String>,
     pub avatar_url: Option<String>,
-    pub linked_at: DateTime<Utc>,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub linked_at: OffsetDateTime,
 }

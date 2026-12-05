@@ -1,5 +1,5 @@
-use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
+use time::{Date, OffsetDateTime};
 use uuid::Uuid;
 
 #[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
@@ -12,7 +12,7 @@ pub struct Employee {
     pub full_name: String,
     pub ic_number: Option<String>,
     pub passport_number: Option<String>,
-    pub date_of_birth: Option<NaiveDate>,
+    pub date_of_birth: Option<Date>,
     pub gender: Option<String>,
     pub nationality: Option<String>,
     pub race: Option<String>,
@@ -34,11 +34,11 @@ pub struct Employee {
     pub cost_centre: Option<String>,
     pub branch: Option<String>,
     pub employment_type: String,
-    pub date_joined: NaiveDate,
-    pub probation_start: Option<NaiveDate>,
-    pub probation_end: Option<NaiveDate>,
-    pub confirmation_date: Option<NaiveDate>,
-    pub date_resigned: Option<NaiveDate>,
+    pub date_joined: Date,
+    pub probation_start: Option<Date>,
+    pub probation_end: Option<Date>,
+    pub confirmation_date: Option<Date>,
+    pub date_resigned: Option<Date>,
     pub resignation_reason: Option<String>,
 
     // Salary (in sen)
@@ -77,10 +77,14 @@ pub struct Employee {
     pub is_active: Option<bool>,
     /// Set when an admin has archived this person. Managers and every role
     /// below admin are not shown the row. Distinct from `deleted_at`.
-    pub archived_at: Option<DateTime<Utc>>,
-    pub deleted_at: Option<DateTime<Utc>>,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
+    #[serde(default, with = "crate::core::datetime::serde_rfc3339::option")]
+    pub archived_at: Option<OffsetDateTime>,
+    #[serde(default, with = "crate::core::datetime::serde_rfc3339::option")]
+    pub deleted_at: Option<OffsetDateTime>,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub created_at: OffsetDateTime,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub updated_at: OffsetDateTime,
     pub created_by: Option<Uuid>,
     pub updated_by: Option<Uuid>,
 }
@@ -91,7 +95,7 @@ pub struct CreateEmployeeRequest {
     pub full_name: String,
     pub ic_number: Option<String>,
     pub passport_number: Option<String>,
-    pub date_of_birth: Option<NaiveDate>,
+    pub date_of_birth: Option<Date>,
     pub gender: Option<String>,
     pub nationality: Option<String>,
     pub race: Option<String>,
@@ -109,9 +113,9 @@ pub struct CreateEmployeeRequest {
     pub cost_centre: Option<String>,
     pub branch: Option<String>,
     pub employment_type: Option<String>,
-    pub date_joined: NaiveDate,
-    pub probation_start: Option<NaiveDate>,
-    pub probation_end: Option<NaiveDate>,
+    pub date_joined: Date,
+    pub probation_start: Option<Date>,
+    pub probation_end: Option<Date>,
     pub basic_salary: i64,
     pub hourly_rate: Option<i64>,
     pub daily_rate: Option<i64>,
@@ -170,7 +174,7 @@ pub struct UpdateEmployeeRequest {
     pub full_name: Option<String>,
     pub ic_number: Option<String>,
     pub passport_number: Option<String>,
-    pub date_of_birth: Option<NaiveDate>,
+    pub date_of_birth: Option<Date>,
     pub gender: Option<String>,
     pub nationality: Option<String>,
     pub race: Option<String>,
@@ -188,10 +192,10 @@ pub struct UpdateEmployeeRequest {
     pub cost_centre: Option<String>,
     pub branch: Option<String>,
     pub employment_type: Option<String>,
-    pub probation_start: Option<NaiveDate>,
-    pub probation_end: Option<NaiveDate>,
-    pub confirmation_date: Option<NaiveDate>,
-    pub date_resigned: Option<NaiveDate>,
+    pub probation_start: Option<Date>,
+    pub probation_end: Option<Date>,
+    pub confirmation_date: Option<Date>,
+    pub date_resigned: Option<Date>,
     pub resignation_reason: Option<String>,
     pub basic_salary: Option<i64>,
     /// Classification written to `salary_history` when `basic_salary` changes;
@@ -251,7 +255,7 @@ pub struct SalaryHistory {
     pub employee_id: Uuid,
     pub old_salary: i64,
     pub new_salary: i64,
-    pub effective_date: NaiveDate,
+    pub effective_date: Date,
     pub reason: Option<String>,
     /// Why the salary changed, from the `salary_history_change_type_check`
     /// vocabulary (`new_hire`, `increment`, `promotion`, …). Rows written before
@@ -261,8 +265,10 @@ pub struct SalaryHistory {
     /// Set when the change went through an approval step; NULL today, the
     /// anchor for a future salary-approval workflow.
     pub approved_by: Option<Uuid>,
-    pub approved_at: Option<DateTime<Utc>>,
-    pub created_at: DateTime<Utc>,
+    #[serde(default, with = "crate::core::datetime::serde_rfc3339::option")]
+    pub approved_at: Option<OffsetDateTime>,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub created_at: OffsetDateTime,
     pub created_by: Option<Uuid>,
 }
 
@@ -277,7 +283,8 @@ pub struct Tp3Record {
     pub previous_pcb_ytd: i64,
     pub previous_socso_ytd: i64,
     pub previous_zakat_ytd: i64,
-    pub created_at: DateTime<Utc>,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub created_at: OffsetDateTime,
     pub created_by: Option<Uuid>,
 }
 

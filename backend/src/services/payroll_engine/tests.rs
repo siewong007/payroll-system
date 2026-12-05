@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
-use chrono::NaiveDate;
 use rust_decimal::Decimal;
+use time::Date;
 use uuid::Uuid;
 
 use super::compute::*;
@@ -10,8 +10,8 @@ use crate::core::error::AppResult;
 use crate::models::employee::Employee;
 use crate::models::payroll::{BulkPayrollData, OvertimeSettings, PayableClaim, PayableOvertime};
 
-fn date(y: i32, m: u32, d: u32) -> NaiveDate {
-    NaiveDate::from_ymd_opt(y, m, d).expect("valid date")
+fn date(y: i32, m: u32, d: u32) -> Date {
+    crate::core::datetime::ymd(y, m, d).expect("valid date")
 }
 
 #[test]
@@ -54,16 +54,12 @@ fn february_29_birthday_advances_on_march_1_in_non_leap_year() {
 mod payslip_golden_tests {
     use super::*;
     use crate::models::payroll::{PayslipLine, PayslipSourceLine};
-    use chrono::{Duration as ChronoDuration, Utc};
     use proptest::prelude::*;
+    use time::{Duration as TimeDuration, OffsetDateTime};
 
     // ── builders ────────────────────────────────────────────────────────
 
-    fn employee(
-        basic_salary: i64,
-        date_joined: NaiveDate,
-        date_resigned: Option<NaiveDate>,
-    ) -> Employee {
+    fn employee(basic_salary: i64, date_joined: Date, date_resigned: Option<Date>) -> Employee {
         Employee {
             id: Uuid::now_v7(),
             company_id: Uuid::now_v7(),
@@ -71,7 +67,7 @@ mod payslip_golden_tests {
             full_name: "Golden Test".into(),
             ic_number: None,
             passport_number: None,
-            date_of_birth: NaiveDate::from_ymd_opt(1990, 6, 15),
+            date_of_birth: crate::core::datetime::ymd(1990, 6, 15),
             gender: None,
             nationality: Some("Malaysian".into()),
             race: None,
@@ -120,21 +116,21 @@ mod payslip_golden_tests {
             is_active: Some(true),
             archived_at: None,
             deleted_at: None,
-            created_at: Utc::now(),
-            updated_at: Utc::now(),
+            created_at: OffsetDateTime::now_utc(),
+            updated_at: OffsetDateTime::now_utc(),
             created_by: None,
             updated_by: None,
         }
     }
 
     fn period(year: i32, month: i32) -> RunPeriod {
-        let start = NaiveDate::from_ymd_opt(year, month as u32, 1).unwrap();
+        let start = crate::core::datetime::ymd(year, month as u32, 1).unwrap();
         let next = if month == 12 {
-            NaiveDate::from_ymd_opt(year + 1, 1, 1).unwrap()
+            crate::core::datetime::ymd(year + 1, 1, 1).unwrap()
         } else {
-            NaiveDate::from_ymd_opt(year, (month + 1) as u32, 1).unwrap()
+            crate::core::datetime::ymd(year, (month + 1) as u32, 1).unwrap()
         };
-        let end = next - ChronoDuration::days(1);
+        let end = next - TimeDuration::days(1);
         RunPeriod {
             year,
             month,
@@ -229,7 +225,11 @@ mod payslip_golden_tests {
     /// RM282.28/yr → RM403.25/mo → rounded up to RM400.
     #[test]
     fn golden_full_month_exact_figures() {
-        let emp = employee(300_000, NaiveDate::from_ymd_opt(2020, 1, 1).unwrap(), None);
+        let emp = employee(
+            300_000,
+            crate::core::datetime::ymd(2020, 1, 1).unwrap(),
+            None,
+        );
         let p = period(2025, 6);
         let c = compute(&emp, &p, &empty_bulk()).expect("compute");
 
@@ -257,10 +257,13 @@ mod payslip_golden_tests {
     /// CALENDAR days drops basic into EPF/SOCSO/EIS band 1.
     #[test]
     fn golden_mid_month_leaver_prorates_every_base() {
-        let mut resigned_mid =
-            employee(300_000, NaiveDate::from_ymd_opt(2020, 1, 1).unwrap(), None);
+        let mut resigned_mid = employee(
+            300_000,
+            crate::core::datetime::ymd(2020, 1, 1).unwrap(),
+            None,
+        );
         // Employment window intersects June only up to resignation.
-        resigned_mid.date_resigned = Some(NaiveDate::from_ymd_opt(2026, 6, 15).unwrap());
+        resigned_mid.date_resigned = Some(crate::core::datetime::ymd(2026, 6, 15).unwrap());
         let p = period(2026, 6);
         let c = compute(&resigned_mid, &p, &empty_bulk()).expect("compute");
 
@@ -291,7 +294,11 @@ mod payslip_golden_tests {
     /// calculator bases shrink.
     #[test]
     fn golden_unpaid_leave_reduces_the_statutory_bases() {
-        let emp = employee(210_000, NaiveDate::from_ymd_opt(2020, 1, 1).unwrap(), None);
+        let emp = employee(
+            210_000,
+            crate::core::datetime::ymd(2020, 1, 1).unwrap(),
+            None,
+        );
         let p = period(2025, 6);
         let mut bulk = empty_bulk();
         bulk.variable_deductions.insert(emp.id, 50_000);
@@ -325,7 +332,11 @@ mod payslip_golden_tests {
     /// PCB month counter changes what it is supposed to change.
     #[test]
     fn golden_ytd_chain_across_two_runs() {
-        let emp = employee(300_000, NaiveDate::from_ymd_opt(2020, 1, 1).unwrap(), None);
+        let emp = employee(
+            300_000,
+            crate::core::datetime::ymd(2020, 1, 1).unwrap(),
+            None,
+        );
 
         let jan_p = period(2025, 1);
         let jan = compute(&emp, &jan_p, &empty_bulk()).expect("january");
@@ -364,7 +375,11 @@ mod payslip_golden_tests {
     /// unrounded hourly rate, and it reaches SOCSO/EIS but never the EPF wage.
     #[test]
     fn golden_overtime_multipliers_and_base_exclusions() {
-        let mut emp = employee(300_000, NaiveDate::from_ymd_opt(2020, 1, 1).unwrap(), None);
+        let mut emp = employee(
+            300_000,
+            crate::core::datetime::ymd(2020, 1, 1).unwrap(),
+            None,
+        );
         emp.hourly_rate = Some(1_000);
         let p = period(2025, 6);
         let mut bulk = empty_bulk();
@@ -376,21 +391,21 @@ mod payslip_golden_tests {
                     employee_id: emp.id,
                     ot_type: "normal".to_string(),
                     hours: rust_decimal_macros::dec!(2.0),
-                    ot_date: NaiveDate::from_ymd_opt(2025, 6, 10).unwrap(),
+                    ot_date: crate::core::datetime::ymd(2025, 6, 10).unwrap(),
                 },
                 PayableOvertime {
                     id: Uuid::now_v7(),
                     employee_id: emp.id,
                     ot_type: "rest_day".to_string(),
                     hours: rust_decimal_macros::dec!(2.0),
-                    ot_date: NaiveDate::from_ymd_opt(2025, 6, 14).unwrap(),
+                    ot_date: crate::core::datetime::ymd(2025, 6, 14).unwrap(),
                 },
                 PayableOvertime {
                     id: Uuid::now_v7(),
                     employee_id: emp.id,
                     ot_type: "public_holiday".to_string(),
                     hours: rust_decimal_macros::dec!(1.0),
-                    ot_date: NaiveDate::from_ymd_opt(2025, 6, 17).unwrap(),
+                    ot_date: crate::core::datetime::ymd(2025, 6, 17).unwrap(),
                 },
             ],
         );
@@ -423,7 +438,11 @@ mod payslip_golden_tests {
     /// through as their own non-taxable lines and their own id list.
     #[test]
     fn golden_claims_stack_on_top_of_net() {
-        let emp = employee(300_000, NaiveDate::from_ymd_opt(2020, 1, 1).unwrap(), None);
+        let emp = employee(
+            300_000,
+            crate::core::datetime::ymd(2020, 1, 1).unwrap(),
+            None,
+        );
         let claim_id = Uuid::now_v7();
         let p = period(2025, 6);
         let mut bulk = empty_bulk();
@@ -434,7 +453,7 @@ mod payslip_golden_tests {
                 employee_id: emp.id,
                 title: "Client travel".into(),
                 amount: 25_000,
-                expense_date: NaiveDate::from_ymd_opt(2025, 5, 20).unwrap(),
+                expense_date: crate::core::datetime::ymd(2025, 5, 20).unwrap(),
             }],
         );
 
@@ -458,7 +477,11 @@ mod payslip_golden_tests {
     /// Tabung Haji are plain additions to deductions.
     #[test]
     fn golden_zakat_ptptn_tabung_haji_stack() {
-        let mut emp = employee(300_000, NaiveDate::from_ymd_opt(2020, 1, 1).unwrap(), None);
+        let mut emp = employee(
+            300_000,
+            crate::core::datetime::ymd(2020, 1, 1).unwrap(),
+            None,
+        );
         emp.zakat_eligible = Some(true);
         emp.zakat_monthly_amount = Some(15_000);
         emp.ptptn_monthly_amount = Some(8_000);
@@ -483,8 +506,12 @@ mod payslip_golden_tests {
     /// end through the engine.
     #[test]
     fn golden_over_sixty_citizen_derives_part_c() {
-        let mut emp = employee(300_000, NaiveDate::from_ymd_opt(2020, 1, 1).unwrap(), None);
-        emp.date_of_birth = Some(NaiveDate::from_ymd_opt(1962, 3, 1).unwrap()); // 63 on the effective date
+        let mut emp = employee(
+            300_000,
+            crate::core::datetime::ymd(2020, 1, 1).unwrap(),
+            None,
+        );
+        emp.date_of_birth = Some(crate::core::datetime::ymd(1962, 3, 1).unwrap()); // 63 on the effective date
         let p = period(2025, 6);
         let c = compute(&emp, &p, &empty_bulk()).expect("compute citizen");
         assert_eq!(c.epf.category, "E");
@@ -506,7 +533,11 @@ mod payslip_golden_tests {
     #[test]
     fn golden_additional_remuneration_uses_schedule_2() {
         let build = |bonus: i64| {
-            let emp = employee(600_000, NaiveDate::from_ymd_opt(2020, 1, 1).unwrap(), None);
+            let emp = employee(
+                600_000,
+                crate::core::datetime::ymd(2020, 1, 1).unwrap(),
+                None,
+            );
             let p = period(2025, 6);
             let mut bulk = empty_bulk();
             if bonus > 0 {
@@ -546,7 +577,7 @@ mod payslip_golden_tests {
             unpaid in 0i64..25_000,
             claims in 0i64..40_000,
         ) {
-            let emp = employee(basic, NaiveDate::from_ymd_opt(2020, 1, 1).unwrap(), None);
+            let emp = employee(basic, crate::core::datetime::ymd(2020, 1, 1).unwrap(), None);
             let p = period(2025, 6);
             let mut bulk = empty_bulk();
             if allowance > 0 {
@@ -578,7 +609,7 @@ mod payslip_golden_tests {
                         employee_id: emp.id,
                         title: "Property claim".into(),
                         amount: claims,
-                        expense_date: NaiveDate::from_ymd_opt(2025, 5, 1).unwrap(),
+                        expense_date: crate::core::datetime::ymd(2025, 5, 1).unwrap(),
                     }],
                 );
             }
@@ -621,7 +652,7 @@ mod payslip_golden_tests {
         ) {
             let high = low + delta;
             let build = |basic: i64| {
-                let emp = employee(basic, NaiveDate::from_ymd_opt(2020, 1, 1).unwrap(), None);
+                let emp = employee(basic, crate::core::datetime::ymd(2020, 1, 1).unwrap(), None);
                 let p = period(2025, 6);
                 let mut bulk = empty_bulk();
                 if allowance > 0 {

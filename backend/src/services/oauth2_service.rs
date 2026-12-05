@@ -1,7 +1,7 @@
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
-use chrono::{Duration, Utc};
 use sha2::{Digest, Sha256};
 use sqlx::PgPool;
+use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
 use crate::core::crypto::{random_token_b64url, sha256_hex};
@@ -65,7 +65,7 @@ pub fn compute_code_challenge(verifier: &str) -> String {
 
 /// Store OAuth2 state + PKCE code verifier in the database.
 pub async fn store_oauth2_state(pool: &PgPool, state: &str, code_verifier: &str) -> AppResult<()> {
-    let expires_at = Utc::now() + Duration::minutes(STATE_EXPIRY_MINUTES);
+    let expires_at = OffsetDateTime::now_utc() + Duration::minutes(STATE_EXPIRY_MINUTES);
 
     // Clean up expired states opportunistically
     oauth2_states::delete_expired(pool).await?;
@@ -279,7 +279,8 @@ pub async fn link_oauth2_account(
 ) -> AppResult<OAuth2Account> {
     let access_token_hash = access_token.map(|t| sha256_hex(t.as_bytes()));
     let refresh_token_hash = refresh_token.map(|t| sha256_hex(t.as_bytes()));
-    let token_expires_at = token_expires_in.map(|secs| Utc::now() + Duration::seconds(secs));
+    let token_expires_at =
+        token_expires_in.map(|secs| OffsetDateTime::now_utc() + Duration::seconds(secs));
 
     oauth2_accounts::upsert(
         pool,
@@ -310,7 +311,8 @@ pub async fn update_oauth2_tokens(
 ) -> AppResult<()> {
     let access_hash = sha256_hex(access_token.as_bytes());
     let refresh_hash = refresh_token.map(|t| sha256_hex(t.as_bytes()));
-    let token_expires_at = expires_in.map(|secs| Utc::now() + Duration::seconds(secs));
+    let token_expires_at =
+        expires_in.map(|secs| OffsetDateTime::now_utc() + Duration::seconds(secs));
 
     oauth2_accounts::update_tokens(
         pool,

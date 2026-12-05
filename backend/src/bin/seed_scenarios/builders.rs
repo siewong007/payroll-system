@@ -1,8 +1,8 @@
-use chrono::{Duration as ChronoDuration, NaiveDate, NaiveTime, TimeZone, Utc};
 use payroll_system::services::{payroll_engine, payroll_lifecycle_service};
 use rust_decimal::Decimal;
 use serde_json::json;
 use sqlx::PgPool;
+use time::{Date, Duration as TimeDuration, Time};
 use uuid::Uuid;
 
 use super::helpers::{auth_for, det_id};
@@ -22,9 +22,9 @@ pub(super) async fn insert_company_with_defaults(
     attendance_method: &str,
     hrdf_enabled: bool,
     unpaid_divisor: i32,
-    auto_absent_last: Option<NaiveDate>,
-    sched_start: NaiveTime,
-    sched_end: NaiveTime,
+    auto_absent_last: Option<Date>,
+    sched_start: Time,
+    sched_end: Time,
     working_days: [bool; 7],
 ) -> Result<Uuid, Box<dyn std::error::Error>> {
     if let Some(existing) =
@@ -237,7 +237,7 @@ pub(super) async fn insert_user(
         let uid = det_id(&format!("user:{key}"));
         let roles_vec: Vec<String> = roles.iter().map(|r| (*r).to_string()).collect();
         let deleted_at = if deleted {
-            Some(Utc.with_ymd_and_hms(2026, 9, 1, 10, 0, 0).unwrap())
+            Some(payroll_system::core::datetime::utc_ymd_hms(2026, 9, 1, 10, 0, 0).unwrap())
         } else {
             None
         };
@@ -287,7 +287,7 @@ pub(super) async fn insert_employee(
     group_id: Option<Uuid>,
     emp_no: &str,
     full_name: &str,
-    dob: Option<NaiveDate>,
+    dob: Option<Date>,
     gender: &str,
     race: &str,
     nationality: &str,
@@ -303,10 +303,10 @@ pub(super) async fn insert_employee(
     dept: &str,
     designation: &str,
     emp_type: &str,
-    date_joined: NaiveDate,
-    probation_start: Option<NaiveDate>,
-    probation_end: Option<NaiveDate>,
-    date_resigned: Option<NaiveDate>,
+    date_joined: Date,
+    probation_start: Option<Date>,
+    probation_end: Option<Date>,
+    date_resigned: Option<Date>,
     resignation_reason: Option<&str>,
     basic_sen: i64,
     hourly_rate: Option<i64>,
@@ -328,7 +328,7 @@ pub(super) async fn insert_employee(
 
     let id = det_id(&format!("emp:{key}"));
     let confirmation_date = if probation_end.is_none() && date_resigned.is_none() {
-        Some(date_joined + ChronoDuration::days(90))
+        Some(date_joined + TimeDuration::days(90))
     } else {
         None
     };
@@ -506,7 +506,7 @@ pub(super) async fn ensure_active_payroll_run(
     group_id: Uuid,
     year: i32,
     month: i32,
-    pay_date: NaiveDate,
+    pay_date: Date,
     payroll_admin_id: Uuid,
     payroll_admin_email: &str,
     finance_id: Uuid,

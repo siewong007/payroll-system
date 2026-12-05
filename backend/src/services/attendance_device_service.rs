@@ -8,8 +8,8 @@ use base64::{
     Engine as _,
     engine::general_purpose::{STANDARD, URL_SAFE, URL_SAFE_NO_PAD},
 };
-use chrono::{Duration, Utc};
 use sqlx::PgPool;
+use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
 use crate::core::crypto::sha256_hex;
@@ -201,7 +201,7 @@ pub async fn issue_challenge_with_context(
         let _ = write!(&mut nonce, "{:02x}", b);
     }
 
-    let expires_at = Utc::now() + Duration::seconds(CHALLENGE_TTL_SECONDS);
+    let expires_at = OffsetDateTime::now_utc() + Duration::seconds(CHALLENGE_TTL_SECONDS);
     let challenge_id = attendance_device_challenges::insert_with_context(
         pool,
         company_id,

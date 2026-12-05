@@ -1,7 +1,7 @@
 //! Data access for `attendance_qr_token_claims`.
 
-use chrono::{DateTime, Utc};
 use sqlx::{Executor, Postgres};
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::core::error::AppResult;
@@ -34,8 +34,8 @@ pub async fn upsert_claim(
     company_id: Uuid,
     token_id: Uuid,
     employee_id: Uuid,
-    now: DateTime<Utc>,
-    expires_at: DateTime<Utc>,
+    now: OffsetDateTime,
+    expires_at: OffsetDateTime,
 ) -> AppResult<AttendanceQrTokenClaim> {
     let row = sqlx::query_as!(
         AttendanceQrTokenClaim,
@@ -78,7 +78,7 @@ pub async fn mark_consumed(
     company_id: Uuid,
     token_id: Uuid,
     employee_id: Uuid,
-    now: DateTime<Utc>,
+    now: OffsetDateTime,
 ) -> AppResult<()> {
     sqlx::query!(
         r#"INSERT INTO attendance_qr_token_claims (

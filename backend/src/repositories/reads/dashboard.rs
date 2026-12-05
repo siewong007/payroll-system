@@ -4,7 +4,7 @@
 use sqlx::{Executor, Postgres};
 use uuid::Uuid;
 
-use chrono::NaiveDate;
+use time::Date;
 
 use crate::core::error::AppResult;
 use crate::models::dashboard::{
@@ -72,8 +72,8 @@ pub async fn attendance_exception_totals(
     executor: impl Executor<'_, Database = Postgres>,
     company_id: Uuid,
     tz: &str,
-    date_from: NaiveDate,
-    date_to: NaiveDate,
+    date_from: Date,
+    date_to: Date,
 ) -> AppResult<AttendanceExceptionTotals> {
     let totals = sqlx::query_as!(
         AttendanceExceptionTotals,
@@ -212,7 +212,7 @@ pub async fn employee_department_summary(
 pub async fn ending_probations(
     executor: impl Executor<'_, Database = Postgres>,
     company_id: Uuid,
-    cutoff_date: NaiveDate,
+    cutoff_date: Date,
     hide_archived: bool,
 ) -> AppResult<Vec<EndingProbationAlertRow>> {
     let rows = sqlx::query_as!(
@@ -249,7 +249,7 @@ pub async fn ending_probations(
 pub async fn expiring_document_alerts(
     executor: impl Executor<'_, Database = Postgres>,
     company_id: Uuid,
-    cutoff_date: NaiveDate,
+    cutoff_date: Date,
     include_confidential: bool,
     hide_archived: bool,
 ) -> AppResult<Vec<ExpiringDocumentAlertRow>> {

@@ -1,6 +1,6 @@
-use chrono::NaiveDate;
 use rust_decimal::Decimal;
 use serde::Serialize;
+use time::Date;
 use uuid::Uuid;
 
 /// An approved, not-yet-paid overtime application a run will pay.
@@ -10,7 +10,7 @@ pub struct PayableOvertime {
     pub employee_id: Uuid,
     pub ot_type: String,
     pub hours: Decimal,
-    pub ot_date: NaiveDate,
+    pub ot_date: Date,
 }
 
 /// An approved, not-yet-paid claim a run will reimburse.
@@ -25,7 +25,7 @@ pub struct PayableClaim {
     pub employee_id: Uuid,
     pub title: String,
     pub amount: i64,
-    pub expense_date: NaiveDate,
+    pub expense_date: Date,
 }
 
 #[derive(Debug)]
@@ -66,9 +66,9 @@ pub struct PayrollPreview {
     pub tax_year: i32,
     pub contribution_year: i32,
     pub contribution_month: i32,
-    pub period_start: NaiveDate,
-    pub period_end: NaiveDate,
-    pub pay_date: NaiveDate,
+    pub period_start: Date,
+    pub period_end: Date,
+    pub pay_date: Date,
 
     pub employee_count: i32,
     pub payable_count: i32,

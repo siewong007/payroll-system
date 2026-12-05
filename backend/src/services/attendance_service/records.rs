@@ -1,5 +1,5 @@
-use chrono::{Datelike, Utc};
 use sqlx::PgPool;
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 use super::MAX_ANOMALY_RANGE_DAYS;
@@ -50,9 +50,7 @@ pub async fn get_attendance_anomalies(
         _ => {
             let (today, _) = clock::date_and_time_in_tz(pool, &tz).await?;
             let to = q.date_to.unwrap_or(today);
-            let from = q
-                .date_from
-                .unwrap_or_else(|| to - chrono::Duration::days(29));
+            let from = q.date_from.unwrap_or_else(|| to - time::Duration::days(29));
             (from, to)
         }
     };
@@ -62,7 +60,7 @@ pub async fn get_attendance_anomalies(
             "The start date ({date_from}) must not be after the end date ({date_to})"
         )));
     }
-    if (date_to - date_from).num_days() > MAX_ANOMALY_RANGE_DAYS {
+    if (date_to - date_from).whole_days() > MAX_ANOMALY_RANGE_DAYS {
         return Err(AppError::BadRequest(format!(
             "Anomaly range may cover at most {MAX_ANOMALY_RANGE_DAYS} days"
         )));
@@ -124,7 +122,7 @@ pub async fn get_today_checkin(
     if let Some((record, _, _)) =
         attendance_records::find_open_with_local_date(pool, employee_id, &tz).await?
         && record.company_id == company_id
-        && Utc::now() - record.check_in_at <= chrono::Duration::hours(24)
+        && OffsetDateTime::now_utc() - record.check_in_at <= time::Duration::hours(24)
     {
         return Ok(Some(record));
     }
@@ -167,7 +165,7 @@ pub async fn manual_attendance(
         ));
     }
     let check_out_at = normalize_absent_check_out(status, req.check_in_at, req.check_out_at);
-    let now = Utc::now();
+    let now = OffsetDateTime::now_utc();
     if check_out_at.is_none() && req.check_in_at > now {
         return Err(AppError::BadRequest(
             "An open attendance record cannot have a future check-in time".into(),
@@ -276,13 +274,13 @@ pub async fn manual_attendance(
 /// That is the right outcome — recording 500 hours worked was never correct —
 /// so the message names both remedies.
 pub(super) fn validate_correction_span(
-    check_in: chrono::DateTime<Utc>,
-    check_out: Option<chrono::DateTime<Utc>>,
+    check_in: time::OffsetDateTime,
+    check_out: Option<time::OffsetDateTime>,
 ) -> AppResult<()> {
     let Some(check_out) = check_out else {
         return Ok(());
     };
-    if check_out - check_in > chrono::Duration::hours(MAX_CORRECTION_SPAN_HOURS) {
+    if check_out - check_in > time::Duration::hours(MAX_CORRECTION_SPAN_HOURS) {
         return Err(AppError::BadRequest(format!(
             "A single attendance session cannot span more than {MAX_CORRECTION_SPAN_HOURS} hours. \
              Correct the check-in time as well, or clear the check-out to leave the session open."
@@ -366,7 +364,7 @@ pub async fn update_attendance_record(
         ));
     }
 
-    let now = Utc::now();
+    let now = OffsetDateTime::now_utc();
     if check_in > now || check_out.is_some_and(|value| value > now) {
         return Err(AppError::BadRequest(
             "Attendance check-in and check-out times cannot be in the future".into(),
@@ -452,14 +450,14 @@ pub async fn update_attendance_record(
     };
 
     let old_vals = serde_json::json!({
-        "check_in_at": existing.check_in_at,
-        "check_out_at": existing.check_out_at,
+        "check_in_at": crate::core::datetime::format_rfc3339(existing.check_in_at),
+        "check_out_at": existing.check_out_at.map(crate::core::datetime::format_rfc3339),
         "status": existing.status,
         "notes": existing.notes,
     });
     let new_vals = serde_json::json!({
-        "check_in_at": record.check_in_at,
-        "check_out_at": record.check_out_at,
+        "check_in_at": crate::core::datetime::format_rfc3339(record.check_in_at),
+        "check_out_at": record.check_out_at.map(crate::core::datetime::format_rfc3339),
         "status": record.status,
         "notes": record.notes,
         "reason": reason,
@@ -521,7 +519,7 @@ pub async fn get_attendance_summary(
             q.date_from, q.date_to
         )));
     }
-    if (q.date_to - q.date_from).num_days() > MAX_EXPORT_RANGE_DAYS {
+    if (q.date_to - q.date_from).whole_days() > MAX_EXPORT_RANGE_DAYS {
         return Err(AppError::BadRequest(format!(
             "Attendance summary may cover at most {MAX_EXPORT_RANGE_DAYS} days. Narrow the date range."
         )));
@@ -622,8 +620,8 @@ pub(super) fn render_zone(tz: &str) -> Tz {
 /// Pure and zone-parameterised so the boundary cases are unit-testable without
 /// a database.
 pub(super) fn render_local(
-    check_in: chrono::DateTime<Utc>,
-    check_out: Option<chrono::DateTime<Utc>>,
+    check_in: time::OffsetDateTime,
+    check_out: Option<time::OffsetDateTime>,
     zone: &Tz,
 ) -> (String, String, String) {
     let (local_date, local_in) = timezone::local_date_and_time(check_in, zone);
@@ -679,7 +677,9 @@ pub(crate) async fn export_attendance_csv_bounded(
             // `date_to=2024-01-15` then means 2024-01-01..2024-01-15 — the
             // month the admin actually asked about — rather than a range that
             // ends before it starts.
-            let from = q.date_from.unwrap_or_else(|| to.with_day(1).unwrap_or(to));
+            let from = q
+                .date_from
+                .unwrap_or_else(|| to.replace_day(1).unwrap_or(to));
             (from, to)
         }
     };
@@ -690,7 +690,7 @@ pub(crate) async fn export_attendance_csv_bounded(
             "The start date ({date_from}) must not be after the end date ({date_to})"
         )));
     }
-    if (date_to - date_from).num_days() > MAX_EXPORT_RANGE_DAYS {
+    if (date_to - date_from).whole_days() > MAX_EXPORT_RANGE_DAYS {
         return Err(AppError::BadRequest(format!(
             "An export may cover at most {MAX_EXPORT_RANGE_DAYS} days. Narrow the date range."
         )));

@@ -1,7 +1,7 @@
 //! Data access for the `claims` table.
 
-use chrono::NaiveDate;
 use sqlx::{Executor, Postgres};
+use time::Date;
 use uuid::Uuid;
 
 use crate::core::error::AppResult;
@@ -12,7 +12,7 @@ pub async fn lock_payable(
     executor: impl Executor<'_, Database = Postgres>,
     employee_ids: &[Uuid],
     company_id: Uuid,
-    period_end: NaiveDate,
+    period_end: Date,
 ) -> AppResult<()> {
     if employee_ids.is_empty() {
         return Ok(());
@@ -97,7 +97,7 @@ pub async fn insert(
     category: Option<String>,
     receipt_url: Option<String>,
     receipt_file_name: Option<String>,
-    expense_date: NaiveDate,
+    expense_date: Date,
     created_by: Uuid,
 ) -> AppResult<Claim> {
     let claim = sqlx::query_as!(
@@ -210,7 +210,7 @@ pub async fn update_full(
     category: Option<String>,
     receipt_url: Option<String>,
     receipt_file_name: Option<String>,
-    expense_date: Option<NaiveDate>,
+    expense_date: Option<Date>,
     updated_by: Uuid,
 ) -> AppResult<Option<Claim>> {
     let updated = sqlx::query_as!(
@@ -391,7 +391,7 @@ pub async fn insert_draft(
     category: Option<String>,
     receipt_url: Option<String>,
     receipt_file_name: Option<String>,
-    expense_date: NaiveDate,
+    expense_date: Date,
     created_by: Uuid,
 ) -> AppResult<Claim> {
     let claim = sqlx::query_as!(

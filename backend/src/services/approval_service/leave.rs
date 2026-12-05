@@ -1,6 +1,5 @@
 //! Leave admin CRUD + approval/reject workflow.
 
-use chrono::Datelike;
 use rust_decimal::Decimal;
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -570,15 +569,15 @@ async fn compute_unpaid_leave_deductions(
 
     while cursor <= lr.end_date && remaining_days > Decimal::ZERO {
         let year = cursor.year();
-        let month = cursor.month();
+        let month = crate::core::datetime::month_num(cursor);
         let next_month_start = if month == 12 {
-            chrono::NaiveDate::from_ymd_opt(year + 1, 1, 1)
+            crate::core::datetime::ymd(year + 1, 1, 1)
         } else {
-            chrono::NaiveDate::from_ymd_opt(year, month + 1, 1)
+            crate::core::datetime::ymd(year, month + 1, 1)
         }
         .ok_or_else(|| AppError::Internal("Invalid leave month boundary".into()))?;
         let month_end = next_month_start
-            .pred_opt()
+            .previous_day()
             .ok_or_else(|| AppError::Internal("Invalid leave month end".into()))?;
         let chunk_end = lr.end_date.min(month_end);
 

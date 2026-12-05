@@ -61,7 +61,7 @@ pub async fn generate_qr_token(
         None,
         None,
         Some(serde_json::json!({
-            "expires_at": resp.expires_at,
+            "expires_at": crate::core::datetime::format_rfc3339(resp.expires_at),
             "ttl_seconds": resp.ttl_seconds,
             "issuer": "console",
         })),

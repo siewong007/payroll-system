@@ -1,7 +1,7 @@
 //! Staff shift overview: each active employee's weekday row in force on a date.
 
-use chrono::NaiveDate;
 use sqlx::{Executor, Postgres};
+use time::Date;
 use uuid::Uuid;
 
 use crate::core::error::AppResult;
@@ -10,7 +10,7 @@ use crate::models::shift::EmployeeShiftOverviewRow;
 pub async fn overview_for_date(
     executor: impl Executor<'_, Database = Postgres>,
     company_id: Uuid,
-    date: NaiveDate,
+    date: Date,
     hide_archived: bool,
 ) -> AppResult<Vec<EmployeeShiftOverviewRow>> {
     let rows = sqlx::query_as!(

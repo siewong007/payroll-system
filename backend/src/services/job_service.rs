@@ -14,8 +14,8 @@
 
 use std::sync::atomic::{AtomicI32, AtomicUsize, Ordering};
 
-use chrono::NaiveDate;
 use sqlx::PgPool;
+use time::Date;
 use tracing::{error, warn};
 use uuid::Uuid;
 
@@ -313,7 +313,7 @@ pub async fn submit_payroll_run(
     company_id: Uuid,
     user_id: Uuid,
     req: ProcessPayrollRequest,
-    pay_date: NaiveDate,
+    pay_date: Date,
     audit_meta: AuditRequestMeta,
 ) -> AppResult<BackgroundJob> {
     let ProcessPayrollRequest {

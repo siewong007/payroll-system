@@ -1,7 +1,7 @@
 //! Data access for the `company_work_schedules` table.
 
-use chrono::NaiveTime;
 use sqlx::{Executor, Postgres};
+use time::Time;
 use uuid::Uuid;
 
 use crate::core::error::AppResult;
@@ -11,7 +11,7 @@ use crate::models::work_schedule::WorkSchedule;
 pub async fn find_default_timing(
     executor: impl Executor<'_, Database = Postgres>,
     company_id: Uuid,
-) -> AppResult<Option<(NaiveTime, NaiveTime, i32)>> {
+) -> AppResult<Option<(Time, Time, i32)>> {
     let row = sqlx::query!(
         "SELECT start_time, end_time, grace_minutes FROM company_work_schedules WHERE company_id = $1 AND is_default = TRUE",
         company_id,
@@ -86,8 +86,8 @@ pub async fn upsert_default(
     executor: impl Executor<'_, Database = Postgres>,
     company_id: Uuid,
     name: &str,
-    start_time: NaiveTime,
-    end_time: NaiveTime,
+    start_time: Time,
+    end_time: Time,
     grace_minutes: i32,
     half_day_hours: f64,
     timezone: &str,
@@ -129,8 +129,8 @@ pub async fn update(
     schedule_id: Uuid,
     company_id: Uuid,
     name: &str,
-    start_time: NaiveTime,
-    end_time: NaiveTime,
+    start_time: Time,
+    end_time: Time,
     grace_minutes: i32,
     half_day_hours: f64,
     timezone: &str,

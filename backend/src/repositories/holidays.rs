@@ -1,7 +1,7 @@
 //! Data access for the `holidays` table.
 
-use chrono::NaiveDate;
 use sqlx::{Executor, Postgres};
+use time::Date;
 use uuid::Uuid;
 
 use crate::core::error::AppResult;
@@ -17,9 +17,9 @@ pub async fn list_for_year(
             "Year must be between 1900 and 2100".into(),
         ));
     }
-    let start = NaiveDate::from_ymd_opt(year, 1, 1)
+    let start = crate::core::datetime::ymd(year, 1, 1)
         .ok_or_else(|| crate::core::error::AppError::BadRequest("Invalid year".into()))?;
-    let end = NaiveDate::from_ymd_opt(year, 12, 31)
+    let end = crate::core::datetime::ymd(year, 12, 31)
         .ok_or_else(|| crate::core::error::AppError::BadRequest("Invalid year".into()))?;
     list_in_span(executor, company_id, start, end).await
 }
@@ -34,8 +34,8 @@ pub async fn list_for_year(
 pub async fn list_for_range(
     executor: impl Executor<'_, Database = Postgres>,
     company_id: Uuid,
-    start: NaiveDate,
-    end: NaiveDate,
+    start: Date,
+    end: Date,
 ) -> AppResult<Vec<Holiday>> {
     list_in_span(executor, company_id, start, end).await
 }
@@ -55,11 +55,9 @@ pub async fn list_for_range(
 async fn list_in_span(
     executor: impl Executor<'_, Database = Postgres>,
     company_id: Uuid,
-    start: NaiveDate,
-    end: NaiveDate,
+    start: Date,
+    end: Date,
 ) -> AppResult<Vec<Holiday>> {
-    use chrono::Datelike;
-
     let rows = sqlx::query_as!(
         Holiday,
         r#"SELECT * FROM holidays
@@ -88,9 +86,11 @@ async fn list_in_span(
         let mut year = first_year.max(start.year());
         while year <= last_year {
             // Feb-29 in a non-leap year yields None: skip, don't shift.
-            if let Some(occurrence) =
-                NaiveDate::from_ymd_opt(year, holiday.date.month(), holiday.date.day())
-                && occurrence >= start
+            if let Some(occurrence) = crate::core::datetime::ymd(
+                year,
+                crate::core::datetime::month_num(holiday.date),
+                u32::from(holiday.date.day()),
+            ) && occurrence >= start
                 && occurrence <= end
                 && occurrence >= holiday.date
             {
@@ -128,7 +128,7 @@ pub async fn insert(
     executor: impl Executor<'_, Database = Postgres>,
     company_id: Uuid,
     name: &str,
-    date: NaiveDate,
+    date: Date,
     holiday_type: &str,
     description: Option<&str>,
     is_recurring: bool,
@@ -160,7 +160,7 @@ pub async fn update(
     id: Uuid,
     company_id: Uuid,
     name: Option<&str>,
-    date: Option<NaiveDate>,
+    date: Option<Date>,
     holiday_type: Option<&str>,
     description: Option<&str>,
     is_recurring: Option<bool>,
@@ -215,7 +215,7 @@ pub async fn delete(
 pub async fn count_matching(
     executor: impl Executor<'_, Database = Postgres>,
     company_id: Uuid,
-    date: NaiveDate,
+    date: Date,
     name: &str,
 ) -> AppResult<i64> {
     let count = sqlx::query_scalar!(
@@ -233,12 +233,12 @@ pub async fn count_matching(
 pub async fn find_existing_pairs(
     executor: impl Executor<'_, Database = Postgres>,
     company_id: Uuid,
-    pairs: &[(NaiveDate, String)],
-) -> AppResult<std::collections::HashSet<(NaiveDate, String)>> {
+    pairs: &[(Date, String)],
+) -> AppResult<std::collections::HashSet<(Date, String)>> {
     if pairs.is_empty() {
         return Ok(std::collections::HashSet::new());
     }
-    let dates: Vec<NaiveDate> = pairs.iter().map(|(d, _)| *d).collect();
+    let dates: Vec<Date> = pairs.iter().map(|(d, _)| *d).collect();
     let names: Vec<String> = pairs.iter().map(|(_, n)| n.clone()).collect();
     let rows = sqlx::query!(
         r#"SELECT h.date AS "date!", h.name AS "name!"

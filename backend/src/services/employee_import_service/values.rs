@@ -1,13 +1,38 @@
-use chrono::NaiveDate;
 use rust_decimal::prelude::ToPrimitive;
 use rust_decimal::{Decimal, RoundingStrategy};
+use time::Date;
 
-pub(crate) fn parse_date(s: &str) -> Result<NaiveDate, String> {
-    let formats = ["%Y-%m-%d", "%d/%m/%Y", "%d-%m-%Y", "%Y/%m/%d", "%d.%m.%Y"];
-    for fmt in &formats {
-        if let Ok(d) = NaiveDate::parse_from_str(s, fmt) {
-            return Ok(d);
+use crate::core::datetime;
+
+pub(crate) fn parse_date(s: &str) -> Result<Date, String> {
+    let trimmed = s.trim();
+    let parse_dmy = |sep: char| -> Option<Date> {
+        let parts: Vec<&str> = trimmed.split(sep).collect();
+        if parts.len() != 3 || parts[2].len() != 4 {
+            return None;
         }
+        let d: u32 = parts[0].parse().ok()?;
+        let m: u32 = parts[1].parse().ok()?;
+        let y: i32 = parts[2].parse().ok()?;
+        datetime::ymd(y, m, d)
+    };
+    let parse_ymd_sep = |sep: char| -> Option<Date> {
+        let parts: Vec<&str> = trimmed.split(sep).collect();
+        if parts.len() != 3 || parts[0].len() != 4 {
+            return None;
+        }
+        let y: i32 = parts[0].parse().ok()?;
+        let m: u32 = parts[1].parse().ok()?;
+        let d: u32 = parts[2].parse().ok()?;
+        datetime::ymd(y, m, d)
+    };
+    if let Some(d) = parse_ymd_sep('-')
+        .or_else(|| parse_dmy('/'))
+        .or_else(|| parse_dmy('-'))
+        .or_else(|| parse_ymd_sep('/'))
+        .or_else(|| parse_dmy('.'))
+    {
+        return Ok(d);
     }
     Err(format!(
         "Invalid date '{}'. Use YYYY-MM-DD or DD/MM/YYYY",
@@ -53,11 +78,10 @@ pub(crate) fn parse_bool(s: &str) -> Result<bool, String> {
 #[cfg(test)]
 mod tests {
     use super::{parse_bool, parse_date, parse_money_to_sen};
-    use chrono::NaiveDate;
 
     #[test]
     fn parses_supported_date_formats() {
-        let expected = NaiveDate::from_ymd_opt(2026, 7, 14).unwrap();
+        let expected = crate::core::datetime::ymd(2026, 7, 14).unwrap();
         for value in [
             "2026-07-14",
             "14/07/2026",
