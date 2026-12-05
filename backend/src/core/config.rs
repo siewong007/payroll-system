@@ -1,11 +1,21 @@
 use std::env;
+use std::sync::LazyLock;
 
-/// Git commit SHA injected at image build time (`--build-arg GIT_SHA=...`),
-/// or `"dev"` for un-stamped local builds.
-pub const BUILD_REVISION: &str = match option_env!("APP_BUILD_SHA") {
-    Some(sha) if !sha.is_empty() => sha,
-    _ => "dev",
-};
+fn resolve_build_revision(runtime: Option<&str>, compile_time: Option<&str>) -> String {
+    runtime
+        .map(str::trim)
+        .filter(|sha| !sha.is_empty())
+        .or_else(|| compile_time.map(str::trim).filter(|sha| !sha.is_empty()))
+        .unwrap_or("dev")
+        .to_string()
+}
+
+/// Git commit SHA injected at runtime (`APP_BUILD_SHA` env in Docker Stage 3)
+/// or compile time (`option_env!("APP_BUILD_SHA")`), falling back to `"dev"`.
+pub static BUILD_REVISION: LazyLock<String> = LazyLock::new(|| {
+    let runtime = env::var("APP_BUILD_SHA").ok();
+    resolve_build_revision(runtime.as_deref(), option_env!("APP_BUILD_SHA"))
+});
 
 /// Package version from `Cargo.toml`.
 pub const BUILD_VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -288,7 +298,7 @@ impl AppConfig {
 
 #[cfg(test)]
 mod tests {
-    use super::AppConfig;
+    use super::{AppConfig, resolve_build_revision};
 
     fn config() -> AppConfig {
         AppConfig {
@@ -453,5 +463,19 @@ mod tests {
         cfg.jwt_secret = "fedcba9876543210fedcba9876543210".into();
         cfg.totp_encryption_key = "replace-with-a-different-at-least-32-random-characters".into();
         assert!(cfg.validate_production_secrets().is_err());
+    }
+
+    #[test]
+    fn resolve_build_revision_prefers_runtime_and_falls_back_to_dev() {
+        assert_eq!(
+            resolve_build_revision(Some("  abc123  "), Some("compile456")),
+            "abc123"
+        );
+        assert_eq!(
+            resolve_build_revision(Some("   "), Some("compile456")),
+            "compile456"
+        );
+        assert_eq!(resolve_build_revision(None, Some("  ")), "dev");
+        assert_eq!(resolve_build_revision(None, None), "dev");
     }
 }

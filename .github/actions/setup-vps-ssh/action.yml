@@ -1,0 +1,76 @@
+name: Setup Pinned VPS SSH
+description: Configure pinned SSH key and known_hosts for the AIC production VPS
+
+inputs:
+  ssh-private-key:
+    description: Private SSH key accepted by the VPS
+    required: true
+  host:
+    description: VPS hostname or IP address
+    required: false
+    default: '162.19.81.122'
+  port:
+    description: VPS SSH port
+    required: false
+    default: '20049'
+  user:
+    description: VPS SSH user
+    required: false
+    default: 'root'
+  host-key:
+    description: Pinned SSH known_hosts entry
+    required: false
+    default: '[162.19.81.122]:20049 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIxenH95jfg3hxfkumJpZJyV7phwCNDrXrAL0wUXnta9'
+  host-key-fingerprint:
+    description: Expected SHA256 fingerprint of the pinned SSH host key
+    required: false
+    default: 'SHA256:HV6OszvuYmwmWRLEY7z7jm8GojWZJppJlDBHIhJVUxw'
+
+outputs:
+  key-path:
+    description: Path to ephemeral SSH private key in RUNNER_TEMP
+    value: ${{ steps.ssh.outputs.key-path }}
+  known-hosts-path:
+    description: Path to ephemeral SSH known_hosts file in RUNNER_TEMP
+    value: ${{ steps.ssh.outputs.known-hosts-path }}
+  host:
+    description: VPS hostname or IP address
+    value: ${{ steps.ssh.outputs.host }}
+  port:
+    description: VPS SSH port
+    value: ${{ steps.ssh.outputs.port }}
+  user:
+    description: VPS SSH user
+    value: ${{ steps.ssh.outputs.user }}
+
+runs:
+  using: composite
+  steps:
+    - name: Configure pinned SSH access
+      id: ssh
+      shell: bash
+      env:
+        VPS_SSH_PRIVATE_KEY: ${{ inputs.ssh-private-key }}
+        VPS_HOST: ${{ inputs.host }}
+        VPS_PORT: ${{ inputs.port }}
+        VPS_USER: ${{ inputs.user }}
+        VPS_HOST_KEY: ${{ inputs.host-key }}
+        VPS_HOST_KEY_FINGERPRINT: ${{ inputs.host-key-fingerprint }}
+      run: |
+        set -euo pipefail
+        umask 077
+        test -n "$VPS_SSH_PRIVATE_KEY"
+        key_path="$RUNNER_TEMP/vps-key"
+        known_hosts_path="$RUNNER_TEMP/vps-known-hosts"
+        install -m 0600 /dev/null "$key_path"
+        printf '%s\n' "$VPS_SSH_PRIVATE_KEY" > "$key_path"
+        install -m 0600 /dev/null "$known_hosts_path"
+        printf '%s\n' "$VPS_HOST_KEY" > "$known_hosts_path"
+        ssh-keygen -lf "$known_hosts_path" | grep -Fq "$VPS_HOST_KEY_FINGERPRINT"
+        {
+          printf 'key-path=%s\n' "$key_path"
+          printf 'known-hosts-path=%s\n' "$known_hosts_path"
+          printf 'host=%s\n' "$VPS_HOST"
+          printf 'port=%s\n' "$VPS_PORT"
+          printf 'user=%s\n' "$VPS_USER"
+        } >> "$GITHUB_OUTPUT"

@@ -89,7 +89,7 @@ pub async fn ready(
                 json!({
                     "status": status,
                     "version": BUILD_VERSION,
-                    "revision": BUILD_REVISION,
+                    "revision": BUILD_REVISION.as_str(),
                     "database": "ok",
                     "checks": {
                         "database": "ok",
@@ -107,7 +107,7 @@ pub async fn ready(
                 json!({
                     "status": "unready",
                     "version": BUILD_VERSION,
-                    "revision": BUILD_REVISION,
+                    "revision": BUILD_REVISION.as_str(),
                     "database": "unavailable",
                 }),
                 json!({ "status": "unready" }),
@@ -120,7 +120,7 @@ pub async fn ready(
                 json!({
                     "status": "unready",
                     "version": BUILD_VERSION,
-                    "revision": BUILD_REVISION,
+                    "revision": BUILD_REVISION.as_str(),
                     "database": "unavailable",
                 }),
                 json!({ "status": "unready" }),

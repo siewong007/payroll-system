@@ -108,7 +108,4 @@ job; decrypt them with that stack's offline key.
 
 ## One-off attendance operational workflows
 
-Two manual `workflow_dispatch` workflows complement `host-ops.yml` for read-only verification and scoped rollout checks against the production DB container:
-
-- [`.github/workflows/attendance-warn-rollout.yml`](../../.github/workflows/attendance-warn-rollout.yml) — applies or observes the one-time `none` → `warn` device-mode rollout (`apply_warn`) and checks whether subsequent keyless check-ins are accepted and flagged.
-- [`.github/workflows/verify-attendance-rotation.yml`](../../.github/workflows/verify-attendance-rotation.yml) — read-only inspection of `1051` ES256 key-algorithm migration status, approved-key continuity, and optional `age`-encrypted company-policy evidence (`policy_recipient`).
+The two manual `workflow_dispatch` workflows (`attendance-warn-rollout.yml` and `verify-attendance-rotation.yml`) used to apply and verify the one-off `1051` attendance `none` → `warn` device-mode rollout and ES256 key-algorithm migration have been completed and retired to minimize production SSH workflow surface.

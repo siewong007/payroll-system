@@ -30,12 +30,16 @@ if [[ ! "$PG_USER" =~ ^[A-Za-z0-9_]+$ ]]; then
   exit 1
 fi
 
-for tool in age age-keygen cargo; do
+for tool in age age-keygen; do
   if ! command -v "$tool" >/dev/null 2>&1; then
     echo "ERROR: required tool '$tool' not found in PATH" >&2
     exit 1
   fi
 done
+if ! command -v sqlx >/dev/null 2>&1 && ! command -v cargo >/dev/null 2>&1; then
+  echo "ERROR: required tool 'sqlx' or 'cargo' not found in PATH" >&2
+  exit 1
+fi
 
 if command -v sha256sum >/dev/null 2>&1; then
   sha256_stdin() { sha256sum | awk '{print $1}'; }
@@ -91,7 +95,11 @@ SQL
 
 echo "[2/7] Applying full migration chain to $SRC_DB..."
 SRC_URL="postgres://${PG_USER}:${PG_PASSWORD}@${PG_HOST}:${PG_PORT}/${SRC_DB}"
-(cd "$REPO_ROOT/backend" && DATABASE_URL="$SRC_URL" cargo sqlx migrate run)
+if command -v sqlx >/dev/null 2>&1; then
+  (cd "$REPO_ROOT/backend" && DATABASE_URL="$SRC_URL" sqlx migrate run)
+else
+  (cd "$REPO_ROOT/backend" && DATABASE_URL="$SRC_URL" cargo sqlx migrate run)
+fi
 
 EXPECTED_MIGRATIONS="$(find "$REPO_ROOT/backend/migrations" -maxdepth 1 -name '*.sql' | wc -l | tr -d ' ')"
 
