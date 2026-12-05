@@ -1,14 +1,21 @@
+use std::collections::{BTreeMap, BTreeSet, HashSet};
+
 use rust_decimal::Decimal;
 use sqlx::PgPool;
+use time::Date;
 use uuid::Uuid;
 
 use crate::core::error::{AppError, AppResult};
+use crate::core::{datetime, timezone};
 use crate::models::payroll::{
+    ApplyAttendanceStagingRequest, ApplyAttendanceStagingResponse, AttendanceStagingCandidate,
     CreatePayrollEntryRequest, PayrollEntry, PayrollEntryWithEmployee, UpdatePayrollEntryRequest,
+    checked_round_sen,
 };
-use crate::repositories::reads::payroll as payroll_reads;
-use crate::repositories::{employees, payroll_entries};
+use crate::repositories::reads::{attendance as attendance_reads, payroll as payroll_reads};
+use crate::repositories::{companies, employees, payroll_entries};
 use crate::services::audit_service::{self, AuditRequestMeta};
+use crate::services::{attendance_service, calendar_service};
 
 #[allow(clippy::too_many_arguments)]
 fn validate_payroll_entry(
@@ -97,7 +104,7 @@ fn ensure_entry_is_manual(entry: &PayrollEntry) -> AppResult<()> {
     Ok(())
 }
 
-async fn ensure_not_self_payroll_entry(
+pub(crate) async fn ensure_not_self_payroll_entry(
     pool: &PgPool,
     actor_id: Uuid,
     employee_id: Uuid,
@@ -336,6 +343,218 @@ pub async fn delete_entry(
     .await;
 
     Ok(())
+}
+
+fn period_bounds(year: i32, month: i32) -> AppResult<(Date, Date)> {
+    if !(1..=12).contains(&month) {
+        return Err(AppError::BadRequest("Payroll month must be 1-12".into()));
+    }
+    if !(1900..=3000).contains(&year) {
+        return Err(AppError::BadRequest("Payroll year is invalid".into()));
+    }
+    let m = month as u32;
+    let start = datetime::ymd(year, m, 1)
+        .ok_or_else(|| AppError::BadRequest("Payroll year is invalid".into()))?;
+    let end = if m == 12 {
+        datetime::ymd(year + 1, 1, 1)
+    } else {
+        datetime::ymd(year, m + 1, 1)
+    }
+    .ok_or_else(|| AppError::BadRequest("Payroll year is invalid".into()))?;
+    Ok((start, end))
+}
+
+pub async fn preview_attendance_staging(
+    pool: &PgPool,
+    company_id: Uuid,
+    period_year: i32,
+    period_month: i32,
+) -> AppResult<Vec<AttendanceStagingCandidate>> {
+    let (start, end) = period_bounds(period_year, period_month)?;
+    let tz_name = attendance_service::get_company_timezone(pool, company_id).await;
+    let parsed_tz = timezone::parse(&tz_name).unwrap_or_else(timezone::default_zone);
+    let start_utc = timezone::local_midnight_utc(start, &parsed_tz);
+    let end_utc = timezone::local_midnight_utc(end, &parsed_tz);
+
+    let (rows, staged_ids, configured_divisor) = tokio::try_join!(
+        attendance_reads::absent_records_without_leave(
+            pool, company_id, start_utc, end_utc, &tz_name
+        ),
+        payroll_entries::staged_attendance_absence_employee_ids(
+            pool,
+            company_id,
+            period_year,
+            period_month,
+        ),
+        companies::get_unpaid_leave_divisor(pool, company_id),
+    )?;
+
+    let divisor = match configured_divisor {
+        Some(d) => d.max(1),
+        None => calendar_service::get_working_days_in_month(
+            pool,
+            company_id,
+            period_year,
+            period_month as u32,
+        )
+        .await?
+        .max(1),
+    };
+    let staged_set: HashSet<Uuid> = staged_ids.into_iter().collect();
+
+    struct Bucket {
+        employee_number: String,
+        full_name: String,
+        department: Option<String>,
+        basic_salary: i64,
+        dates: BTreeSet<Date>,
+    }
+    let mut grouped: BTreeMap<Uuid, Bucket> = BTreeMap::new();
+    for r in rows {
+        if r.absent_date < start || r.absent_date >= end {
+            continue;
+        }
+        grouped
+            .entry(r.employee_id)
+            .or_insert_with(|| Bucket {
+                employee_number: r.employee_number,
+                full_name: r.full_name,
+                department: r.department,
+                basic_salary: r.basic_salary,
+                dates: BTreeSet::new(),
+            })
+            .dates
+            .insert(r.absent_date);
+    }
+
+    let mut out = Vec::with_capacity(grouped.len());
+    for (employee_id, bucket) in grouped {
+        let absent_dates: Vec<Date> = bucket.dates.into_iter().collect();
+        let absent_days = absent_dates.len() as i32;
+        if absent_days <= 0 {
+            continue;
+        }
+        let daily_rate_sen =
+            checked_round_sen(Decimal::from(bucket.basic_salary) / Decimal::from(divisor))?;
+        let suggested_deduction_sen = checked_round_sen(
+            Decimal::from(bucket.basic_salary) * Decimal::from(absent_days)
+                / Decimal::from(divisor),
+        )?;
+        out.push(AttendanceStagingCandidate {
+            employee_id,
+            employee_number: bucket.employee_number,
+            full_name: bucket.full_name,
+            department: bucket.department,
+            basic_salary_sen: bucket.basic_salary,
+            absent_dates,
+            absent_days,
+            daily_rate_sen,
+            suggested_deduction_sen,
+            already_staged: staged_set.contains(&employee_id),
+        });
+    }
+    out.sort_by(|a, b| {
+        a.already_staged
+            .cmp(&b.already_staged)
+            .then_with(|| a.full_name.cmp(&b.full_name))
+    });
+    Ok(out)
+}
+
+pub async fn apply_attendance_staging(
+    pool: &PgPool,
+    company_id: Uuid,
+    req: ApplyAttendanceStagingRequest,
+    actor_id: Uuid,
+    audit_meta: Option<&AuditRequestMeta>,
+) -> AppResult<ApplyAttendanceStagingResponse> {
+    let selected: Vec<Uuid> = {
+        let mut seen = HashSet::new();
+        req.employee_ids
+            .iter()
+            .copied()
+            .filter(|id| seen.insert(*id))
+            .collect()
+    };
+    if selected.is_empty() || selected.len() > 200 {
+        return Err(AppError::Validation(
+            "Select between 1 and 200 employees to stage.".into(),
+        ));
+    }
+
+    let candidates =
+        preview_attendance_staging(pool, company_id, req.period_year, req.period_month).await?;
+    let by_id: BTreeMap<Uuid, AttendanceStagingCandidate> =
+        candidates.into_iter().map(|c| (c.employee_id, c)).collect();
+
+    for employee_id in &selected {
+        ensure_not_self_payroll_entry(pool, actor_id, *employee_id, company_id).await?;
+    }
+
+    let mut tx = pool.begin().await?;
+    let mut staged_count = 0usize;
+    let mut skipped_count = 0usize;
+    let mut total_deduction_sen = 0i64;
+
+    for employee_id in &selected {
+        let Some(c) = by_id.get(employee_id) else {
+            skipped_count += 1;
+            continue;
+        };
+        if c.already_staged || c.absent_days <= 0 || c.suggested_deduction_sen <= 0 {
+            skipped_count += 1;
+            continue;
+        }
+        let desc = format!(
+            "Unpaid absence ({:04}-{:02}): {} day(s)",
+            req.period_year, req.period_month, c.absent_days
+        );
+        payroll_entries::insert(
+            &mut *tx,
+            *employee_id,
+            company_id,
+            req.period_year,
+            req.period_month,
+            "deduction",
+            "attendance_unpaid_absence",
+            &desc,
+            c.suggested_deduction_sen,
+            Some(Decimal::from(c.absent_days)),
+            Some(c.daily_rate_sen),
+            Some(false),
+            actor_id,
+        )
+        .await?;
+        staged_count += 1;
+        total_deduction_sen += c.suggested_deduction_sen;
+    }
+
+    audit_service::log_action_with_metadata(
+        &mut *tx,
+        Some(company_id),
+        Some(actor_id),
+        "stage_attendance_absences",
+        "payroll_entry",
+        None,
+        None,
+        Some(serde_json::json!({
+            "period_year": req.period_year,
+            "period_month": req.period_month,
+            "staged_count": staged_count,
+            "skipped_count": skipped_count,
+            "total_deduction_sen": total_deduction_sen,
+        })),
+        Some("Staged unpaid absence deductions from attendance records"),
+        audit_meta,
+    )
+    .await?;
+    tx.commit().await?;
+
+    Ok(ApplyAttendanceStagingResponse {
+        staged_count,
+        skipped_count,
+        total_deduction_sen,
+    })
 }
 
 #[cfg(test)]

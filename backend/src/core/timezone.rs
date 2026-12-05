@@ -70,6 +70,22 @@ pub fn local_date(dt: time::OffsetDateTime, zone: &Tz) -> time::Date {
     local_naive_date_time(dt, zone).0
 }
 
+/// Convert local midnight on `date` in `zone` into UTC [`time::OffsetDateTime`].
+pub fn local_midnight_utc(date: time::Date, zone: &Tz) -> time::OffsetDateTime {
+    let civil = jiff::civil::Date::new(
+        date.year().clamp(-9999, 9999) as i16,
+        u8::from(date.month()) as i8,
+        date.day() as i8,
+    )
+    .unwrap_or_else(|_| jiff::civil::date(2026, 1, 1));
+    let secs = zone
+        .to_ambiguous_zoned_datetime(civil.at(0, 0, 0, 0))
+        .earlier()
+        .map(|z| z.timestamp().as_second())
+        .unwrap_or(0);
+    time::OffsetDateTime::from_unix_timestamp(secs).unwrap_or(time::OffsetDateTime::UNIX_EPOCH)
+}
+
 /// Format a UTC instant in `zone` as `(YYYY-MM-DD, HH:MM:SS)`.
 pub fn local_date_and_time(dt: time::OffsetDateTime, zone: &Tz) -> (String, String) {
     let (d, t) = local_naive_date_time(dt, zone);

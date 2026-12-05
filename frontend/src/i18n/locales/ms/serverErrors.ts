@@ -841,5 +841,12 @@ export const msServerErrors: typeof enServerErrors = {
     "paymentDayRange": 'Hari bayaran mestilah antara 1 hingga 31.',
     "fieldMustBeBetween0And365Days": '{{arg0}} mestilah antara 0 hingga 365 hari.',
     "fieldMustBeBetween1And31": '{{arg0}} mestilah antara 1 hingga 31.',
+    "selectBetween1And200EmployeesToStage": 'Pilih antara 1 hingga 200 pekerja untuk disediakan.',
+    "noHrdCorpLiablePayrollRecordsFound": 'Tiada rekod gaji layak HRD Corp ditemui untuk tempoh ini.',
+    "setResignationDateToPreviewFinalSettlement": 'Tetapkan tarikh berhenti kerja pada rekod pekerja atau masukkan tarikh berhenti untuk pratonton penyelesaian akhir.',
+    "resignationDateCannotBeBeforeDateJoined": 'Tarikh berhenti kerja tidak boleh lebih awal daripada tarikh menyertai.',
+    "saveResignationDateBeforeStagingFinalSettlement": 'Simpan tarikh berhenti kerja pada rekod pekerja sebelum menyediakan kemasukan penyelesaian akhir.',
+    "leaveEncashmentAlreadyStagedForFinalPeriod": 'Tunai cuti telah disediakan untuk tempoh gaji akhir pekerja ini.',
+    "noUnusedAnnualLeaveBalanceToEncash": 'Tiada baki cuti tahunan tidak digunakan untuk ditunaikan.',
   },
 };

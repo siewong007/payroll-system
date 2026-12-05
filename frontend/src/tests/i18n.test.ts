@@ -46,7 +46,7 @@ const SAME_AS_EN = new Set([
   'reports.cols.lindung24h', 'reports.cols.cp38',
   'reports.tabs.formE',
   'reports.statutoryFiles.socso', 'reports.statutoryFiles.eis', 'reports.statutoryFiles.pcb',
-  'reports.statutoryFiles.lindung-24h',
+  'reports.statutoryFiles.lindung-24h', 'reports.statutoryFiles.hrdf',
   'platformAdmin.statutory.domains.epf',
   'platformAdmin.statutory.domains.socso',
   'platformAdmin.statutory.domains.eis',

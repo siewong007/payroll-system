@@ -10,8 +10,8 @@ use crate::core::app_state::AppState;
 use crate::core::auth::{AuthUser, Permission};
 use crate::core::error::AppResult;
 use crate::models::merit::{
-    CreateMeritItemRequest, MeritEntryView, MeritItem, MeritItemRemoval, MeritMonth,
-    MeritMonthQuery, RecordMeritEntryRequest, UpdateMeritItemRequest,
+    CreateMeritItemRequest, MeritEntryView, MeritItem, MeritItemRemoval, MeritLateSuggestion,
+    MeritMonth, MeritMonthQuery, RecordMeritEntryRequest, UpdateMeritItemRequest,
 };
 use crate::services::audit_service::AuditRequestMeta;
 use crate::services::merit_service;
@@ -167,4 +167,49 @@ pub async fn summary(
         merit_service::month_summary(&state.pool, company_id, &month, query.department.as_deref())
             .await?;
     Ok(Json(summary))
+}
+
+/// GET /merit/export
+pub async fn export_csv(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Query(query): Query<MeritMonthQuery>,
+) -> AppResult<axum::response::Response> {
+    use axum::body::Body;
+    use axum::http::{Response, StatusCode, header};
+
+    let company_id = authorize(&auth)?;
+    let month = month_of(&query);
+    let bytes = merit_service::export_month_csv(
+        &state.pool,
+        company_id,
+        &month,
+        query.department.as_deref(),
+    )
+    .await?;
+    let safe_month: String = month
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
+        .collect();
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, "text/csv; charset=utf-8")
+        .header(
+            header::CONTENT_DISPOSITION,
+            format!("attachment; filename=\"Merit_Summary_{safe_month}.csv\""),
+        )
+        .body(Body::from(bytes))
+        .map_err(|e| crate::core::error::AppError::Internal(format!("Response error: {e}")))
+}
+
+/// GET /merit/late-suggestions
+pub async fn late_suggestions(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Query(query): Query<MeritMonthQuery>,
+) -> AppResult<Json<Vec<MeritLateSuggestion>>> {
+    let company_id = authorize(&auth)?;
+    let month = month_of(&query);
+    let rows = merit_service::late_suggestions(&state.pool, company_id, &month).await?;
+    Ok(Json(rows))
 }

@@ -1,4 +1,5 @@
 import api from './client';
+import { triggerBlobDownload } from '@/lib/download';
 
 export interface MeritItem {
   id: string;
@@ -111,4 +112,35 @@ export async function recordMeritEntry(body: {
 
 export async function deleteMeritEntry(id: string): Promise<void> {
   await api.delete(`/merit/entries/${id}`);
+}
+
+export interface MeritLateSuggestion {
+  employee_id: string;
+  employee_number: string;
+  full_name: string;
+  department: string | null;
+  occurred_on: string;
+  check_in_at: string;
+  late_minutes: number;
+  already_recorded: boolean;
+  suggested_item_id: string | null;
+  suggested_points: number | null;
+}
+
+export async function exportMeritCsv(month: string, department?: string): Promise<void> {
+  const res = await api.get('/merit/export', {
+    params: { month, department: department || undefined },
+    responseType: 'blob',
+  });
+  const contentDisposition = res.headers['content-disposition'] || '';
+  const match = contentDisposition.match(/filename="?([^"]+)"?/);
+  const filename = match?.[1] || `Merit_Summary_${month}.csv`;
+  triggerBlobDownload(res.data, filename);
+}
+
+export async function getMeritLateSuggestions(month: string): Promise<MeritLateSuggestion[]> {
+  const { data } = await api.get<MeritLateSuggestion[]>('/merit/late-suggestions', {
+    params: { month },
+  });
+  return data;
 }

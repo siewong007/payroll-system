@@ -430,6 +430,28 @@ pub async fn insert_overtime(
     Ok(())
 }
 
+pub async fn staged_attendance_absence_employee_ids(
+    executor: impl Executor<'_, Database = Postgres>,
+    company_id: Uuid,
+    period_year: i32,
+    period_month: i32,
+) -> AppResult<Vec<Uuid>> {
+    let ids = sqlx::query_scalar!(
+        r#"SELECT DISTINCT employee_id
+           FROM payroll_entries
+           WHERE company_id = $1
+             AND period_year = $2
+             AND period_month = $3
+             AND item_type = 'attendance_unpaid_absence'"#,
+        company_id,
+        period_year,
+        period_month,
+    )
+    .fetch_all(executor)
+    .await?;
+    Ok(ids)
+}
+
 // ─── Claim reimbursements ───
 //
 // There is deliberately nothing here. Claim approval used to stage a

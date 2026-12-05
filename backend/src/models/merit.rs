@@ -134,6 +134,30 @@ pub struct MeritMonth {
     pub rows: Vec<MeritScore>,
 }
 
+#[derive(Debug, Clone, Serialize)]
+pub struct MeritLateSuggestion {
+    pub employee_id: Uuid,
+    pub employee_number: String,
+    pub full_name: String,
+    pub department: Option<String>,
+    pub occurred_on: Date,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub check_in_at: OffsetDateTime,
+    pub late_minutes: i32,
+    pub already_recorded: bool,
+    pub suggested_item_id: Option<Uuid>,
+    pub suggested_points: Option<i32>,
+}
+
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct LateAttendanceRow {
+    pub employee_id: Uuid,
+    pub employee_number: String,
+    pub full_name: String,
+    pub department: Option<String>,
+    pub check_in_at: OffsetDateTime,
+}
+
 #[derive(Debug, Deserialize)]
 pub struct MeritMonthQuery {
     pub month: Option<String>,

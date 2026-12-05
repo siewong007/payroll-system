@@ -337,6 +337,29 @@ pub struct SetPcbGateRequest {
     pub actor_totp_code: Option<String>,
 }
 
+#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+pub struct HrdfEmployeeRow {
+    pub employee_id: Uuid,
+    pub employee_number: String,
+    pub employee_name: String,
+    pub ic_number: Option<String>,
+    pub liable_wages: i64,
+    pub levy_amount: i64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct HrdfSummaryReport {
+    pub year: i32,
+    pub month: i32,
+    pub hrdf_enabled: bool,
+    pub hrdf_number: Option<String>,
+    pub rate_percent: rust_decimal::Decimal,
+    pub eligible_employee_count: usize,
+    pub total_liable_wages: i64,
+    pub total_levy: i64,
+    pub employees: Vec<HrdfEmployeeRow>,
+}
+
 impl std::fmt::Debug for SetPcbGateRequest {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("SetPcbGateRequest")

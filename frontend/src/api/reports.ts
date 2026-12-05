@@ -92,8 +92,32 @@ export const getReportPeriods = () =>
   api.get<ReportPeriodsResponse>('/reports/periods').then(r => r.data);
 
 // Statutory File Exports
+export interface HrdfEmployeeRow {
+  employee_id: string;
+  employee_number: string;
+  employee_name: string;
+  ic_number: string | null;
+  liable_wages: number;
+  levy_amount: number;
+}
+
+export interface HrdfSummaryReport {
+  year: number;
+  month: number;
+  hrdf_enabled: boolean;
+  hrdf_number: string | null;
+  rate_percent: string | number;
+  eligible_employee_count: number;
+  total_liable_wages: number;
+  total_levy: number;
+  employees: HrdfEmployeeRow[];
+}
+
+export const getHrdfSummary = (year: number, month: number) =>
+  api.get<HrdfSummaryReport>('/reports/hrdf', { params: { year, month } }).then(r => r.data);
+
 export const downloadStatutoryExport = async (
-  type: 'epf' | 'socso' | 'eis' | 'pcb' | 'lindung-24h',
+  type: 'epf' | 'socso' | 'eis' | 'pcb' | 'lindung-24h' | 'hrdf',
   year: number,
   month: number,
 ) => {
@@ -104,7 +128,10 @@ export const downloadStatutoryExport = async (
   const contentDisposition = res.headers['content-disposition'] || '';
   const match = contentDisposition.match(/filename="?([^"]+)"?/);
   const fallbackExt = type === 'pcb' ? 'txt' : 'csv';
-  const filename = match?.[1] || `${type}_export_${year}_${month}.${fallbackExt}`;
+  const mm = String(month).padStart(2, '0');
+  const filename =
+    match?.[1] ||
+    (type === 'hrdf' ? `HRDF_eTRiS_${year}_${mm}.csv` : `${type}_export_${year}_${month}.${fallbackExt}`);
   triggerBlobDownload(res.data, filename);
 };
 

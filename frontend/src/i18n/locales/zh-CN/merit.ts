@@ -75,6 +75,17 @@ export const zhCNMerit: typeof enMerit = {
     emptyCatalog: '还没有项目。载入酒店评分表或自行添加。',
     perMinuteRate: '每分钟分数',
     inactive: '已停用',
+    exportCsv: '导出 CSV',
+    exportFailed: '导出功绩 CSV 失败',
+    lateAssistButton: '迟到扣分助手',
+    lateAssistTitle: '迟到扣分助手 — {{month}}',
+    lateAssistBody: '查看标记为迟到的考勤记录并按分钟记录扣分条目。',
+    lateAssistEmpty: '{{month}} 没有迟到记录。',
+    lateAssistLoadFailed: '无法加载迟到建议',
+    lateMinutes: '迟到 {{minutes}} 分钟',
+    alreadyRecorded: '已记录',
+    recordLate: '记录',
+    noPerMinuteItem: '无按分钟项目',
     sheet: {
       lateGuidance: '按迟到的分钟数扣分。',
       hk: {

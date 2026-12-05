@@ -75,6 +75,17 @@ export const zhTWMerit: typeof enMerit = {
     emptyCatalog: '還沒有項目。載入飯店評分表或自行新增。',
     perMinuteRate: '每分鐘分數',
     inactive: '已停用',
+    exportCsv: '匯出 CSV',
+    exportFailed: '匯出功績 CSV 失敗',
+    lateAssistButton: '遲到扣分助手',
+    lateAssistTitle: '遲到扣分助手 — {{month}}',
+    lateAssistBody: '檢視標記為遲到的考勤記錄並按分鐘記錄扣分條目。',
+    lateAssistEmpty: '{{month}} 沒有遲到記錄。',
+    lateAssistLoadFailed: '無法載入遲到建議',
+    lateMinutes: '遲到 {{minutes}} 分鐘',
+    alreadyRecorded: '已記錄',
+    recordLate: '記錄',
+    noPerMinuteItem: '無按分鐘項目',
     sheet: {
       lateGuidance: '按遲到的分鐘數扣分。',
       hk: {

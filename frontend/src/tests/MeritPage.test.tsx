@@ -11,6 +11,8 @@ const meritMocks = vi.hoisted(() => ({
   getMeritItems: vi.fn(),
   getMeritSummary: vi.fn(),
   getMeritEntries: vi.fn(),
+  exportMeritCsv: vi.fn(),
+  getMeritLateSuggestions: vi.fn(),
   recordMeritEntry: vi.fn(),
   deleteMeritEntry: vi.fn(),
   applyMeritTemplate: vi.fn(),

@@ -1,0 +1,42 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT me.employee_id, me.occurred_on\n           FROM merit_entries me\n           JOIN merit_items mi ON mi.id = me.item_id\n           WHERE me.company_id = $1\n             AND mi.score_mode = 'per_minute'\n             AND me.occurred_on >= $2\n             AND me.occurred_on < $3",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "employee_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "merit_entries",
+            "name": "employee_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "occurred_on",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "merit_entries",
+            "name": "occurred_on"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Date",
+        "Date"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "9ee75af6c6c888a51d6708e2a12db226958a890381ebb8608c1e8b5369b67f2c"
+}

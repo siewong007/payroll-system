@@ -839,5 +839,12 @@ export const enServerErrors = {
     "paymentDayRange": 'Payment day must be between 1 and 31.',
     "fieldMustBeBetween0And365Days": '{{arg0}} must be between 0 and 365 days.',
     "fieldMustBeBetween1And31": '{{arg0}} must be between 1 and 31.',
+    "selectBetween1And200EmployeesToStage": 'Select between 1 and 200 employees to stage.',
+    "noHrdCorpLiablePayrollRecordsFound": 'No HRD Corp liable payroll records found for this period',
+    "setResignationDateToPreviewFinalSettlement": 'Set a resignation date on the employee record or supply resignation_date to preview final settlement.',
+    "resignationDateCannotBeBeforeDateJoined": 'Resignation date cannot be before date joined.',
+    "saveResignationDateBeforeStagingFinalSettlement": 'Save a resignation date on the employee record before staging final settlement entries.',
+    "leaveEncashmentAlreadyStagedForFinalPeriod": 'Leave encashment is already staged for this employee\'s final pay period.',
+    "noUnusedAnnualLeaveBalanceToEncash": 'No unused annual leave balance is available to encash.',
   },
 };

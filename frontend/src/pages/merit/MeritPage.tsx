@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { ArrowLeft, Award, Loader2, Search, X } from 'lucide-react';
+import { ArrowLeft, Award, Clock, Download, Loader2, Search, X } from 'lucide-react';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { FormField } from '@/components/ui/FormField';
 import { EmptyState } from '@/components/ui/EmptyState';
@@ -13,6 +13,7 @@ import {
   applyMeritTemplate,
   createMeritItem,
   deleteMeritEntry,
+  exportMeritCsv,
   getMeritEntries,
   getMeritItems,
   getMeritSummary,
@@ -22,6 +23,7 @@ import {
   type MeritItem,
   type MeritScore,
 } from '@/api/merit';
+import { MeritLateAssistModal } from './MeritLateAssistModal';
 import {
   appliedPoints,
   dateInMonth,
@@ -95,6 +97,8 @@ export function MeritPage() {
   const [newPoints, setNewPoints] = useState('2');
   const [nameError, setNameError] = useState('');
   const [pointsError, setPointsError] = useState('');
+  const [lateAssistOpen, setLateAssistOpen] = useState(false);
+  const [exportingCsv, setExportingCsv] = useState(false);
 
   const itemsQuery = useQuery({ queryKey: ['merit-items'], queryFn: () => getMeritItems(false) });
   const summaryQuery = useQuery({
@@ -333,23 +337,59 @@ export function MeritPage() {
             )}
           </FormField>
         </div>
-        <div
-          role="tablist"
-          aria-label={t('merit.title')}
-          className="flex gap-1 border-b border-[var(--border)]"
-        >
-          {(['scores', 'catalog'] as const).map((key) => (
-            <button
-              key={key}
-              type="button"
-              role="tab"
-              aria-selected={view === key}
-              className={`min-h-11 border-b-2 px-3 text-sm -mb-px ${view === key ? 'border-[var(--foreground)] font-medium' : 'border-transparent text-[var(--muted-foreground)]'}`}
-              onClick={() => setView(key)}
-            >
-              {t(key === 'scores' ? 'merit.scores' : 'merit.catalog')}
-            </button>
-          ))}
+        <div className="flex flex-wrap items-center gap-2">
+          {view === 'scores' && (
+            <>
+              <button
+                type="button"
+                onClick={() => setLateAssistOpen(true)}
+                className="btn-secondary min-h-10 text-xs"
+              >
+                <Clock className="w-4 h-4" aria-hidden="true" />
+                {t('merit.lateAssistButton')}
+              </button>
+              <button
+                type="button"
+                disabled={exportingCsv}
+                onClick={async () => {
+                  setExportingCsv(true);
+                  try {
+                    await exportMeritCsv(month, department || undefined);
+                  } catch (err) {
+                    toast.error(getErrorMessage(err, t('merit.exportFailed')));
+                  } finally {
+                    setExportingCsv(false);
+                  }
+                }}
+                className="btn-secondary min-h-10 text-xs disabled:opacity-50"
+              >
+                {exportingCsv ? (
+                  <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Download className="w-4 h-4" aria-hidden="true" />
+                )}
+                {t('merit.exportCsv')}
+              </button>
+            </>
+          )}
+          <div
+            role="tablist"
+            aria-label={t('merit.title')}
+            className="flex gap-1 border-b border-[var(--border)]"
+          >
+            {(['scores', 'catalog'] as const).map((key) => (
+              <button
+                key={key}
+                type="button"
+                role="tab"
+                aria-selected={view === key}
+                className={`min-h-11 border-b-2 px-3 text-sm -mb-px ${view === key ? 'border-[var(--foreground)] font-medium' : 'border-transparent text-[var(--muted-foreground)]'}`}
+                onClick={() => setView(key)}
+              >
+                {t(key === 'scores' ? 'merit.scores' : 'merit.catalog')}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 
@@ -758,6 +798,11 @@ export function MeritPage() {
           )}
         </div>
       )}
+      <MeritLateAssistModal
+        open={lateAssistOpen}
+        onClose={() => setLateAssistOpen(false)}
+        month={month}
+      />
     </div>
   );
 }

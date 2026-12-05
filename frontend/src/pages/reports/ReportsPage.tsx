@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { useQuery } from '@tanstack/react-query';
 import { AlertTriangle, Download, FileText, Loader2 } from 'lucide-react';
 import { usePermissions } from '@/hooks/usePermissions';
-import { getReportPeriods, getPayrollSummary, getPayrollByDepartment, getLeaveReport, getClaimsReport, getStatutoryReport, downloadStatutoryExport, getEaEmployees, getFormESummary } from '@/api/reports';
+import { getReportPeriods, getPayrollSummary, getPayrollByDepartment, getLeaveReport, getClaimsReport, getStatutoryReport, getHrdfSummary, downloadStatutoryExport, getEaEmployees, getFormESummary } from '@/api/reports';
 import { DataTable } from '@/components/ui/DataTable';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { PageHeader } from '@/components/ui/PageHeader';
@@ -224,6 +224,12 @@ export function ReportsPage() {
   const statutoryQuery = useQuery({
     queryKey: ['report-statutory', year, month],
     queryFn: () => getStatutoryReport(year, month),
+    enabled: tab === 'statutory' && canViewStatutory,
+  });
+
+  const hrdfQuery = useQuery({
+    queryKey: ['report-hrdf', year, month],
+    queryFn: () => getHrdfSummary(year, month),
     enabled: tab === 'statutory' && canViewStatutory,
   });
 
@@ -509,7 +515,7 @@ export function ReportsPage() {
                 {t('reports.downloadSubmission', { month: monthShort(month), year })}
               </h3>
               <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-2">
-                {(['epf', 'socso', 'eis', 'lindung-24h', 'pcb'] as const).map((exportType) => (
+                {(['epf', 'socso', 'eis', 'lindung-24h', 'pcb', 'hrdf'] as const).map((exportType) => (
                   <button
                     key={exportType}
                     type="button"
@@ -529,6 +535,42 @@ export function ReportsPage() {
                 ))}
               </div>
             </div>
+
+            {hrdfQuery.data && (
+              <div className="bg-white dark:bg-slate-900 rounded-xl border border-gray-200 dark:border-slate-800 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="text-sm font-medium text-gray-900 dark:text-slate-100">
+                      {t('reports.hrdfBannerTitle', { month: monthShort(month), year })}
+                    </h3>
+                    <span className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${hrdfQuery.data.hrdf_enabled ? 'bg-green-50 text-green-700 dark:bg-emerald-500/15 dark:text-emerald-300' : 'bg-gray-100 text-gray-600 dark:bg-slate-800 dark:text-slate-300'}`}>
+                      {hrdfQuery.data.hrdf_enabled ? t('reports.hrdfEnabled') : t('reports.hrdfDisabled')}
+                    </span>
+                  </div>
+                  <p className="text-xs text-gray-500 dark:text-slate-400 tabular-nums">
+                    {[
+                      hrdfQuery.data.hrdf_number
+                        ? t('reports.hrdfNumber', { number: hrdfQuery.data.hrdf_number })
+                        : null,
+                      t('reports.hrdfRate', { rate: hrdfQuery.data.rate_percent }),
+                      t('reports.hrdfEligibleCount', { count: hrdfQuery.data.eligible_employee_count }),
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </p>
+                </div>
+                <div className="flex items-center gap-6 text-sm tabular-nums shrink-0">
+                  <div>
+                    <p className="text-xs text-gray-500 dark:text-slate-400">{t('reports.hrdfLiableWages')}</p>
+                    <p className="font-semibold text-gray-900 dark:text-slate-100">{fmt(hrdfQuery.data.total_liable_wages)}</p>
+                  </div>
+                  <div>
+                    <p className="text-xs text-gray-500 dark:text-slate-400">{t('reports.hrdfTotalLevy')}</p>
+                    <p className="font-semibold text-gray-900 dark:text-slate-100">{fmt(hrdfQuery.data.total_levy)}</p>
+                  </div>
+                </div>
+              </div>
+            )}
 
             {statutoryQuery.isError ? (
               <div className="card">

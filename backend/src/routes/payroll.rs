@@ -50,6 +50,7 @@ pub(super) fn export_routes() -> Router<AppState> {
             "/reports/statutory/lindung-24h-export",
             get(report::export_lindung_24h),
         )
+        .route("/reports/statutory/hrdf-export", get(report::export_hrdf))
         .route("/reports/statutory/cp8d-export", get(report::export_cp8d))
         .route("/reports/ea-form/batch", get(report::get_ea_form_batch))
         .route("/reports/ea-form", get(report::get_ea_form))
@@ -85,6 +86,14 @@ pub(super) fn routes() -> Router<AppState> {
         .route(
             "/payroll/entries/{id}",
             put(payroll::update_entry).delete(payroll::delete_entry),
+        )
+        .route(
+            "/payroll/attendance-staging",
+            get(payroll::attendance_staging_preview),
+        )
+        .route(
+            "/payroll/attendance-staging/apply",
+            post(payroll::apply_attendance_staging),
         )
         .route("/payroll/overview", get(payroll::overview))
         .route("/payroll/runs", get(payroll::list_runs))
@@ -141,4 +150,5 @@ pub(super) fn routes() -> Router<AppState> {
         .route("/reports/statutory", get(report::statutory_report))
         .route("/reports/ea-form/employees", get(report::list_ea_employees))
         .route("/reports/form-e", get(report::form_e_summary))
+        .route("/reports/hrdf", get(report::hrdf_summary))
 }

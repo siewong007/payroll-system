@@ -7,6 +7,7 @@ import { archiveEmployee, getEmployee, getSalaryHistory, initializeLeaveBalances
 import { Modal } from '@/components/ui/Modal';
 import { FormField } from '@/components/ui/FormField';
 import { EmployeeTaxRecordsSection } from './EmployeeTaxRecordsSection';
+import { EmployeeOffboardingCard } from './EmployeeOffboardingCard';
 import { useAuth } from '@/context/AuthContext';
 import { formatMYR, formatDate, getErrorMessage } from '@/lib/utils';
 import { hidesPrivilegedUsers } from '@/lib/roles';
@@ -499,6 +500,14 @@ export function EmployeeDetail() {
             </>
           )}
         </section>
+      )}
+
+      {canViewPayroll && employee.date_resigned && (
+        <EmployeeOffboardingCard
+          employeeId={employee.id}
+          dateResigned={employee.date_resigned}
+          canStage={can('manage_payroll_draft')}
+        />
       )}
 
       {canViewPayroll && (

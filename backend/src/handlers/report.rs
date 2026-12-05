@@ -270,6 +270,48 @@ pub async fn form_e_summary(
     ))
 }
 
+pub async fn hrdf_summary(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Query(q): Query<YearMonthQuery>,
+) -> AppResult<Json<crate::models::statutory::HrdfSummaryReport>> {
+    let company_id = auth.authorize(Permission::ViewStatutoryExports)?;
+    let (default_year, default_month) = current_year_month();
+    let year = q.year.unwrap_or(default_year);
+    let month = q.month.unwrap_or(default_month);
+    Ok(Json(
+        statutory_export_service::get_hrdf_summary(&state.pool, company_id, year, month).await?,
+    ))
+}
+
+pub async fn export_hrdf(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Query(q): Query<YearMonthQuery>,
+) -> Result<axum::response::Response, crate::core::error::AppError> {
+    use axum::body::Body;
+    use axum::http::{Response, StatusCode, header};
+
+    let company_id = auth.authorize(Permission::ViewStatutoryExports)?;
+    let (default_year, default_month) = current_year_month();
+    let year = q.year.unwrap_or(default_year);
+    let month = q.month.unwrap_or(default_month);
+    let bytes = statutory_export_service::export_hrdf(&state.pool, company_id, year, month).await?;
+
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, "text/csv; charset=utf-8")
+        .header(
+            header::CONTENT_DISPOSITION,
+            format!(
+                "attachment; filename=\"HRDF_eTRiS_{}_{:02}.csv\"",
+                year, month
+            ),
+        )
+        .body(Body::from(bytes))
+        .map_err(|e| crate::core::error::AppError::Internal(format!("Response error: {e}")))
+}
+
 pub async fn export_cp8d(
     State(state): State<AppState>,
     auth: AuthUser,

@@ -23,4 +23,6 @@ pub(super) fn routes() -> Router<AppState> {
         )
         .route("/merit/entries/{id}", delete(merit::delete_entry))
         .route("/merit/summary", get(merit::summary))
+        .route("/merit/export", get(merit::export_csv))
+        .route("/merit/late-suggestions", get(merit::late_suggestions))
 }

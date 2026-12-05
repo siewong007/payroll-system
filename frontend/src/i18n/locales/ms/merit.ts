@@ -77,6 +77,17 @@ export const msMerit: typeof enMerit = {
     emptyCatalog: 'Belum ada perkara. Muat borang hotel atau tambah satu.',
     perMinuteRate: 'Markah setiap minit',
     inactive: 'Tidak aktif',
+    exportCsv: 'Eksport CSV',
+    exportFailed: 'Gagal mengeksport CSV merit',
+    lateAssistButton: 'Bantuan Kelewatan',
+    lateAssistTitle: 'Bantuan Kelewatan — {{month}}',
+    lateAssistBody: 'Semak rekod kehadiran lewat dan rekodkan potongan markah mengikut minit.',
+    lateAssistEmpty: 'Tiada rekod kelewatan ditemui untuk {{month}}.',
+    lateAssistLoadFailed: 'Tidak dapat memuatkan cadangan kelewatan',
+    lateMinutes: '{{minutes}} minit lewat',
+    alreadyRecorded: 'Direkodkan',
+    recordLate: 'Rekod',
+    noPerMinuteItem: 'Tiada item per minit',
     sheet: {
       lateGuidance: 'Potongan markah dikira mengikut jumlah minit kelewatan.',
       hk: {

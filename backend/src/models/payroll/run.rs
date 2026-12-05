@@ -783,3 +783,37 @@ pub struct PcbFields {
     pub ytd_pcb: i64,
     pub ytd_net: i64,
 }
+
+#[derive(Debug, Deserialize)]
+pub struct AttendanceStagingQuery {
+    pub period_year: i32,
+    pub period_month: i32,
+}
+
+#[derive(Debug, Serialize)]
+pub struct AttendanceStagingCandidate {
+    pub employee_id: Uuid,
+    pub employee_number: String,
+    pub full_name: String,
+    pub department: Option<String>,
+    pub basic_salary_sen: i64,
+    pub absent_dates: Vec<Date>,
+    pub absent_days: i32,
+    pub daily_rate_sen: i64,
+    pub suggested_deduction_sen: i64,
+    pub already_staged: bool,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ApplyAttendanceStagingRequest {
+    pub period_year: i32,
+    pub period_month: i32,
+    pub employee_ids: Vec<Uuid>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ApplyAttendanceStagingResponse {
+    pub staged_count: usize,
+    pub skipped_count: usize,
+    pub total_deduction_sen: i64,
+}

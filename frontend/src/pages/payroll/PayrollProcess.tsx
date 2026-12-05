@@ -14,19 +14,23 @@ import { FormField } from '@/components/ui/FormField';
 import { HelpArticleLink } from '@/pages/help/HelpArticleLink';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { useToast } from '@/lib/toast';
+import { usePermissions } from '@/hooks/usePermissions';
 import { useUnsavedChanges } from '@/hooks/useUnsavedChanges';
 import type { PayrollEntryWithEmployee } from '@/types';
 import { MONTH_VALUES, getEntryKind } from './payrollProcessUtils';
+import { AttendanceStagingModal } from './AttendanceStagingModal';
 import { StagedEntriesCard } from './StagedEntriesCard';
 
 export function PayrollProcess() {
   const { t } = useTranslation();
   const toast = useToast();
+  const { can } = usePermissions();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const now = new Date();
   const taxableCheckboxId = useId();
   const defaultDesc = t('payroll.process.defaultDescription');
+  const [attendanceStagingOpen, setAttendanceStagingOpen] = useState(false);
 
   const [groupId, setGroupId] = useState('');
   const [year, setYear] = useState(now.getFullYear());
@@ -477,6 +481,13 @@ export function PayrollProcess() {
         onSaveEntry={handleSaveEntry}
         onStartEditEntry={startEditEntry}
         onDeleteEntry={(id) => deleteEntryMutation.mutate(id)}
+        onOpenAttendanceStaging={can('manage_payroll_draft') ? () => setAttendanceStagingOpen(true) : undefined}
+      />
+      <AttendanceStagingModal
+        open={attendanceStagingOpen}
+        onClose={() => setAttendanceStagingOpen(false)}
+        year={year}
+        month={month}
       />
     </div>
   );

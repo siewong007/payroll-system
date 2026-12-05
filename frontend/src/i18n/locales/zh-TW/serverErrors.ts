@@ -841,5 +841,12 @@ export const zhTWServerErrors: typeof enServerErrors = {
     "paymentDayRange": '發薪日必須介於 1 至 31 之間。',
     "fieldMustBeBetween0And365Days": '{{arg0}} 必須介於 0 至 365 天之間。',
     "fieldMustBeBetween1And31": '{{arg0}} 必須介於 1 至 31 之間。',
+    "selectBetween1And200EmployeesToStage": '請選擇 1 至 200 名員工進行暫存。',
+    "noHrdCorpLiablePayrollRecordsFound": '該期間找不到需繳納 HRD Corp 基金的薪資記錄。',
+    "setResignationDateToPreviewFinalSettlement": '請在員工檔案中設定離職日期或提供離職日期以預覽最終結算。',
+    "resignationDateCannotBeBeforeDateJoined": '離職日期不可早於到職日期。',
+    "saveResignationDateBeforeStagingFinalSettlement": '請先於員工檔案中儲存離職日期，再暫存最終結算項目。',
+    "leaveEncashmentAlreadyStagedForFinalPeriod": '該員工最終發薪期間的年假折現已暫存。',
+    "noUnusedAnnualLeaveBalanceToEncash": '沒有可供折現的未使用年假餘額。',
   },
 };

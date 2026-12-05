@@ -187,3 +187,59 @@ export async function processYearEndCarryForward(
   });
   return data;
 }
+
+export interface FinalSettlementChecklist {
+  has_resignation_date: boolean;
+  cp22a_ready: boolean;
+  has_open_attendance_session: boolean;
+  active_device_count: number;
+  is_archived: boolean;
+  encashment_already_staged: boolean;
+}
+
+export interface FinalSettlementPreview {
+  employee_id: string;
+  employee_number: string;
+  full_name: string;
+  date_joined: string;
+  resignation_date: string;
+  is_what_if: boolean;
+  basic_salary_sen: number;
+  worked_days_in_final_month: number;
+  days_in_final_month: number;
+  prorated_salary_sen: number;
+  unused_annual_leave_days: string | number;
+  daily_orp_sen: number;
+  leave_encashment_sen: number;
+  pending_earnings_sen: number;
+  pending_deductions_sen: number;
+  estimated_gross_settlement_sen: number;
+  checklist: FinalSettlementChecklist;
+}
+
+export interface StageFinalSettlementResponse {
+  entry_id: string;
+  amount_sen: number;
+  unused_annual_leave_days: string | number;
+  period_year: number;
+  period_month: number;
+}
+
+export async function getFinalSettlementPreview(
+  id: string,
+  resignationDate?: string,
+): Promise<FinalSettlementPreview> {
+  const { data } = await api.get<FinalSettlementPreview>(`/employees/${id}/final-settlement`, {
+    params: resignationDate ? { resignation_date: resignationDate } : undefined,
+  });
+  return data;
+}
+
+export async function stageFinalSettlementEncashment(
+  id: string,
+): Promise<StageFinalSettlementResponse> {
+  const { data } = await api.post<StageFinalSettlementResponse>(
+    `/employees/${id}/final-settlement/stage`,
+  );
+  return data;
+}

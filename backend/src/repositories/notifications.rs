@@ -294,3 +294,29 @@ pub async fn purge_stale(
     .await?;
     Ok(result.rows_affected())
 }
+
+pub async fn exists_recent_by_type_and_entity(
+    executor: impl Executor<'_, Database = Postgres>,
+    company_id: Uuid,
+    notification_type: &str,
+    entity_id: Uuid,
+    days: i32,
+) -> AppResult<bool> {
+    let exists = sqlx::query_scalar!(
+        r#"SELECT EXISTS(
+               SELECT 1
+               FROM notifications
+               WHERE company_id = $1
+                 AND notification_type = $2
+                 AND entity_id = $3
+                 AND created_at >= NOW() - make_interval(days => $4)
+           ) AS "exists!""#,
+        company_id,
+        notification_type,
+        entity_id,
+        days,
+    )
+    .fetch_one(executor)
+    .await?;
+    Ok(exists)
+}

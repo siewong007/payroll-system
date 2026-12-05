@@ -11,10 +11,13 @@ use crate::repositories::{notifications, push_outbox, push_subscriptions};
 use crate::services::push_service::{self, SharedPushClient};
 
 pub fn notification_target_url(notification_type: &str, entity_type: Option<&str>) -> &'static str {
-    match notification_type.to_ascii_lowercase().as_str() {
+    let lower_type = notification_type.to_ascii_lowercase();
+    match lower_type.as_str() {
         "leave_submitted" => return "/approvals?tab=leave",
         "claim_submitted" => return "/approvals?tab=claims",
         "overtime_submitted" => return "/approvals?tab=overtime",
+        _ if lower_type.starts_with("compliance_probation_") => return "/employees",
+        _ if lower_type.starts_with("compliance_document_") => return "/documents",
         _ => {}
     }
     let kind = entity_type

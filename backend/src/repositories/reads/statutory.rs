@@ -132,3 +132,90 @@ pub async fn form_e_rows(
     .await?;
     Ok(rows)
 }
+
+pub struct CompanyHrdfInfo {
+    pub hrdf_enabled: Option<bool>,
+    pub hrdf_number: Option<String>,
+}
+
+pub async fn company_hrdf_info(
+    executor: impl Executor<'_, Database = Postgres>,
+    company_id: Uuid,
+) -> AppResult<CompanyHrdfInfo> {
+    let info = sqlx::query_as!(
+        CompanyHrdfInfo,
+        "SELECT hrdf_enabled, hrdf_number FROM companies WHERE id = $1",
+        company_id,
+    )
+    .fetch_one(executor)
+    .await?;
+    Ok(info)
+}
+
+#[derive(Debug, sqlx::FromRow)]
+pub struct HrdfWageRow {
+    pub employee_id: Uuid,
+    pub employee_number: String,
+    pub employee_name: String,
+    pub ic_number: Option<String>,
+    pub gross_salary: i64,
+    pub unpaid_leave_deduction: i64,
+}
+
+pub async fn hrdf_liable_rows(
+    executor: impl Executor<'_, Database = Postgres>,
+    company_id: Uuid,
+    contribution_year: i32,
+    contribution_month: i32,
+) -> AppResult<Vec<HrdfWageRow>> {
+    let rows = sqlx::query_as!(
+        HrdfWageRow,
+        r#"SELECT e.id AS employee_id,
+                  e.employee_number,
+                  e.full_name AS employee_name,
+                  e.ic_number,
+                  pi.gross_salary,
+                  pi.unpaid_leave_deduction
+           FROM payroll_items pi
+           JOIN payroll_runs pr ON pi.payroll_run_id = pr.id
+           JOIN employees e ON pi.employee_id = e.id
+           WHERE pr.company_id = $1
+             AND pr.contribution_year = $2
+             AND pr.contribution_month = $3
+             AND pr.status IN ('approved', 'paid')
+             AND e.residency_status::text = 'citizen'
+             AND COALESCE(e.hrdf_contribution, TRUE) = TRUE
+           ORDER BY e.employee_number"#,
+        company_id,
+        contribution_year,
+        contribution_month,
+    )
+    .fetch_all(executor)
+    .await?;
+    Ok(rows)
+}
+
+pub async fn hrdf_liable_rows_for_run(
+    executor: impl Executor<'_, Database = Postgres>,
+    run_id: Uuid,
+) -> AppResult<Vec<HrdfWageRow>> {
+    let rows = sqlx::query_as!(
+        HrdfWageRow,
+        r#"SELECT e.id AS employee_id,
+                  e.employee_number,
+                  e.full_name AS employee_name,
+                  e.ic_number,
+                  pi.gross_salary,
+                  pi.unpaid_leave_deduction
+           FROM payroll_items pi
+           JOIN employees e ON pi.employee_id = e.id
+           WHERE pi.payroll_run_id = $1
+             AND e.residency_status::text = 'citizen'
+             AND COALESCE(e.hrdf_contribution, TRUE) = TRUE
+           ORDER BY e.employee_number"#,
+        run_id,
+    )
+    .fetch_all(executor)
+    .await?;
+    Ok(rows)
+}

@@ -311,3 +311,48 @@ pub struct Tp3Ytd {
     pub previous_socso_ytd: i64,
     pub previous_zakat_ytd: i64,
 }
+
+#[derive(Debug, Deserialize)]
+pub struct FinalSettlementQuery {
+    pub resignation_date: Option<Date>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct FinalSettlementChecklist {
+    pub has_resignation_date: bool,
+    pub cp22a_ready: bool,
+    pub has_open_attendance_session: bool,
+    pub active_device_count: i64,
+    pub is_archived: bool,
+    pub encashment_already_staged: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct FinalSettlementPreview {
+    pub employee_id: Uuid,
+    pub employee_number: String,
+    pub full_name: String,
+    pub date_joined: Date,
+    pub resignation_date: Date,
+    pub is_what_if: bool,
+    pub basic_salary_sen: i64,
+    pub worked_days_in_final_month: i64,
+    pub days_in_final_month: i64,
+    pub prorated_salary_sen: i64,
+    pub unused_annual_leave_days: rust_decimal::Decimal,
+    pub daily_orp_sen: i64,
+    pub leave_encashment_sen: i64,
+    pub pending_earnings_sen: i64,
+    pub pending_deductions_sen: i64,
+    pub estimated_gross_settlement_sen: i64,
+    pub checklist: FinalSettlementChecklist,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct StageFinalSettlementResponse {
+    pub entry_id: Uuid,
+    pub amount_sen: i64,
+    pub unused_annual_leave_days: rust_decimal::Decimal,
+    pub period_year: i32,
+    pub period_month: i32,
+}

@@ -605,3 +605,58 @@ pub async fn paired_checkins(
     .await?;
     Ok(rows)
 }
+
+#[derive(Debug, sqlx::FromRow)]
+pub struct AbsentStagingRow {
+    pub employee_id: Uuid,
+    pub employee_number: String,
+    pub full_name: String,
+    pub department: Option<String>,
+    pub basic_salary: i64,
+    pub absent_date: Date,
+}
+
+/// Unexcused `absent` attendance days inside UTC bounds `[start_utc, end_utc)`
+/// excluding any day covered by an approved leave request.
+pub async fn absent_records_without_leave(
+    executor: impl Executor<'_, Database = Postgres>,
+    company_id: Uuid,
+    start_utc: time::OffsetDateTime,
+    end_utc: time::OffsetDateTime,
+    tz: &str,
+) -> AppResult<Vec<AbsentStagingRow>> {
+    let rows = sqlx::query_as!(
+        AbsentStagingRow,
+        r#"SELECT ar.employee_id AS "employee_id!",
+                  e.employee_number AS "employee_number!",
+                  e.full_name AS "full_name!",
+                  e.department,
+                  e.basic_salary AS "basic_salary!",
+                  (ar.check_in_at AT TIME ZONE $4)::date AS "absent_date!"
+           FROM attendance_records ar
+           JOIN employees e ON e.id = ar.employee_id
+           WHERE ar.company_id = $1
+             AND ar.status::text = 'absent'
+             AND ar.check_in_at >= $2
+             AND ar.check_in_at < $3
+             AND e.company_id = $1
+             AND e.is_active = TRUE
+             AND e.deleted_at IS NULL
+             AND e.archived_at IS NULL
+             AND NOT EXISTS (
+                 SELECT 1 FROM leave_requests lr
+                 WHERE lr.company_id = $1
+                   AND lr.employee_id = ar.employee_id
+                   AND lr.status::text = 'approved'
+                   AND (ar.check_in_at AT TIME ZONE $4)::date BETWEEN lr.start_date AND lr.end_date
+             )
+           ORDER BY e.full_name, ar.check_in_at"#,
+        company_id,
+        start_utc,
+        end_utc,
+        tz,
+    )
+    .fetch_all(executor)
+    .await?;
+    Ok(rows)
+}

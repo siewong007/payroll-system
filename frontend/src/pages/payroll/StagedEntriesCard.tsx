@@ -1,6 +1,6 @@
 import { useState, type Dispatch, type SetStateAction } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ChevronDown, Loader2, Lock, Pencil, Plus, Trash2, X } from 'lucide-react';
+import { CalendarClock, ChevronDown, Loader2, Lock, Pencil, Plus, Trash2, X } from 'lucide-react';
 import { EmployeePicker } from '@/components/employees/EmployeePicker';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { formatMYR } from '@/lib/utils';
@@ -44,6 +44,7 @@ export function StagedEntriesCard({
   onSaveEntry,
   onStartEditEntry,
   onDeleteEntry,
+  onOpenAttendanceStaging,
 }: {
   year: number;
   month: number;
@@ -66,6 +67,7 @@ export function StagedEntriesCard({
   onSaveEntry: () => void;
   onStartEditEntry: (entry: PayrollEntryWithEmployee) => void;
   onDeleteEntry: (id: string) => void;
+  onOpenAttendanceStaging?: () => void;
 }) {
   const { t } = useTranslation();
   const confirmDialog = useConfirm();
@@ -113,16 +115,28 @@ export function StagedEntriesCard({
               </button>
             )}
           </div>
-          {editingEntry && (
-            <button
-              type="button"
-              onClick={onResetEntryForm}
-              disabled={adjustmentsLocked}
-              className="btn-secondary text-sm"
-            >
-              <X className="w-4 h-4" aria-hidden="true" /> {t('payroll.process.cancelEdit')}
-            </button>
-          )}
+          <div className="flex flex-wrap items-center gap-2">
+            {onOpenAttendanceStaging && !adjustmentsLocked && !jobRunning && (
+              <button
+                type="button"
+                onClick={onOpenAttendanceStaging}
+                className="btn-secondary text-xs min-h-10"
+              >
+                <CalendarClock className="w-4 h-4" aria-hidden="true" />
+                {t('payroll.process.stageFromAttendance')}
+              </button>
+            )}
+            {editingEntry && (
+              <button
+                type="button"
+                onClick={onResetEntryForm}
+                disabled={adjustmentsLocked}
+                className="btn-secondary text-sm"
+              >
+                <X className="w-4 h-4" aria-hidden="true" /> {t('payroll.process.cancelEdit')}
+              </button>
+            )}
+          </div>
         </div>
 
         {showBody && (

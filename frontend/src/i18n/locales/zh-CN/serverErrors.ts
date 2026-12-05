@@ -841,5 +841,12 @@ export const zhCNServerErrors: typeof enServerErrors = {
     "paymentDayRange": '发薪日必须在 1 至 31 之间。',
     "fieldMustBeBetween0And365Days": '{{arg0}} 必须在 0 至 365 天之间。',
     "fieldMustBeBetween1And31": '{{arg0}} 必须在 1 至 31 之间。',
+    "selectBetween1And200EmployeesToStage": '请选择 1 至 200 名员工进行暂存。',
+    "noHrdCorpLiablePayrollRecordsFound": '该期间未找到需缴纳 HRD Corp 基金的工资记录。',
+    "setResignationDateToPreviewFinalSettlement": '请在员工档案中设置离职日期或提供离职日期以预览最终结算。',
+    "resignationDateCannotBeBeforeDateJoined": '离职日期不能早于入职日期。',
+    "saveResignationDateBeforeStagingFinalSettlement": '请先在员工档案中保存离职日期，再暂存最终结算条目。',
+    "leaveEncashmentAlreadyStagedForFinalPeriod": '该员工最终发薪周期的年假折现已暂存。',
+    "noUnusedAnnualLeaveBalanceToEncash": '没有可供折现的未使用年假余额。',
   },
 };

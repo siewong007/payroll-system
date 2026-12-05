@@ -27,6 +27,7 @@ pub mod merit_catalog;
 pub mod merit_service;
 pub mod notification_service;
 pub mod oauth2_service;
+pub mod offboarding_service;
 pub mod opening_balance_service;
 pub mod passkey_service;
 pub mod password_reset_service;

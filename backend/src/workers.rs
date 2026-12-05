@@ -19,7 +19,8 @@ use crate::services::job_health_service::{
     self, JOB_AUTO_ABSENT, JOB_EMAIL_OUTBOX, JOB_PUSH_OUTBOX, JOB_RETENTION_CLEANUP,
 };
 use crate::services::{
-    attendance_network_service, attendance_service, email_service, push_service, upload_service,
+    attendance_network_service, attendance_service, dashboard_service, email_service, push_service,
+    upload_service,
 };
 
 // Retention windows for the daily cleanup task. Audit rows default to the
@@ -44,6 +45,7 @@ pub struct BackgroundWorkers {
     cleanup: JoinHandle<()>,
     orphan_upload: JoinHandle<()>,
     absent: JoinHandle<()>,
+    compliance_alerts: JoinHandle<()>,
     outbox: JoinHandle<()>,
     push: JoinHandle<()>,
 }
@@ -54,6 +56,7 @@ impl BackgroundWorkers {
             self.cleanup,
             self.orphan_upload,
             self.absent,
+            self.compliance_alerts,
             self.outbox,
             self.push,
         );
@@ -69,6 +72,7 @@ pub fn spawn_all(
     BackgroundWorkers {
         cleanup: spawn_retention_cleanup(pool.clone(), shutdown_rx.clone()),
         absent: spawn_auto_absent(pool.clone(), shutdown_rx.clone()),
+        compliance_alerts: spawn_compliance_alerts(pool.clone(), shutdown_rx.clone()),
         outbox: spawn_email_outbox(pool.clone(), mailer.clone(), shutdown_rx.clone()),
         push: spawn_push_outbox(pool.clone(), push.clone(), shutdown_rx.clone()),
         orphan_upload: spawn_orphan_upload_sweep(pool.clone(), shutdown_rx.clone()),
@@ -664,6 +668,51 @@ fn spawn_orphan_upload_sweep(
                 Ok(_) => {}
                 Err(e) => {
                     tracing::error!("Periodic unreferenced upload purge failed: {}", e);
+                }
+            }
+            lock_guard.release().await;
+        }
+    })
+}
+
+fn spawn_compliance_alerts(
+    compliance_pool: PgPool,
+    mut compliance_shutdown: watch::Receiver<bool>,
+) -> JoinHandle<()> {
+    tokio::spawn(async move {
+        use crate::core::schedule::next_daily_run_utc;
+
+        // 01:00 UTC == 09:00 MYT business morning digest.
+        const RUN_HOUR_UTC: u32 = 1;
+        const RUN_MINUTE_UTC: u32 = 0;
+        const COMPLIANCE_ALERT_LOCK_KEY: i64 = 7_492_026_104;
+
+        loop {
+            let now = time::OffsetDateTime::now_utc();
+            let next = next_daily_run_utc(now, RUN_HOUR_UTC, RUN_MINUTE_UTC);
+            let delay = std::time::Duration::try_from(next - now)
+                .unwrap_or(std::time::Duration::from_secs(60))
+                .max(std::time::Duration::from_secs(60));
+            tokio::select! {
+                _ = compliance_shutdown.changed() => break,
+                _ = tokio::time::sleep(delay) => {}
+            }
+            if *compliance_shutdown.borrow() {
+                break;
+            }
+            let Some(lock_guard) =
+                try_advisory_lock_guard(&compliance_pool, COMPLIANCE_ALERT_LOCK_KEY).await
+            else {
+                tracing::info!("compliance alerts: another instance holds lock; skipping");
+                continue;
+            };
+            match dashboard_service::dispatch_scheduled_compliance_alerts(&compliance_pool).await {
+                Ok(count) if count > 0 => {
+                    tracing::info!(dispatched = count, "compliance alerts: dispatched");
+                }
+                Ok(_) => {}
+                Err(e) => {
+                    tracing::error!("Compliance alert dispatch failed: {}", e);
                 }
             }
             lock_guard.release().await;

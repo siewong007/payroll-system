@@ -53,6 +53,14 @@ pub(super) fn routes() -> Router<AppState> {
             "/employees/{id}/leave-balances/initialize",
             post(employee::initialize_balances),
         )
+        .route(
+            "/employees/{id}/final-settlement",
+            get(employee::final_settlement_preview),
+        )
+        .route(
+            "/employees/{id}/final-settlement/stage",
+            post(employee::stage_final_settlement),
+        )
         .route("/leave/year-end", post(employee::process_carry_forward))
         // Documents (static routes before {id})
         .route("/documents", get(document::list).post(document::create))

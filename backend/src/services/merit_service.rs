@@ -1,15 +1,21 @@
+use std::collections::HashSet;
+
 use sqlx::PgPool;
-use time::{Date, OffsetDateTime};
+use time::{Date, Duration, OffsetDateTime};
 use uuid::Uuid;
 
 use crate::core::error::{AppError, AppResult};
+use crate::core::timezone;
 use crate::models::merit::{
-    CreateMeritItemRequest, MeritEntryView, MeritItem, MeritItemRemoval, MeritMonth, MeritScore,
-    MeritTemplateUpsert, RecordMeritEntryRequest, UpdateMeritItemRequest,
+    CreateMeritItemRequest, MeritEntryView, MeritItem, MeritItemRemoval, MeritLateSuggestion,
+    MeritMonth, MeritScore, MeritTemplateUpsert, RecordMeritEntryRequest, UpdateMeritItemRequest,
 };
 use crate::repositories::{merit_entries, merit_items};
 use crate::services::audit_service::{self, AuditRequestMeta};
 use crate::services::merit_catalog::HOTEL_SHEET;
+use crate::services::{
+    attendance_service, csv_helpers, shift_rules::DayPlan, shift_schedule_service,
+};
 
 const ITEM_ENTITY: &str = "merit_item";
 const ENTRY_ENTITY: &str = "merit_entry";
@@ -52,7 +58,7 @@ pub fn month_bounds(month: &str) -> AppResult<(Date, Date)> {
 
 pub fn current_month() -> String {
     let today = OffsetDateTime::now_utc().date();
-    format!("{:04}-{:02}", today.year(), today.month())
+    format!("{:04}-{:02}", today.year(), u8::from(today.month()))
 }
 
 pub async fn list_items(
@@ -503,9 +509,166 @@ fn blank_as_none(value: Option<&str>) -> Option<&str> {
     value.map(str::trim).filter(|value| !value.is_empty())
 }
 
+pub async fn export_month_csv(
+    pool: &PgPool,
+    company_id: Uuid,
+    month: &str,
+    department: Option<&str>,
+) -> AppResult<Vec<u8>> {
+    let summary = month_summary(pool, company_id, month, department).await?;
+    let mut wtr = csv::Writer::from_writer(Vec::new());
+    wtr.write_record([
+        "Month",
+        "Employee No",
+        "Employee Name",
+        "Department",
+        "Base Score",
+        "Merit Points",
+        "Demerit Points",
+        "Final Score",
+        "Band",
+    ])
+    .map_err(|e| AppError::Internal(format!("CSV error: {e}")))?;
+
+    for row in &summary.rows {
+        wtr.write_record([
+            summary.month.as_str(),
+            csv_helpers::neutralize_formula(&row.employee_number).as_str(),
+            csv_helpers::neutralize_formula(&row.full_name).as_str(),
+            csv_helpers::neutralize_formula(row.department.as_deref().unwrap_or("")).as_str(),
+            &summary.base_score.to_string(),
+            &row.merit_points.to_string(),
+            &row.demerit_points.to_string(),
+            &row.score.to_string(),
+            csv_helpers::neutralize_formula(&row.band).as_str(),
+        ])
+        .map_err(|e| AppError::Internal(format!("CSV error: {e}")))?;
+    }
+
+    wtr.into_inner()
+        .map_err(|e| AppError::Internal(format!("CSV error: {e}")))
+}
+
+fn compute_late_minutes(local_date: Date, local_time: time::Time, plans: &[DayPlan]) -> i32 {
+    let check_in_dt = local_date.with_time(local_time);
+    let calc_over =
+        |shift_date: Date, timing: crate::services::shift_rules::ShiftTiming| -> Option<i32> {
+            let start_dt = shift_date.with_time(timing.start);
+            let late_after = start_dt + Duration::minutes(i64::from(timing.grace_minutes.max(0)));
+            let end_dt = start_dt + Duration::minutes(timing.length_minutes());
+            if check_in_dt > late_after && check_in_dt <= end_dt {
+                let mins = (check_in_dt - start_dt).whole_minutes().clamp(1, 1440);
+                Some(mins as i32)
+            } else {
+                None
+            }
+        };
+
+    if let DayPlan::Work(yesterday_timing) = plans[0]
+        && yesterday_timing.is_overnight()
+        && let Some(prev_date) = local_date.previous_day()
+        && let Some(mins) = calc_over(prev_date, yesterday_timing)
+    {
+        return mins;
+    }
+    if let DayPlan::Work(today_timing) = plans[1]
+        && let Some(mins) = calc_over(local_date, today_timing)
+    {
+        return mins;
+    }
+    1
+}
+
+pub async fn late_suggestions(
+    pool: &PgPool,
+    company_id: Uuid,
+    month: &str,
+) -> AppResult<Vec<MeritLateSuggestion>> {
+    let (start, end) = month_bounds(month)?;
+    let tz_name = attendance_service::get_company_timezone(pool, company_id).await;
+    let parsed_tz = timezone::parse(&tz_name).unwrap_or_else(timezone::default_zone);
+    let start_utc = timezone::local_midnight_utc(start, &parsed_tz);
+    let end_utc = timezone::local_midnight_utc(end, &parsed_tz);
+
+    let (records, recorded, items) = tokio::try_join!(
+        merit_entries::late_attendance_in_bounds(pool, company_id, start_utc, end_utc),
+        merit_entries::recorded_per_minute_keys(pool, company_id, start, end),
+        merit_items::list(pool, company_id, None, true),
+    )?;
+
+    let recorded_set: HashSet<(Uuid, Date)> = recorded.into_iter().collect();
+    let per_minute_items: Vec<&MeritItem> = items
+        .iter()
+        .filter(|i| i.score_mode == "per_minute" && i.polarity == "demerit")
+        .collect();
+
+    let mut suggestions = Vec::with_capacity(records.len());
+    for row in records {
+        let (local_date, local_time) = timezone::local_naive_date_time(row.check_in_at, &parsed_tz);
+        if local_date < start || local_date >= end {
+            continue;
+        }
+        let dates = [
+            local_date.previous_day().unwrap_or(local_date),
+            local_date,
+            local_date.next_day().unwrap_or(local_date),
+        ];
+        let plans =
+            shift_schedule_service::resolve_day_plans(pool, row.employee_id, company_id, &dates)
+                .await?;
+        let late_minutes = compute_late_minutes(local_date, local_time, &plans);
+        let matched_item = row
+            .department
+            .as_deref()
+            .and_then(|dept| {
+                per_minute_items
+                    .iter()
+                    .copied()
+                    .find(|i| i.department.eq_ignore_ascii_case(dept))
+            })
+            .or_else(|| per_minute_items.first().copied());
+
+        let suggested_item_id = matched_item.map(|i| i.id);
+        let suggested_points = matched_item.map(|i| i.points * late_minutes);
+        let already_recorded = recorded_set.contains(&(row.employee_id, local_date));
+
+        suggestions.push(MeritLateSuggestion {
+            employee_id: row.employee_id,
+            employee_number: row.employee_number,
+            full_name: row.full_name,
+            department: row.department,
+            occurred_on: local_date,
+            check_in_at: row.check_in_at,
+            late_minutes,
+            already_recorded,
+            suggested_item_id,
+            suggested_points,
+        });
+    }
+
+    suggestions.sort_by(|a, b| {
+        a.already_recorded
+            .cmp(&b.already_recorded)
+            .then_with(|| b.occurred_on.cmp(&a.occurred_on))
+            .then_with(|| a.full_name.cmp(&b.full_name))
+    });
+
+    Ok(suggestions)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::band_for_score;
+    use super::{band_for_score, current_month, month_bounds};
+
+    #[test]
+    fn current_month_formats_as_yyyy_mm() {
+        let month = current_month();
+        assert_eq!(month.len(), 7, "expected YYYY-MM, got {month}");
+        assert!(
+            month_bounds(&month).is_ok(),
+            "month_bounds failed for {month}"
+        );
+    }
 
     #[test]
     fn bands_follow_the_printed_scale_and_stay_open_at_both_ends() {

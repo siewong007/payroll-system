@@ -1,0 +1,31 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT\n               EXISTS(\n                   SELECT 1 FROM attendance_records\n                   WHERE company_id = $1\n                     AND employee_id = $2\n                     AND check_out_at IS NULL\n                     AND status::text <> 'absent'\n               ) AS \"has_open!\",\n               (\n                   SELECT COUNT(*)::bigint FROM employee_attendance_devices\n                   WHERE company_id = $1\n                     AND employee_id = $2\n                     AND status = 'approved'\n               ) AS \"active_devices!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "has_open!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "active_devices!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "4270c7f17a2a73f32b3340d952149bb5a6cbbcfc0bf617f87b847afec528df09"
+}

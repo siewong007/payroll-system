@@ -735,3 +735,41 @@ pub async fn parallel_validate(
         payroll_external_service::parallel_validate_run(&state.pool, company_id, id).await?,
     ))
 }
+
+pub async fn attendance_staging_preview(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Query(q): Query<crate::models::payroll::AttendanceStagingQuery>,
+) -> AppResult<Json<Vec<crate::models::payroll::AttendanceStagingCandidate>>> {
+    auth.require_permission(Permission::ManagePayrollDraft)?;
+    let company_id = auth.company_id()?;
+    Ok(Json(
+        payroll_entry_service::preview_attendance_staging(
+            &state.pool,
+            company_id,
+            q.period_year,
+            q.period_month,
+        )
+        .await?,
+    ))
+}
+
+pub async fn apply_attendance_staging(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    audit_meta: AuditRequestMeta,
+    Json(req): Json<crate::models::payroll::ApplyAttendanceStagingRequest>,
+) -> AppResult<Json<crate::models::payroll::ApplyAttendanceStagingResponse>> {
+    auth.require_permission(Permission::ManagePayrollDraft)?;
+    let company_id = auth.company_id()?;
+    Ok(Json(
+        payroll_entry_service::apply_attendance_staging(
+            &state.pool,
+            company_id,
+            req,
+            auth.0.sub,
+            Some(&audit_meta),
+        )
+        .await?,
+    ))
+}

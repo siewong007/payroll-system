@@ -191,7 +191,10 @@ pub(super) async fn gather_run_inputs(
         } else {
             let entry_ded = variable_deductions_map.entry(row.employee_id).or_insert(0);
             *entry_ded = checked_add_money(*entry_ded, row.amount, "variable_deductions")?;
-            if row.item_type == "unpaid_leave" {
+            if matches!(
+                row.item_type.as_str(),
+                "unpaid_leave" | "attendance_unpaid_absence"
+            ) {
                 let ul = unpaid_leave_map
                     .entry(row.employee_id)
                     .or_insert((0, Decimal::ZERO));

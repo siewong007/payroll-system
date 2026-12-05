@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT COALESCE(\n               SUM(GREATEST(lb.entitled_days + lb.carried_forward - lb.taken_days - lb.pending_days, 0)),\n               0\n           ) AS \"remaining!\"\n           FROM leave_balances lb\n           JOIN leave_types lt ON lt.id = lb.leave_type_id\n           WHERE lt.company_id = $1\n             AND lb.employee_id = $2\n             AND lb.year = $3\n             AND lt.name ILIKE 'Annual%'",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "remaining!",
+        "type_info": "Numeric",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "fa3fdc4bb73098418c6a82ef3eaae99c1fc21802bbab02d05dd4b80847122f41"
+}

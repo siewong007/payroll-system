@@ -940,6 +940,16 @@ pub async fn journal_preview(
         run.total_eis_employer,
         None
     );
+    let hrdf_levy_total =
+        crate::services::statutory_export_service::run_hrdf_levy_total(pool, company_id, run_id)
+            .await?;
+    debit!(
+        "5035",
+        "Employer HRD Corp levy expense",
+        None,
+        hrdf_levy_total,
+        None
+    );
 
     let epf_payable = run
         .total_epf_employee
@@ -969,6 +979,7 @@ pub async fn journal_preview(
     credit!("2120", "EIS payable", eis_payable, None);
     credit!("2130", "PCB (MTD) payable", run.total_pcb, None);
     credit!("2135", "CP38 tax arrears payable", run.total_cp38, None);
+    credit!("2138", "HRD Corp levy payable", hrdf_levy_total, None);
     credit!("2140", "Zakat payable", run.total_zakat, None);
     credit!("2150", "PTPTN payable", total_ptptn, None);
     credit!("2160", "Tabung Haji payable", total_tabung_haji, None);

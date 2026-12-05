@@ -254,3 +254,44 @@ export async function reconcileOpeningBalanceBatch(
   });
   return data;
 }
+
+export interface AttendanceStagingCandidate {
+  employee_id: string;
+  employee_number: string;
+  full_name: string;
+  department: string | null;
+  basic_salary_sen: number;
+  absent_dates: string[];
+  absent_days: number;
+  daily_rate_sen: number;
+  suggested_deduction_sen: number;
+  already_staged: boolean;
+}
+
+export interface ApplyAttendanceStagingResponse {
+  staged_count: number;
+  skipped_count: number;
+  total_deduction_sen: number;
+}
+
+export async function getAttendanceStagingPreview(
+  period_year: number,
+  period_month: number,
+): Promise<AttendanceStagingCandidate[]> {
+  const { data } = await api.get<AttendanceStagingCandidate[]>('/payroll/attendance-staging', {
+    params: { period_year, period_month },
+  });
+  return data;
+}
+
+export async function applyAttendanceStaging(body: {
+  period_year: number;
+  period_month: number;
+  employee_ids: string[];
+}): Promise<ApplyAttendanceStagingResponse> {
+  const { data } = await api.post<ApplyAttendanceStagingResponse>(
+    '/payroll/attendance-staging/apply',
+    body,
+  );
+  return data;
+}

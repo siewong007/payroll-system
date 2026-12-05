@@ -492,3 +492,44 @@ pub async fn unarchive(
     }
     Ok(Json(emp))
 }
+
+pub async fn final_settlement_preview(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(id): Path<Uuid>,
+    Query(q): Query<crate::models::employee::FinalSettlementQuery>,
+) -> AppResult<Json<crate::models::employee::FinalSettlementPreview>> {
+    auth.require_permission(Permission::ViewPayroll)?;
+    let company_id = auth.company_id()?;
+    let hide_archived = crate::services::user_service::hides_privileged_users(&auth);
+    let preview = crate::services::offboarding_service::preview_final_settlement(
+        &state.pool,
+        company_id,
+        id,
+        q.resignation_date,
+        hide_archived,
+    )
+    .await?;
+    Ok(Json(preview))
+}
+
+pub async fn stage_final_settlement(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    audit_meta: AuditRequestMeta,
+    Path(id): Path<Uuid>,
+) -> AppResult<Json<crate::models::employee::StageFinalSettlementResponse>> {
+    auth.require_permission(Permission::ManagePayrollDraft)?;
+    let company_id = auth.company_id()?;
+    let hide_archived = crate::services::user_service::hides_privileged_users(&auth);
+    let res = crate::services::offboarding_service::stage_leave_encashment(
+        &state.pool,
+        company_id,
+        id,
+        auth.0.sub,
+        hide_archived,
+        Some(&audit_meta),
+    )
+    .await?;
+    Ok(Json(res))
+}

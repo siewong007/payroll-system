@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS(\n               SELECT 1\n               FROM notifications\n               WHERE company_id = $1\n                 AND notification_type = $2\n                 AND entity_id = $3\n                 AND created_at >= NOW() - make_interval(days => $4)\n           ) AS \"exists!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "exists!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Uuid",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "8846959ce3f8f03bbf8d2f05e835ba18bdf1bea29569907b6adb01443fe620f5"
+}

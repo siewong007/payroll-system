@@ -13,7 +13,8 @@ use crate::models::dashboard::{
     YtdEmployerTotals,
 };
 use crate::repositories::reads::dashboard as dashboard_reads;
-use crate::services::attendance_service;
+use crate::repositories::{companies, notifications};
+use crate::services::{attendance_service, notification_service};
 
 /// Assemble the dashboard summary. When `can_access_payroll` is false, payroll
 /// figures are blanked (None / 0) so the `exec` role never sees them.
@@ -218,4 +219,106 @@ pub async fn hr_alerts(
         expiring_documents,
         ending_probations,
     })
+}
+
+fn milestone_bucket(days_remaining: i64) -> &'static str {
+    if days_remaining < 0 {
+        "overdue"
+    } else if days_remaining <= 7 {
+        "7d"
+    } else if days_remaining <= 30 {
+        "30d"
+    } else {
+        "60d"
+    }
+}
+
+/// Dispatch deduplicated 60/30/7-day and overdue probation/document compliance
+/// alerts to company administrators (non-confidential documents only).
+pub async fn dispatch_scheduled_compliance_alerts(pool: &PgPool) -> AppResult<u64> {
+    const DEDUPE_DAYS: i32 = 14;
+    let company_list = companies::list(pool).await?;
+    let mut dispatched = 0u64;
+
+    for company in company_list
+        .into_iter()
+        .filter(|c| c.is_active == Some(true))
+    {
+        let alerts = hr_alerts(pool, company.id, 60, true, false, true).await?;
+
+        for p in alerts.ending_probations {
+            let bucket = milestone_bucket(p.days_remaining);
+            let ntype = format!("compliance_probation_{bucket}");
+            if notifications::exists_recent_by_type_and_entity(
+                pool,
+                company.id,
+                &ntype,
+                p.employee_id,
+                DEDUPE_DAYS,
+            )
+            .await?
+            {
+                continue;
+            }
+            let title = if p.days_remaining < 0 {
+                format!("Probation review overdue: {}", p.full_name)
+            } else {
+                format!("Probation ending soon: {}", p.full_name)
+            };
+            let msg = format!(
+                "{} ({}) probation ends on {} ({} day(s)).",
+                p.full_name, p.employee_number, p.probation_end, p.days_remaining
+            );
+            notification_service::notify_admins(
+                pool,
+                company.id,
+                &ntype,
+                &title,
+                &msg,
+                Some("employee"),
+                Some(p.employee_id),
+            )
+            .await?;
+            dispatched += 1;
+        }
+
+        for d in alerts.expiring_documents {
+            let bucket = milestone_bucket(d.days_remaining);
+            let ntype = format!("compliance_document_{bucket}");
+            if notifications::exists_recent_by_type_and_entity(
+                pool,
+                company.id,
+                &ntype,
+                d.id,
+                DEDUPE_DAYS,
+            )
+            .await?
+            {
+                continue;
+            }
+            let title = if d.days_remaining < 0 {
+                format!("Document expired: {}", d.title)
+            } else {
+                format!("Document expiring soon: {}", d.title)
+            };
+            let subject = d.employee_name.as_deref().unwrap_or("Company record");
+            let msg = format!(
+                "{} ({}) expires on {} ({} day(s)).",
+                d.title, subject, d.expiry_date, d.days_remaining
+            );
+            notification_service::notify_admins(
+                pool,
+                company.id,
+                &ntype,
+                &title,
+                &msg,
+                Some("document"),
+                Some(d.id),
+            )
+            .await?;
+            dispatched += 1;
+        }
+    }
+
+    Ok(dispatched)
 }

@@ -74,6 +74,17 @@ export const enMerit = {
     emptyCatalog: 'No items yet. Load the hotel sheet or add one.',
     perMinuteRate: 'Points per minute',
     inactive: 'Inactive',
+    exportCsv: 'Export CSV',
+    exportFailed: 'Failed to export merit CSV',
+    lateAssistButton: 'Late Arrivals Assist',
+    lateAssistTitle: 'Late Arrivals Assist — {{month}}',
+    lateAssistBody: 'Review attendance records marked late and record per-minute demerit entries.',
+    lateAssistEmpty: 'No late arrivals found for {{month}}.',
+    lateAssistLoadFailed: 'Could not load late arrival suggestions',
+    lateMinutes: '{{minutes}} min late',
+    alreadyRecorded: 'Recorded',
+    recordLate: 'Record',
+    noPerMinuteItem: 'No per-minute item',
     sheet: {
       lateGuidance: 'Points are deducted for each minute late.',
       hk: {

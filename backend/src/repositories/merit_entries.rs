@@ -1,11 +1,11 @@
 //! Data access for the `merit_entries` table.
 
 use sqlx::{Executor, Postgres};
-use time::Date;
+use time::{Date, OffsetDateTime};
 use uuid::Uuid;
 
 use crate::core::error::AppResult;
-use crate::models::merit::{MeritEntry, MeritEntryView, MeritScoreTotals};
+use crate::models::merit::{LateAttendanceRow, MeritEntry, MeritEntryView, MeritScoreTotals};
 
 pub async fn list_for_month(
     executor: impl Executor<'_, Database = Postgres>,
@@ -49,6 +49,65 @@ pub async fn list_for_month(
     .fetch_all(executor)
     .await?;
     Ok(rows)
+}
+
+pub async fn late_attendance_in_bounds(
+    executor: impl Executor<'_, Database = Postgres>,
+    company_id: Uuid,
+    start_utc: OffsetDateTime,
+    end_utc: OffsetDateTime,
+) -> AppResult<Vec<LateAttendanceRow>> {
+    let rows = sqlx::query_as!(
+        LateAttendanceRow,
+        r#"SELECT ar.employee_id,
+                  e.employee_number,
+                  e.full_name,
+                  e.department,
+                  ar.check_in_at
+           FROM attendance_records ar
+           JOIN employees e ON e.id = ar.employee_id
+           WHERE ar.company_id = $1
+             AND ar.status::text = 'late'
+             AND ar.check_in_at >= $2
+             AND ar.check_in_at < $3
+             AND e.company_id = $1
+             AND e.deleted_at IS NULL
+             AND e.archived_at IS NULL
+             AND e.is_active = TRUE
+           ORDER BY ar.check_in_at DESC"#,
+        company_id,
+        start_utc,
+        end_utc,
+    )
+    .fetch_all(executor)
+    .await?;
+    Ok(rows)
+}
+
+pub async fn recorded_per_minute_keys(
+    executor: impl Executor<'_, Database = Postgres>,
+    company_id: Uuid,
+    start: Date,
+    end: Date,
+) -> AppResult<Vec<(Uuid, Date)>> {
+    let rows = sqlx::query!(
+        r#"SELECT me.employee_id, me.occurred_on
+           FROM merit_entries me
+           JOIN merit_items mi ON mi.id = me.item_id
+           WHERE me.company_id = $1
+             AND mi.score_mode = 'per_minute'
+             AND me.occurred_on >= $2
+             AND me.occurred_on < $3"#,
+        company_id,
+        start,
+        end,
+    )
+    .fetch_all(executor)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|r| (r.employee_id, r.occurred_on))
+        .collect())
 }
 
 pub async fn get_view(

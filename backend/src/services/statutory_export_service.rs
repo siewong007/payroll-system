@@ -1,8 +1,13 @@
+use rust_decimal::Decimal;
 use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::core::error::{AppError, AppResult};
-use crate::models::statutory::{CompanyStatutoryInfo, FormESummary, StatutoryRow};
+use crate::models::payroll::checked_round_sen;
+use crate::models::statutory::{
+    CompanyStatutoryInfo, FormESummary, HrdfEmployeeRow, HrdfSummaryReport, StatutoryRow,
+};
+use crate::repositories::company_settings;
 use crate::repositories::reads::{ea_form as ea_reads, statutory as statutory_reads};
 use crate::services::csv_helpers::{cp39_field, neutralize_formula, sen_to_plain_rm};
 
@@ -369,4 +374,159 @@ pub async fn export_cp8d(pool: &PgPool, company_id: Uuid, tax_year: i32) -> AppR
 
     wtr.into_inner()
         .map_err(|e| AppError::Internal(format!("CSV error: {e}")))
+}
+
+fn parse_setting_bool(val: &serde_json::Value) -> Option<bool> {
+    match val {
+        serde_json::Value::Bool(b) => Some(*b),
+        serde_json::Value::String(s) => match s.trim().to_ascii_lowercase().as_str() {
+            "true" | "1" | "yes" => Some(true),
+            "false" | "0" | "no" => Some(false),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+fn parse_setting_decimal(val: &serde_json::Value) -> Option<Decimal> {
+    match val {
+        serde_json::Value::String(s) => s.trim().parse::<Decimal>().ok(),
+        serde_json::Value::Number(n) => n.to_string().parse::<Decimal>().ok(),
+        _ => None,
+    }
+}
+
+async fn resolve_hrdf_policy(
+    pool: &PgPool,
+    company_id: Uuid,
+) -> AppResult<(bool, Option<String>, Decimal)> {
+    let (info, enabled_setting, rate_setting) = tokio::try_join!(
+        statutory_reads::company_hrdf_info(pool, company_id),
+        company_settings::get(pool, company_id, "statutory", "hrdf_enabled"),
+        company_settings::get(pool, company_id, "statutory", "hrdf_rate"),
+    )?;
+    let setting_enabled = enabled_setting
+        .as_ref()
+        .and_then(|s| parse_setting_bool(&s.value))
+        .unwrap_or(false);
+    let enabled = info.hrdf_enabled.unwrap_or(false) || setting_enabled;
+    let rate = rate_setting
+        .as_ref()
+        .and_then(|s| parse_setting_decimal(&s.value))
+        .unwrap_or(Decimal::ONE)
+        .clamp(Decimal::ZERO, Decimal::from(5));
+    Ok((enabled, info.hrdf_number, rate))
+}
+
+fn build_hrdf_rows(
+    wage_rows: Vec<statutory_reads::HrdfWageRow>,
+    rate_percent: Decimal,
+) -> AppResult<(Vec<HrdfEmployeeRow>, i64, i64)> {
+    let hundred = Decimal::from(100);
+    let mut employees = Vec::with_capacity(wage_rows.len());
+    let mut total_liable_wages = 0i64;
+    let mut total_levy = 0i64;
+
+    for row in wage_rows {
+        let liable_wages = (row.gross_salary - row.unpaid_leave_deduction).max(0);
+        let levy_amount = if rate_percent > Decimal::ZERO && liable_wages > 0 {
+            checked_round_sen(Decimal::from(liable_wages) * rate_percent / hundred)?
+        } else {
+            0
+        };
+        total_liable_wages = total_liable_wages.saturating_add(liable_wages);
+        total_levy = total_levy.saturating_add(levy_amount);
+        employees.push(HrdfEmployeeRow {
+            employee_id: row.employee_id,
+            employee_number: row.employee_number,
+            employee_name: row.employee_name,
+            ic_number: row.ic_number,
+            liable_wages,
+            levy_amount,
+        });
+    }
+
+    Ok((employees, total_liable_wages, total_levy))
+}
+
+pub async fn get_hrdf_summary(
+    pool: &PgPool,
+    company_id: Uuid,
+    year: i32,
+    month: i32,
+) -> AppResult<HrdfSummaryReport> {
+    let ((hrdf_enabled, hrdf_number, rate_percent), wage_rows) = tokio::try_join!(
+        resolve_hrdf_policy(pool, company_id),
+        statutory_reads::hrdf_liable_rows(pool, company_id, year, month),
+    )?;
+    let (employees, total_liable_wages, total_levy) = build_hrdf_rows(wage_rows, rate_percent)?;
+    Ok(HrdfSummaryReport {
+        year,
+        month,
+        hrdf_enabled,
+        hrdf_number,
+        rate_percent,
+        eligible_employee_count: employees.len(),
+        total_liable_wages,
+        total_levy,
+        employees,
+    })
+}
+
+pub async fn export_hrdf(
+    pool: &PgPool,
+    company_id: Uuid,
+    year: i32,
+    month: i32,
+) -> AppResult<Vec<u8>> {
+    let report = get_hrdf_summary(pool, company_id, year, month).await?;
+    if report.employees.is_empty() {
+        return Err(AppError::NotFound(
+            "No HRD Corp liable payroll records found for this period".into(),
+        ));
+    }
+
+    let mut wtr = csv::Writer::from_writer(Vec::new());
+    wtr.write_record([
+        "Employer HRDF No",
+        "Employee No",
+        "IC Number",
+        "Employee Name",
+        "Liable Wages (RM)",
+        "Levy Rate (%)",
+        "HRDF Levy (RM)",
+    ])
+    .map_err(|e| AppError::Internal(format!("CSV error: {e}")))?;
+
+    let employer_no = text_field(report.hrdf_number.as_deref().unwrap_or(""));
+    let rate_str = report.rate_percent.normalize().to_string();
+
+    for emp in &report.employees {
+        wtr.write_record([
+            employer_no.as_str(),
+            &text_field(&emp.employee_number),
+            &text_field(emp.ic_number.as_deref().unwrap_or("")),
+            &text_field(&emp.employee_name),
+            &sen_to_plain_rm(emp.liable_wages),
+            rate_str.as_str(),
+            &sen_to_plain_rm(emp.levy_amount),
+        ])
+        .map_err(|e| AppError::Internal(format!("CSV error: {e}")))?;
+    }
+
+    wtr.into_inner()
+        .map_err(|e| AppError::Internal(format!("CSV error: {e}")))
+}
+
+/// Computes total HRD Corp levy in sen for a single payroll run when HRDF is enabled.
+pub async fn run_hrdf_levy_total(pool: &PgPool, company_id: Uuid, run_id: Uuid) -> AppResult<i64> {
+    let ((enabled, _, rate_percent), wage_rows) = tokio::try_join!(
+        resolve_hrdf_policy(pool, company_id),
+        statutory_reads::hrdf_liable_rows_for_run(pool, run_id),
+    )?;
+    if !enabled {
+        return Ok(0);
+    }
+    let (_, _, total_levy) = build_hrdf_rows(wage_rows, rate_percent)?;
+    Ok(total_levy)
 }
