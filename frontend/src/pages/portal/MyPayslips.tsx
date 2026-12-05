@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery } from '@tanstack/react-query';
 import { ChevronLeft, ChevronRight, ChevronDown, Printer, Download, FileText, Loader2 } from 'lucide-react';
-import { getMyPayslips, getMyProfile, downloadPayslipPdf } from '@/api/portal';
+import { getMyPayslips, getMyProfile, downloadPayslipPdf, getMyEaYears, downloadMyEaForm } from '@/api/portal';
 import { useAuth } from '@/context/AuthContext';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { formatMYR, getErrorMessage } from '@/lib/utils';
@@ -29,12 +29,25 @@ export function MyPayslips() {
   const [selectedPeriod, setSelectedPeriod] = useState<{ year: number; month: number } | null>(null);
   const [downloading, setDownloading] = useState(false);
   const [downloadError, setDownloadError] = useState('');
+  const [selectedEaYear, setSelectedEaYear] = useState<number | null>(null);
+  const [downloadingEa, setDownloadingEa] = useState(false);
 
   const { data: payslips, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['my-payslips'],
     queryFn: getMyPayslips,
     enabled: hasEmployee,
   });
+
+  const { data: eaYears = [] } = useQuery({
+    queryKey: ['my-ea-years'],
+    queryFn: getMyEaYears,
+    enabled: hasEmployee,
+  });
+
+  const activeEaYear =
+    selectedEaYear !== null && eaYears.includes(selectedEaYear)
+      ? selectedEaYear
+      : eaYears[0] ?? null;
 
   const { data: profile } = useQuery({
     queryKey: ['my-profile'],
@@ -251,6 +264,55 @@ export function MyPayslips() {
           </div>
         )}
       </div>
+
+      {eaYears.length > 0 && activeEaYear !== null && (
+        <div className="card !p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 no-print">
+          <div>
+            <h2 className="text-sm font-semibold text-gray-900 dark:text-slate-100">
+              {t('portal.payslips.eaCardTitle')}
+            </h2>
+            <p className="text-xs text-gray-500 dark:text-slate-400">
+              {t('portal.payslips.eaCardBody')}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={activeEaYear}
+              onChange={(e) => setSelectedEaYear(Number(e.target.value))}
+              aria-label={t('reports.filterYear')}
+              className="form-input !w-auto min-h-10 tabular-nums"
+            >
+              {eaYears.map((y) => (
+                <option key={y} value={y}>
+                  {y}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              disabled={downloadingEa}
+              onClick={async () => {
+                setDownloadingEa(true);
+                try {
+                  await downloadMyEaForm(activeEaYear);
+                } catch (err) {
+                  setDownloadError(getErrorMessage(err, t('portal.payslips.eaDownloadFailed')));
+                } finally {
+                  setDownloadingEa(false);
+                }
+              }}
+              className="btn-secondary min-h-10 disabled:opacity-50"
+            >
+              {downloadingEa ? (
+                <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+              ) : (
+                <Download className="w-4 h-4" aria-hidden="true" />
+              )}
+              {downloadingEa ? t('common.generating') : t('portal.payslips.downloadEa')}
+            </button>
+          </div>
+        </div>
+      )}
 
       {!currentPayslip ? (
         <div className="card">

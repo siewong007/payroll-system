@@ -348,7 +348,13 @@ export function EmployeeStatutorySections({
                   <select
                     {...aria}
                     value={form.residency_status || 'citizen'}
-                    onChange={(e) => updateField('residency_status', e.target.value)}
+                    onChange={(e) => {
+                      const next = e.target.value;
+                      updateField('residency_status', next);
+                      if (next === 'foreigner') {
+                        updateField('lindung_24h_opted_out', false);
+                      }
+                    }}
                     className="form-input"
                   >
                     <option value="citizen">{t('enums.residency.citizen')}</option>
@@ -383,6 +389,29 @@ export function EmployeeStatutorySections({
                   />
                 )}
               </FormField>
+              <div className="md:col-span-2 flex flex-col gap-1.5 pt-1">
+                <label
+                  className={`min-h-11 sm:min-h-0 flex items-center gap-2.5 ${
+                    form.residency_status === 'foreigner' ? 'cursor-not-allowed opacity-70' : 'cursor-pointer'
+                  }`}
+                >
+                  <input
+                    type="checkbox"
+                    disabled={form.residency_status === 'foreigner'}
+                    checked={form.residency_status !== 'foreigner' && Boolean(form.lindung_24h_opted_out)}
+                    onChange={(e) => updateField('lindung_24h_opted_out', e.target.checked)}
+                    className="rounded border-gray-300 dark:border-slate-700 w-4 h-4 accent-[var(--accent-1)]"
+                  />
+                  <span className="text-sm font-medium text-gray-700 dark:text-slate-200">
+                    {t('employees.form.lindungOptOut')}
+                  </span>
+                </label>
+                {form.residency_status === 'foreigner' && (
+                  <p className="text-xs text-amber-700 dark:text-amber-300">
+                    {t('employees.form.lindungForeignerHint')}
+                  </p>
+                )}
+              </div>
               <div className="md:col-span-2 flex flex-wrap items-center gap-6 pt-2">
                 <label className="min-h-11 sm:min-h-0 flex items-center gap-2.5 cursor-pointer">
                   <input

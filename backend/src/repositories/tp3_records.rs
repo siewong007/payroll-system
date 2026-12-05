@@ -68,3 +68,24 @@ pub async fn list_ytd_for_employees(
     .await?;
     Ok(rows)
 }
+
+pub async fn list_for_employee(
+    executor: impl Executor<'_, Database = Postgres>,
+    employee_id: Uuid,
+    company_id: Uuid,
+) -> AppResult<Vec<Tp3Record>> {
+    let rows = sqlx::query_as!(
+        Tp3Record,
+        r#"SELECT id, employee_id, tax_year, previous_employer_name,
+                  previous_income_ytd, previous_epf_ytd, previous_pcb_ytd,
+                  previous_socso_ytd, previous_zakat_ytd, created_at, created_by
+           FROM tp3_records
+           WHERE employee_id = $1 AND company_id = $2
+           ORDER BY tax_year DESC, created_at DESC"#,
+        employee_id,
+        company_id,
+    )
+    .fetch_all(executor)
+    .await?;
+    Ok(rows)
+}

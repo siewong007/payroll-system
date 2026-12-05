@@ -900,6 +900,14 @@ pub async fn get_salary_history(
     salary_history::list_by_employee(pool, employee_id, company_id).await
 }
 
+pub async fn list_tp3(
+    pool: &PgPool,
+    employee_id: Uuid,
+    company_id: Uuid,
+) -> AppResult<Vec<Tp3Record>> {
+    tp3_records::list_for_employee(pool, employee_id, company_id).await
+}
+
 pub async fn create_tp3(
     pool: &PgPool,
     employee_id: Uuid,

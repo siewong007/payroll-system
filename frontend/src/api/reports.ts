@@ -67,7 +67,9 @@ export interface StatutoryReportRow {
   socso_employer: number;
   eis_employee: number;
   eis_employer: number;
+  lindung_24h_employee: number;
   pcb_amount: number;
+  cp38_amount: number;
   zakat_amount: number;
 }
 
@@ -132,4 +134,15 @@ export const downloadEaForm = async (year: number, employeeId: string) => {
   const match = contentDisposition.match(/filename="?([^"]+)"?/);
   const filename = match?.[1] || `EA_Form_${year}.pdf`;
   triggerBlobDownload(res.data, filename);
+};
+
+export const downloadBatchEaForms = async (year: number) => {
+  const res = await api.get('/reports/ea-form/batch', {
+    params: { year },
+    responseType: 'blob',
+  });
+  const contentDisposition = res.headers['content-disposition'] || '';
+  const match = contentDisposition.match(/filename="?([^"]+)"?/);
+  const filename = match?.[1] || `EA_Forms_${year}.zip`;
+  triggerBlobDownload(res.data, filename, 'application/zip');
 };

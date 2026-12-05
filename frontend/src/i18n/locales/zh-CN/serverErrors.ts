@@ -331,6 +331,8 @@ export const zhCNServerErrors: typeof enServerErrors = {
     "noAccountFoundForThisEmailPleaseContact": '未找到此电子邮箱对应的账户。请联系您的管理员。',
     "noActiveCheckInFoundPleaseCheckIn": '未找到活跃的打卡记录。请先打卡再签退。',
     "noActiveEmployeesFoundInThisPayrollGroup": '所选期间内此工资组中没有在职员工',
+    "noEaFormAvailableForTheSelectedTax": '所选课税年度没有可用的 EA 表格',
+    "noEaFormRecordsFoundForTheSelected": '未找到所选课税年度的 EA 表格记录',
     "noApprovedOrPaidPayrollFoundForThis": '此期间没有已批准或已支付的工资',
     "noCompanyAssigned": '未分配公司',
     "noCompanyAssignedForACompanyScopedImport": '公司范围导入未分配公司',

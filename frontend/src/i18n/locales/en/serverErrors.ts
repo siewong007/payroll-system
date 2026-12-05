@@ -329,6 +329,8 @@ export const enServerErrors = {
     "noAccountFoundForThisEmailPleaseContact": 'No account found for this email. Please contact your administrator.',
     "noActiveCheckInFoundPleaseCheckIn": 'No active check-in found. Please check in before checking out.',
     "noActiveEmployeesFoundInThisPayrollGroup": 'No active employees found in this payroll group for the selected period',
+    "noEaFormAvailableForTheSelectedTax": 'No EA form available for the selected tax year',
+    "noEaFormRecordsFoundForTheSelected": 'No EA form records found for the selected tax year',
     "noApprovedOrPaidPayrollFoundForThis": 'No approved or paid payroll found for this period',
     "noCompanyAssigned": 'No company assigned',
     "noCompanyAssignedForACompanyScopedImport": 'No company assigned for a company-scoped import',

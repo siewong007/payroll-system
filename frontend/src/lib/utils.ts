@@ -89,6 +89,42 @@ export function translateServerMessage(msg: string): string {
   return msg;
 }
 
+/**
+ * Parse a decimal RM string (e.g. "1234.56" or "1,234.5") deterministically
+ * into integer sen without IEEE-754 floating-point drift.
+ * Returns null if blank/non-numeric/more than 2 decimal places/negative (unless allowed).
+ */
+export function parseRmToSen(
+  raw: string,
+  options: { allowNegative?: boolean } = {},
+): number | null {
+  const cleaned = raw.trim().replace(/,/g, '');
+  if (!cleaned) return null;
+  const pattern = options.allowNegative ? /^-?\d+(?:\.\d{1,2})?$/ : /^\d+(?:\.\d{1,2})?$/;
+  if (!pattern.test(cleaned)) return null;
+  const negative = cleaned.startsWith('-');
+  const unsigned = negative ? cleaned.slice(1) : cleaned;
+  const [wholeStr, fracStr = ''] = unsigned.split('.');
+  const whole = Number(wholeStr);
+  const frac = Number(fracStr.padEnd(2, '0'));
+  const sen = whole * 100 + frac;
+  if (!Number.isSafeInteger(sen)) return null;
+  return negative ? -sen : sen;
+}
+
+/**
+ * Deterministic RM-string to integer sen helper (empty string returns 0; invalid throws).
+ */
+export function rmStringToSen(raw: string): number {
+  const trimmed = raw.trim();
+  if (!trimmed) return 0;
+  const sen = parseRmToSen(trimmed);
+  if (sen === null) {
+    throw new Error(`Invalid RM amount: ${raw}`);
+  }
+  return sen;
+}
+
 export function getErrorMessage(err: unknown, fallback?: string): string {
   const resolvedFallback = fallback ?? i18n.t('errors.actionFailed');
   if (typeof err === 'object' && err !== null) {

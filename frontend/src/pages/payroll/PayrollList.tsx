@@ -1,9 +1,11 @@
 import { useState } from 'react';
-import { Link, useSearchParams } from 'react-router';
+import { Link, useNavigate, useSearchParams } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, Eye, Loader2, Plus, Trash2 } from 'lucide-react';
+import { AlertTriangle, Eye, FileSpreadsheet, Loader2, Plus, Trash2, Upload } from 'lucide-react';
+import { ROUTES } from '@/lib/routes';
+import { ImportExternalPayrollModal } from './ImportExternalPayrollModal';
 import { deletePayrollRun, getPayrollGroups, getPayrollRuns } from '@/api/payroll';
 import { formatMYR, getErrorMessage } from '@/lib/utils';
 import { formatNumber, formatPeriod } from '@/lib/format';
@@ -100,6 +102,7 @@ const buildColumns = (groupName: (id: string) => string, t: TFunction): Column<P
 
 export function PayrollList() {
   const { t } = useTranslation();
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const confirmDialog = useConfirm();
   const toast = useToast();
@@ -107,6 +110,7 @@ export function PayrollList() {
   const canManageDraft = can('manage_payroll_draft');
   const [searchParams, setSearchParams] = useSearchParams();
   const [deletingRunId, setDeletingRunId] = useState<string | null>(null);
+  const [showExternalImport, setShowExternalImport] = useState(false);
 
   const rawStatus = searchParams.get('status') ?? '';
   const statusFilter = PAYROLL_STATUSES.includes(rawStatus as (typeof PAYROLL_STATUSES)[number])
@@ -192,12 +196,28 @@ export function PayrollList() {
           { label: t('payroll.listTitle') },
         ]}
         actions={
-          canManageDraft ? (
-            <Link to="/payroll/process" className="btn-primary w-full sm:w-auto">
-              <Plus className="w-4 h-4" aria-hidden="true" />
-              {t('payroll.processButton')}
+          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+            <Link to={ROUTES.PAYROLL_OPENING_BALANCES} className="btn-secondary w-full sm:w-auto">
+              <FileSpreadsheet className="w-4 h-4" aria-hidden="true" />
+              {t('payroll.openingBalances.title')}
             </Link>
-          ) : undefined
+            {canManageDraft && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setShowExternalImport(true)}
+                  className="btn-secondary w-full sm:w-auto"
+                >
+                  <Upload className="w-4 h-4" aria-hidden="true" />
+                  {t('payroll.externalImport.button')}
+                </button>
+                <Link to="/payroll/process" className="btn-primary w-full sm:w-auto">
+                  <Plus className="w-4 h-4" aria-hidden="true" />
+                  {t('payroll.processButton')}
+                </Link>
+              </>
+            )}
+          </div>
         }
       />
 
@@ -370,6 +390,16 @@ export function PayrollList() {
           }}
         />
       )}
+
+      <ImportExternalPayrollModal
+        open={showExternalImport}
+        onClose={() => setShowExternalImport(false)}
+        onImported={(run) => {
+          void queryClient.invalidateQueries({ queryKey: ['payrollRuns'] });
+          void queryClient.invalidateQueries({ queryKey: ['payrollOverview'] });
+          navigate(`/payroll/${run.payroll_run.id}`);
+        }}
+      />
     </div>
   );
 }

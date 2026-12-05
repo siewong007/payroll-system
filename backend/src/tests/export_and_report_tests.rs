@@ -322,3 +322,282 @@ async fn report_service_aggregates_accurately_and_isolates_tenants() {
             .is_empty()
     );
 }
+
+#[tokio::test]
+async fn statutory_report_includes_lindung_24h_and_cp38_amounts() {
+    let Some(pool) = skip_if_no_db().await else {
+        return;
+    };
+    let fx = seed_fixture(&pool).await;
+
+    sqlx::query(
+        "UPDATE payroll_items
+         SET lindung_24h_employee = 250, cp38_amount = 12500
+         WHERE id = $1",
+    )
+    .bind(fx.item_a)
+    .execute(&pool)
+    .await
+    .expect("update item lindung & cp38");
+
+    let rows = report_service::statutory_report(&pool, fx.company_id, 2025, 4)
+        .await
+        .expect("statutory report");
+    let row_a = rows
+        .iter()
+        .find(|r| r.employee_number == "EMP-A")
+        .expect("EMP-A row");
+    assert_eq!(row_a.lindung_24h_employee, 250);
+    assert_eq!(row_a.cp38_amount, 12500);
+}
+
+#[tokio::test]
+async fn batch_ea_zip_contains_employee_pdfs_and_rejects_empty_year() {
+    use axum::body::{Body, to_bytes};
+    use axum::http::{Request, StatusCode, header};
+    use std::io::{Cursor, Read};
+    use tower::ServiceExt;
+
+    let Some(pool) = skip_if_no_db().await else {
+        return;
+    };
+    let fx = seed_fixture(&pool).await;
+    let app = crate::tests::route_auth_tests::app_for(pool.clone()).await;
+    let finance_token =
+        crate::tests::route_auth_tests::token_for(&pool, fx.company_id, "finance").await;
+
+    let ok_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("GET")
+                .uri("/api/reports/ea-form/batch?year=2025")
+                .header(header::AUTHORIZATION, format!("Bearer {finance_token}"))
+                .header("x-forwarded-for", "203.0.113.10")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(ok_resp.status(), StatusCode::OK);
+    let zip_bytes = to_bytes(ok_resp.into_body(), 10 * 1024 * 1024)
+        .await
+        .unwrap();
+    let mut archive = zip::ZipArchive::new(Cursor::new(zip_bytes)).expect("valid EA zip");
+    assert_eq!(archive.len(), 2);
+    let mut names = Vec::new();
+    for idx in 0..archive.len() {
+        let mut entry = archive.by_index(idx).unwrap();
+        names.push(entry.name().expect("zip entry name").to_string());
+        let mut content = Vec::new();
+        entry.read_to_end(&mut content).unwrap();
+        assert!(content.starts_with(b"%PDF-"), "entry must be valid PDF");
+    }
+    names.sort();
+    assert_eq!(
+        names,
+        vec![
+            "EA_Form_2025_EMP-A.pdf".to_string(),
+            "EA_Form_2025_EMP-B.pdf".to_string(),
+        ]
+    );
+
+    let empty_resp = app
+        .oneshot(
+            Request::builder()
+                .method("GET")
+                .uri("/api/reports/ea-form/batch?year=2020")
+                .header(header::AUTHORIZATION, format!("Bearer {finance_token}"))
+                .header("x-forwarded-for", "203.0.113.10")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(empty_resp.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn employee_tp3_list_enforces_permissions_and_tenant_isolation() {
+    use axum::body::{Body, to_bytes};
+    use axum::http::{Request, StatusCode, header};
+    use tower::ServiceExt;
+
+    let Some(pool) = skip_if_no_db().await else {
+        return;
+    };
+    let fx = seed_fixture(&pool).await;
+    let other_company = seed_company(&pool).await;
+    let app = crate::tests::route_auth_tests::app_for(pool.clone()).await;
+
+    let payroll_token =
+        crate::tests::route_auth_tests::token_for(&pool, fx.company_id, "payroll_admin").await;
+    let hr_token =
+        crate::tests::route_auth_tests::token_for(&pool, fx.company_id, "hr_manager").await;
+    let other_token =
+        crate::tests::route_auth_tests::token_for(&pool, other_company, "payroll_admin").await;
+
+    let create_body = serde_json::json!({
+        "tax_year": 2026,
+        "previous_employer_name": "Prior Tech Sdn Bhd",
+        "previous_income_ytd": 4500000,
+        "previous_epf_ytd": 495000,
+        "previous_pcb_ytd": 120000,
+        "previous_socso_ytd": 25000,
+        "previous_zakat_ytd": 10000
+    });
+    let post_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(format!("/api/employees/{}/tp3", fx.emp_a))
+                .header(header::AUTHORIZATION, format!("Bearer {payroll_token}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .header("x-forwarded-for", "203.0.113.10")
+                .body(Body::from(create_body.to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(post_resp.status(), StatusCode::OK);
+
+    let list_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("GET")
+                .uri(format!("/api/employees/{}/tp3", fx.emp_a))
+                .header(header::AUTHORIZATION, format!("Bearer {payroll_token}"))
+                .header("x-forwarded-for", "203.0.113.10")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(list_resp.status(), StatusCode::OK);
+    let body = to_bytes(list_resp.into_body(), 1024 * 1024).await.unwrap();
+    let rows: Vec<serde_json::Value> = serde_json::from_slice(&body).unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0]["tax_year"], 2026);
+    assert_eq!(rows[0]["previous_employer_name"], "Prior Tech Sdn Bhd");
+    assert_eq!(rows[0]["previous_income_ytd"], 4500000);
+
+    // HR manager without view_payroll is forbidden.
+    let hr_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("GET")
+                .uri(format!("/api/employees/{}/tp3", fx.emp_a))
+                .header(header::AUTHORIZATION, format!("Bearer {hr_token}"))
+                .header("x-forwarded-for", "203.0.113.10")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(hr_resp.status(), StatusCode::FORBIDDEN);
+
+    // Cross-tenant caller receives 404.
+    let other_resp = app
+        .oneshot(
+            Request::builder()
+                .method("GET")
+                .uri(format!("/api/employees/{}/tp3", fx.emp_a))
+                .header(header::AUTHORIZATION, format!("Bearer {other_token}"))
+                .header("x-forwarded-for", "203.0.113.10")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(other_resp.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn portal_ea_form_lists_available_years_and_scopes_to_signed_in_employee() {
+    use axum::body::{Body, to_bytes};
+    use axum::http::{Request, StatusCode, header};
+    use tower::ServiceExt;
+
+    let Some(pool) = skip_if_no_db().await else {
+        return;
+    };
+    let fx = seed_fixture(&pool).await;
+    let user_id = seed_user(&pool, fx.company_id, "employee").await;
+    sqlx::query("UPDATE users SET employee_id = $1 WHERE id = $2")
+        .bind(fx.emp_a)
+        .bind(user_id)
+        .execute(&pool)
+        .await
+        .expect("link employee user");
+    let (session_id, _) =
+        crate::services::session_service::create_session(&pool, user_id, None, None)
+            .await
+            .expect("create session");
+    let emp_token = crate::core::auth::create_token(
+        user_id,
+        "emp-a@example.invalid",
+        &["employee".to_string()],
+        Some(fx.company_id),
+        Some(fx.emp_a),
+        session_id,
+        crate::tests::route_auth_tests::JWT_SECRET,
+        1,
+    )
+    .expect("create employee jwt");
+
+    let app = crate::tests::route_auth_tests::app_for(pool).await;
+
+    let years_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("GET")
+                .uri("/api/portal/ea-forms")
+                .header(header::AUTHORIZATION, format!("Bearer {emp_token}"))
+                .header("x-forwarded-for", "203.0.113.10")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(years_resp.status(), StatusCode::OK);
+    let years_bytes = to_bytes(years_resp.into_body(), 1024 * 1024).await.unwrap();
+    let years: Vec<i32> = serde_json::from_slice(&years_bytes).unwrap();
+    assert_eq!(years, vec![2025]);
+
+    let pdf_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("GET")
+                .uri("/api/portal/ea-form?year=2025")
+                .header(header::AUTHORIZATION, format!("Bearer {emp_token}"))
+                .header("x-forwarded-for", "203.0.113.10")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(pdf_resp.status(), StatusCode::OK);
+    let pdf_bytes = to_bytes(pdf_resp.into_body(), 5 * 1024 * 1024)
+        .await
+        .unwrap();
+    assert!(pdf_bytes.starts_with(b"%PDF-"));
+
+    let missing_resp = app
+        .oneshot(
+            Request::builder()
+                .method("GET")
+                .uri("/api/portal/ea-form?year=2024")
+                .header(header::AUTHORIZATION, format!("Bearer {emp_token}"))
+                .header("x-forwarded-for", "203.0.113.10")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(missing_resp.status(), StatusCode::NOT_FOUND);
+}

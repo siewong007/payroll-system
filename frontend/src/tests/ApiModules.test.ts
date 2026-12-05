@@ -385,6 +385,7 @@ describe('payroll-sensitive employee fields', () => {
       'hourly_rate',
       'hrdf_contribution',
       'is_muslim',
+      'lindung_24h_opted_out',
       'payroll_group_id',
       'ptptn_monthly_amount',
       'salary_group',

@@ -169,7 +169,7 @@ pub async fn statutory_report(
             pi.epf_employee, pi.epf_employer,
             pi.socso_employee, pi.socso_employer,
             pi.eis_employee, pi.eis_employer,
-            pi.pcb_amount, pi.zakat_amount
+            pi.lindung_24h_employee, pi.pcb_amount, pi.cp38_amount, pi.zakat_amount
         FROM payroll_items pi
         JOIN payroll_runs pr ON pi.payroll_run_id = pr.id
         JOIN employees e ON pi.employee_id = e.id

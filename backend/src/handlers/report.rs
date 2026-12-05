@@ -321,33 +321,37 @@ pub async fn get_ea_form(
 
     let data =
         ea_form_service::get_ea_form_data(&state.pool, company_id, employee_id, year).await?;
-    let safe_emp: String = data
-        .employee_number
-        .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
-                c
-            } else {
-                '_'
-            }
-        })
-        .collect();
+    let filename = ea_form_service::safe_ea_filename(year, &data.employee_number);
     let bytes = crate::services::payslip_pdf_service::run_pdf_render(move || {
         ea_form_service::generate_ea_form_pdf(&data)
     })
     .await?;
-    let filename = format!(
-        "EA_Form_{}_{}.pdf",
-        year,
-        if safe_emp.is_empty() {
-            "employee"
-        } else {
-            &safe_emp
-        }
-    );
     Response::builder()
         .status(StatusCode::OK)
         .header(header::CONTENT_TYPE, "application/pdf")
+        .header(
+            header::CONTENT_DISPOSITION,
+            format!("attachment; filename=\"{}\"", filename),
+        )
+        .body(Body::from(bytes))
+        .map_err(|e| crate::core::error::AppError::Internal(format!("Response error: {e}")))
+}
+
+pub async fn get_ea_form_batch(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Query(q): Query<YearQuery>,
+) -> Result<axum::response::Response, crate::core::error::AppError> {
+    use axum::body::Body;
+    use axum::http::{Response, StatusCode, header};
+
+    let company_id = auth.authorize(Permission::ViewStatutoryExports)?;
+    let year = q.year.unwrap_or_else(current_year);
+    let bytes = ea_form_service::generate_batch_ea_zip(&state.pool, company_id, year).await?;
+    let filename = format!("EA_Forms_{}.zip", year);
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, "application/zip")
         .header(
             header::CONTENT_DISPOSITION,
             format!("attachment; filename=\"{}\"", filename),

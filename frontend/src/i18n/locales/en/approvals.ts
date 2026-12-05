@@ -250,6 +250,10 @@ export const enApprovals = {
       ytdSocso: 'YTD SOCSO (Employee)',
       ytdZakat: 'YTD Zakat',
       ytdNet: 'YTD Net Salary',
+      eaCardTitle: 'Annual EA Form (Borang EA)',
+      eaCardBody: 'Download your official annual remuneration statement by tax year.',
+      downloadEa: 'Download EA Form PDF',
+      eaDownloadFailed: 'Failed to download EA Form PDF',
       loadFailed: 'Could not load your payslips',
     },
     profile: {

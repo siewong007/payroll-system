@@ -151,6 +151,30 @@ export interface SalaryHistory {
   created_at: string;
 }
 
+export interface Tp3Record {
+  id: string;
+  employee_id: string;
+  tax_year: number;
+  previous_employer_name: string | null;
+  previous_income_ytd: number;
+  previous_epf_ytd: number;
+  previous_pcb_ytd: number;
+  previous_socso_ytd: number;
+  previous_zakat_ytd: number;
+  created_at: string;
+  created_by: string | null;
+}
+
+export interface CreateTp3Request {
+  tax_year: number;
+  previous_employer_name?: string;
+  previous_income_ytd: number;
+  previous_epf_ytd: number;
+  previous_pcb_ytd: number;
+  previous_socso_ytd: number;
+  previous_zakat_ytd?: number;
+}
+
 // Documents
 export interface DocumentCategory {
   id: string;

@@ -1,7 +1,10 @@
-import { Link } from 'react-router';
+import { useState } from 'react';
+import { Link, useNavigate } from 'react-router';
 import { useTranslation } from 'react-i18next';
-import { useQuery } from '@tanstack/react-query';
-import { AlertTriangle, ArrowRight, Ban, ChevronDown, Info } from 'lucide-react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { AlertTriangle, ArrowRight, Ban, ChevronDown, FileSpreadsheet, Info, Upload } from 'lucide-react';
+import { ROUTES } from '@/lib/routes';
+import { ImportExternalPayrollModal } from './ImportExternalPayrollModal';
 import { getPayrollOverview } from '@/api/payroll';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { usePermissions } from '@/hooks/usePermissions';
@@ -76,9 +79,12 @@ function ActionRow({ item, canManageDraft }: { item: PayrollActionItem; canManag
 
 export function PayrollOverview() {
   const { t } = useTranslation();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const isDesktop = useMediaQuery('(min-width: 768px)', true);
   const { can } = usePermissions();
   const canManageDraft = can('manage_payroll_draft');
+  const [showExternalImport, setShowExternalImport] = useState(false);
   const { data, isLoading, error, refetch } = useQuery({
     queryKey: ['payrollOverview'],
     queryFn: getPayrollOverview,
@@ -128,9 +134,25 @@ export function PayrollOverview() {
             : undefined
         }
         actions={
-          <Link to="/payroll/runs" className="btn-primary w-full sm:w-auto">
-            {t('payroll.overview.allRuns')} <ArrowRight className="w-4 h-4" aria-hidden="true" />
-          </Link>
+          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+            <Link to={ROUTES.PAYROLL_OPENING_BALANCES} className="btn-secondary w-full sm:w-auto">
+              <FileSpreadsheet className="w-4 h-4" aria-hidden="true" />
+              {t('payroll.openingBalances.title')}
+            </Link>
+            {canManageDraft && (
+              <button
+                type="button"
+                onClick={() => setShowExternalImport(true)}
+                className="btn-secondary w-full sm:w-auto"
+              >
+                <Upload className="w-4 h-4" aria-hidden="true" />
+                {t('payroll.externalImport.button')}
+              </button>
+            )}
+            <Link to="/payroll/runs" className="btn-primary w-full sm:w-auto">
+              {t('payroll.overview.allRuns')} <ArrowRight className="w-4 h-4" aria-hidden="true" />
+            </Link>
+          </div>
         }
       />
 
@@ -394,6 +416,15 @@ export function PayrollOverview() {
           )}
         </div>
       </div>
+      <ImportExternalPayrollModal
+        open={showExternalImport}
+        onClose={() => setShowExternalImport(false)}
+        onImported={(run) => {
+          void queryClient.invalidateQueries({ queryKey: ['payrollOverview'] });
+          void queryClient.invalidateQueries({ queryKey: ['payrollRuns'] });
+          navigate(`/payroll/${run.payroll_run.id}`);
+        }}
+      />
     </div>
   );
 }

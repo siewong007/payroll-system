@@ -331,6 +331,8 @@ export const zhTWServerErrors: typeof enServerErrors = {
     "noAccountFoundForThisEmailPleaseContact": '找不到此電子郵件對應的帳戶。請聯絡您的管理員。',
     "noActiveCheckInFoundPleaseCheckIn": '找不到使用中的打卡記錄。請先打卡再簽退。',
     "noActiveEmployeesFoundInThisPayrollGroup": '所選期間內此薪資群組中沒有在職員工',
+    "noEaFormAvailableForTheSelectedTax": '所選課稅年度沒有可用的 EA 表格',
+    "noEaFormRecordsFoundForTheSelected": '找不到所選課稅年度的 EA 表格記錄',
     "noApprovedOrPaidPayrollFoundForThis": '此期間沒有已核准或已支付的薪資',
     "noCompanyAssigned": '未指派公司',
     "noCompanyAssignedForACompanyScopedImport": '公司範圍匯入未指派公司',

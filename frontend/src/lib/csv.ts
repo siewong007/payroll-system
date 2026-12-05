@@ -89,3 +89,58 @@ export function downloadCsv(filename: string, headers: string[], rows: unknown[]
   // the blob.
   setTimeout(() => URL.revokeObjectURL(url), 0);
 }
+
+/**
+ * Parse RFC-4180 CSV text into rows of trimmed-BOM-free cell strings.
+ * Handles quoted fields with embedded commas, newlines, and `""` escapes.
+ */
+export function parseCsvRows(raw: string): string[][] {
+  const text = raw.replace(/^\uFEFF/, '');
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let cell = '';
+  let inQuotes = false;
+
+  for (let i = 0; i < text.length; i++) {
+    const ch = text.charAt(i);
+    if (inQuotes) {
+      if (ch === '"') {
+        if (text.charAt(i + 1) === '"') {
+          cell += '"';
+          i++;
+        } else {
+          inQuotes = false;
+        }
+      } else {
+        cell += ch;
+      }
+      continue;
+    }
+
+    if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === ',') {
+      row.push(cell);
+      cell = '';
+    } else if (ch === '\r') {
+      if (text.charAt(i + 1) === '\n') i++;
+      row.push(cell);
+      if (row.some((c) => c.trim() !== '')) rows.push(row);
+      row = [];
+      cell = '';
+    } else if (ch === '\n') {
+      row.push(cell);
+      if (row.some((c) => c.trim() !== '')) rows.push(row);
+      row = [];
+      cell = '';
+    } else {
+      cell += ch;
+    }
+  }
+
+  if (cell.length > 0 || row.length > 0) {
+    row.push(cell);
+    if (row.some((c) => c.trim() !== '')) rows.push(row);
+  }
+  return rows;
+}

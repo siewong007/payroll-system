@@ -43,7 +43,14 @@ const SAME_AS_EN = new Set([
   'companies.phonePlaceholder', 'companies.emailPlaceholder',
   'attendanceSettings.faceIdTitle', 'approvals.summaryTitle',
   'reports.cols.socso', 'reports.cols.eis', 'reports.cols.pcb', 'reports.cols.zakat',
+  'reports.cols.lindung24h', 'reports.cols.cp38',
+  'reports.tabs.formE',
   'reports.statutoryFiles.socso', 'reports.statutoryFiles.eis', 'reports.statutoryFiles.pcb',
+  'reports.statutoryFiles.lindung-24h',
+  'payroll.openingBalances.controls.cp38', 'payroll.openingBalances.controls.lindung24h',
+  'payroll.openingBalances.controls.pcb', 'payroll.openingBalances.controls.zakat',
+  'payroll.openingBalances.cols.pcbYtd',
+  'employees.taxRecords.tabs.tp1', 'employees.taxRecords.tabs.cp38', 'employees.taxRecords.tabs.tp3',
   'teams.tag', 'settings.units.min',
 ]);
 

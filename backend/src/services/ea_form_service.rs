@@ -9,12 +9,113 @@ use crate::services::pdf_helpers::*;
 
 pub use crate::models::ea_form::EaEmployeeSummary;
 
+pub fn safe_ea_filename(year: i32, employee_number: &str) -> String {
+    let safe_emp: String = employee_number
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    format!(
+        "EA_Form_{}_{}.pdf",
+        year,
+        if safe_emp.is_empty() {
+            "employee"
+        } else {
+            &safe_emp
+        }
+    )
+}
+
 pub async fn list_employees_for_ea(
     pool: &PgPool,
     company_id: Uuid,
     year: i32,
 ) -> AppResult<Vec<EaEmployeeSummary>> {
     ea_reads::list_employee_summaries(pool, company_id, year).await
+}
+
+pub async fn list_years_for_employee(
+    pool: &PgPool,
+    employee_id: Uuid,
+    company_id: Uuid,
+) -> AppResult<Vec<i32>> {
+    ea_reads::list_years_for_employee(pool, employee_id, company_id).await
+}
+
+pub async fn get_portal_ea_form_data(
+    pool: &PgPool,
+    company_id: Uuid,
+    employee_id: Uuid,
+    year: i32,
+) -> AppResult<EaFormData> {
+    let available = list_years_for_employee(pool, employee_id, company_id).await?;
+    if !available.contains(&year) {
+        return Err(AppError::NotFound(
+            "No EA form available for the selected tax year".into(),
+        ));
+    }
+    get_ea_form_data(pool, company_id, employee_id, year).await
+}
+
+pub async fn generate_batch_ea_zip(
+    pool: &PgPool,
+    company_id: Uuid,
+    year: i32,
+) -> AppResult<Vec<u8>> {
+    let employees = list_employees_for_ea(pool, company_id, year).await?;
+    if employees.is_empty() {
+        return Err(AppError::NotFound(
+            "No EA form records found for the selected tax year".into(),
+        ));
+    }
+
+    let mut items = Vec::with_capacity(employees.len());
+    for emp in employees {
+        items.push(get_ea_form_data(pool, company_id, emp.employee_id, year).await?);
+    }
+
+    crate::services::payslip_pdf_service::run_pdf_render(move || {
+        use std::collections::HashSet;
+        use std::io::{Cursor, Write};
+        use zip::write::SimpleFileOptions;
+
+        let mut buf = Cursor::new(Vec::new());
+        {
+            let mut writer = zip::ZipWriter::new(&mut buf);
+            let options =
+                SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+            let mut seen_names = HashSet::new();
+
+            for data in &items {
+                let pdf = generate_ea_form_pdf(data)?;
+                let base = safe_ea_filename(year, &data.employee_number);
+                let mut filename = base.clone();
+                let mut suffix = 2usize;
+                while !seen_names.insert(filename.clone()) {
+                    let stem = base.strip_suffix(".pdf").unwrap_or(&base);
+                    filename = format!("{stem}_{suffix}.pdf");
+                    suffix += 1;
+                }
+                writer
+                    .start_file(&filename, options)
+                    .map_err(|e| AppError::Internal(format!("EA ZIP error: {e}")))?;
+                writer
+                    .write_all(&pdf)
+                    .map_err(|e| AppError::Internal(format!("EA ZIP write error: {e}")))?;
+            }
+
+            writer
+                .finish()
+                .map_err(|e| AppError::Internal(format!("EA ZIP finish error: {e}")))?;
+        }
+        Ok(buf.into_inner())
+    })
+    .await
 }
 
 pub async fn get_ea_form_data(

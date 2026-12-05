@@ -246,6 +246,8 @@ export const SERVER_ERROR_KEYS: Record<string, string> = {
   'Network not found': 'serverErrors.networkNotFound',
   'New password must differ from current password': 'serverErrors.newPasswordMustDifferFromCurrentPassword',
   'No 2FA setup in progress': 'serverErrors.no2faSetupInProgress',
+  'No EA form available for the selected tax year': 'serverErrors.noEaFormAvailableForTheSelectedTax',
+  'No EA form records found for the selected tax year': 'serverErrors.noEaFormRecordsFoundForTheSelected',
   'No Form E / CP8D records found for this tax year': 'serverErrors.noFormECp8dRecordsFoundForThis',
   'No active check-in found. Please check in before checking out.': 'serverErrors.noActiveCheckInFoundPleaseCheckIn',
   'No active employees found in this payroll group for the selected period': 'serverErrors.noActiveEmployeesFoundInThisPayrollGroup',

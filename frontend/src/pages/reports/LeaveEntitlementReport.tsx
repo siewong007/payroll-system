@@ -1,9 +1,15 @@
 import { useId, useMemo, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
-import { AlertTriangle, ChevronDown, ChevronRight, Download, FileText, X } from 'lucide-react';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { AlertTriangle, CalendarSync, ChevronDown, ChevronRight, Download, FileText, X } from 'lucide-react';
+import { processYearEndCarryForward } from '@/api/employees';
 import type { LeaveReportRow } from '@/api/reports';
+import { usePermissions } from '@/hooks/usePermissions';
+import { useToast } from '@/lib/toast';
 import { getErrorMessage } from '@/lib/utils';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { FormField } from '@/components/ui/FormField';
+import { Modal } from '@/components/ui/Modal';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { getLeaveEligibility, groupByEmployee } from './leaveReportHelpers';
 
@@ -29,9 +35,27 @@ export function LeaveEntitlementReport({
   onExport: () => void;
 }) {
   const { t } = useTranslation();
+  const { can } = usePermissions();
+  const toast = useToast();
+  const queryClient = useQueryClient();
+  const canManageEmployees = can('manage_employees');
   const panelPrefix = useId();
   const [expandedEmployee, setExpandedEmployee] = useState<string | null>(null);
   const [search, setSearch] = useState('');
+  const [showCarryForward, setShowCarryForward] = useState(false);
+  const [fromYear, setFromYear] = useState(year);
+  const [toYear, setToYear] = useState(year + 1);
+
+  const carryForwardMutation = useMutation({
+    mutationFn: () => processYearEndCarryForward(fromYear, toYear),
+    onSuccess: async (res) => {
+      toast.success(t('reports.carryForwardSuccess', { count: res.count, fromYear, toYear }));
+      setShowCarryForward(false);
+      await queryClient.invalidateQueries({ queryKey: ['report-leave'] });
+      await queryClient.invalidateQueries({ queryKey: ['report-periods'] });
+    },
+    onError: (err) => toast.error(getErrorMessage(err, t('reports.carryForwardFailed'))),
+  });
 
   const groups = useMemo(() => {
     if (!data) return [];
@@ -102,6 +126,19 @@ export function LeaveEntitlementReport({
               </button>
             )}
           </div>
+          {canManageEmployees && (
+            <button
+              type="button"
+              onClick={() => {
+                setFromYear(year);
+                setToYear(year + 1);
+                setShowCarryForward(true);
+              }}
+              className="btn-secondary shrink-0 min-h-11 sm:min-h-9 !py-1.5 !px-3 !text-xs"
+            >
+              <CalendarSync className="w-3.5 h-3.5" aria-hidden="true" /> {t('reports.carryForwardButton')}
+            </button>
+          )}
           {hasRawData && (
             <button type="button" onClick={onExport} className="btn-secondary shrink-0 min-h-11 sm:min-h-9 !py-1.5 !px-3 !text-xs">
               <Download className="w-3.5 h-3.5" aria-hidden="true" /> {t('common.export')}
@@ -369,6 +406,61 @@ export function LeaveEntitlementReport({
           })}
         </div>
       )}
+
+      <Modal
+        open={showCarryForward}
+        onClose={() => setShowCarryForward(false)}
+        title={t('reports.carryForwardTitle')}
+        footer={
+          <div className="flex justify-end gap-2">
+            <button type="button" onClick={() => setShowCarryForward(false)} className="btn-secondary min-h-10">
+              {t('common.cancel')}
+            </button>
+            <button
+              type="button"
+              disabled={carryForwardMutation.isPending || toYear <= fromYear}
+              onClick={() => carryForwardMutation.mutate()}
+              className="btn-primary min-h-10 disabled:opacity-50"
+            >
+              {t('reports.carryForwardConfirm')}
+            </button>
+          </div>
+        }
+      >
+        <div className="space-y-4">
+          <p className="text-sm text-gray-600 dark:text-slate-300">
+            {t('reports.carryForwardBody')}
+          </p>
+          <div className="grid grid-cols-2 gap-3">
+            <FormField label={t('reports.fromYear')} required>
+              {(aria) => (
+                <input
+                  {...aria}
+                  type="number"
+                  min={2000}
+                  max={2100}
+                  value={fromYear}
+                  onChange={(e) => setFromYear(Number(e.target.value) || year)}
+                  className="form-input tabular-nums"
+                />
+              )}
+            </FormField>
+            <FormField label={t('reports.toYear')} required>
+              {(aria) => (
+                <input
+                  {...aria}
+                  type="number"
+                  min={2001}
+                  max={2101}
+                  value={toYear}
+                  onChange={(e) => setToYear(Number(e.target.value) || year + 1)}
+                  className="form-input tabular-nums"
+                />
+              )}
+            </FormField>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 }

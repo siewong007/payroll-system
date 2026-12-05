@@ -44,6 +44,10 @@ const EmployeeImport = lazyNamed(() => import('@/pages/employees/EmployeeImport'
 const PayrollList = lazyNamed(() => import('@/pages/payroll/PayrollList'), 'PayrollList');
 const PayrollOverview = lazyNamed(() => import('@/pages/payroll/PayrollOverview'), 'PayrollOverview');
 const PayrollProcess = lazyNamed(() => import('@/pages/payroll/PayrollProcess'), 'PayrollProcess');
+const OpeningBalancesPage = lazyNamed(
+  () => import('@/pages/payroll/OpeningBalancesPage'),
+  'OpeningBalancesPage',
+);
 const PayrollDetail = lazyNamed(() => import('@/pages/payroll/PayrollDetail'), 'PayrollDetail');
 const DocumentsPage = lazyNamed(() => import('@/pages/documents/DocumentsPage'), 'DocumentsPage');
 const CompanyProfile = lazyNamed(() => import('@/pages/company/CompanyProfile'), 'CompanyProfile');
@@ -309,6 +313,17 @@ export default function App() {
                     element={(
                       <PermissionGuard requires="manage_payroll_draft" requiresCompany>
                         <PayrollProcess />
+                      </PermissionGuard>
+                    )}
+                  />
+                  <Route
+                    path={ROUTES.PAYROLL_OPENING_BALANCES}
+                    element={(
+                      <PermissionGuard
+                        requires={['view_payroll', 'manage_payroll_draft', 'approve_payroll']}
+                        requiresCompany
+                      >
+                        <OpeningBalancesPage />
                       </PermissionGuard>
                     )}
                   />

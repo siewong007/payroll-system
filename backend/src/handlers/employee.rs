@@ -348,6 +348,19 @@ pub async fn salary_history(
     Ok(Json(history))
 }
 
+pub async fn list_tp3(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(id): Path<Uuid>,
+) -> AppResult<Json<Vec<Tp3Record>>> {
+    auth.require_permission(Permission::ViewPayroll)?;
+    let company_id = auth.company_id()?;
+    employee_service::get_visible_employee(&state.pool, id, company_id, hide_archived(&auth))
+        .await?;
+    let records = employee_service::list_tp3(&state.pool, id, company_id).await?;
+    Ok(Json(records))
+}
+
 pub async fn create_tp3(
     State(state): State<AppState>,
     auth: AuthUser,

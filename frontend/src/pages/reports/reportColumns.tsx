@@ -203,11 +203,27 @@ export const statutoryColumns = (t: TFunction): Column<StatutoryReportRow>[] => 
     ),
   },
   {
+    key: 'lindung24h',
+    hideOnMobile: true,
+    header: t('reports.cols.lindung24h'),
+    align: 'right',
+    sortValue: (r) => r.lindung_24h_employee,
+    render: (r) => <span className="tabular-nums whitespace-nowrap">{fmt(r.lindung_24h_employee)}</span>,
+  },
+  {
     key: 'pcb',
     header: t('reports.cols.pcb'),
     align: 'right',
     sortValue: (r) => r.pcb_amount,
     render: (r) => <span className="tabular-nums whitespace-nowrap">{fmt(r.pcb_amount)}</span>,
+  },
+  {
+    key: 'cp38',
+    hideOnMobile: true,
+    header: t('reports.cols.cp38'),
+    align: 'right',
+    sortValue: (r) => r.cp38_amount,
+    render: (r) => <span className="tabular-nums whitespace-nowrap">{fmt(r.cp38_amount)}</span>,
   },
   {
     key: 'zakat',

@@ -33,6 +33,7 @@ export const PAYROLL_SENSITIVE_EMPLOYEE_FIELDS = [
   'working_spouse',
   'epf_category',
   'clear_epf_category',
+  'lindung_24h_opted_out',
   'is_muslim',
   'zakat_eligible',
   'zakat_monthly_amount',

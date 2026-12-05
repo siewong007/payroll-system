@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { useParams, useNavigate } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, Ban, CheckCircle, ChevronDown, Download, FileText, Loader2, Lock, RotateCcw, Send, Trash2 } from 'lucide-react';
+import { AlertTriangle, Ban, CheckCircle, ChevronDown, Download, FileText, GitCompare, Loader2, Lock, RotateCcw, Send, Trash2 } from 'lucide-react';
 import { cancelPayrollRun, downloadPaymentFile, getJournalPreview, getPayrollRun, getPayrollRunAuditLogs, approvePayroll, lockPayroll, downloadRunPayslips, deletePayrollRun, returnPayrollForChanges, reversePayrollRun, submitPayrollForApproval, updatePayrollItemPcb } from '@/api/payroll';
 import { formatMYR, getErrorMessage } from '@/lib/utils';
 import { formatDate, formatPeriod } from '@/lib/format';
@@ -23,6 +23,7 @@ import type { JournalPreview } from '@/types';
 import { CalculationProvenance } from './CalculationProvenance';
 import { PayrollAuditTimeline } from './PayrollAuditTimeline';
 import { JournalPreviewModal } from './JournalPreviewModal';
+import { ParallelValidateModal } from './ParallelValidateModal';
 import { PayrollDetailsTable } from './PayrollDetailsTable';
 
 const PayslipBreakdownDrawer = lazy(() =>
@@ -57,6 +58,7 @@ export function PayrollDetail() {
   const [downloadingPayslips, setDownloadingPayslips] = useState(false);
   const [downloadingPayment, setDownloadingPayment] = useState(false);
   const [showMoreActions, setShowMoreActions] = useState(false);
+  const [showParallelValidate, setShowParallelValidate] = useState(false);
   const isDesktop = useMediaQuery('(min-width: 768px)', true);
   const pcbInputRef = useRef<HTMLInputElement>(null);
 
@@ -351,6 +353,14 @@ export function PayrollDetail() {
         actions={
           isDesktop ? (
           <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowParallelValidate(true)}
+              className="no-print btn-secondary min-h-11"
+            >
+              <GitCompare className="w-4 h-4" aria-hidden="true" />
+              {t('payroll.parallelValidate.button')}
+            </button>
             {canDownloadPayslips(run.status) && (
               <button
                 type="button"
@@ -568,13 +578,7 @@ export function PayrollDetail() {
             </span>
           </div>
           ) : (() => {
-            const hasSecondary =
-              canDownloadPayslips(run.status) ||
-              (canManageDraft && canDeletePayrollRun(run)) ||
-              (canApprove && run.status === 'pending_approval') ||
-              (canPay && canDownloadPayslips(run.status)) ||
-              showCancel ||
-              (canPay && run.status === 'paid');
+            const hasSecondary = true;
             return (
               <div className="no-print w-full space-y-2">
                 <div className="flex flex-wrap items-center gap-2">
@@ -655,6 +659,17 @@ export function PayrollDetail() {
                 </div>
                 {showMoreActions && hasSecondary && (
                   <div className="rounded-xl border border-[var(--border)] bg-[var(--card)] p-2 grid grid-cols-1 gap-2 shadow-sm">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowMoreActions(false);
+                        setShowParallelValidate(true);
+                      }}
+                      className="btn-secondary w-full justify-start min-h-11"
+                    >
+                      <GitCompare className="w-4 h-4" aria-hidden="true" />
+                      {t('payroll.parallelValidate.button')}
+                    </button>
                     {canDownloadPayslips(run.status) && (
                       <button
                         type="button"
@@ -893,6 +908,11 @@ export function PayrollDetail() {
         </Suspense>
       )}
       <JournalPreviewModal journal={journal} onClose={() => setJournal(null)} />
+      <ParallelValidateModal
+        runId={id!}
+        open={showParallelValidate}
+        onClose={() => setShowParallelValidate(false)}
+      />
     </div>
   );
 }

@@ -71,6 +71,40 @@ pub async fn list_employee_summaries(
     Ok(rows)
 }
 
+/// Distinct tax years (descending) where an employee has approved/paid payroll
+/// runs or a reconciled opening balance batch in the company.
+pub async fn list_years_for_employee(
+    executor: impl Executor<'_, Database = Postgres>,
+    employee_id: Uuid,
+    company_id: Uuid,
+) -> AppResult<Vec<i32>> {
+    let years = sqlx::query_scalar!(
+        r#"SELECT DISTINCT tax_year AS "tax_year!"
+           FROM (
+               SELECT pr.tax_year
+               FROM payroll_items pi
+               JOIN payroll_runs pr ON pi.payroll_run_id = pr.id
+               WHERE pi.employee_id = $1
+                 AND pr.company_id = $2
+                 AND pr.status IN ('approved', 'paid')
+               UNION
+               SELECT eob.tax_year
+               FROM employee_opening_balances eob
+               JOIN payroll_opening_balance_batches pob ON pob.id = eob.batch_id
+               WHERE eob.employee_id = $1
+                 AND eob.company_id = $2
+                 AND pob.company_id = $2
+                 AND pob.status = 'reconciled'
+           ) years
+           ORDER BY tax_year DESC"#,
+        employee_id,
+        company_id,
+    )
+    .fetch_all(executor)
+    .await?;
+    Ok(years)
+}
+
 pub async fn company_for_ea(
     executor: impl Executor<'_, Database = Postgres>,
     company_id: Uuid,

@@ -47,6 +47,9 @@ const reportsMocks = vi.hoisted(() => ({
   downloadStatutoryExport: vi.fn(),
   getEaEmployees: vi.fn(),
   downloadEaForm: vi.fn(),
+  downloadBatchEaForms: vi.fn(),
+  getFormESummary: vi.fn(),
+  downloadCp8dExport: vi.fn(),
 }));
 const employeeMocks = vi.hoisted(() => ({
   getEmployees: vi.fn(),
@@ -55,6 +58,7 @@ const employeeMocks = vi.hoisted(() => ({
   deleteEmployee: vi.fn(),
   getEmployee: vi.fn(),
   getSalaryHistory: vi.fn(),
+  processYearEndCarryForward: vi.fn(),
 }));
 const payrollMocks = vi.hoisted(() => ({
   getPayrollGroups: vi.fn(),

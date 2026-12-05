@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { useQuery } from '@tanstack/react-query';
 import { AlertTriangle, Download, FileText, Loader2 } from 'lucide-react';
 import { usePermissions } from '@/hooks/usePermissions';
-import { getReportPeriods, getPayrollSummary, getPayrollByDepartment, getLeaveReport, getClaimsReport, getStatutoryReport, downloadStatutoryExport, getEaEmployees } from '@/api/reports';
+import { getReportPeriods, getPayrollSummary, getPayrollByDepartment, getLeaveReport, getClaimsReport, getStatutoryReport, downloadStatutoryExport, getEaEmployees, getFormESummary } from '@/api/reports';
 import { DataTable } from '@/components/ui/DataTable';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { PageHeader } from '@/components/ui/PageHeader';
@@ -25,6 +25,9 @@ const ClaimsSummaryReport = lazy(() =>
 );
 const EaFormTab = lazy(() =>
   import('./EaFormTab').then((m) => ({ default: m.EaFormTab }))
+);
+const FormETab = lazy(() =>
+  import('./FormETab').then((m) => ({ default: m.FormETab }))
 );
 
 export function ReportsPage() {
@@ -47,6 +50,7 @@ export function ReportsPage() {
     if (canViewStatutory) {
       list.push({ key: 'statutory', label: t('reports.tabs.statutory') });
       list.push({ key: 'ea_form', label: t('reports.tabs.eaForm') });
+      list.push({ key: 'form_e', label: t('reports.tabs.formE') });
     }
     list.push({ key: 'leave', label: t('reports.tabs.leave') });
     list.push({ key: 'claims', label: t('reports.tabs.claims') });
@@ -140,6 +144,7 @@ export function ReportsPage() {
         case 'claims':
           return periodsQuery.data?.claims_years;
         case 'ea_form':
+        case 'form_e':
           return periodsQuery.data?.ea_form_years;
       }
     })();
@@ -238,6 +243,12 @@ export function ReportsPage() {
     queryKey: ['report-ea', year],
     queryFn: () => getEaEmployees(year),
     enabled: tab === 'ea_form' && canViewStatutory,
+  });
+
+  const formEQuery = useQuery({
+    queryKey: ['report-form-e', year],
+    queryFn: () => getFormESummary(year),
+    enabled: tab === 'form_e' && canViewStatutory,
   });
 
   // `@/lib/csv` is the single escaping authority — do not pre-quote a value on
@@ -498,7 +509,7 @@ export function ReportsPage() {
                 {t('reports.downloadSubmission', { month: monthShort(month), year })}
               </h3>
               <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-2">
-                {(['epf', 'socso', 'eis', 'pcb'] as const).map((exportType) => (
+                {(['epf', 'socso', 'eis', 'lindung-24h', 'pcb'] as const).map((exportType) => (
                   <button
                     key={exportType}
                     type="button"
@@ -544,13 +555,13 @@ export function ReportsPage() {
                       onClick={() =>
                         exportCSV(
                           // i18n-ok: CSV file content for downstream tooling, not UI copy.
-                          ['Employee', 'ID', 'IC', 'EPF No', 'Gross', 'EPF(EE)', 'EPF(ER)', 'SOCSO(EE)', 'SOCSO(ER)', 'EIS(EE)', 'EIS(ER)', 'PCB', 'Zakat'],
+                          ['Employee', 'ID', 'IC', 'EPF No', 'Gross', 'EPF(EE)', 'EPF(ER)', 'SOCSO(EE)', 'SOCSO(ER)', 'EIS(EE)', 'EIS(ER)', 'LINDUNG 24h', 'PCB', 'CP38', 'Zakat'],
                           statutoryQuery.data!.map((r) => [
                             r.employee_name, r.employee_number, r.ic_number, r.epf_number,
                             senToPlainRm(r.gross_salary), senToPlainRm(r.epf_employee), senToPlainRm(r.epf_employer),
                             senToPlainRm(r.socso_employee), senToPlainRm(r.socso_employer),
                             senToPlainRm(r.eis_employee), senToPlainRm(r.eis_employer),
-                            senToPlainRm(r.pcb_amount), senToPlainRm(r.zakat_amount),
+                            senToPlainRm(r.lindung_24h_employee), senToPlainRm(r.pcb_amount), senToPlainRm(r.cp38_amount), senToPlainRm(r.zakat_amount),
                           ]),
                           `statutory-${year}-${String(month).padStart(2, '0')}.csv`
                         )
@@ -583,7 +594,9 @@ export function ReportsPage() {
                       <SummaryField label={t('reports.cols.socsoEmployer')} value={fmt(r.socso_employer)} />
                       <SummaryField label={t('reports.cols.eisEmployee')} value={fmt(r.eis_employee)} />
                       <SummaryField label={t('reports.cols.eisEmployer')} value={fmt(r.eis_employer)} />
+                      <SummaryField label={t('reports.cols.lindung24h')} value={fmt(r.lindung_24h_employee)} />
                       <SummaryField label={t('reports.cols.pcb')} value={fmt(r.pcb_amount)} />
+                      <SummaryField label={t('reports.cols.cp38')} value={fmt(r.cp38_amount)} />
                       <SummaryField label={t('reports.cols.zakat')} value={fmt(r.zakat_amount)} />
                     </div>
                   )}
@@ -633,6 +646,20 @@ export function ReportsPage() {
               isError={eaQuery.isError}
               error={eaQuery.error}
               onRetry={() => void eaQuery.refetch()}
+              year={year}
+            />
+          </Suspense>
+        )}
+
+        {/* Form E / CP8D */}
+        {tab === 'form_e' && canViewStatutory && (
+          <Suspense fallback={null}>
+            <FormETab
+              data={formEQuery.data}
+              isLoading={formEQuery.isLoading}
+              isError={formEQuery.isError}
+              error={formEQuery.error}
+              onRetry={() => void formEQuery.refetch()}
               year={year}
             />
           </Suspense>

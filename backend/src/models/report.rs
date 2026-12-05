@@ -112,7 +112,9 @@ pub struct StatutoryReportRow {
     pub socso_employer: i64,
     pub eis_employee: i64,
     pub eis_employer: i64,
+    pub lindung_24h_employee: i64,
     pub pcb_amount: i64,
+    pub cp38_amount: i64,
     pub zakat_amount: i64,
 }
 

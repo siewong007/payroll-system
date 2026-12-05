@@ -2,8 +2,11 @@ import { useState } from 'react';
 import { useParams, useNavigate } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, Archive, ArchiveRestore, DollarSign, Shield, Pencil, Lock, User } from 'lucide-react';
-import { archiveEmployee, getEmployee, getSalaryHistory, unarchiveEmployee } from '@/api/employees';
+import { AlertTriangle, Archive, ArchiveRestore, CalendarPlus, DollarSign, Shield, Pencil, Lock, User } from 'lucide-react';
+import { archiveEmployee, getEmployee, getSalaryHistory, initializeLeaveBalances, unarchiveEmployee } from '@/api/employees';
+import { Modal } from '@/components/ui/Modal';
+import { FormField } from '@/components/ui/FormField';
+import { EmployeeTaxRecordsSection } from './EmployeeTaxRecordsSection';
 import { useAuth } from '@/context/AuthContext';
 import { formatMYR, formatDate, getErrorMessage } from '@/lib/utils';
 import { hidesPrivilegedUsers } from '@/lib/roles';
@@ -73,6 +76,20 @@ export function EmployeeDetail() {
   const canViewSalaryHistory = can('view_salary_history');
   const showPersonalSensitive = canViewPayroll || canManageEmployees;
   const [showEdit, setShowEdit] = useState(false);
+  const [showInitLeave, setShowInitLeave] = useState(false);
+  const [initLeaveYear, setInitLeaveYear] = useState(() => new Date().getFullYear());
+
+  const initLeaveMutation = useMutation({
+    mutationFn: () => initializeLeaveBalances(id!, initLeaveYear),
+    onSuccess: (res) => {
+      toast.success(t('employees.initLeaveSuccess', { count: res.count, year: initLeaveYear }));
+      setShowInitLeave(false);
+      void queryClient.invalidateQueries({ queryKey: ['report-leave'] });
+    },
+    onError: (err) => {
+      toast.error(getErrorMessage(err, t('employees.initLeaveFailed')));
+    },
+  });
 
   const archiveMutation = useMutation({
     mutationFn: async (archived: boolean) => {
@@ -232,14 +249,24 @@ export function EmployeeDetail() {
               </button>
             )}
             {canManageEmployees && (
-              <button
-                type="button"
-                onClick={() => setShowEdit(true)}
-                className="btn-primary w-full sm:w-auto"
-              >
-                <Pencil className="w-4 h-4" aria-hidden="true" />
-                {t('employees.editEmployee')}
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => setShowInitLeave(true)}
+                  className="btn-secondary w-full sm:w-auto"
+                >
+                  <CalendarPlus className="w-4 h-4" aria-hidden="true" />
+                  {t('employees.initLeaveButton')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowEdit(true)}
+                  className="btn-primary w-full sm:w-auto"
+                >
+                  <Pencil className="w-4 h-4" aria-hidden="true" />
+                  {t('employees.editEmployee')}
+                </button>
+              </>
             )}
           </div>
         }
@@ -338,6 +365,16 @@ export function EmployeeDetail() {
               {(employee.ptptn_monthly_amount ?? 0) > 0 && (
                 <InfoField label={t('employees.fields.ptptnMonthly')} value={formatMYR(employee.ptptn_monthly_amount!)} />
               )}
+              <InfoField
+                label={t('employees.fields.lindung24h')}
+                value={
+                  employee.residency_status === 'foreigner'
+                    ? t('employees.lindungMandatoryForeigner')
+                    : employee.lindung_24h_opted_out
+                      ? t('employees.lindungOptedOut')
+                      : t('employees.lindungEnrolled')
+                }
+              />
             </div>
           </section>
         )}
@@ -463,6 +500,53 @@ export function EmployeeDetail() {
           )}
         </section>
       )}
+
+      {canViewPayroll && (
+        <EmployeeTaxRecordsSection
+          employeeId={employee.id}
+          canEdit={can('manage_payroll_draft')}
+        />
+      )}
+
+      <Modal
+        open={showInitLeave}
+        onClose={() => setShowInitLeave(false)}
+        title={t('employees.initLeaveTitle')}
+        footer={
+          <div className="flex justify-end gap-2">
+            <button type="button" onClick={() => setShowInitLeave(false)} className="btn-secondary min-h-10">
+              {t('common.cancel')}
+            </button>
+            <button
+              type="button"
+              disabled={initLeaveMutation.isPending}
+              onClick={() => initLeaveMutation.mutate()}
+              className="btn-primary min-h-10 disabled:opacity-50"
+            >
+              {t('employees.initLeaveConfirm')}
+            </button>
+          </div>
+        }
+      >
+        <div className="space-y-3">
+          <p className="text-sm text-gray-600 dark:text-slate-300">
+            {t('employees.initLeaveBody', { name: employee.full_name })}
+          </p>
+          <FormField label={t('payroll.process.year')} required>
+            {(aria) => (
+              <input
+                {...aria}
+                type="number"
+                min={2000}
+                max={2100}
+                value={initLeaveYear}
+                onChange={(e) => setInitLeaveYear(Number(e.target.value) || new Date().getFullYear())}
+                className="form-input tabular-nums"
+              />
+            )}
+          </FormField>
+        </div>
+      </Modal>
 
       {showEdit && (
         <EmployeeFormModal

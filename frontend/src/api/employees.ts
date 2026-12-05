@@ -5,12 +5,14 @@ import type {
   CreateCp38DirectiveRequest,
   CreateEmployeeRequest,
   CreateTp1ClaimRequest,
+  CreateTp3Request,
   Employee,
   ImportConfirmRequest,
   ImportValidationResponse,
   PaginatedResponse,
   SalaryHistory,
   Tp1ClaimRecord,
+  Tp3Record,
   UpdateEmployeeRequest,
 } from '@/types';
 
@@ -143,5 +145,45 @@ export async function deactivateCp38Directive(
   const { data } = await api.post(
     `/employees/${employeeId}/cp38-directives/${directiveId}/deactivate`,
   );
+  return data;
+}
+
+// ─── TP3 Prior-Employer Tax Records ───
+
+export async function listTp3Records(employeeId: string): Promise<Tp3Record[]> {
+  const { data } = await api.get<Tp3Record[]>(`/employees/${employeeId}/tp3`);
+  return data;
+}
+
+export async function createTp3Record(
+  employeeId: string,
+  req: CreateTp3Request,
+): Promise<Tp3Record> {
+  const { data } = await api.post<Tp3Record>(`/employees/${employeeId}/tp3`, req);
+  return data;
+}
+
+// ─── Leave Balances Initialization & Year-End Carry-Forward ───
+
+export async function initializeLeaveBalances(
+  employeeId: string,
+  year: number,
+): Promise<{ message: string; count: number }> {
+  const { data } = await api.post<{ message: string; count: number }>(
+    `/employees/${employeeId}/leave-balances/initialize`,
+    null,
+    { params: { year } },
+  );
+  return data;
+}
+
+export async function processYearEndCarryForward(
+  fromYear: number,
+  toYear: number,
+): Promise<{ message: string; count: number }> {
+  const { data } = await api.post<{ message: string; count: number }>('/leave/year-end', {
+    from_year: fromYear,
+    to_year: toYear,
+  });
   return data;
 }

@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AlertTriangle, ChevronLeft, ChevronRight, Download, FileText, Loader2, X } from 'lucide-react';
-import { downloadEaForm } from '@/api/reports';
+import { downloadBatchEaForms, downloadEaForm } from '@/api/reports';
 import { formatMYR, formatNumber } from '@/lib/format';
 import { getErrorMessage } from '@/lib/utils';
 import { useToast } from '@/lib/toast';
@@ -32,6 +32,7 @@ export function EaFormTab({
   const [page, setPage] = useState(1);
   const perPage = 15;
   const [downloadingIds, setDownloadingIds] = useState<Set<string>>(() => new Set());
+  const [downloadingAll, setDownloadingAll] = useState(false);
 
   const filtered = useMemo(() => {
     if (!data) return [];
@@ -68,6 +69,17 @@ export function EaFormTab({
         next.delete(employeeId);
         return next;
       });
+    }
+  };
+
+  const handleDownloadAll = async () => {
+    setDownloadingAll(true);
+    try {
+      await downloadBatchEaForms(year);
+    } catch (err) {
+      toast.error(getErrorMessage(err, t('reports.downloadFailed')));
+    } finally {
+      setDownloadingAll(false);
     }
   };
 
@@ -114,25 +126,40 @@ export function EaFormTab({
           )}
         </div>
         {hasRawData && (
-          <div className="no-print relative w-full sm:w-56">
-            <input
-              type="text"
-              placeholder={t('reports.searchEmployee')}
-              aria-label={t('reports.searchEmployee')}
-              value={search}
-              onChange={(e) => { setSearch(e.target.value); setPage(1); }}
-              className="form-input min-h-11 sm:min-h-10 pr-10 sm:text-sm"
-            />
-            {search && (
-              <button
-                type="button"
-                onClick={() => { setSearch(''); setPage(1); }}
-                aria-label={t('common.clear')}
-                className="absolute right-0.5 top-1/2 -translate-y-1/2 min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 inline-flex items-center justify-center rounded-md text-gray-500 dark:text-slate-400 hover:text-gray-700 dark:hover:text-slate-200"
-              >
-                <X className="w-4 h-4" aria-hidden="true" />
-              </button>
-            )}
+          <div className="no-print flex flex-wrap items-center gap-2 w-full sm:w-auto">
+            <div className="relative flex-1 min-w-0 sm:w-56">
+              <input
+                type="text"
+                placeholder={t('reports.searchEmployee')}
+                aria-label={t('reports.searchEmployee')}
+                value={search}
+                onChange={(e) => { setSearch(e.target.value); setPage(1); }}
+                className="form-input min-h-11 sm:min-h-10 pr-10 sm:text-sm"
+              />
+              {search && (
+                <button
+                  type="button"
+                  onClick={() => { setSearch(''); setPage(1); }}
+                  aria-label={t('common.clear')}
+                  className="absolute right-0.5 top-1/2 -translate-y-1/2 min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 inline-flex items-center justify-center rounded-md text-gray-500 dark:text-slate-400 hover:text-gray-700 dark:hover:text-slate-200"
+                >
+                  <X className="w-4 h-4" aria-hidden="true" />
+                </button>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => void handleDownloadAll()}
+              disabled={downloadingAll}
+              className="btn-secondary shrink-0 min-h-11 sm:min-h-10 !py-1.5 !px-3 !text-xs disabled:opacity-50"
+            >
+              {downloadingAll ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+              ) : (
+                <Download className="w-3.5 h-3.5" aria-hidden="true" />
+              )}
+              {downloadingAll ? t('common.generating') : t('reports.downloadAllZip')}
+            </button>
           </div>
         )}
       </div>

@@ -544,6 +544,58 @@ pub async fn download_payslip_pdf(
         .map_err(|e| AppError::Internal(format!("Response error: {e}")))
 }
 
+// ─── Self-Service EA Form ───
+
+pub async fn list_my_ea_years(
+    State(state): State<AppState>,
+    auth: AuthUser,
+) -> AppResult<Json<Vec<i32>>> {
+    let employee_id = get_employee_id(&auth)?;
+    let company_id = get_company_id(&auth)?;
+    let years = crate::services::ea_form_service::list_years_for_employee(
+        &state.pool,
+        employee_id,
+        company_id,
+    )
+    .await?;
+    Ok(Json(years))
+}
+
+pub async fn download_my_ea_form(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Query(q): Query<crate::models::report::YearQuery>,
+) -> Result<axum::response::Response, AppError> {
+    use axum::body::Body;
+    use axum::http::{Response, StatusCode, header};
+
+    let employee_id = get_employee_id(&auth)?;
+    let company_id = get_company_id(&auth)?;
+    let year = q.year.unwrap_or_else(|| chrono::Utc::now().year());
+    let data = crate::services::ea_form_service::get_portal_ea_form_data(
+        &state.pool,
+        company_id,
+        employee_id,
+        year,
+    )
+    .await?;
+    let filename = crate::services::ea_form_service::safe_ea_filename(year, &data.employee_number);
+    let bytes = crate::services::payslip_pdf_service::run_pdf_render(move || {
+        crate::services::ea_form_service::generate_ea_form_pdf(&data)
+    })
+    .await?;
+
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, "application/pdf")
+        .header(
+            header::CONTENT_DISPOSITION,
+            format!("attachment; filename=\"{}\"", filename),
+        )
+        .body(Body::from(bytes))
+        .map_err(|e| AppError::Internal(format!("Response error: {e}")))
+}
+
 fn sanitize_filename(name: &str) -> String {
     let stem = name
         .rsplit('.')

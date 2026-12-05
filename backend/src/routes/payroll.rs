@@ -51,6 +51,7 @@ pub(super) fn export_routes() -> Router<AppState> {
             get(report::export_lindung_24h),
         )
         .route("/reports/statutory/cp8d-export", get(report::export_cp8d))
+        .route("/reports/ea-form/batch", get(report::get_ea_form_batch))
         .route("/reports/ea-form", get(report::get_ea_form))
         .route(
             "/payroll/runs/{id}/payment-file",

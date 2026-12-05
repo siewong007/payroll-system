@@ -45,7 +45,10 @@ pub(super) fn routes() -> Router<AppState> {
             "/employees/{id}/salary-history",
             get(employee::salary_history),
         )
-        .route("/employees/{id}/tp3", post(employee::create_tp3))
+        .route(
+            "/employees/{id}/tp3",
+            get(employee::list_tp3).post(employee::create_tp3),
+        )
         .route(
             "/employees/{id}/leave-balances/initialize",
             post(employee::initialize_balances),

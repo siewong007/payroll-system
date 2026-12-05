@@ -25,6 +25,7 @@ export const ROUTES = {
   PAYROLL: '/payroll',
   PAYROLL_RUNS: '/payroll/runs',
   PAYROLL_PROCESS: '/payroll/process',
+  PAYROLL_OPENING_BALANCES: '/payroll/opening-balances',
   PAYROLL_DETAIL: '/payroll/:id',
   DOCUMENTS: '/documents',
   CALENDAR: '/calendar',

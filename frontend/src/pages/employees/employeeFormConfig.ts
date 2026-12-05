@@ -70,6 +70,7 @@ export function employeeToForm(emp: Employee): {
       socso_number: emp.socso_number ?? undefined,
       eis_number: emp.eis_number ?? undefined,
       epf_category: emp.epf_category ?? undefined,
+      lindung_24h_opted_out: emp.lindung_24h_opted_out,
       residency_status: emp.residency_status,
       working_spouse: emp.working_spouse ?? undefined,
       num_children: emp.num_children ?? undefined,

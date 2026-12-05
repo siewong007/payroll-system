@@ -252,6 +252,10 @@ export const msApprovals: typeof enApprovals = {
       ytdSocso: 'YTD PERKESO (Pekerja)',
       ytdZakat: 'YTD Zakat',
       ytdNet: 'YTD Gaji Bersih',
+      eaCardTitle: 'Borang EA Tahunan',
+      eaCardBody: 'Muat turun penyata saraan tahunan rasmi anda mengikut tahun taksiran.',
+      downloadEa: 'Muat Turun PDF Borang EA',
+      eaDownloadFailed: 'Gagal memuat turun PDF Borang EA',
       loadFailed: 'Tidak dapat memuatkan slip gaji anda',
     },
     profile: {

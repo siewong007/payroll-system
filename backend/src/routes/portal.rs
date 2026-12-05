@@ -31,6 +31,7 @@ pub(super) fn export_routes() -> Router<AppState> {
             "/portal/payslips/{id}/pdf",
             get(portal::download_payslip_pdf),
         )
+        .route("/portal/ea-form", get(portal::download_my_ea_form))
 }
 
 pub(super) fn upload_routes() -> Router<AppState> {
@@ -44,6 +45,7 @@ pub(super) fn routes() -> Router<AppState> {
     Router::new()
         .route("/portal/profile", get(portal::get_profile))
         .route("/portal/payslips", get(portal::list_payslips))
+        .route("/portal/ea-forms", get(portal::list_my_ea_years))
         .route("/portal/leave/types", get(portal::leave_types))
         .route("/portal/leave/balances", get(portal::leave_balances))
         .route(

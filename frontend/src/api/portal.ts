@@ -114,6 +114,23 @@ export async function downloadPayslipPdf(payslipId: string): Promise<void> {
   triggerBlobDownload(res.data, `payslip_${payslipId}.pdf`, 'application/pdf');
 }
 
+// Self-Service EA Form
+export async function getMyEaYears(): Promise<number[]> {
+  const { data } = await api.get<number[]>('/portal/ea-forms');
+  return data;
+}
+
+export async function downloadMyEaForm(year: number): Promise<void> {
+  const res = await api.get('/portal/ea-form', {
+    params: { year },
+    responseType: 'blob',
+  });
+  const contentDisposition = res.headers['content-disposition'] || '';
+  const match = contentDisposition.match(/filename="?([^"]+)"?/);
+  const filename = match?.[1] || `EA_Form_${year}.pdf`;
+  triggerBlobDownload(res.data, filename, 'application/pdf');
+}
+
 // Leave ICS Export
 export async function exportLeaveIcs(): Promise<void> {
   const res = await api.get('/portal/leave/export-ics', { responseType: 'blob' });

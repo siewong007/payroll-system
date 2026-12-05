@@ -252,6 +252,10 @@ export const zhTWApprovals: typeof enApprovals = {
       ytdSocso: '年初至今 SOCSO（員工）',
       ytdZakat: '年初至今天課',
       ytdNet: '年初至今實發薪資',
+      eaCardTitle: '年度 EA 表格（Borang EA）',
+      eaCardBody: '依課稅年度下載您的正式年度薪酬報表。',
+      downloadEa: '下載 EA 表格 PDF',
+      eaDownloadFailed: '下載 EA 表格 PDF 失敗',
       loadFailed: '無法載入您的薪資單',
     },
     profile: {

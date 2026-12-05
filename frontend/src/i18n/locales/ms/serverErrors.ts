@@ -331,6 +331,8 @@ export const msServerErrors: typeof enServerErrors = {
     "noAccountFoundForThisEmailPleaseContact": 'Tiada akaun ditemui untuk e-mel ini. Sila hubungi pentadbir anda.',
     "noActiveCheckInFoundPleaseCheckIn": 'Tiada daftar masuk aktif ditemui. Sila daftar masuk sebelum daftar keluar.',
     "noActiveEmployeesFoundInThisPayrollGroup": 'Tiada pekerja aktif ditemui dalam kumpulan gaji ini untuk tempoh yang dipilih',
+    "noEaFormAvailableForTheSelectedTax": 'Tiada borang EA tersedia untuk tahun taksiran yang dipilih',
+    "noEaFormRecordsFoundForTheSelected": 'Tiada rekod borang EA ditemui untuk tahun taksiran yang dipilih',
     "noApprovedOrPaidPayrollFoundForThis": 'Tiada gaji diluluskan atau dibayar ditemui untuk tempoh ini',
     "noCompanyAssigned": 'Tiada syarikat ditetapkan',
     "noCompanyAssignedForACompanyScopedImport": 'Tiada syarikat ditetapkan untuk import berskop syarikat',

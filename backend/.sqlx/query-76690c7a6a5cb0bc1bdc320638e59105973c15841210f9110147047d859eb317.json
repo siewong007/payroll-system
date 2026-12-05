@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT\n            e.full_name AS employee_name,\n            e.employee_number,\n            e.ic_number,\n            e.epf_number,\n            e.socso_number,\n            pi.basic_salary,\n            pi.gross_salary,\n            pi.epf_employee, pi.epf_employer,\n            pi.socso_employee, pi.socso_employer,\n            pi.eis_employee, pi.eis_employer,\n            pi.pcb_amount, pi.zakat_amount\n        FROM payroll_items pi\n        JOIN payroll_runs pr ON pi.payroll_run_id = pr.id\n        JOIN employees e ON pi.employee_id = e.id\n        WHERE pr.company_id = $1 AND pr.period_year = $2 AND pr.period_month = $3\n        AND pr.status IN ('approved', 'paid')\n        ORDER BY e.employee_number",
+  "query": "SELECT\n            e.full_name AS employee_name,\n            e.employee_number,\n            e.ic_number,\n            e.epf_number,\n            e.socso_number,\n            pi.basic_salary,\n            pi.gross_salary,\n            pi.epf_employee, pi.epf_employer,\n            pi.socso_employee, pi.socso_employer,\n            pi.eis_employee, pi.eis_employer,\n            pi.lindung_24h_employee, pi.pcb_amount, pi.cp38_amount, pi.zakat_amount\n        FROM payroll_items pi\n        JOIN payroll_runs pr ON pi.payroll_run_id = pr.id\n        JOIN employees e ON pi.employee_id = e.id\n        WHERE pr.company_id = $1 AND pr.period_year = $2 AND pr.period_month = $3\n        AND pr.status IN ('approved', 'paid')\n        ORDER BY e.employee_number",
   "describe": {
     "columns": [
       {
@@ -148,6 +148,17 @@
       },
       {
         "ordinal": 13,
+        "name": "lindung_24h_employee",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "payroll_items",
+            "name": "lindung_24h_employee"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
         "name": "pcb_amount",
         "type_info": "Int8",
         "origin": {
@@ -158,7 +169,18 @@
         }
       },
       {
-        "ordinal": 14,
+        "ordinal": 15,
+        "name": "cp38_amount",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "payroll_items",
+            "name": "cp38_amount"
+          }
+        }
+      },
+      {
+        "ordinal": 16,
         "name": "zakat_amount",
         "type_info": "Int8",
         "origin": {
@@ -191,8 +213,10 @@
       false,
       false,
       false,
+      false,
+      false,
       false
     ]
   },
-  "hash": "e831cbdfe2a2f925fe30cbfdbd3f37848cd08dc3a47a782154910cad5464c72f"
+  "hash": "76690c7a6a5cb0bc1bdc320638e59105973c15841210f9110147047d859eb317"
 }

@@ -479,6 +479,62 @@ export interface OpeningBalanceBatchDetail {
   rows: EmployeeOpeningBalanceView[];
 }
 
+export interface OpeningTp3Input {
+  previous_employer_name?: string;
+  previous_income_ytd: number;
+  previous_epf_ytd: number;
+  previous_pcb_ytd: number;
+  previous_socso_ytd: number;
+  previous_zakat_ytd?: number;
+}
+
+export interface OpeningCp38Input {
+  directive_reference: string;
+  monthly_amount: number;
+  start_month: number;
+  end_month: number;
+  notes?: string;
+}
+
+export interface OpeningLeaveBalanceInput {
+  leave_type_code: string;
+  entitled_days: string;
+  taken_days: string;
+  carried_forward?: string;
+}
+
+export interface ImportOpeningBalanceRowInput {
+  employee_id?: string;
+  employee_number?: string;
+  months_worked: number;
+  basic_ytd?: number;
+  allowances_ytd?: number;
+  bonus_ytd?: number;
+  commission_ytd?: number;
+  overtime_ytd?: number;
+  unpaid_leave_ytd?: number;
+  non_taxable_ytd?: number;
+  gross_ytd: number;
+  taxable_gross_ytd: number;
+  epf_employee_ytd: number;
+  epf_employer_ytd?: number;
+  socso_employee_ytd: number;
+  socso_employer_ytd?: number;
+  eis_employee_ytd: number;
+  eis_employer_ytd?: number;
+  lindung_24h_employee_ytd?: number;
+  pcb_ytd: number;
+  cp38_ytd?: number;
+  zakat_ytd?: number;
+  net_ytd: number;
+  tp1_relief_ytd?: number;
+  source_reference?: string;
+  raw_source_json?: unknown;
+  tp3?: OpeningTp3Input;
+  cp38_directives?: OpeningCp38Input[];
+  leave_balances?: OpeningLeaveBalanceInput[];
+}
+
 export interface ImportOpeningBalanceBatchRequest {
   tax_year: number;
   as_of_month: number;
@@ -487,7 +543,7 @@ export interface ImportOpeningBalanceBatchRequest {
   source_sha256?: string;
   control_totals: OpeningControlTotals;
   notes?: string;
-  rows: Record<string, unknown>[];
+  rows: ImportOpeningBalanceRowInput[];
 }
 
 export interface Tp1ClaimRecord {
