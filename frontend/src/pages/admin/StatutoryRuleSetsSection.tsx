@@ -23,6 +23,7 @@ import {
 import { EmptyState } from '@/components/ui/EmptyState';
 import { FormField } from '@/components/ui/FormField';
 import { Modal } from '@/components/ui/Modal';
+import { HelpArticleLink } from '@/pages/help/HelpArticleLink';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { useAuth } from '@/context/AuthContext';
 import { formatDate } from '@/lib/format';
@@ -440,18 +441,21 @@ export function StatutoryRuleSetsSection() {
           </div>
         </div>
 
-        <div className="w-full sm:w-52">
-          <FormField label={t('platformAdmin.statutory.checkDateLabel')}>
-            {(aria) => (
-              <input
-                {...aria}
-                type="date"
-                value={checkDate}
-                onChange={(e) => setCheckDate(e.target.value)}
-                className="form-input w-full min-w-0"
-              />
-            )}
-          </FormField>
+        <div className="flex flex-col sm:flex-row sm:items-end gap-3">
+          <div className="w-full sm:w-52">
+            <FormField label={t('platformAdmin.statutory.checkDateLabel')}>
+              {(aria) => (
+                <input
+                  {...aria}
+                  type="date"
+                  value={checkDate}
+                  onChange={(e) => setCheckDate(e.target.value)}
+                  className="form-input w-full min-w-0"
+                />
+              )}
+            </FormField>
+          </div>
+          <HelpArticleLink slug="statutory-governance" compact />
         </div>
       </div>
 

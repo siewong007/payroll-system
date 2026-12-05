@@ -27,6 +27,7 @@ const reportsMocks = vi.hoisted(() => ({
   getLeaveReport: vi.fn(),
   getClaimsReport: vi.fn(),
   getStatutoryReport: vi.fn(),
+  getHrdfSummary: vi.fn(),
   downloadStatutoryExport: vi.fn(),
   getEaEmployees: vi.fn(),
   downloadEaForm: vi.fn(),

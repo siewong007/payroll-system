@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { ArrowLeft, Award, Clock, Download, Loader2, Search, X } from 'lucide-react';
 import { PageHeader } from '@/components/ui/PageHeader';
+import { HelpArticleLink } from '@/pages/help/HelpArticleLink';
 import { FormField } from '@/components/ui/FormField';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
@@ -302,7 +303,11 @@ export function MeritPage() {
 
   return (
     <div className="space-y-5">
-      <PageHeader title={t('merit.title')} subtitle={t('merit.subtitle')} />
+      <PageHeader
+        title={t('merit.title')}
+        subtitle={t('merit.subtitle')}
+        actions={<HelpArticleLink slug="merit-late-assist" compact />}
+      />
 
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="flex flex-wrap items-end gap-3 w-full sm:w-auto">

@@ -99,4 +99,38 @@ describe('Help centre', () => {
     fireEvent.click(screen.getByRole('button', { name: '清除搜索' }));
     expect(screen.getByRole('link', { name: '上下班打卡' })).toBeVisible();
   });
+
+  it('exposes Milestone 1-5 operational guides with proper permission gating and action links', () => {
+    session.user = {
+      company_id: 'first',
+      permissions: ['manage_payroll_draft', 'view_payroll', 'manage_merit'],
+    };
+    const view = render(page('/app/help', 'staff'));
+    expect(
+      screen.getByRole('link', { name: 'Import and reconcile YTD opening balances' }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole('link', { name: 'Stage unpaid absences from attendance' }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole('link', { name: 'Calculate final settlement and stage leave encashment' }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole('link', { name: 'Review late arrivals and export merit scores' }),
+    ).toBeVisible();
+    expect(screen.queryByRole('link', { name: 'Stage and verify statutory rule sets' })).toBeNull();
+
+    session.user = {
+      company_id: 'first',
+      permissions: ['manage_platform_settings'],
+    };
+    view.unmount();
+    render(page('/app/help/statutory-governance', 'staff'));
+    expect(
+      screen.getByRole('heading', { name: 'Stage and verify statutory rule sets' }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole('link', { name: 'Statutory Rule Sets & 2027 Readiness' }),
+    ).toHaveAttribute('href', '/admin/platform');
+  });
 });

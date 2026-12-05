@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { AlertCircle, Calculator, CheckCircle2, Loader2 } from 'lucide-react';
 import { getFinalSettlementPreview, stageFinalSettlementEncashment } from '@/api/employees';
 import { FormField } from '@/components/ui/FormField';
+import { HelpArticleLink } from '@/pages/help/HelpArticleLink';
 import { formatPeriod } from '@/lib/format';
 import { useToast } from '@/lib/toast';
 import { formatMYR, getErrorMessage } from '@/lib/utils';
@@ -69,18 +70,21 @@ export function EmployeeOffboardingCard({
             </span>
           )}
         </div>
-        <div className="w-full sm:w-56">
-          <FormField label={t('employees.offboarding.whatIfDate')}>
-            {(aria) => (
-              <input
-                {...aria}
-                type="date"
-                value={whatIfDate}
-                onChange={(e) => setWhatIfDate(e.target.value)}
-                className="form-input tabular-nums"
-              />
-            )}
-          </FormField>
+        <div className="flex flex-wrap items-end gap-2 w-full sm:w-auto">
+          <div className="w-full sm:w-56">
+            <FormField label={t('employees.offboarding.whatIfDate')}>
+              {(aria) => (
+                <input
+                  {...aria}
+                  type="date"
+                  value={whatIfDate}
+                  onChange={(e) => setWhatIfDate(e.target.value)}
+                  className="form-input tabular-nums"
+                />
+              )}
+            </FormField>
+          </div>
+          <HelpArticleLink slug="offboarding-settlement" compact />
         </div>
       </div>
 

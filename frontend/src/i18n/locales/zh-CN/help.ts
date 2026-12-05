@@ -114,6 +114,51 @@ export const help = {
       "step2": "请薪资团队检查缺少的已验证法定规则或未对账的期初余额。",
       "step3": "解决后重新运行预览，并查看警告。",
       "recovery": "如果自动 PCB 计算不可用，请向薪资负责人咨询经外部验证的薪资导入流程。"
+    },
+    "opening-balances": {
+      "title": "导入并核对年初至今（YTD）期初余额",
+      "summary": "通过 12 项控制总额核验迁移 1 月至 11 月累计薪资数据。",
+      "keywords": "YTD，期初余额，数据迁移，TP3，CP38，对账",
+      "step1": "打开“$t(payroll.openingBalances.title)”，选择纳税年份，然后点击“$t(payroll.openingBalances.importButton)”。",
+      "step2": "上传 CSV 或 JSON 文件并在导入草稿批次前核对全部 12 项控制总额。",
+      "step3": "由第二位薪资审核人核对金额并点击“$t(payroll.openingBalances.reconcileAction)”，启用引擎累计数据。",
+      "recovery": "对账强制执行四眼复核控制：导入草稿批次的用户不能由同一人执行对账。"
+    },
+    "statutory-governance": {
+      "title": "管理与核验法定税率规则集",
+      "summary": "维护 EPF、SOCSO、EIS、LINDUNG 24 JAM 与 PCB 的生效日期税率表及 2027 年就绪状态。",
+      "keywords": "法定规则，EPF，SOCSO，EIS，PCB，SHA-256，2027",
+      "step1": "打开“$t(platformAdmin.statutory.title)”，查看当年和次年的法定规则覆盖就绪卡片。",
+      "step2": "从现有税率表克隆生成未来生效日期的草案规则集并检查各级距参数。",
+      "step3": "填写 HTTPS 官方来源链接、版本标识、64 位 SHA-256 校验和及密码二次验证以完成核验。",
+      "recovery": "已停用的规则集将保留用于历史审计，但不会覆盖新的工资期间。"
+    },
+    "attendance-payroll-staging": {
+      "title": "从考勤缺勤暂存工资扣款",
+      "summary": "将无故缺勤天数快速转为发薪前的草稿工资扣款调整条目。",
+      "keywords": "缺勤，考勤，无薪假，工资扣款，暂存",
+      "step1": "打开“$t(payroll.process.title)”，选择发薪年份和月份，并在调整卡片点击“$t(payroll.process.stageFromAttendance)”。",
+      "step2": "核对列出的员工、缺勤日期（已自动排除已批准假期）以及按日折算扣款额。",
+      "step3": "勾选需暂存的员工并确认，随后即可在工资预览中查看已生成的扣款项。",
+      "recovery": "该发薪周期内已暂存过考勤扣款的员工会自动跳过，防止重复扣款。"
+    },
+    "offboarding-settlement": {
+      "title": "计算最终结算与暂存年假折现",
+      "summary": "预览按比例计发的末月工资、1955 年劳工法令年假折现与 CP22A 申报就绪状态。",
+      "keywords": "离职，最终结算，年假折现，ORP，CP22A",
+      "step1": "在员工档案保存离职日期，或在“$t(employees.offboarding.title)”面板中输入假设离职日期。",
+      "step2": "查看按日历天数折算的末月工资、按基本工资除以 26 计发的未休年假折现及离职检查清单。",
+      "step3": "确认已保存最终离职日期后，点击“$t(employees.offboarding.stageEncashment)”将应税折现写入末月发薪周期。",
+      "recovery": "请先在员工档案保存离职日期，然后再暂存年假折现或生成 CP22A 表格。"
+    },
+    "merit-late-assist": {
+      "title": "查看迟到扣分建议与导出功绩表",
+      "summary": "导出月度功绩 CSV 汇总表并根据考勤迟到记录按分钟快速记入扣分。",
+      "keywords": "功绩，惩戒，迟到，CSV 导出，按分钟",
+      "step1": "在“$t(merit.title)”选择目标月份并点击“$t(merit.lateAssistButton)”。",
+      "step2": "核对考勤标记为迟到的员工、依据班次计算的迟到分钟数及建议扣分。",
+      "step3": "点击未记录条目的“$t(merit.recordLate)”按钮即可入账，或点击“$t(merit.exportCsv)”下载当月汇总 CSV。",
+      "recovery": "若部门尚未配置按分钟扣分项目，请先加载酒店模板或新增按分钟迟到项目。"
     }
   },
   "newTab": "在新标签页中打开。"

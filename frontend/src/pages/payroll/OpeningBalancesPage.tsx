@@ -14,6 +14,7 @@ import { CopyButton } from '@/components/ui/CopyButton';
 import { DataTable, type Column } from '@/components/ui/DataTable';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { PageHeader } from '@/components/ui/PageHeader';
+import { HelpArticleLink } from '@/pages/help/HelpArticleLink';
 import type { OpeningBalanceBatch } from '@/types';
 import { OpeningBalanceDetailModal } from './OpeningBalanceDetailModal';
 import { OpeningBalanceImportModal } from './OpeningBalanceImportModal';
@@ -185,6 +186,7 @@ export function OpeningBalancesPage() {
                 {t('payroll.openingBalances.importButton')}
               </button>
             )}
+            <HelpArticleLink slug="opening-balances" compact />
           </div>
         }
       />

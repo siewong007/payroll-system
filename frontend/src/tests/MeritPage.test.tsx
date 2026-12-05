@@ -3,6 +3,7 @@ import i18n from '@/i18n';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { MemoryRouter } from 'react-router';
 import { ConfirmProvider } from '@/components/ui/ConfirmDialog';
 import type { MeritEntry, MeritItem, MeritMonth } from '@/api/merit';
 import { monthDateRange } from '@/pages/merit/meritForm';
@@ -86,9 +87,11 @@ function renderPage() {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={queryClient}>
-      <ConfirmProvider>
-        <MeritPage />
-      </ConfirmProvider>
+      <MemoryRouter>
+        <ConfirmProvider>
+          <MeritPage />
+        </ConfirmProvider>
+      </MemoryRouter>
     </QueryClientProvider>,
   );
 }

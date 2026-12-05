@@ -114,6 +114,51 @@ export const help = {
       "step2": "Identify the prerequisite named in each message. Missing verified statutory rules or unreconciled opening balances need review by your payroll team.",
       "step3": "Run the preview again after the prerequisite is resolved. Review warnings separately before processing.",
       "recovery": "If automatic PCB calculation is unavailable, ask the payroll lead about the externally verified payroll import workflow."
+    },
+    "opening-balances": {
+      "title": "Import and reconcile YTD opening balances",
+      "summary": "Migrate January–November year-to-date payroll totals with 12-field control verification.",
+      "keywords": "YTD, opening balances, migration, TP3, CP38, reconciliation",
+      "step1": "Open $t(payroll.openingBalances.title), select the tax year, and choose $t(payroll.openingBalances.importButton).",
+      "step2": "Upload your CSV or JSON file and check all 12 control totals before importing the draft batch.",
+      "step3": "Have a second payroll approver verify the figures and select $t(payroll.openingBalances.reconcileAction) so the engine activates the balances.",
+      "recovery": "Reconciliation enforces four-eyes control: the user who imported the draft batch cannot reconcile it."
+    },
+    "statutory-governance": {
+      "title": "Stage and verify statutory rule sets",
+      "summary": "Manage EPF, SOCSO, EIS, LINDUNG 24 JAM, and PCB effective-dated schedules for 2027 readiness.",
+      "keywords": "statutory rules, EPF, SOCSO, EIS, PCB, SHA-256, 2027",
+      "step1": "Open $t(platformAdmin.statutory.title) and review the current-year and next-year coverage readiness cards.",
+      "step2": "Clone an existing schedule into a new prototype rule set for the upcoming effective dates and inspect its brackets.",
+      "step3": "Verify the prototype with an HTTPS source URL, version label, 64-character SHA-256 checksum, and step-up password before running payroll in that period.",
+      "recovery": "Retired rule sets remain archived for historical audit and cannot cover new payroll periods."
+    },
+    "attendance-payroll-staging": {
+      "title": "Stage unpaid absences from attendance",
+      "summary": "Turn unexcused absent attendance days into draft payroll deduction adjustments.",
+      "keywords": "absent, attendance, unpaid leave, payroll deduction, staging",
+      "step1": "Open $t(payroll.process.title), select the payroll year and month, and select $t(payroll.process.stageFromAttendance) in adjustments.",
+      "step2": "Review the listed employees, absent dates (approved leave is excluded automatically), and daily rate deductions.",
+      "step3": "Select the employees to stage and confirm so each receives a draft deduction entry before running the payroll preview.",
+      "recovery": "Employees already staged for that period are skipped automatically to prevent duplicate deductions."
+    },
+    "offboarding-settlement": {
+      "title": "Calculate final settlement and stage leave encashment",
+      "summary": "Preview prorated final salary, Employment Act 1955 annual leave encashment, and CP22A readiness.",
+      "keywords": "resignation, offboarding, final pay, leave encashment, ORP, CP22A",
+      "step1": "Set a resignation date on the employee record or enter a what-if date in the $t(employees.offboarding.title) panel.",
+      "step2": "Review prorated salary, unused annual leave calculated at basic salary divided by 26 days, and the offboarding checklist.",
+      "step3": "When the saved resignation date is final, select $t(employees.offboarding.stageEncashment) to queue the taxable leave encashment into the final pay period.",
+      "recovery": "Save the employee resignation date before staging entries or generating Form CP22A."
+    },
+    "merit-late-assist": {
+      "title": "Review late arrivals and export merit scores",
+      "summary": "Download monthly merit CSV summaries and record per-minute demerits from late check-ins.",
+      "keywords": "merit, demerit, late arrival, CSV export, per minute",
+      "step1": "Open $t(merit.title) for the target month and select $t(merit.lateAssistButton).",
+      "step2": "Inspect employees with late check-ins, computed minutes late against their shift, and suggested per-minute demerit points.",
+      "step3": "Select $t(merit.recordLate) on unrecorded rows to post the demerit entry, or select $t(merit.exportCsv) to download the summary table.",
+      "recovery": "If no per-minute item matches a department, load the default hotel catalog or add a per-minute late item first."
     }
   },
   "newTab": "Opens in a new tab."

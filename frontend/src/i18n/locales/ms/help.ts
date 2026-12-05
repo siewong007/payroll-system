@@ -114,6 +114,51 @@ export const help = {
       "step2": "Kenal pasti prasyarat bagi setiap mesej. Peraturan berkanun yang belum disahkan atau baki awal yang belum diselaraskan perlu disemak oleh pasukan gaji.",
       "step3": "Jalankan semula pratonton setelah prasyarat dipenuhi. Semak amaran sebelum memproses gaji.",
       "recovery": "Jika PCB automatik tidak tersedia, tanya ketua pasukan gaji tentang import gaji yang disahkan secara luaran."
+    },
+    "opening-balances": {
+      "title": "Import dan selaraskan baki awal YTD",
+      "summary": "Pindahkan jumlah gaji dari Januari hingga November dengan semakan kawalan 12 medan.",
+      "keywords": "YTD, baki awal, migrasi, TP3, CP38, penyelarasan",
+      "step1": "Buka $t(payroll.openingBalances.title), pilih tahun taksiran dan pilih $t(payroll.openingBalances.importButton).",
+      "step2": "Muat naik fail CSV atau JSON dan semak semua 12 jumlah kawalan sebelum mengimport kumpulan draf.",
+      "step3": "Minta pelulus gaji kedua menyemak angka dan pilih $t(payroll.openingBalances.reconcileAction) supaya enjin mengaktifkan baki tersebut.",
+      "recovery": "Penyelarasan menguatkuasakan kawalan empat mata: pengguna yang mengimport draf tidak boleh menyelaraskannya sendiri."
+    },
+    "statutory-governance": {
+      "title": "Sediakan dan sahkan set peraturan statutori",
+      "summary": "Urus jadual berkuat kuasa KWSP, PERKESO, EIS, LINDUNG 24 JAM dan PCB untuk kesediaan 2027.",
+      "keywords": "peraturan statutori, KWSP, PERKESO, EIS, PCB, SHA-256, 2027",
+      "step1": "Buka $t(platformAdmin.statutory.title) dan semak kad kesediaan liputan tahun semasa serta tahun hadapan.",
+      "step2": "Klon jadual sedia ada menjadi set peraturan prototaip baharu bagi tarikh kuat kuasa akan datang dan semak julatnya.",
+      "step3": "Sahkan prototaip menggunakan URL sumber HTTPS, versi sumber, cincangan SHA-256 64 aksara dan kata laluan pengesahan sebelum memproses gaji tempoh tersebut.",
+      "recovery": "Set peraturan yang telah bersara kekal diarkibkan untuk audit sejarah dan tidak digunakan untuk tempoh gaji baharu."
+    },
+    "attendance-payroll-staging": {
+      "title": "Sediakan potongan ketidakhadiran daripada kehadiran",
+      "summary": "Tukarkan hari tidak hadir tanpa alasan kepada pelarasan potongan gaji draf.",
+      "keywords": "tidak hadir, kehadiran, cuti tanpa gaji, potongan gaji, penyediaan",
+      "step1": "Buka $t(payroll.process.title), pilih tahun dan bulan gaji, kemudian pilih $t(payroll.process.stageFromAttendance) di bahagian pelarasan.",
+      "step2": "Semak senarai pekerja, tarikh tidak hadir (cuti diluluskan dikecualikan secara automatik) dan kadar potongan harian.",
+      "step3": "Pilih pekerja yang ingin disediakan dan sahkan supaya setiap pekerja menerima kemasukan potongan draf sebelum pratonton gaji.",
+      "recovery": "Pekerja yang sudah disediakan untuk tempoh tersebut akan dilangkau secara automatik untuk mengelakkan potongan berganda."
+    },
+    "offboarding-settlement": {
+      "title": "Kira penyelesaian akhir dan sediakan tunai cuti",
+      "summary": "Pratonton gaji akhir diprorata, tunai cuti tahunan Akta Kerja 1955 dan kesediaan Borang CP22A.",
+      "keywords": "berhenti kerja, penamatan, gaji akhir, tunai cuti, ORP, CP22A",
+      "step1": "Tetapkan tarikh berhenti kerja pada rekod pekerja atau masukkan tarikh simulasi dalam panel $t(employees.offboarding.title).",
+      "step2": "Semak gaji diprorata, baki cuti tahunan dikira mengikut gaji pokok dibahagi 26 hari dan senarai semak penamatan.",
+      "step3": "Setelah tarikh berhenti kerja disimpan, pilih $t(employees.offboarding.stageEncashment) untuk memasukkan tunai cuti bercukai ke tempoh gaji akhir.",
+      "recovery": "Simpan tarikh berhenti kerja pada profil pekerja sebelum menyediakan kemasukan atau menjana Borang CP22A."
+    },
+    "merit-late-assist": {
+      "title": "Semak kelewatan dan eksport markah merit",
+      "summary": "Muat turun ringkasan CSV merit bulanan dan rekodkan potongan per minit daripada daftar masuk lewat.",
+      "keywords": "merit, demerit, lewat, eksport CSV, per minit",
+      "step1": "Buka $t(merit.title) bagi bulan sasaran dan pilih $t(merit.lateAssistButton).",
+      "step2": "Semak pekerja yang daftar masuk lewat, kiraan minit kelewatan berbanding syif dan cadangan mata potongan per minit.",
+      "step3": "Pilih $t(merit.recordLate) pada baris yang belum direkod untuk menyimpan potongan, atau pilih $t(merit.exportCsv) untuk memuat turun jadual ringkasan.",
+      "recovery": "Jika tiada item per minit bagi jabatan tersebut, muatkan templat hotel lalai atau tambah item kelewatan per minit terlebih dahulu."
     }
   },
   "newTab": "Dibuka dalam tab baharu."
