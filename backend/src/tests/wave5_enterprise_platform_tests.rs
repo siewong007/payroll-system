@@ -1053,6 +1053,9 @@ async fn wave5e_company_groups_rbac_and_background_job_leases() {
     let Some(pool) = skip_if_no_db().await else {
         return;
     };
+    let _policy_guard = crate::tests::totp_route_tests::POLICY_SENSITIVE_LOGINS
+        .lock()
+        .await;
     let company_id = seed_company(&pool).await;
     let admin_id = seed_user(&pool, company_id, "admin").await;
     let manager_id = seed_user(&pool, company_id, "manager").await;

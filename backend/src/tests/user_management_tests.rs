@@ -1055,6 +1055,9 @@ async fn user_group_delete_and_remove_member_enforce_monotonic_delegation() {
     let Some(pool) = skip_if_no_db().await else {
         return;
     };
+    let _policy_guard = crate::tests::totp_route_tests::POLICY_SENSITIVE_LOGINS
+        .lock()
+        .await;
     let company_id = seed_company(&pool).await;
     let super_admin_id = seed_user(&pool, company_id, "super_admin").await;
     let admin_id = seed_user(&pool, company_id, "admin").await;
