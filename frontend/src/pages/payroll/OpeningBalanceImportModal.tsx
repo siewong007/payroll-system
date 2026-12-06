@@ -294,19 +294,26 @@ export function OpeningBalanceImportModal({
   return (
     <Modal
       open={open}
-      onClose={onClose}
+      onClose={() => {
+        if (!mutation.isPending) onClose();
+      }}
       title={t('payroll.openingBalances.importTitle')}
       maxWidth="max-w-4xl"
       footer={
         <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
-          <button type="button" onClick={onClose} className="btn-secondary min-h-11">
+          <button
+            type="button"
+            disabled={mutation.isPending}
+            onClick={onClose}
+            className="btn-secondary w-full sm:w-auto disabled:opacity-50"
+          >
             {t('common.cancel')}
           </button>
           <button
             type="button"
             disabled={!canSubmit}
             onClick={() => mutation.mutate()}
-            className="btn-primary min-h-11 disabled:opacity-50"
+            className="btn-primary w-full sm:w-auto disabled:opacity-50"
           >
             {mutation.isPending ? (
               <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
@@ -377,28 +384,22 @@ export function OpeningBalanceImportModal({
           )}
         </FormField>
 
-        <div className="rounded-xl border border-gray-200 dark:border-slate-800 p-4 space-y-3">
+        <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)]/40 p-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
+            <div className="tab-group">
               <button
                 type="button"
+                aria-pressed={inputMode === 'csv'}
                 onClick={() => setInputMode('csv')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-medium min-h-9 ${
-                  inputMode === 'csv'
-                    ? 'bg-[var(--accent-1)] text-white'
-                    : 'bg-gray-100 dark:bg-slate-800 text-gray-700 dark:text-slate-300'
-                }`}
+                className={`tab-item ${inputMode === 'csv' ? 'tab-item-active' : ''}`}
               >
                 CSV
               </button>
               <button
                 type="button"
+                aria-pressed={inputMode === 'json'}
                 onClick={() => setInputMode('json')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-medium min-h-9 ${
-                  inputMode === 'json'
-                    ? 'bg-[var(--accent-1)] text-white'
-                    : 'bg-gray-100 dark:bg-slate-800 text-gray-700 dark:text-slate-300'
-                }`}
+                className={`tab-item ${inputMode === 'json' ? 'tab-item-active' : ''}`}
               >
                 JSON
               </button>
@@ -439,22 +440,22 @@ export function OpeningBalanceImportModal({
                   ],
                 )
               }
-              className="btn-secondary min-h-9 !py-1.5 !px-3 !text-xs"
+              className="btn-secondary"
             >
-              <Download className="w-3.5 h-3.5" aria-hidden="true" />
+              <Download className="w-4 h-4" aria-hidden="true" />
               {t('payroll.openingBalances.downloadTemplate')}
             </button>
           </div>
 
           <label className="block">
-            <span className="text-xs font-medium text-gray-600 dark:text-slate-300 block mb-1">
+            <span className="form-label mb-1">
               {t('payroll.openingBalances.uploadFileLabel')}
             </span>
             <input
               type="file"
               accept=".csv,.json,text/csv,application/json"
               onChange={(e) => void handleFileChange(e.target.files?.[0] ?? null)}
-              className="block w-full text-sm text-gray-600 dark:text-slate-300 file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-gray-100 dark:file:bg-slate-800 file:text-gray-700 dark:file:text-slate-200"
+              className="block w-full text-sm text-[var(--muted-foreground)] file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border file:border-[var(--border)] file:text-xs file:font-semibold file:bg-[var(--card)] file:text-[var(--foreground)] hover:file:bg-[var(--surface-subtle)]"
             />
           </label>
 
@@ -463,14 +464,15 @@ export function OpeningBalanceImportModal({
               <textarea
                 rows={5}
                 value={jsonText}
+                aria-label={t('payroll.openingBalances.parseJson')}
                 onChange={(e) => setJsonText(e.target.value)}
                 placeholder='[{"employee_number":"EMP001","months_worked":11,"gross_ytd":5500000,"taxable_gross_ytd":5500000,"epf_employee_ytd":605000,"socso_employee_ytd":21725,"eis_employee_ytd":8690,"pcb_ytd":165000,"net_ytd":4698085}]' // i18n-ok: JSON schema example payload
-                className="form-input font-mono text-xs"
+                className="form-input font-mono text-base sm:text-xs"
               />
               <button
                 type="button"
                 onClick={handleParseJsonPaste}
-                className="btn-secondary min-h-9 !py-1.5 !px-3 !text-xs"
+                className="btn-secondary"
               >
                 {t('payroll.openingBalances.parseJson')}
               </button>
@@ -483,7 +485,7 @@ export function OpeningBalanceImportModal({
             </p>
           )}
           {parsedRows.length > 0 && (
-            <p className="text-xs font-medium text-emerald-700 dark:text-emerald-300">
+            <p className="text-xs font-medium tabular-nums text-emerald-700 dark:text-emerald-300">
               {t('payroll.openingBalances.rowsReady', {
                 count: parsedRows.length,
                 gross: formatMYR(computedControls.gross),
@@ -494,13 +496,13 @@ export function OpeningBalanceImportModal({
 
         {parsedRows.length > 0 && (
           <div className="space-y-2">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-slate-400">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--muted-foreground)]">
               {t('payroll.openingBalances.controlTotalsHeading')}
             </h3>
-            <p className="text-xs text-gray-500 dark:text-slate-400">
+            <p className="text-xs text-[var(--muted-foreground)]">
               {t('payroll.openingBalances.controlTotalsHint')}
             </p>
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5">
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5 items-end">
               {(
                 [
                   ['gross', t('payroll.openingBalances.controls.gross')],
@@ -530,7 +532,7 @@ export function OpeningBalanceImportModal({
                           [key]: e.target.value,
                         })
                       }
-                      className="form-input text-xs tabular-nums"
+                      className="form-input text-base sm:text-xs tabular-nums"
                     />
                   )}
                 </FormField>

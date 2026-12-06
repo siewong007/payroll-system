@@ -1,21 +1,25 @@
+use std::time::Duration;
+
 use axum::{
     Json,
     extract::{Query, State},
+    http::HeaderMap,
+    response::Response,
 };
 
 use crate::core::app_state::AppState;
 use crate::core::auth::{AuthUser, Permission};
+use crate::core::cache::cached_json_response;
 use crate::core::error::{AppError, AppResult};
-use crate::models::dashboard::{
-    DashboardQuery, DashboardSummary, HrAlertsQuery, HrComplianceAlerts,
-};
+use crate::models::dashboard::{DashboardQuery, HrAlertsQuery, HrComplianceAlerts};
 use crate::services::dashboard_service;
 
 pub async fn summary(
     State(state): State<AppState>,
     auth: AuthUser,
+    headers: HeaderMap,
     Query(q): Query<DashboardQuery>,
-) -> AppResult<Json<DashboardSummary>> {
+) -> AppResult<Response> {
     auth.require_permission(Permission::ViewEmployees)?;
     let company_id = auth
         .0
@@ -25,18 +29,34 @@ pub async fn summary(
     let can_access_payroll = auth.is_payroll_privileged();
     let can_view_approvals = auth.can(Permission::ViewApprovals);
     let can_view_attendance = auth.can(Permission::ViewAttendance);
+    let window_days = q.window_days();
+    let key = format!(
+        "dashboard:{company_id}:{can_access_payroll}:{can_view_approvals}:{can_view_attendance}:{window_days}"
+    );
 
-    Ok(Json(
-        dashboard_service::summary(
-            &state.pool,
-            company_id,
-            can_access_payroll,
-            can_view_approvals,
-            can_view_attendance,
-            q.window_days(),
-        )
-        .await?,
-    ))
+    let entry = match state.cache.get(&key) {
+        Some(cached) => cached,
+        None => {
+            let summary = dashboard_service::summary(
+                &state.pool,
+                company_id,
+                can_access_payroll,
+                can_view_approvals,
+                can_view_attendance,
+                window_days,
+            )
+            .await?;
+            state.cache.put_json(
+                key,
+                Some(company_id),
+                "dashboard",
+                &summary,
+                Duration::from_secs(15),
+            )?
+        }
+    };
+
+    Ok(cached_json_response(&headers, &entry, "private, no-cache"))
 }
 
 pub async fn hr_alerts(

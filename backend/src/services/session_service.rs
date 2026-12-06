@@ -166,6 +166,7 @@ async fn revoke_session_family(pool: &PgPool, user_id: Uuid, session_id: Uuid) -
     )
     .await?;
     tx.commit().await?;
+    crate::core::notification_hub::NotificationHub::global().publish_revoke_session(session_id);
     Ok(())
 }
 
@@ -184,6 +185,7 @@ pub async fn revoke_session(pool: &PgPool, user_id: Uuid, session_id: Uuid) -> A
     refresh_tokens::revoke_for_session(&mut *tx, session_id).await?;
     crate::repositories::push_subscriptions::revoke_for_session(&mut *tx, session_id).await?;
     tx.commit().await?;
+    crate::core::notification_hub::NotificationHub::global().publish_revoke_session(session_id);
     Ok(true)
 }
 
@@ -204,6 +206,10 @@ pub async fn revoke_other_sessions(
     )
     .await?;
     tx.commit().await?;
+    if count > 0 {
+        crate::core::notification_hub::NotificationHub::global()
+            .publish_revoke_other_sessions(user_id, current_session_id);
+    }
     Ok(count)
 }
 

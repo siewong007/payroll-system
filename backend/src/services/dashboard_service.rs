@@ -62,9 +62,7 @@ pub async fn summary(
 
     let payroll_and_exceptions_fut = async {
         let (last_payroll, ytd) = if can_access_payroll {
-            let last = dashboard_reads::last_payroll(pool, company_id).await?;
-            let ytd = dashboard_reads::ytd_employer_totals(pool, company_id, current_year).await?;
-            (last, ytd)
+            dashboard_reads::payroll_summary_for_dashboard(pool, company_id, current_year).await?
         } else {
             (
                 None,

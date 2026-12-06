@@ -26,6 +26,7 @@ pub async fn create_pool(database_url: &str) -> PgPool {
     let options = database_url
         .parse::<PgConnectOptions>()
         .expect("Invalid DATABASE_URL")
+        .statement_cache_capacity(32)
         .options([
             ("statement_timeout", &statement_timeout_ms.to_string()),
             ("lock_timeout", &lock_timeout_ms.to_string()),

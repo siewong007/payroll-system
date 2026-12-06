@@ -8,7 +8,6 @@ import {
   Bell,
   Calculator,
   CalendarCog,
-  Check,
   Landmark,
   Layers,
   ListChecks,
@@ -85,7 +84,6 @@ export function SettingsPage() {
   const confirm = useConfirm();
   const [searchParams, setSearchParams] = useSearchParams();
   const [edits, setEdits] = useState<Record<string, unknown>>({});
-  const [saved, setSaved] = useState(false);
 
   const canManageLeaveTypes = can('manage_company_settings');
   const canManagePayrollGroups = can('manage_payroll_draft');
@@ -184,9 +182,7 @@ export function SettingsPage() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['settings'] });
       setEdits({});
-      setSaved(true);
       toast.success(t('common.saved'));
-      setTimeout(() => setSaved(false), 2000);
     },
     onError: (err: unknown) => {
       toast.error(getErrorMessage(err, t('settings.saveFailed')));
@@ -233,16 +229,16 @@ export function SettingsPage() {
       <div className="space-y-6">
         <PageHeader title={t('settings.title')} subtitle={t('settings.subtitle')} />
         <div role="status" aria-label={t('common.loading')} className="lg:grid lg:grid-cols-[220px_1fr] lg:gap-6 lg:items-start">
-          <div className="flex lg:flex-col gap-2">
+          <div className="flex lg:flex-col gap-2 overflow-x-auto scrollbar-thin">
             {[0, 1, 2, 3].map((i) => (
-              <Skeleton key={i} className="h-10 w-28 lg:w-full rounded-xl shrink-0" />
+              <Skeleton key={i} className="h-10 w-28 lg:w-full rounded-lg shrink-0" />
             ))}
           </div>
-          <div className="card space-y-4 mt-4 lg:mt-0">
+          <div className="card space-y-4 mt-4 lg:mt-0 min-w-0">
             <Skeleton className="h-6 w-44" />
-            <Skeleton className="h-14 w-full rounded-xl" />
-            <Skeleton className="h-14 w-full rounded-xl" />
-            <Skeleton className="h-14 w-full rounded-xl" />
+            <Skeleton className="h-14 w-full rounded-lg" />
+            <Skeleton className="h-14 w-full rounded-lg" />
+            <Skeleton className="h-14 w-full rounded-lg" />
           </div>
         </div>
       </div>
@@ -254,13 +250,6 @@ export function SettingsPage() {
       <PageHeader
         title={t('settings.title')}
         subtitle={t('settings.subtitle')}
-        actions={
-          saved ? (
-            <span role="status" className="flex items-center gap-1 text-sm text-green-700 dark:text-emerald-400 font-medium">
-              <Check className="w-4 h-4" aria-hidden="true" /> {t('common.saved')}
-            </span>
-          ) : undefined
-        }
       />
 
       {canManageLeaveTypes && isError && (
@@ -286,7 +275,7 @@ export function SettingsPage() {
           onSelect={(id) => { void handleSelectSection(id); }}
         />
 
-        <div className="mt-4 lg:mt-0">
+        <div className="mt-4 lg:mt-0 min-w-0">
           {isWorkspace ? (
             <CompanyCategorySection
               title={t(`settings.sections.${active}.label`, { defaultValue: active })}
@@ -299,7 +288,13 @@ export function SettingsPage() {
               saving={mutation.isPending}
             />
           ) : (
-            <Suspense fallback={<Skeleton className="h-48 w-full rounded-xl" />}>
+            <Suspense
+              fallback={
+                <div role="status" aria-label={t('common.loading')}>
+                  <Skeleton className="h-48 w-full rounded-lg" />
+                </div>
+              }
+            >
               {active === 'leave_types' ? (
                 <LeaveTypesSection />
               ) : active === 'payroll_groups' ? (
@@ -310,8 +305,14 @@ export function SettingsPage() {
                 <PayComponentsSection />
               ) : (
                 <>
-                  <h2 className="section-title">{t(`settings.sections.${active}.label`)}</h2>
-                  <p className="text-sm text-gray-600 dark:text-slate-300 mt-1 mb-4">{t(`settings.sections.${active}.description`)}</p>
+                  <div className="section-header">
+                    <div>
+                      <h2 className="section-title">{t(`settings.sections.${active}.label`)}</h2>
+                      <p className="text-sm text-[var(--muted-foreground)] mt-1">
+                        {t(`settings.sections.${active}.description`)}
+                      </p>
+                    </div>
+                  </div>
                   {active === 'security' ? (
                     <SecuritySection />
                   ) : active === 'sessions' ? (

@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO employee_work_schedules\n             (employee_id, company_id, day_of_week, start_time, end_time, grace_minutes,\n              is_active, is_day_off, shift_template_id, effective_from, created_by, is_open)\n         SELECT t.employee_id, $1, t.day_of_week, t.start_time, t.end_time, t.grace_minutes,\n                t.is_active, t.is_day_off, t.shift_template_id, $2, $3, t.is_open\n         FROM UNNEST(\n             $4::uuid[], $5::int2[], $6::time[], $7::time[], $8::int4[],\n             $9::bool[], $10::bool[], $11::uuid[], $12::bool[]\n         ) AS t(employee_id, day_of_week, start_time, end_time, grace_minutes,\n                is_active, is_day_off, shift_template_id, is_open)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Date",
+        "Uuid",
+        "UuidArray",
+        "Int2Array",
+        "TimeArray",
+        "TimeArray",
+        "Int4Array",
+        "BoolArray",
+        "BoolArray",
+        "UuidArray",
+        "BoolArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "edac6311352c12f2f305ac8777c4fcbecfc86836a54e2eab42313c8a63a75283"
+}

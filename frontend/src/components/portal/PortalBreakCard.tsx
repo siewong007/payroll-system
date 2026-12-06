@@ -106,7 +106,7 @@ export function PortalBreakCard({
             type="button"
             disabled={endM.isPending}
             onClick={() => endM.mutate()}
-            className="btn-primary !py-2 text-xs bg-amber-600 hover:bg-amber-700 shrink-0"
+            className="btn-primary text-xs bg-amber-600 hover:bg-amber-700 text-white shrink-0"
           >
             {endM.isPending ? (
               <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />

@@ -98,15 +98,15 @@ export function BulkShiftModal({ staff, templates, today, date, onClose, onPubli
               {t('attendance.shifts.search')}
               <input type="search" value={filter} onChange={(event) => setFilter(event.target.value)} className="form-input mt-1" />
             </label>
-            <ul className="divide-y dark:divide-slate-800">
+            <ul className="divide-y divide-[var(--border)]">
               {visible.map((person) => {
                 const checked = selected.includes(person.employee_id);
                 return (
                   <li key={person.employee_id}>
-                    <label className="flex min-h-11 items-center gap-3 py-2">
+                    <label className="flex min-h-11 items-center gap-3 py-2 cursor-pointer">
                       <input type="checkbox" checked={checked} disabled={!checked && selected.length >= STAFF_LIMIT}
                         onChange={() => setSelected(checked ? selected.filter((id) => id !== person.employee_id) : [...selected, person.employee_id])} />
-                      <span>{person.full_name}<small className="block text-gray-500 dark:text-slate-400">{person.employee_number}{person.department ? ` · ${person.department}` : ''}</small></span>
+                      <span className="text-[var(--foreground)]">{person.full_name}<small className="block text-[var(--muted-foreground)]">{person.employee_number}{person.department ? ` · ${person.department}` : ''}</small></span>
                     </label>
                   </li>
                 );
@@ -152,7 +152,7 @@ export function BulkShiftModal({ staff, templates, today, date, onClose, onPubli
         {stage === 'review' && review && (
           <>
             <p>{t('attendance.shifts.editor.repeats', { date: formatDateMedium(review.batch.effective_from) })}</p>
-            <div className="divide-y dark:divide-slate-800">
+            <div className="divide-y divide-[var(--border)]">
               {employees.map((employee) => {
                 const id = employee.employee_id;
                 const decision = decisions[id];
@@ -161,16 +161,16 @@ export function BulkShiftModal({ staff, templates, today, date, onClose, onPubli
                   <ul className="space-y-2">
                     {WEEKDAYS.flatMap((day) => employee.changes.filter(({ after }) => after.day_of_week === day)).map(({ before, after }) => (
                       <li key={after.day_of_week} className="grid gap-1 text-sm sm:grid-cols-[5rem_1fr_1fr]">
-                        <span className="font-medium">{weekdayName(after.day_of_week, 'short')}</span>
-                        <span><small className="block text-gray-500 dark:text-slate-400">{t('attendance.shifts.editor.existing')}</small>{describe(before)}</span>
-                        <span><small className="block text-gray-500 dark:text-slate-400">{t('attendance.shifts.editor.proposed')}</small>{describe(after)}</span>
+                        <span className="font-medium text-[var(--foreground)]">{weekdayName(after.day_of_week, 'short')}</span>
+                        <span><small className="block text-[var(--muted-foreground)]">{t('attendance.shifts.editor.existing')}</small>{describe(before)}</span>
+                        <span><small className="block text-[var(--muted-foreground)]">{t('attendance.shifts.editor.proposed')}</small>{describe(after)}</span>
                       </li>
                     ))}
                   </ul>
                 );
                 return (
                   <section key={id} className="space-y-3 py-3">
-                    <h4 className="font-medium">{person?.full_name} <small className="text-gray-500 dark:text-slate-400">{person?.employee_number}</small></h4>
+                    <h4 className="font-medium text-[var(--foreground)]">{person?.full_name} <small className="text-[var(--muted-foreground)]">{person?.employee_number}</small></h4>
                     {!employee.changes.length && <p>{t('attendance.shifts.bulk.noChanges')}</p>}
                     {employee.replaces_existing && employee.changes.length > 0 && (
                       <label className="block rounded-md bg-amber-50 p-3 text-amber-950 dark:bg-amber-950 dark:text-amber-100">

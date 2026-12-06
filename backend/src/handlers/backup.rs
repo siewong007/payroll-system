@@ -265,6 +265,7 @@ pub async fn import_company(
         Some(&audit_meta),
     )
     .await?;
+    state.cache.invalidate_company(result.new_company_id);
 
     Ok(Json(result))
 }

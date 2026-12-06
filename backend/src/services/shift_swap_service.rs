@@ -9,7 +9,9 @@ use uuid::Uuid;
 use crate::core::error::{AppError, AppResult};
 use crate::models::shift::{CreateShiftSwapRequest, PeerRespondShiftSwapRequest, ShiftSwap};
 use crate::repositories::employee_work_schedules::{self, NewScheduleRow};
-use crate::repositories::{company_work_schedules, employees, shift_swaps, working_day_config};
+use crate::repositories::{
+    company_work_schedules, employees, shift_swaps, users, working_day_config,
+};
 use crate::services::audit_service::{self, AuditRequestMeta};
 use crate::services::notification_service;
 use crate::services::shift_schedule_service;
@@ -396,6 +398,31 @@ pub async fn approve_swap(
     if existing.status != "pending_manager" {
         return Err(AppError::BadRequest(
             "Shift swap must be accepted by the colleague before manager approval".into(),
+        ));
+    }
+
+    let reviewer = users::get_by_id(&mut *tx, reviewer_id)
+        .await?
+        .ok_or_else(|| AppError::Unauthorized("User not found".into()))?;
+    let is_super_admin = reviewer.roles.iter().any(|r| r == "super_admin");
+    if !is_super_admin
+        && (users::is_employee_owned_by_user(
+            &mut *tx,
+            reviewer_id,
+            existing.requester_employee_id,
+            company_id,
+        )
+        .await?
+            || users::is_employee_owned_by_user(
+                &mut *tx,
+                reviewer_id,
+                existing.target_employee_id,
+                company_id,
+            )
+            .await?)
+    {
+        return Err(AppError::Forbidden(
+            "You cannot approve your own shift swap request.".into(),
         ));
     }
 

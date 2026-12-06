@@ -600,7 +600,25 @@ pub async fn delete_company_data_excluding_job(
     // the parent `companies` row stays intact). Run after `employees` deletion so
     // cascaded `attendance_records` no longer hold `qr_token_id` foreign keys.
     sqlx::query!(
+        "DELETE FROM approval_delegations WHERE company_id = $1",
+        company_id,
+    )
+    .execute(&mut *conn)
+    .await?;
+    sqlx::query!(
+        "DELETE FROM approval_rules WHERE company_id = $1",
+        company_id,
+    )
+    .execute(&mut *conn)
+    .await?;
+    sqlx::query!(
         "DELETE FROM attendance_qr_tokens WHERE company_id = $1",
+        company_id,
+    )
+    .execute(&mut *conn)
+    .await?;
+    sqlx::query!(
+        "DELETE FROM attendance_kiosk_credentials WHERE company_id = $1",
         company_id,
     )
     .execute(&mut *conn)

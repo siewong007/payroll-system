@@ -5,6 +5,8 @@ import { Clock, CheckCircle2, AlertCircle, RefreshCw } from 'lucide-react';
 import { getDefaultSchedule, upsertDefaultSchedule } from '@/api/workSchedule';
 import { TimeSelector } from '@/components/ui/TimeSelector';
 import { FormField } from '@/components/ui/FormField';
+import { Skeleton } from '@/components/ui/Skeleton';
+import { EmptyState } from '@/components/ui/EmptyState';
 import { getErrorMessage } from '@/lib/utils';
 
 const TIMEZONES = [
@@ -96,38 +98,41 @@ export function WorkScheduleCard() {
 
   if (isLoading) {
     return (
-      <div className="card p-6 flex items-center justify-center h-48">
-        <div className="spinner" />
+      <div className="card p-6">
+        <Skeleton className="h-44 w-full rounded-xl" />
       </div>
     );
   }
 
   if (isError) {
     return (
-      <div className="card p-6 flex flex-col items-center justify-center gap-3 h-48 text-center">
-        <AlertCircle className="w-8 h-8 text-red-500" />
-        <p className="text-sm text-gray-600 dark:text-slate-300">
-          {getErrorMessage(loadError, t('attendance.schedule.loadFailed'))}
-        </p>
-        <button type="button" onClick={() => void refetch()} className="btn-secondary !py-1.5">
-          <RefreshCw className="w-3.5 h-3.5" />
-          {t('common.retry')}
-        </button>
+      <div className="card p-6">
+        <EmptyState
+          compact
+          icon={AlertCircle}
+          title={getErrorMessage(loadError, t('attendance.schedule.loadFailed'))}
+          action={
+            <button type="button" onClick={() => void refetch()} className="btn-secondary">
+              <RefreshCw className="w-3.5 h-3.5" />
+              {t('common.retry')}
+            </button>
+          }
+        />
       </div>
     );
   }
 
   return (
     <div className="card !p-0 overflow-hidden">
-      <div className="p-5 sm:p-6 border-b border-gray-100 dark:border-slate-800">
+      <div className="p-5 sm:p-6 border-b border-[var(--border)]">
         <div className="flex items-center gap-2 mb-1">
           <Clock className="w-5 h-5 text-[var(--accent-1)]" />
-          <h2 className="font-semibold text-gray-900 dark:text-slate-100">{t('attendance.schedule.title')}</h2>
+          <h2 className="font-semibold text-[var(--foreground)]">{t('attendance.schedule.title')}</h2>
         </div>
-        <p className="text-sm text-gray-500 dark:text-slate-400">
+        <p className="text-sm text-[var(--muted-foreground)]">
           <Trans i18nKey="attendance.schedule.body" components={{ strong: <strong /> }} />
         </p>
-        <p className="mt-1 text-xs text-gray-500 dark:text-slate-400">{t('attendance.schedule.perStaffHint')}</p>
+        <p className="mt-1 text-xs text-[var(--muted-foreground)]">{t('attendance.schedule.perStaffHint')}</p>
       </div>
 
       <div className="p-5 sm:p-6 space-y-5">
@@ -203,7 +208,7 @@ export function WorkScheduleCard() {
       </div>
 
       {/* Save */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 px-5 sm:px-6 py-4 border-t border-gray-100 dark:border-slate-800 bg-gray-50/70 dark:bg-slate-950/50">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 px-5 sm:px-6 py-4 border-t border-[var(--border)] bg-[var(--surface-subtle)]">
         <div className="min-w-0 min-h-5">
           {toast && (
             <span

@@ -2,7 +2,9 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Check, Clock, Loader2 } from 'lucide-react';
+import { EmptyState } from '@/components/ui/EmptyState';
 import { Modal } from '@/components/ui/Modal';
+import { Skeleton } from '@/components/ui/Skeleton';
 import {
   bulkRecordMeritEntries,
   getMeritLateSuggestions,
@@ -82,12 +84,19 @@ export function MeritLateAssistModal({ open, onClose, month }: MeritLateAssistMo
   return (
     <Modal
       open={open}
-      onClose={onClose}
+      onClose={() => {
+        if (!recordMutation.isPending && !bulkMutation.isPending) onClose();
+      }}
       title={t('merit.lateAssistTitle', { month })}
       maxWidth="max-w-3xl"
       footer={
         <div className="flex justify-end">
-          <button type="button" onClick={onClose} className="btn-secondary min-h-10">
+          <button
+            type="button"
+            disabled={recordMutation.isPending || bulkMutation.isPending}
+            onClick={onClose}
+            className="btn-secondary w-full sm:w-auto disabled:opacity-50"
+          >
             {t('common.close')}
           </button>
         </div>
@@ -101,29 +110,28 @@ export function MeritLateAssistModal({ open, onClose, month }: MeritLateAssistMo
               type="button"
               disabled={bulkMutation.isPending}
               onClick={() => bulkMutation.mutate()}
-              className="btn-primary !py-1.5 !px-3 text-xs shrink-0"
+              className="btn-primary shrink-0 disabled:opacity-50"
             >
-              {bulkMutation.isPending && <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />}
+              {bulkMutation.isPending && <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />}
               {t('merit.recordAll', { count: recordableRows.length })}
             </button>
           )}
         </div>
 
         {suggestionsQuery.isLoading ? (
-          <div className="flex items-center justify-center py-8 text-sm text-[var(--muted-foreground)] gap-2">
-            <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
-            {t('common.loading')}
+          <div className="space-y-2 py-2" role="status" aria-label={t('common.loading')}>
+            <Skeleton className="h-14 w-full rounded-xl" />
+            <Skeleton className="h-14 w-full rounded-xl" />
+            <Skeleton className="h-14 w-full rounded-xl" />
           </div>
         ) : suggestionsQuery.isError ? (
           <div role="alert" className="rounded-xl border border-red-200 dark:border-red-900/50 bg-red-50 dark:bg-red-950/30 px-4 py-3 text-sm text-red-700 dark:text-red-300">
             {getErrorMessage(suggestionsQuery.error, t('merit.lateAssistLoadFailed'))}
           </div>
         ) : rows.length === 0 ? (
-          <p className="text-sm text-[var(--muted-foreground)] py-6 text-center">
-            {t('merit.lateAssistEmpty', { month })}
-          </p>
+          <EmptyState compact icon={Clock} title={t('merit.lateAssistEmpty', { month })} />
         ) : (
-          <div className="divide-y divide-[var(--border)] border border-[var(--border)] rounded-xl overflow-hidden">
+          <div className="surface-panel divide-y divide-[var(--border)] overflow-hidden">
             {rows.map((s) => {
               const rowKey = `${s.employee_id}:${s.check_in_at}`;
               const isRecording = recordingKey === rowKey && recordMutation.isPending;
@@ -139,7 +147,7 @@ export function MeritLateAssistModal({ open, onClose, month }: MeritLateAssistMo
                         {s.employee_number}
                       </span>
                       {s.department && (
-                        <span className="inline-flex rounded-md bg-gray-100 dark:bg-slate-800 px-2 py-0.5 text-xs text-gray-700 dark:text-slate-300">
+                        <span className="badge badge-neutral">
                           {s.department}
                         </span>
                       )}
@@ -158,7 +166,7 @@ export function MeritLateAssistModal({ open, onClose, month }: MeritLateAssistMo
                   </div>
                   <div className="shrink-0">
                     {s.already_recorded ? (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-green-50 dark:bg-emerald-500/15 px-2.5 py-1 text-xs font-medium text-green-700 dark:text-emerald-300">
+                      <span className="badge badge-success">
                         <Check className="w-3.5 h-3.5" aria-hidden="true" />
                         {t('merit.alreadyRecorded')}
                       </span>
@@ -174,7 +182,7 @@ export function MeritLateAssistModal({ open, onClose, month }: MeritLateAssistMo
                           setRecordingKey(rowKey);
                           recordMutation.mutate(s);
                         }}
-                        className="btn-secondary min-h-9 !py-1.5 !px-3 text-xs disabled:opacity-50"
+                        className="btn-secondary min-h-11 sm:min-h-8 sm:!py-1 sm:!px-2.5 sm:!text-xs disabled:opacity-50"
                       >
                         {isRecording && <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />}
                         {t('merit.recordLate')}

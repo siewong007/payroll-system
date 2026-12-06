@@ -360,13 +360,13 @@ function CompanyDetails() {
                 type="button"
                 onClick={() => openModal('info')}
                 aria-label={t('companyProfile.editInfo')}
-                className="btn-secondary min-h-11 sm:min-h-9 !py-1.5 !px-3 sm:text-xs shrink-0"
+                className="btn-secondary min-h-11 sm:min-h-8 sm:!py-1 sm:!px-2.5 sm:!text-xs shrink-0"
               >
                 <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
                 {t('common.edit')}
               </button>
             ) : (
-              <span className="text-xs text-gray-500 dark:text-slate-400 shrink-0">{t('companyProfile.readOnly')}</span>
+              <span className="text-xs text-[var(--muted-foreground)] shrink-0">{t('companyProfile.readOnly')}</span>
             )}
           </div>
           {renderRow(t('companies.name'), company.name)}
@@ -379,7 +379,7 @@ function CompanyDetails() {
         {canViewPayroll && (
           <section className="card">
             <div className="flex justify-between items-center gap-2 mb-3">
-              <h2 className="font-semibold text-gray-800 dark:text-slate-100 flex items-center gap-2 min-w-0">
+              <h2 className="font-semibold text-[var(--foreground)] flex items-center gap-2 min-w-0">
                 <Shield className="w-5 h-5 text-[var(--accent-1)] shrink-0" aria-hidden="true" />
                 <span className="truncate">{t('portal.profile.statutoryDetails')}</span>
               </h2>
@@ -388,7 +388,7 @@ function CompanyDetails() {
                   type="button"
                   onClick={() => openModal('statutory')}
                   aria-label={t('companyProfile.editStatutory')}
-                  className="btn-secondary min-h-11 sm:min-h-9 !py-1.5 !px-3 sm:text-xs shrink-0"
+                  className="btn-secondary min-h-11 sm:min-h-8 sm:!py-1 sm:!px-2.5 sm:!text-xs shrink-0"
                 >
                   <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
                   {t('common.edit')}
@@ -399,15 +399,9 @@ function CompanyDetails() {
             {renderRow(t('companies.socsoCode'), company.socso_code, true)}
             {renderRow(t('companies.eisCode'), company.eis_code, true)}
             {renderRow(t('companyProfile.hrdfNo'), company.hrdf_number, true)}
-            <div className="flex justify-between gap-4 py-2.5 border-b border-gray-100 dark:border-slate-800 last:border-none text-sm">
-              <span className="text-gray-500 dark:text-slate-400">{t('companyProfile.hrdfEnabled')}</span>
-              <span
-                className={`inline-flex px-2 py-0.5 rounded-full text-xs font-medium ${
-                  company.hrdf_enabled
-                    ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300'
-                    : 'bg-gray-100 text-gray-600 dark:bg-slate-800 dark:text-slate-400'
-                }`}
-              >
+            <div className="flex justify-between gap-4 py-2.5 border-b border-[var(--border)] last:border-none text-sm">
+              <span className="text-[var(--muted-foreground)]">{t('companyProfile.hrdfEnabled')}</span>
+              <span className={company.hrdf_enabled ? 'badge-success' : 'badge-neutral'}>
                 {company.hrdf_enabled ? t('common.yes') : t('common.no')}
               </span>
             </div>
@@ -417,7 +411,7 @@ function CompanyDetails() {
         {/* Address */}
         <section className="card">
           <div className="flex justify-between items-center gap-2 mb-3">
-            <h2 className="font-semibold text-gray-800 dark:text-slate-100 flex items-center gap-2 min-w-0">
+            <h2 className="font-semibold text-[var(--foreground)] flex items-center gap-2 min-w-0">
               <MapPin className="w-5 h-5 text-[var(--accent-1)] shrink-0" aria-hidden="true" />
               <span className="truncate">{t('portal.profile.address')}</span>
             </h2>
@@ -426,7 +420,7 @@ function CompanyDetails() {
                 type="button"
                 onClick={() => openModal('address')}
                 aria-label={t('companyProfile.editAddress')}
-                className="btn-secondary min-h-11 sm:min-h-9 !py-1.5 !px-3 sm:text-xs shrink-0"
+                className="btn-secondary min-h-11 sm:min-h-8 sm:!py-1 sm:!px-2.5 sm:!text-xs shrink-0"
               >
                 <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
                 {t('common.edit')}
@@ -444,7 +438,7 @@ function CompanyDetails() {
         {canViewPayroll && (
           <section className="card">
             <div className="flex justify-between items-center gap-2 mb-3">
-              <h2 className="font-semibold text-gray-800 dark:text-slate-100 flex items-center gap-2 min-w-0">
+              <h2 className="font-semibold text-[var(--foreground)] flex items-center gap-2 min-w-0">
                 <Calculator className="w-5 h-5 text-[var(--accent-1)] shrink-0" aria-hidden="true" />
                 <span className="truncate">{t('companyProfile.payrollSection')}</span>
               </h2>
@@ -453,7 +447,7 @@ function CompanyDetails() {
                   type="button"
                   onClick={() => openModal('payroll')}
                   aria-label={t('companyProfile.editPayroll')}
-                  className="btn-secondary min-h-11 sm:min-h-9 !py-1.5 !px-3 sm:text-xs shrink-0"
+                  className="btn-secondary min-h-11 sm:min-h-8 sm:!py-1 sm:!px-2.5 sm:!text-xs shrink-0"
                 >
                   <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
                   {t('common.edit')}

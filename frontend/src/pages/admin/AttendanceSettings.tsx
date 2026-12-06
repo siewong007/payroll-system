@@ -127,7 +127,7 @@ export function AttendanceSettings() {
                 }`}
               >
                 <div className={`w-10 h-10 rounded-lg flex items-center justify-center ${
-                  method === 'qr_code' ? 'bg-[var(--accent-1)] text-white' : 'bg-[var(--surface-subtle)] border border-[var(--border)] text-[var(--muted-foreground)]'
+                  method === 'qr_code' ? 'bg-[var(--accent-1)] text-[var(--accent-fg)]' : 'bg-[var(--surface-subtle)] border border-[var(--border)] text-[var(--muted-foreground)]'
                 }`}>
                   <QrCode className="w-5 h-5" aria-hidden="true" />
                 </div>
@@ -156,7 +156,7 @@ export function AttendanceSettings() {
                 }`}
               >
                 <div className={`w-10 h-10 rounded-lg flex items-center justify-center ${
-                  method === 'face_id' ? 'bg-[var(--accent-1)] text-white' : 'bg-[var(--surface-subtle)] border border-[var(--border)] text-[var(--muted-foreground)]'
+                  method === 'face_id' ? 'bg-[var(--accent-1)] text-[var(--accent-fg)]' : 'bg-[var(--surface-subtle)] border border-[var(--border)] text-[var(--muted-foreground)]'
                 }`}>
                   <Fingerprint className="w-5 h-5" aria-hidden="true" />
                 </div>
@@ -185,7 +185,7 @@ export function AttendanceSettings() {
                 }`}
               >
                 <div className={`w-10 h-10 rounded-lg flex items-center justify-center ${
-                  method === 'qr_and_face_id' ? 'bg-[var(--accent-1)] text-white' : 'bg-[var(--surface-subtle)] border border-[var(--border)] text-[var(--muted-foreground)]'
+                  method === 'qr_and_face_id' ? 'bg-[var(--accent-1)] text-[var(--accent-fg)]' : 'bg-[var(--surface-subtle)] border border-[var(--border)] text-[var(--muted-foreground)]'
                 }`}>
                   <ShieldCheck className="w-5 h-5" aria-hidden="true" />
                 </div>

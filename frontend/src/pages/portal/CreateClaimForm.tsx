@@ -4,6 +4,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Upload, X, FileText, Image, Loader2 } from 'lucide-react';
 import { createClaim, submitClaim, uploadFile } from '@/api/claims';
 import { PageHeader } from '@/components/ui/PageHeader';
+import { FormField } from '@/components/ui/FormField';
 import { localizeCodeLabel, useCodeItems } from '@/hooks/useCodeItems';
 import { useToast } from '@/lib/toast';
 import { getErrorMessage, parseRmToSen, todayLocalDate } from '@/lib/utils';
@@ -147,38 +148,28 @@ export function CreateClaimForm({ onClose }: { onClose: () => void }) {
       }}
       className="space-y-6"
     >
-      {/* Back button + title */}
       <div className="flex items-center gap-3 sm:gap-4">
-        <button type="button" onClick={onClose} aria-label={t('common.goBack')} className="btn-secondary min-h-11 min-w-11 !px-3 !py-2 shrink-0">
+        <button type="button" onClick={onClose} aria-label={t('common.goBack')} className="btn-secondary min-w-11 sm:min-w-9 !px-3 shrink-0">
           <ArrowLeft className="w-4 h-4" aria-hidden="true" />
         </button>
         <PageHeader className="mb-0 flex-1 min-w-0" title={t('portal.claims.createTitle')} subtitle={t('portal.claims.createSubtitle')} />
       </div>
 
       {error && (
-        <div ref={errorRef} role="alert" className="p-4 bg-red-50 dark:bg-red-500/10 text-red-700 dark:text-red-300 text-sm rounded-xl border border-red-100 dark:border-red-500/30">
+        <div ref={errorRef} role="alert" className="p-4 bg-red-50 dark:bg-red-500/10 text-red-700 dark:text-red-300 text-sm rounded-lg border border-red-200 dark:border-red-500/30">
           {error}
         </div>
       )}
 
-      <div className="card !p-0 divide-y divide-gray-100 dark:divide-slate-800">
+      <div className="surface-panel divide-y divide-[var(--border)]">
         {/* Section 1: Receipt first so mobile users can upload and read details from it */}
-        <div className="p-4 sm:p-6 lg:p-8">
+        <div className="p-4 sm:p-5">
           <div className="section-header">
             <span className="section-number">1</span>
-            <span className="section-title">{t('portal.claims.sections.receipt')} *</span>
+            <h2 className="section-title">{t('portal.claims.sections.receipt')}</h2>
           </div>
           <div className="max-w-2xl">
             <span className="form-label">{t('portal.claims.uploadReceipt')} *</span>
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="image/*,.pdf,.doc,.docx,.xls,.xlsx"
-              disabled={uploading}
-              onChange={handleFileSelect}
-              className="sr-only"
-              id="receipt-upload"
-            />
 
             {!form.receipt_url ? (
               <label
@@ -192,60 +183,69 @@ export function CreateClaimForm({ onClose }: { onClose: () => void }) {
                   const dropped = e.dataTransfer.files?.[0];
                   if (dropped) void acceptReceiptFile(dropped);
                 }}
-                className={`flex flex-col items-center justify-center border-2 border-dashed rounded-xl p-6 sm:p-8 cursor-pointer transition-colors focus-within:ring-2 focus-within:ring-[var(--ring)]/40 ${
+                className={`relative flex flex-col items-center justify-center border-2 border-dashed rounded-lg p-6 sm:p-8 cursor-pointer transition-colors focus-within:ring-2 focus-within:ring-[var(--ring)] ${
                   uploading || dragOver
-                    ? 'border-[var(--accent-1)] bg-gray-50 dark:bg-slate-800/60'
-                    : 'border-gray-300 dark:border-slate-700 hover:border-gray-400 dark:hover:border-slate-500 hover:bg-gray-50/50 dark:hover:bg-slate-800/40'
+                    ? 'border-[var(--accent-1)] bg-[var(--accent-soft)]'
+                    : 'border-[var(--border-strong)] hover:border-[var(--muted-foreground)] hover:bg-[var(--surface-subtle)]/60'
                 }`}
               >
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/*,.pdf,.doc,.docx,.xls,.xlsx"
+                  disabled={uploading}
+                  onChange={handleFileSelect}
+                  className="sr-only"
+                  id="receipt-upload"
+                />
                 {uploading ? (
                   <div role="status" aria-busy="true" aria-label={t('common.uploading')} className="flex flex-col items-center">
-                    <div className="spinner mb-3" />
-                    <p className="text-sm font-medium text-gray-700 dark:text-slate-200">{t('common.uploading')}</p>
+                    <Loader2 className="w-6 h-6 animate-spin text-[var(--accent-1)] mb-3" aria-hidden="true" />
+                    <p className="text-sm font-medium text-[var(--foreground)]">{t('common.uploading')}</p>
                   </div>
                 ) : (
                   <>
-                    <Upload className="w-8 h-8 text-gray-500 dark:text-slate-400 mb-3" aria-hidden="true" />
-                    <p className="text-sm font-medium text-gray-700 dark:text-slate-200 text-center">{t('portal.claims.clickUpload')}</p>
-                    <p className="text-xs text-gray-500 dark:text-slate-400 mt-1 text-center">
+                    <Upload className="w-8 h-8 text-[var(--muted-foreground)] mb-3" aria-hidden="true" />
+                    <p className="text-sm font-medium text-[var(--foreground)] text-center">{t('portal.claims.clickUpload')}</p>
+                    <p className="text-xs text-[var(--muted-foreground)] mt-1 text-center">
                       {t('portal.claims.uploadHint')}
                     </p>
                   </>
                 )}
               </label>
             ) : (
-              <div className="border border-gray-200 dark:border-slate-700 rounded-xl p-3 sm:p-4">
+              <div className="border border-[var(--border)] rounded-lg p-3 sm:p-4">
                 <div className="flex items-start gap-3 sm:gap-4 min-w-0">
                   {uploadPreview ? (
                     <img
                       src={uploadPreview}
                       alt={t('portal.claims.receiptPreview')}
-                      className="w-16 h-16 sm:w-20 sm:h-20 shrink-0 object-cover rounded-lg border border-gray-200 dark:border-slate-700"
+                      className="w-16 h-16 sm:w-20 sm:h-20 shrink-0 object-cover rounded-lg border border-[var(--border)]"
                     />
                   ) : (
-                    <div className="w-16 h-16 sm:w-20 sm:h-20 bg-gray-100 dark:bg-slate-800 rounded-lg flex items-center justify-center shrink-0">
+                    <div className="w-16 h-16 sm:w-20 sm:h-20 bg-[var(--surface-subtle)] rounded-lg flex items-center justify-center shrink-0">
                       {form.receipt_file_name?.toLowerCase().endsWith('.pdf') ? (
-                        <FileText className="w-8 h-8 text-red-400" aria-hidden="true" />
+                        <FileText className="w-8 h-8 text-red-500 dark:text-red-400" aria-hidden="true" />
                       ) : isImageFile(form.receipt_file_name) ? (
-                        <Image className="w-8 h-8 text-gray-500 dark:text-slate-300" aria-hidden="true" />
+                        <Image className="w-8 h-8 text-[var(--muted-foreground)]" aria-hidden="true" />
                       ) : (
-                        <FileText className="w-8 h-8 text-gray-500 dark:text-slate-400" aria-hidden="true" />
+                        <FileText className="w-8 h-8 text-[var(--muted-foreground)]" aria-hidden="true" />
                       )}
                     </div>
                   )}
 
                   <div className="flex-1 min-w-0">
-                    <p className="text-sm font-medium text-gray-900 dark:text-slate-100 truncate">
+                    <p className="text-sm font-medium text-[var(--foreground)] truncate">
                       {form.receipt_file_name}
                     </p>
-                    <p className="text-xs text-green-600 dark:text-emerald-400 mt-1">{t('portal.claims.uploadedOk')}</p>
+                    <p className="text-xs text-emerald-600 dark:text-emerald-400 mt-1">{t('portal.claims.uploadedOk')}</p>
                   </div>
 
                   <button
                     type="button"
                     onClick={handleRemoveFile}
                     aria-label={t('common.removeFile')}
-                    className="shrink-0 min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 inline-flex items-center justify-center text-gray-500 dark:text-slate-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10 rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+                    className="btn-ghost shrink-0 min-w-11 sm:min-w-8 !p-0 text-[var(--muted-foreground)] hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-500/10"
                     title={t('common.removeFile')}
                   >
                     <X className="w-4 h-4" aria-hidden="true" />
@@ -257,82 +257,91 @@ export function CreateClaimForm({ onClose }: { onClose: () => void }) {
         </div>
 
         {/* Section 2: Basic Info */}
-        <div className="p-4 sm:p-6 lg:p-8">
+        <div className="p-4 sm:p-5">
           <div className="section-header">
             <span className="section-number">2</span>
-            <span className="section-title">{t('portal.claims.sections.details')}</span>
+            <h2 className="section-title">{t('portal.claims.sections.details')}</h2>
           </div>
-          <div className="space-y-5 max-w-2xl">
-            <div>
-              <label className="form-label" htmlFor="claim-title">{t('common.title')} *</label>
-              <input
-                id="claim-title"
-                required
-                value={form.title}
-                onChange={(e) => setForm((prev) => ({ ...prev, title: e.target.value }))}
-                className="form-input"
-                placeholder={t('portal.claims.titlePlaceholder')}
-              />
-            </div>
-            <div>
-              <label className="form-label" htmlFor="claim-desc">{t('common.description')}</label>
-              <textarea
-                id="claim-desc"
-                value={form.description}
-                onChange={(e) => setForm((prev) => ({ ...prev, description: e.target.value }))}
-                rows={2}
-                className="form-input"
-                placeholder={t('portal.claims.descriptionPlaceholder')}
-              />
-            </div>
+          <div className="space-y-4 max-w-2xl">
+            <FormField label={t('common.title')} required>
+              {(aria) => (
+                <input
+                  {...aria}
+                  required
+                  value={form.title}
+                  onChange={(e) => setForm((prev) => ({ ...prev, title: e.target.value }))}
+                  className="form-input"
+                  placeholder={t('portal.claims.titlePlaceholder')}
+                />
+              )}
+            </FormField>
+            <FormField label={t('common.description')}>
+              {(aria) => (
+                <textarea
+                  {...aria}
+                  value={form.description}
+                  onChange={(e) => setForm((prev) => ({ ...prev, description: e.target.value }))}
+                  rows={2}
+                  className="form-input"
+                  placeholder={t('portal.claims.descriptionPlaceholder')}
+                />
+              )}
+            </FormField>
           </div>
         </div>
 
         {/* Section 3: Amount & Category */}
-        <div className="p-4 sm:p-6 lg:p-8">
+        <div className="p-4 sm:p-5">
           <div className="section-header">
             <span className="section-number">3</span>
-            <span className="section-title">{t('portal.claims.sections.amount')}</span>
+            <h2 className="section-title">{t('portal.claims.sections.amount')}</h2>
           </div>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-6 max-w-2xl">
-            <div>
-              <label className="form-label" htmlFor="claim-amount">{t('portal.claims.amountMyr')} *</label>
-              <input
-                id="claim-amount"
-                type="number" inputMode="decimal" step="0.01" min="0.01"
-                required
-                value={form.amount}
-                onChange={(e) => setForm((prev) => ({ ...prev, amount: e.target.value }))}
-                className="form-input tabular-nums" placeholder="0.00"
-              />
-            </div>
-            <div>
-              <label className="form-label" htmlFor="claim-category">{t('portal.claims.cols.category')}</label>
-              <select
-                id="claim-category"
-                value={form.category}
-                onChange={(e) => setForm((prev) => ({ ...prev, category: e.target.value }))}
-                className="form-input"
-              >
-                <option value="">{t('common.select')}</option>
-                {claimCategories.map((c) => (
-                  <option key={c.id} value={c.code}>
-                    {localizeCodeLabel(c, i18n.language)}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="form-label" htmlFor="claim-date">{t('portal.claims.expenseDate')} *</label>
-              <input
-                id="claim-date"
-                type="date"
-                required
-                value={form.expense_date}
-                onChange={(e) => setForm((prev) => ({ ...prev, expense_date: e.target.value }))}
-                className="form-input min-w-0 max-w-full tabular-nums"
-              />
-            </div>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-5 max-w-2xl">
+            <FormField label={t('portal.claims.amountMyr')} required>
+              {(aria) => (
+                <input
+                  {...aria}
+                  type="number"
+                  inputMode="decimal"
+                  step="0.01"
+                  min="0.01"
+                  required
+                  value={form.amount}
+                  onChange={(e) => setForm((prev) => ({ ...prev, amount: e.target.value }))}
+                  className="form-input tabular-nums"
+                  placeholder="0.00"
+                />
+              )}
+            </FormField>
+            <FormField label={t('portal.claims.cols.category')}>
+              {(aria) => (
+                <select
+                  {...aria}
+                  value={form.category}
+                  onChange={(e) => setForm((prev) => ({ ...prev, category: e.target.value }))}
+                  className="form-input"
+                >
+                  <option value="">{t('common.select')}</option>
+                  {claimCategories.map((c) => (
+                    <option key={c.id} value={c.code}>
+                      {localizeCodeLabel(c, i18n.language)}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </FormField>
+            <FormField label={t('portal.claims.expenseDate')} required>
+              {(aria) => (
+                <input
+                  {...aria}
+                  type="date"
+                  required
+                  value={form.expense_date}
+                  onChange={(e) => setForm((prev) => ({ ...prev, expense_date: e.target.value }))}
+                  className="form-input min-w-0 max-w-full tabular-nums"
+                />
+              )}
+            </FormField>
           </div>
         </div>
       </div>

@@ -29,7 +29,7 @@ const buildColumns = (groupName: (id: string) => string, t: TFunction): Column<P
     sortValue: (run) => run.period_year * 100 + run.period_month,
     render: (run) => (
       <div className="flex flex-wrap items-center gap-1.5">
-        <span className="font-medium text-gray-900 dark:text-slate-100 whitespace-nowrap">
+        <span className="font-medium text-[var(--foreground)] whitespace-nowrap">
           {formatPeriod(run.period_year, run.period_month)}
         </span>
         {run.run_type && run.run_type !== 'regular' && (
@@ -49,9 +49,9 @@ const buildColumns = (groupName: (id: string) => string, t: TFunction): Column<P
     sortValue: (run) => groupName(run.payroll_group_id),
     render: (run) => (
       <div>
-        <div className="text-sm text-gray-900 dark:text-slate-100">{groupName(run.payroll_group_id)}</div>
+        <div className="text-sm text-[var(--foreground)]">{groupName(run.payroll_group_id)}</div>
         {run.version > 1 && (
-          <div className="text-xs text-gray-500 dark:text-slate-400">
+          <div className="text-xs text-[var(--muted-foreground)]">
             {t('payroll.version', { n: run.version })}
           </div>
         )}
@@ -80,7 +80,7 @@ const buildColumns = (groupName: (id: string) => string, t: TFunction): Column<P
     align: 'right',
     sortValue: (run) => run.total_net,
     render: (run) => (
-      <span className="font-medium tabular-nums whitespace-nowrap text-gray-900 dark:text-slate-100">
+      <span className="font-medium tabular-nums whitespace-nowrap text-[var(--foreground)]">
         {formatMYR(run.total_net)}
       </span>
     ),
@@ -204,7 +204,7 @@ export function PayrollList() {
           { label: t('payroll.listTitle') },
         ]}
         actions={
-          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+          <>
             <Link to={ROUTES.PAYROLL_OPENING_BALANCES} className="btn-secondary w-full sm:w-auto">
               <FileSpreadsheet className="w-4 h-4" aria-hidden="true" />
               {t('payroll.openingBalances.title')}
@@ -225,16 +225,16 @@ export function PayrollList() {
                 </Link>
               </>
             )}
-          </div>
+          </>
         }
       />
 
-      <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center">
+      <div className="filter-bar mb-4 flex flex-col gap-3 sm:flex-row sm:items-center">
         <div className="grid flex-1 grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-3">
           <select
             value={groupFilter}
             onChange={(e) => updateFilter('group', e.target.value)}
-            className="form-input col-span-2 sm:col-span-1 min-h-11 sm:min-h-10"
+            className="form-input col-span-2 sm:col-span-1"
             aria-label={t('payroll.filterByGroup')}
           >
             <option value="">{t('payroll.allGroups')}</option>
@@ -245,7 +245,7 @@ export function PayrollList() {
           <select
             value={yearFilter}
             onChange={(e) => updateFilter('year', e.target.value)}
-            className="form-input min-h-11 sm:min-h-10"
+            className="form-input"
             aria-label={t('payroll.filterByYear')}
           >
             <option value="">{t('payroll.allYears')}</option>
@@ -256,7 +256,7 @@ export function PayrollList() {
           <select
             value={statusFilter}
             onChange={(e) => updateFilter('status', e.target.value)}
-            className="form-input min-h-11 sm:min-h-10"
+            className="form-input"
             aria-label={t('payroll.filterByStatus')}
           >
             <option value="">{t('payroll.allStatuses')}</option>
@@ -269,7 +269,7 @@ export function PayrollList() {
           <button
             type="button"
             onClick={clearFilters}
-            className="btn-secondary min-h-11 sm:min-h-10 shrink-0 whitespace-nowrap"
+            className="btn-ghost shrink-0 whitespace-nowrap"
           >
             {t('ux.table.clearFilters')}
           </button>
@@ -313,10 +313,10 @@ export function PayrollList() {
             <div className="space-y-5">
               <div className="flex items-center justify-between gap-3">
                 <div className="min-w-0">
-                  <span className="text-lg font-semibold text-gray-900 dark:text-slate-100">
+                  <span className="text-lg font-semibold text-[var(--foreground)]">
                     {formatPeriod(run.period_year, run.period_month)}
                   </span>
-                  <p className="text-xs text-gray-500 dark:text-slate-400">{groupName(run.payroll_group_id)}</p>
+                  <p className="text-xs text-[var(--muted-foreground)]">{groupName(run.payroll_group_id)}</p>
                 </div>
                 <span className={`inline-flex shrink-0 px-2.5 py-1 rounded-full text-xs font-medium ${PAYROLL_STATUS_STYLES[run.status] || ''}`}>
                   {payrollStatusLabel(run.status)}
@@ -338,13 +338,13 @@ export function PayrollList() {
               </div>
               {run.notes && (
                 <div>
-                  <p className="text-xs text-gray-500 dark:text-slate-400 uppercase tracking-wide">{t('common.notes')}</p>
-                  <p className="text-sm text-gray-700 dark:text-slate-300 mt-0.5">{run.notes}</p>
+                  <p className="text-xs text-[var(--muted-foreground)] uppercase tracking-wide">{t('common.notes')}</p>
+                  <p className="text-sm text-[var(--foreground)]/90 mt-0.5">{run.notes}</p>
                 </div>
               )}
               <Link
                 to={`/payroll/${run.id}`}
-                className="flex min-h-11 items-center justify-center gap-1.5 w-full py-2 text-sm font-medium text-gray-900 dark:text-slate-100 border border-gray-200 dark:border-slate-700 rounded-lg hover:bg-gray-50 dark:hover:bg-slate-800 transition-colors"
+                className="btn-secondary w-full justify-center"
               >
                 <Eye className="w-4 h-4" aria-hidden="true" /> {t('payroll.viewFullDetails')}
               </Link>
@@ -353,7 +353,7 @@ export function PayrollList() {
                   type="button"
                   onClick={() => handleDelete(run)}
                   disabled={deletingRunId === run.id && deleteMutation.isPending}
-                  className="flex min-h-11 items-center justify-center gap-1.5 w-full py-2 text-sm font-medium text-red-600 dark:text-red-400 border border-red-200 dark:border-red-900/60 rounded-lg hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+                  className="btn-secondary w-full justify-center text-red-600 dark:text-red-400 border-red-200 dark:border-red-900/60 hover:bg-red-50 dark:hover:bg-red-950/30 disabled:opacity-50"
                 >
                   {deletingRunId === run.id && deleteMutation.isPending ? (
                     <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
@@ -373,7 +373,7 @@ export function PayrollList() {
                 <Link
                   to={`/payroll/${run.id}`}
                   aria-label={`${t('common.view')} \u2014 ${periodLabel}`}
-                  className="inline-flex min-h-11 sm:min-h-9 items-center gap-1 px-2 rounded-lg text-sm text-gray-900 dark:text-slate-100 hover:bg-gray-100 dark:hover:bg-slate-800 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+                  className="btn-ghost min-h-11 sm:min-h-8 sm:!py-1 sm:!px-2.5 sm:!text-xs text-[var(--foreground)]"
                 >
                   <Eye className="w-4 h-4" aria-hidden="true" /> {t('common.view')}
                 </Link>
@@ -383,7 +383,7 @@ export function PayrollList() {
                     onClick={() => handleDelete(run)}
                     disabled={isDeletingThis}
                     aria-label={t('common.deleteName', { name: periodLabel })}
-                    className="inline-flex min-h-11 sm:min-h-9 items-center gap-1 px-2 rounded-lg text-sm text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 disabled:opacity-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+                    className="btn-ghost min-h-11 sm:min-h-8 sm:!py-1 sm:!px-2.5 sm:!text-xs text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 disabled:opacity-50"
                   >
                     {isDeletingThis ? (
                       <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
@@ -415,8 +415,8 @@ export function PayrollList() {
 function SummaryField({ label, value }: { label: string; value: string }) {
   return (
     <div className="min-w-0">
-      <p className="text-xs text-gray-500 dark:text-slate-400 uppercase tracking-wide">{label}</p>
-      <p className="text-sm font-medium text-gray-900 dark:text-slate-100 mt-0.5 tabular-nums break-words">{value}</p>
+      <p className="text-xs text-[var(--muted-foreground)] uppercase tracking-wide">{label}</p>
+      <p className="text-sm font-medium text-[var(--foreground)] mt-0.5 tabular-nums break-words">{value}</p>
     </div>
   );
 }

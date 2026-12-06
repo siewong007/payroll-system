@@ -79,6 +79,7 @@ pub struct EmailLog {
     pub bcc_emails: Option<String>,
     pub reply_to: Option<String>,
     pub attachment_filename: Option<String>,
+    pub attachment_upload_url: Option<String>,
 }
 
 /// An `email_logs` row without `body_html` — the shape every API response uses.

@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write as _;
 use std::io::Write as _;
@@ -32,10 +33,13 @@ fn deflate_bytes(data: &[u8]) -> Result<Vec<u8>, PdfError> {
         .map_err(|e| PdfError::Encryption(format!("Deflate finish error: {e}")))
 }
 
-fn compressed_stream(mut dict: LoDictionary, raw: &[u8]) -> Result<LoStream, PdfError> {
-    let deflated = deflate_bytes(raw)?;
+fn precompressed_stream(mut dict: LoDictionary, compressed: Vec<u8>) -> LoStream {
     dict.set("Filter", Object::Name("FlateDecode".into()));
-    Ok(LoStream::new(dict, deflated).with_compression(false))
+    LoStream::new(dict, compressed).with_compression(false)
+}
+
+fn compressed_stream(dict: LoDictionary, raw: &[u8]) -> Result<LoStream, PdfError> {
+    Ok(precompressed_stream(dict, deflate_bytes(raw)?))
 }
 
 fn sanitize_ps_name(raw: &str) -> String {
@@ -53,7 +57,7 @@ fn sanitize_ps_name(raw: &str) -> String {
 
 /// Parsed TrueType / OpenType font metrics + Unicode cmap cached for reuse.
 pub struct ParsedFont {
-    bytes: Vec<u8>,
+    bytes: Cow<'static, [u8]>,
     units_per_em: u16,
     ascent: i16,
     descent: i16,
@@ -68,10 +72,17 @@ pub struct ParsedFont {
 
 impl ParsedFont {
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, PdfError> {
+        Self::from_cow(Cow::Owned(bytes.to_vec()))
+    }
+
+    pub fn from_static(bytes: &'static [u8]) -> Result<Self, PdfError> {
+        Self::from_cow(Cow::Borrowed(bytes))
+    }
+
+    fn from_cow(bytes: Cow<'static, [u8]>) -> Result<Self, PdfError> {
         // Extract single face bytes when given a TrueType Collection (.ttc).
-        let owned_face: Vec<u8>;
-        let font_bytes: &[u8] = if bytes.get(..4) == Some(b"ttcf") {
-            let scope = ReadScope::new(bytes);
+        let stored_bytes: Cow<'static, [u8]> = if bytes.get(..4) == Some(b"ttcf") {
+            let scope = ReadScope::new(&bytes);
             let font_file = scope
                 .read::<FontData<'_>>()
                 .map_err(|e| PdfError::FontParse(format!("Invalid font collection: {e}")))?;
@@ -81,113 +92,139 @@ impl ParsedFont {
             let tags = provider
                 .table_tags()
                 .ok_or_else(|| PdfError::FontParse("Missing table tags in collection".into()))?;
-            owned_face = whole_font(&provider, &tags)
+            let owned_face = whole_font(&provider, &tags)
                 .map_err(|e| PdfError::FontParse(format!("Failed to unpack collection: {e}")))?;
-            &owned_face
+            Cow::Owned(owned_face)
         } else {
             bytes
         };
 
-        let font_file = ReadScope::new(font_bytes)
-            .read::<FontData<'_>>()
-            .map_err(|e| PdfError::FontParse(format!("Invalid font header: {e}")))?;
-        let provider = font_file
-            .table_provider(0)
-            .map_err(|e| PdfError::FontParse(format!("Invalid font face: {e}")))?;
-
-        let head_data = provider
-            .read_table_data(tag::HEAD)
-            .map_err(|e| PdfError::FontParse(format!("Missing head table: {e}")))?;
-        let head = ReadScope::new(&head_data)
-            .read::<HeadTable>()
-            .map_err(|e| PdfError::FontParse(format!("Invalid head table: {e}")))?;
-
-        let maxp_data = provider
-            .read_table_data(tag::MAXP)
-            .map_err(|e| PdfError::FontParse(format!("Missing maxp table: {e}")))?;
-        let maxp = ReadScope::new(&maxp_data)
-            .read::<MaxpTable>()
-            .map_err(|e| PdfError::FontParse(format!("Invalid maxp table: {e}")))?;
-
-        let hhea_data = provider
-            .read_table_data(tag::HHEA)
-            .map_err(|e| PdfError::FontParse(format!("Missing hhea table: {e}")))?;
-        let hhea = ReadScope::new(&hhea_data)
-            .read::<HheaTable>()
-            .map_err(|e| PdfError::FontParse(format!("Invalid hhea table: {e}")))?;
-
-        let mut cmap = HashMap::new();
-        if let Ok(cmap_data) = provider.read_table_data(tag::CMAP)
-            && let Ok(cmap_table) =
-                ReadScope::new(&cmap_data).read::<allsorts::tables::cmap::Cmap<'_>>()
-            && let Ok(Some((_enc, subtable))) = read_cmap_subtable(&cmap_table)
-        {
-            let _ = subtable.mappings_fn(|cp, gid| {
-                cmap.entry(cp).or_insert(gid);
-            });
-        }
-
-        let num_glyphs = usize::from(maxp.num_glyphs);
-        let mut widths = vec![0u16; num_glyphs];
-        if let Ok(hmtx_data) = provider.read_table_data(tag::HMTX)
-            && let Ok(hmtx) = ReadScope::new(&hmtx_data)
-                .read_dep::<HmtxTable<'_>>((num_glyphs, usize::from(hhea.num_h_metrics)))
-        {
-            for gid in 0..maxp.num_glyphs {
-                if let Ok(adv) = hmtx.horizontal_advance(gid) {
-                    widths[usize::from(gid)] = adv;
-                }
-            }
-        }
-
-        let postscript_name = provider
-            .read_table_data(tag::NAME)
-            .ok()
-            .and_then(|d| {
-                let nt = ReadScope::new(&d).read::<NameTable<'_>>().ok()?;
-                nt.string_for_id(NameTable::POSTSCRIPT_NAME)
-                    .or_else(|| nt.string_for_id(NameTable::FULL_FONT_NAME))
-            })
-            .map(|s| sanitize_ps_name(&s))
-            .unwrap_or_else(|| "EmbeddedFont".to_string());
-
-        let (cap_height, stem_v) = provider
-            .read_table_data(tag::OS_2)
-            .ok()
-            .and_then(|d| ReadScope::new(&d).read_dep::<Os2>(d.len()).ok())
-            .map(|os2| {
-                let cap = os2
-                    .version2to4
-                    .as_ref()
-                    .map(|v2| v2.s_cap_height)
-                    .unwrap_or(hhea.ascender);
-                let stem = if os2.us_weight_class == 0 {
-                    80
-                } else {
-                    50 + ((os2.us_weight_class as f32 / 65.0).powi(2)).round() as i64
-                };
-                (cap, stem)
-            })
-            .unwrap_or((hhea.ascender, 80));
-
-        let italic_angle = if hhea.caret_slope_rise == 0 {
-            0
-        } else {
-            (-(hhea.caret_slope_run as f32)
-                .atan2(hhea.caret_slope_rise as f32)
-                .to_degrees())
-            .round() as i64
-        };
-
-        Ok(Self {
-            bytes: font_bytes.to_vec(),
-            units_per_em: head.units_per_em.max(1),
-            ascent: hhea.ascender,
-            descent: hhea.descender,
+        let (
+            units_per_em,
+            ascent,
+            descent,
             cap_height,
             italic_angle,
             stem_v,
-            bbox: [head.x_min, head.y_min, head.x_max, head.y_max],
+            bbox,
+            postscript_name,
+            cmap,
+            widths,
+        ) = {
+            let font_file = ReadScope::new(&stored_bytes)
+                .read::<FontData<'_>>()
+                .map_err(|e| PdfError::FontParse(format!("Invalid font header: {e}")))?;
+            let provider = font_file
+                .table_provider(0)
+                .map_err(|e| PdfError::FontParse(format!("Invalid font face: {e}")))?;
+
+            let head_data = provider
+                .read_table_data(tag::HEAD)
+                .map_err(|e| PdfError::FontParse(format!("Missing head table: {e}")))?;
+            let head = ReadScope::new(&head_data)
+                .read::<HeadTable>()
+                .map_err(|e| PdfError::FontParse(format!("Invalid head table: {e}")))?;
+
+            let maxp_data = provider
+                .read_table_data(tag::MAXP)
+                .map_err(|e| PdfError::FontParse(format!("Missing maxp table: {e}")))?;
+            let maxp = ReadScope::new(&maxp_data)
+                .read::<MaxpTable>()
+                .map_err(|e| PdfError::FontParse(format!("Invalid maxp table: {e}")))?;
+
+            let hhea_data = provider
+                .read_table_data(tag::HHEA)
+                .map_err(|e| PdfError::FontParse(format!("Missing hhea table: {e}")))?;
+            let hhea = ReadScope::new(&hhea_data)
+                .read::<HheaTable>()
+                .map_err(|e| PdfError::FontParse(format!("Invalid hhea table: {e}")))?;
+
+            let mut cmap = HashMap::new();
+            if let Ok(cmap_data) = provider.read_table_data(tag::CMAP)
+                && let Ok(cmap_table) =
+                    ReadScope::new(&cmap_data).read::<allsorts::tables::cmap::Cmap<'_>>()
+                && let Ok(Some((_enc, subtable))) = read_cmap_subtable(&cmap_table)
+            {
+                let _ = subtable.mappings_fn(|cp, gid| {
+                    cmap.entry(cp).or_insert(gid);
+                });
+            }
+
+            let num_glyphs = usize::from(maxp.num_glyphs);
+            let mut widths = vec![0u16; num_glyphs];
+            if let Ok(hmtx_data) = provider.read_table_data(tag::HMTX)
+                && let Ok(hmtx) = ReadScope::new(&hmtx_data)
+                    .read_dep::<HmtxTable<'_>>((num_glyphs, usize::from(hhea.num_h_metrics)))
+            {
+                for gid in 0..maxp.num_glyphs {
+                    if let Ok(adv) = hmtx.horizontal_advance(gid) {
+                        widths[usize::from(gid)] = adv;
+                    }
+                }
+            }
+
+            let postscript_name = provider
+                .read_table_data(tag::NAME)
+                .ok()
+                .and_then(|d| {
+                    let nt = ReadScope::new(&d).read::<NameTable<'_>>().ok()?;
+                    nt.string_for_id(NameTable::POSTSCRIPT_NAME)
+                        .or_else(|| nt.string_for_id(NameTable::FULL_FONT_NAME))
+                })
+                .map(|s| sanitize_ps_name(&s))
+                .unwrap_or_else(|| "EmbeddedFont".to_string());
+
+            let (cap_height, stem_v) = provider
+                .read_table_data(tag::OS_2)
+                .ok()
+                .and_then(|d| ReadScope::new(&d).read_dep::<Os2>(d.len()).ok())
+                .map(|os2| {
+                    let cap = os2
+                        .version2to4
+                        .as_ref()
+                        .map(|v2| v2.s_cap_height)
+                        .unwrap_or(hhea.ascender);
+                    let stem = if os2.us_weight_class == 0 {
+                        80
+                    } else {
+                        50 + ((os2.us_weight_class as f32 / 65.0).powi(2)).round() as i64
+                    };
+                    (cap, stem)
+                })
+                .unwrap_or((hhea.ascender, 80));
+
+            let italic_angle = if hhea.caret_slope_rise == 0 {
+                0
+            } else {
+                (-(hhea.caret_slope_run as f32)
+                    .atan2(hhea.caret_slope_rise as f32)
+                    .to_degrees())
+                .round() as i64
+            };
+
+            (
+                head.units_per_em.max(1),
+                hhea.ascender,
+                hhea.descender,
+                cap_height,
+                italic_angle,
+                stem_v,
+                [head.x_min, head.y_min, head.x_max, head.y_max],
+                postscript_name,
+                cmap,
+                widths,
+            )
+        };
+
+        Ok(Self {
+            bytes: stored_bytes,
+            units_per_em,
+            ascent,
+            descent,
+            cap_height,
+            italic_angle,
+            stem_v,
+            bbox,
             postscript_name,
             cmap,
             widths,
@@ -209,6 +246,7 @@ pub struct ParsedFontSet {
     pub regular: ParsedFont,
     pub bold: ParsedFont,
     pub cjk: Option<ParsedFont>,
+    pub fail_on_missing_glyph: bool,
 }
 
 impl ParsedFontSet {
@@ -216,7 +254,33 @@ impl ParsedFontSet {
         let regular = ParsedFont::from_bytes(regular)?;
         let bold = ParsedFont::from_bytes(bold)?;
         let cjk = cjk.and_then(|bytes| ParsedFont::from_bytes(bytes).ok());
-        Ok(Self { regular, bold, cjk })
+        Ok(Self {
+            regular,
+            bold,
+            cjk,
+            fail_on_missing_glyph: false,
+        })
+    }
+
+    pub fn from_static(
+        regular: &'static [u8],
+        bold: &'static [u8],
+        cjk: Option<&[u8]>,
+    ) -> Result<Self, PdfError> {
+        let regular = ParsedFont::from_static(regular)?;
+        let bold = ParsedFont::from_static(bold)?;
+        let cjk = cjk.and_then(|bytes| ParsedFont::from_bytes(bytes).ok());
+        Ok(Self {
+            regular,
+            bold,
+            cjk,
+            fail_on_missing_glyph: false,
+        })
+    }
+
+    pub fn with_strict_glyphs(mut self, strict: bool) -> Self {
+        self.fail_on_missing_glyph = strict;
+        self
     }
 
     fn slot_ref(&self, slot: FontSlot) -> &ParsedFont {
@@ -472,7 +536,7 @@ fn prepare_font(slot: FontSlot, font: &ParsedFont, used: &BTreeMap<u16, char>) -
                 map.insert(orig_gid, orig_gid);
                 entries.push((orig_gid, orig_gid, ch));
             }
-            (map, font.bytes.clone(), false, entries)
+            (map, font.bytes.to_vec(), false, entries)
         }
     };
 
@@ -561,19 +625,90 @@ fn build_to_unicode_cmap(font_name: &str, entries: &[(u16, u16, char)]) -> Strin
     cmap
 }
 
-fn add_prepared_font_object(
+struct PrecompressedFont {
+    slot: FontSlot,
+    gid_map: HashMap<u16, u16>,
+    raw_font_len: usize,
+    compressed_font_stream: Vec<u8>,
+    was_subset: bool,
+    widths_rle: Vec<Object>,
+    compressed_tounicode_stream: Vec<u8>,
+    face_name: String,
+}
+
+pub struct BatchFontCache {
+    fonts: BTreeMap<FontSlot, PrecompressedFont>,
+}
+
+impl BatchFontCache {
+    pub fn build(
+        used_gids: &BTreeMap<FontSlot, BTreeMap<u16, char>>,
+        font_set: &ParsedFontSet,
+    ) -> Result<Self, PdfError> {
+        let mut fonts = BTreeMap::new();
+        for (&slot, used) in used_gids {
+            let font = font_set.slot_ref(slot);
+            let prep = prepare_font(slot, font, used);
+            let raw_font_len = prep.subset_bytes.len();
+            let compressed_font_stream = deflate_bytes(&prep.subset_bytes)?;
+            let compressed_tounicode_stream = deflate_bytes(prep.to_unicode_cmap.as_bytes())?;
+            fonts.insert(
+                slot,
+                PrecompressedFont {
+                    slot,
+                    gid_map: prep.gid_map,
+                    raw_font_len,
+                    compressed_font_stream,
+                    was_subset: prep.was_subset,
+                    widths_rle: prep.widths_rle,
+                    compressed_tounicode_stream,
+                    face_name: prep.face_name,
+                },
+            );
+        }
+        Ok(Self { fonts })
+    }
+}
+
+fn add_precompressed_font_object(
     doc: &mut Document,
     font: &ParsedFont,
-    prep: &PreparedFont,
-) -> Result<ObjectId, PdfError> {
+    prep: &PrecompressedFont,
+) -> ObjectId {
     let mut ff_dict = LoDictionary::new();
-    ff_dict.set("Length1", Object::Integer(prep.subset_bytes.len() as i64));
-    let font_file_id = doc.add_object(compressed_stream(ff_dict, &prep.subset_bytes)?);
+    ff_dict.set("Length1", Object::Integer(prep.raw_font_len as i64));
+    let font_file_id = doc.add_object(precompressed_stream(
+        ff_dict,
+        prep.compressed_font_stream.clone(),
+    ));
 
+    add_font_descriptor_and_type0(
+        doc,
+        font,
+        prep.was_subset,
+        &prep.face_name,
+        font_file_id,
+        prep.widths_rle.clone(),
+        precompressed_stream(
+            LoDictionary::new(),
+            prep.compressed_tounicode_stream.clone(),
+        ),
+    )
+}
+
+fn add_font_descriptor_and_type0(
+    doc: &mut Document,
+    font: &ParsedFont,
+    was_subset: bool,
+    face_name: &str,
+    font_file_id: ObjectId,
+    widths_rle: Vec<Object>,
+    to_unicode_stream: LoStream,
+) -> ObjectId {
     let scale = 1000.0 / f32::from(font.units_per_em);
     let scale_i16 = |v: i16| (f32::from(v) * scale).round() as i64;
     let flags = 32_i64
-        | if prep.was_subset && font.italic_angle != 0 {
+        | if was_subset && font.italic_angle != 0 {
             64
         } else {
             0
@@ -581,7 +716,7 @@ fn add_prepared_font_object(
 
     let descriptor_id = doc.add_object(LoDictionary::from_iter(vec![
         ("Type", Object::Name("FontDescriptor".into())),
-        ("FontName", Object::Name(prep.face_name.as_bytes().to_vec())),
+        ("FontName", Object::Name(face_name.as_bytes().to_vec())),
         ("Flags", Object::Integer(flags)),
         ("ItalicAngle", Object::Integer(font.italic_angle)),
         ("Ascent", Object::Integer(scale_i16(font.ascent))),
@@ -603,7 +738,7 @@ fn add_prepared_font_object(
     let descendant_id = doc.add_object(LoDictionary::from_iter(vec![
         ("Type", Object::Name("Font".into())),
         ("Subtype", Object::Name("CIDFontType2".into())),
-        ("BaseFont", Object::Name(prep.face_name.as_bytes().to_vec())),
+        ("BaseFont", Object::Name(face_name.as_bytes().to_vec())),
         (
             "CIDSystemInfo",
             Object::Dictionary(LoDictionary::from_iter(vec![
@@ -620,26 +755,45 @@ fn add_prepared_font_object(
         ),
         ("FontDescriptor", Object::Reference(descriptor_id)),
         ("DW", Object::Integer(1000)),
-        ("W", Object::Array(prep.widths_rle.clone())),
+        ("W", Object::Array(widths_rle)),
         ("CIDToGIDMap", Object::Name("Identity".into())),
     ]));
 
-    let to_unicode_id = doc.add_object(compressed_stream(
-        LoDictionary::new(),
-        prep.to_unicode_cmap.as_bytes(),
-    )?);
+    let to_unicode_id = doc.add_object(to_unicode_stream);
 
-    Ok(doc.add_object(LoDictionary::from_iter(vec![
+    doc.add_object(LoDictionary::from_iter(vec![
         ("Type", Object::Name("Font".into())),
         ("Subtype", Object::Name("Type0".into())),
-        ("BaseFont", Object::Name(prep.face_name.as_bytes().to_vec())),
+        ("BaseFont", Object::Name(face_name.as_bytes().to_vec())),
         ("Encoding", Object::Name("Identity-H".into())),
         (
             "DescendantFonts",
             Object::Array(vec![Object::Reference(descendant_id)]),
         ),
         ("ToUnicode", Object::Reference(to_unicode_id)),
-    ])))
+    ]))
+}
+
+fn add_prepared_font_object(
+    doc: &mut Document,
+    font: &ParsedFont,
+    prep: &PreparedFont,
+) -> Result<ObjectId, PdfError> {
+    let mut ff_dict = LoDictionary::new();
+    ff_dict.set("Length1", Object::Integer(prep.subset_bytes.len() as i64));
+    let font_file_id = doc.add_object(compressed_stream(ff_dict, &prep.subset_bytes)?);
+    let to_unicode_stream =
+        compressed_stream(LoDictionary::new(), prep.to_unicode_cmap.as_bytes())?;
+
+    Ok(add_font_descriptor_and_type0(
+        doc,
+        font,
+        prep.was_subset,
+        &prep.face_name,
+        font_file_id,
+        prep.widths_rle.clone(),
+        to_unicode_stream,
+    ))
 }
 
 fn add_logo_xobject(doc: &mut Document, img: &DecodedImage) -> Result<ObjectId, PdfError> {
@@ -732,36 +886,79 @@ impl PdfDocBuilder {
         self.pages.is_empty()
     }
 
-    pub fn finish(
-        self,
+    pub fn collect_used_gids(
+        &self,
         font_set: &ParsedFontSet,
-        user_password: Option<&str>,
-    ) -> Result<Vec<u8>, PdfError> {
-        let mut used_gids: BTreeMap<FontSlot, BTreeMap<u16, char>> = BTreeMap::new();
+        used_gids: &mut BTreeMap<FontSlot, BTreeMap<u16, char>>,
+    ) -> Result<(), PdfError> {
         for ops in &self.pages {
             for op in ops {
                 if let PageOp::Text { slot, text, .. } = op {
                     let font = font_set.slot_ref(*slot);
                     let map = used_gids.entry(*slot).or_default();
                     for ch in text.chars() {
+                        if ch.is_control() {
+                            continue;
+                        }
                         let gid = font.glyph_id(ch);
+                        if font_set.fail_on_missing_glyph
+                            && font_set.cjk.is_none()
+                            && !ch.is_whitespace()
+                            && ch != '\u{FFFD}'
+                            && gid == 0
+                        {
+                            return Err(PdfError::UnsupportedGlyph(ch));
+                        }
                         map.entry(gid).or_insert(ch);
                     }
                 }
             }
         }
+        Ok(())
+    }
+
+    pub fn finish(
+        self,
+        font_set: &ParsedFontSet,
+        user_password: Option<&str>,
+    ) -> Result<Vec<u8>, PdfError> {
+        self.finish_internal(font_set, None, user_password)
+    }
+
+    pub fn finish_with_cache(
+        self,
+        font_set: &ParsedFontSet,
+        cache: &BatchFontCache,
+        user_password: Option<&str>,
+    ) -> Result<Vec<u8>, PdfError> {
+        self.finish_internal(font_set, Some(cache), user_password)
+    }
+
+    fn finish_internal(
+        self,
+        font_set: &ParsedFontSet,
+        batch_cache: Option<&BatchFontCache>,
+        user_password: Option<&str>,
+    ) -> Result<Vec<u8>, PdfError> {
+        let mut used_gids: BTreeMap<FontSlot, BTreeMap<u16, char>> = BTreeMap::new();
+        self.collect_used_gids(font_set, &mut used_gids)?;
 
         let mut doc = Document::with_version("1.7");
         let pages_id = doc.new_object_id();
 
         let mut font_resources = LoDictionary::new();
-        let mut prepared_by_slot: BTreeMap<FontSlot, PreparedFont> = BTreeMap::new();
+        let mut owned_gid_maps: BTreeMap<FontSlot, HashMap<u16, u16>> = BTreeMap::new();
         for (slot, used) in &used_gids {
             let font = font_set.slot_ref(*slot);
-            let prep = prepare_font(*slot, font, used);
-            let font_id = add_prepared_font_object(&mut doc, font, &prep)?;
-            font_resources.set(prep.slot.pdf_name(), Object::Reference(font_id));
-            prepared_by_slot.insert(*slot, prep);
+            if let Some(cached) = batch_cache.and_then(|c| c.fonts.get(slot)) {
+                let font_id = add_precompressed_font_object(&mut doc, font, cached);
+                font_resources.set(cached.slot.pdf_name(), Object::Reference(font_id));
+            } else {
+                let prep = prepare_font(*slot, font, used);
+                let font_id = add_prepared_font_object(&mut doc, font, &prep)?;
+                font_resources.set(prep.slot.pdf_name(), Object::Reference(font_id));
+                owned_gid_maps.insert(*slot, prep.gid_map);
+            }
         }
 
         let mut xobject_resources = LoDictionary::new();
@@ -793,7 +990,9 @@ impl PdfDocBuilder {
                         text,
                     } => {
                         let font = font_set.slot_ref(*slot);
-                        let prep = prepared_by_slot.get(slot);
+                        let gid_map = batch_cache
+                            .and_then(|c| c.fonts.get(slot).map(|p| &p.gid_map))
+                            .or_else(|| owned_gid_maps.get(slot));
                         let x_pt = x_mm * MM_TO_PT;
                         let y_pt = y_mm * MM_TO_PT;
                         let _ = write!(
@@ -806,8 +1005,8 @@ impl PdfDocBuilder {
                         );
                         for ch in text.chars() {
                             let orig_gid = font.glyph_id(ch);
-                            let out_gid = prep
-                                .and_then(|p| p.gid_map.get(&orig_gid).copied())
+                            let out_gid = gid_map
+                                .and_then(|m| m.get(&orig_gid).copied())
                                 .unwrap_or(orig_gid);
                             let _ = write!(stream_buf, "{out_gid:04X}");
                         }

@@ -155,8 +155,8 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: package.json
-      - run: node scripts/i18n-scan.mjs --ci
-      - run: node scripts/version.mjs check
+      - run: bun scripts/i18n-scan.mjs --ci
+      - run: bun scripts/version.mjs check
       - run: bun ci --ignore-scripts
       - run: bunx prettier --check "*.{json,md,yml,yaml}" "docs/**/*.md"
 
@@ -272,8 +272,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
       - name: Enforce audit ignore expiry
-        run: node scripts/check-audit-ignores.mjs
+        run: bun scripts/check-audit-ignores.mjs
       - name: Install prebuilt cargo-audit
         uses: taiki-e/install-action@b5eb9569a29786d1a546d194cfecdb4cb75a3814 # v2.90.14
         with:
@@ -415,7 +418,7 @@ jobs:
           bun-version-file: frontend/package.json
       - name: Enforce audit ignore expiry
         working-directory: ${{ github.workspace }}
-        run: node scripts/check-audit-ignores.mjs
+        run: bun scripts/check-audit-ignores.mjs
       - run: bun ci --ignore-scripts
       - run: bun audit --audit-level=moderate
       - name: Root Dependency Security Audit
@@ -605,6 +608,7 @@ jobs:
         env:
           E2E_DATABASE_URL: postgres://payroll:test_password@127.0.0.1:5432/payroll_db_e2e
           E2E_SKIP_DB_RECREATE: '1'
+          E2E_SKIP_WASM_BUILD: '1'
         run: ./scripts/run-e2e.sh
       - name: Upload Playwright report & traces on failure
         if: failure()

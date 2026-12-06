@@ -200,59 +200,53 @@ export function LeaveTypesSection() {
         </div>
       ) : (
         <div className="card overflow-x-auto !p-0">
-          <table className="min-w-full divide-y divide-gray-100 dark:divide-slate-800 text-sm">
-            <thead className="bg-gray-50/80 dark:bg-slate-800/60 text-xs uppercase text-gray-500 dark:text-slate-400">
+          <table className="data-table min-w-full">
+            <thead>
               <tr>
-                <th className="px-4 py-3 text-left font-semibold">{t('settings.leaveTypes.cols.name')}</th>
-                <th className="px-4 py-3 text-right font-semibold">{t('settings.leaveTypes.cols.defaultDays')}</th>
-                <th className="px-4 py-3 text-left font-semibold">{t('settings.leaveTypes.cols.paid')}</th>
-                <th className="px-4 py-3 text-right font-semibold">{t('settings.leaveTypes.cols.carryForward')}</th>
-                <th className="px-4 py-3 text-left font-semibold">{t('common.status')}</th>
-                <th className="px-4 py-3 text-right font-semibold">{t('common.actions')}</th>
+                <th className="text-left">{t('settings.leaveTypes.cols.name')}</th>
+                <th className="text-right">{t('settings.leaveTypes.cols.defaultDays')}</th>
+                <th className="text-left">{t('settings.leaveTypes.cols.paid')}</th>
+                <th className="text-right">{t('settings.leaveTypes.cols.carryForward')}</th>
+                <th className="text-left">{t('common.status')}</th>
+                <th className="text-right">{t('common.actions')}</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-gray-100 dark:divide-slate-800">
+            <tbody>
               {leaveTypes.map((lt) => (
-                <tr key={lt.id} className="hover:bg-gray-50/50 dark:hover:bg-slate-800/30">
-                  <td className="px-4 py-3">
+                <tr key={lt.id}>
+                  <td>
                     <div className="flex items-center gap-2">
-                      <span className="font-medium text-gray-900 dark:text-slate-100">{lt.name}</span>
+                      <span className="font-medium text-[var(--foreground)]">{lt.name}</span>
                       {lt.is_system && (
-                        <span className="inline-flex items-center rounded-full bg-indigo-50 dark:bg-indigo-500/15 px-2 py-0.5 text-[11px] font-medium text-indigo-700 dark:text-indigo-300">
+                        <span className="badge-neutral">
                           {t('settings.leaveTypes.systemBadge')}
                         </span>
                       )}
                     </div>
                     {lt.description && (
-                      <p className="text-xs text-gray-500 dark:text-slate-400 mt-0.5">{lt.description}</p>
+                      <p className="text-xs text-[var(--muted-foreground)] mt-0.5">{lt.description}</p>
                     )}
                   </td>
-                  <td className="px-4 py-3 text-right tabular-nums text-gray-800 dark:text-slate-200">
+                  <td className="text-right tabular-nums text-[var(--foreground)]">
                     {lt.default_days}
                   </td>
-                  <td className="px-4 py-3 text-xs">
+                  <td className="text-xs">
                     {lt.is_paid ? t('settings.leaveTypes.paidYes') : t('settings.leaveTypes.paidNo')}
                   </td>
-                  <td className="px-4 py-3 text-right text-xs tabular-nums text-gray-700 dark:text-slate-300">
-                    {lt.max_carry_forward} ({lt.carry_forward_expiry_months}m)
+                  <td className="text-right text-xs tabular-nums text-[var(--foreground)]">
+                    {lt.max_carry_forward} ({t('settings.leaveTypes.monthsShort', { count: lt.carry_forward_expiry_months })})
                   </td>
-                  <td className="px-4 py-3">
-                    <span
-                      className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ${
-                        lt.is_active
-                          ? 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                          : 'bg-gray-100 dark:bg-slate-800 text-gray-600 dark:text-slate-400'
-                      }`}
-                    >
+                  <td>
+                    <span className={lt.is_active ? 'badge-success' : 'badge-neutral'}>
                       {lt.is_active ? t('common.active') : t('common.inactive')}
                     </span>
                   </td>
-                  <td className="px-4 py-3 text-right whitespace-nowrap">
+                  <td className="text-right whitespace-nowrap">
                     <div className="inline-flex items-center gap-1.5">
                       <button
                         type="button"
                         onClick={() => openEdit(lt)}
-                        className="btn-secondary !min-h-8 !py-1 !px-2.5 !text-xs"
+                        className="btn-secondary min-h-11 sm:min-h-8 sm:!py-1 sm:!px-2.5 sm:!text-xs"
                       >
                         <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
                         {t('common.edit')}
@@ -262,7 +256,7 @@ export function LeaveTypesSection() {
                           type="button"
                           onClick={() => void handleDelete(lt)}
                           disabled={deleteMutation.isPending}
-                          className="btn-secondary !min-h-8 !py-1 !px-2.5 !text-xs text-red-600 dark:text-red-400"
+                          className="btn-secondary min-h-11 sm:min-h-8 sm:!py-1 sm:!px-2.5 sm:!text-xs text-red-600 dark:text-red-400"
                         >
                           <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                           {t('common.delete')}
@@ -414,13 +408,13 @@ export function LeaveTypesSection() {
             </div>
           </div>
 
-          <div className="rounded-xl border border-gray-200 dark:border-slate-700 p-3 space-y-2.5 bg-gray-50/60 dark:bg-slate-800/40">
+          <div className="surface-panel p-3 space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <p className="text-xs font-semibold text-gray-700 dark:text-slate-200">
+                <p className="text-xs font-semibold text-[var(--foreground)]">
                   {t('settings.leaveTypes.fields.tenureTiers')}
                 </p>
-                <p className="text-[11px] text-gray-500 dark:text-slate-400">
+                <p className="text-[11px] text-[var(--muted-foreground)]">
                   {t('settings.leaveTypes.fields.tenureTiersHint')}
                 </p>
               </div>
@@ -443,7 +437,7 @@ export function LeaveTypesSection() {
                       ]);
                     }
                   }}
-                  className="btn-secondary !min-h-8 !py-1 !px-2.5 !text-xs"
+                  className="btn-secondary min-h-11 sm:min-h-8 sm:!py-1 sm:!px-2.5 sm:!text-xs"
                 >
                   {t('settings.leaveTypes.ea1955Preset')}
                 </button>
@@ -458,7 +452,7 @@ export function LeaveTypesSection() {
                       },
                     ])
                   }
-                  className="btn-secondary !min-h-8 !py-1 !px-2.5 !text-xs"
+                  className="btn-secondary min-h-11 sm:min-h-8 sm:!py-1 sm:!px-2.5 sm:!text-xs"
                 >
                   <Plus className="w-3.5 h-3.5" aria-hidden="true" />
                   {t('settings.leaveTypes.addTier')}
@@ -469,7 +463,7 @@ export function LeaveTypesSection() {
               <div className="space-y-1.5">
                 {tenureTiers.map((tier, idx) => (
                   <div key={idx} className="grid grid-cols-[1fr_1fr_auto] items-center gap-2">
-                    <label className="flex items-center gap-1.5 text-xs text-gray-600 dark:text-slate-300">
+                    <label className="flex items-center gap-1.5 text-xs text-[var(--muted-foreground)]">
                       <span className="shrink-0">{t('settings.leaveTypes.tierMinYears')}</span>
                       <input
                         type="number"
@@ -484,10 +478,10 @@ export function LeaveTypesSection() {
                             ),
                           );
                         }}
-                        className="form-input !py-1 text-xs tabular-nums"
+                        className="form-input text-xs tabular-nums"
                       />
                     </label>
-                    <label className="flex items-center gap-1.5 text-xs text-gray-600 dark:text-slate-300">
+                    <label className="flex items-center gap-1.5 text-xs text-[var(--muted-foreground)]">
                       <span className="shrink-0">{t('settings.leaveTypes.tierDays')}</span>
                       <input
                         type="number"
@@ -501,14 +495,14 @@ export function LeaveTypesSection() {
                             prev.map((row, i) => (i === idx ? { ...row, days: v } : row)),
                           );
                         }}
-                        className="form-input !py-1 text-xs tabular-nums"
+                        className="form-input text-xs tabular-nums"
                       />
                     </label>
                     <button
                       type="button"
                       onClick={() => setTenureTiers((prev) => prev.filter((_, i) => i !== idx))}
                       aria-label={t('common.delete')}
-                      className="min-h-8 min-w-8 flex items-center justify-center rounded-lg text-gray-400 hover:text-red-500"
+                      className="min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 flex items-center justify-center rounded-lg text-[var(--muted-foreground)] hover:text-red-600 dark:hover:text-red-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
                     >
                       <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                     </button>
@@ -519,37 +513,37 @@ export function LeaveTypesSection() {
           </div>
 
           <div className="flex flex-wrap gap-6">
-            <label className="flex items-center gap-2 text-sm text-gray-800 dark:text-slate-200 cursor-pointer">
+            <label className="flex items-center gap-2 text-sm text-[var(--foreground)] cursor-pointer">
               <input
                 type="checkbox"
                 checked={isPaid}
                 onChange={(e) => setIsPaid(e.target.checked)}
-                className="rounded border-gray-300 dark:border-slate-600"
+                className="rounded border-[var(--border-strong)] accent-[var(--accent-1)]"
               />
               {t('settings.leaveTypes.fields.isPaid')}
             </label>
 
             {editing && !editing.is_system && (
-              <label className="flex items-center gap-2 text-sm text-gray-800 dark:text-slate-200 cursor-pointer">
+              <label className="flex items-center gap-2 text-sm text-[var(--foreground)] cursor-pointer">
                 <input
                   type="checkbox"
                   checked={isActive}
                   onChange={(e) => setIsActive(e.target.checked)}
-                  className="rounded border-gray-300 dark:border-slate-600"
+                  className="rounded border-[var(--border-strong)] accent-[var(--accent-1)]"
                 />
                 {t('common.active')}
               </label>
             )}
           </div>
 
-          <div className="flex justify-end gap-2 pt-2">
-            <button type="button" onClick={() => setModalOpen(false)} className="btn-secondary">
+          <div className="flex flex-col-reverse sm:flex-row justify-end gap-2 pt-2">
+            <button type="button" onClick={() => setModalOpen(false)} className="btn-secondary w-full sm:w-auto">
               {t('common.cancel')}
             </button>
             <button
               type="submit"
               disabled={saveMutation.isPending || !name.trim()}
-              className="btn-primary inline-flex items-center gap-2"
+              className="btn-primary w-full sm:w-auto inline-flex items-center gap-2"
             >
               {saveMutation.isPending && <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />}
               {t('common.save')}

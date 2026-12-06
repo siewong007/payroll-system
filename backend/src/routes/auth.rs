@@ -79,9 +79,12 @@ pub(super) fn unthrottled_routes() -> Router<AppState> {
         .route("/auth/me", get(auth::me))
         .route("/auth/sessions", get(auth::list_sessions))
         .route("/auth/my-companies", get(auth::my_companies))
-        .route("/auth/permissions/matrix", get(permission::matrix))
         .route("/auth/passkeys", get(passkey::list_passkeys))
         .route("/auth/2fa/status", get(totp::status))
         .route("/auth/oauth2/providers", get(oauth2::list_providers))
         .route("/auth/oauth2/accounts", get(oauth2::my_linked_accounts))
+}
+
+pub(super) fn reference_routes() -> Router<AppState> {
+    Router::new().route("/auth/permissions/matrix", get(permission::matrix))
 }

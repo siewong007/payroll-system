@@ -173,29 +173,30 @@ export default defineConfig(({ mode, command }) => {
       output: {
         codeSplitting: {
           groups: [
+            { name: 'locale-en', test: /[\\/]src[\\/]i18n[\\/]locales[\\/]en([\\/]|$)/, priority: 40 },
+            { name: 'locale-ms', test: /[\\/]src[\\/]i18n[\\/]locales[\\/]ms([\\/]|$)/, priority: 40 },
+            { name: 'locale-zh-cn', test: /[\\/]src[\\/]i18n[\\/]locales[\\/]zh-CN([\\/]|$)/, priority: 40 },
+            { name: 'locale-zh-tw', test: /[\\/]src[\\/]i18n[\\/]locales[\\/]zh-TW([\\/]|$)/, priority: 40 },
+            { name: 'server-error-map', test: /[\\/]src[\\/]i18n[\\/]serverErrorMap/, priority: 40 },
             {
-              debugName: 'app-chunks',
-              name(moduleId) {
-                if (moduleId.includes('/src/i18n/locales/en')) return 'locale-en'
-                if (moduleId.includes('/src/i18n/locales/ms')) return 'locale-ms'
-                if (moduleId.includes('/src/i18n/locales/zh-CN')) return 'locale-zh-cn'
-                if (moduleId.includes('/src/i18n/locales/zh-TW')) return 'locale-zh-tw'
-                if (moduleId.includes('/src/i18n/serverErrorMap')) return 'server-error-map'
-                if (moduleId.includes('node_modules')) {
-                  if (moduleId.includes('/axios/')) return 'vendor-http'
-                  if (moduleId.includes('lucide-react')) return 'vendor-icons'
-                  if (moduleId.includes('@tanstack')) return 'vendor-tanstack'
-                  if (
-                    moduleId.includes('/react/') ||
-                    moduleId.includes('/react-dom/') ||
-                    moduleId.includes('/react-router') ||
-                    moduleId.includes('/scheduler/')
-                  ) {
-                    return 'vendor-react'
-                  }
-                }
-                return null
-              },
+              name: 'vendor-react',
+              test: /[\\/]node_modules[\\/](react|react-dom|react-router|scheduler)[\\/]/,
+              priority: 30,
+            },
+            {
+              name: 'vendor-i18n',
+              test: /[\\/]node_modules[\\/](i18next|react-i18next|i18next-browser-languagedetector)[\\/]/,
+              priority: 25,
+            },
+            { name: 'vendor-tanstack', test: /[\\/]node_modules[\\/]@tanstack[\\/]/, priority: 25 },
+            { name: 'vendor-http', test: /[\\/]node_modules[\\/]axios[\\/]/, priority: 25 },
+            { name: 'vendor-icons', test: /[\\/]node_modules[\\/]lucide-react[\\/]/, priority: 20 },
+            { name: 'vendor-qr', test: /[\\/]node_modules[\\/]qrcode[\\/]/, priority: 20 },
+            {
+              name: 'app-shared',
+              test: /[\\/]src[\\/](api|components[\\/]ui|hooks|lib)[\\/]/,
+              minShareCount: 2,
+              priority: 10,
             },
           ],
         },

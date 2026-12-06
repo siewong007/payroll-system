@@ -182,3 +182,21 @@ pub(crate) fn calculate_epf_with(
         }
     }
 }
+
+#[cfg(kani)]
+mod kani_proofs {
+    use super::{STATUTORY_MAX_AGE, derive_category_for};
+
+    #[kani::proof]
+    fn prove_age_75_plus_always_exempt_and_citizen_defined() {
+        let age: i32 = kani::any();
+        kani::assume((0..=110).contains(&age));
+        let date = time::macros::date!(2026 - 06 - 01);
+        let cat = derive_category_for(age, "citizen", date);
+        if age >= STATUTORY_MAX_AGE {
+            assert!(cat.is_none());
+        } else {
+            assert!(matches!(cat, Some("A") | Some("E")));
+        }
+    }
+}

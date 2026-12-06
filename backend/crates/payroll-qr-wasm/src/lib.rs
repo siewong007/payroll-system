@@ -173,4 +173,45 @@ mod tests {
             returns_none_on_blank_noise_zero_oversized_and_mismatched_buffers();
         }
     }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    mod proptest_qr {
+        use super::{
+            MAX_QR_DIMENSION, decode_qr_luma, decode_qr_rgba, luma_to_rgba, render_qr_luma,
+        };
+        use proptest::prelude::*;
+
+        fn prop_cases() -> u32 {
+            std::env::var("PROPTEST_CASES")
+                .ok()
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(64)
+        }
+
+        proptest! {
+            #![proptest_config(ProptestConfig { cases: prop_cases(), .. ProptestConfig::default() })]
+
+            #[test]
+            fn qr_encode_then_decode_roundtrips_arbitrary_ascii_tokens(
+                token in "[A-Za-z0-9_:/?#=-]{6,96}"
+            ) {
+                let (w, h, luma) = render_qr_luma(&token, 4, 4);
+                let decoded_luma = decode_qr_luma(w, h, &luma);
+                prop_assert_eq!(decoded_luma.as_deref(), Some(token.as_str()));
+                let rgba = luma_to_rgba(&luma);
+                let decoded_rgba = decode_qr_rgba(w, h, &rgba);
+                prop_assert_eq!(decoded_rgba.as_deref(), Some(token.as_str()));
+            }
+
+            #[test]
+            fn hostile_dimensions_and_buffers_never_panic(
+                w in 0u32..=(MAX_QR_DIMENSION as u32 + 64),
+                h in 0u32..=(MAX_QR_DIMENSION as u32 + 64),
+                buf in proptest::collection::vec(any::<u8>(), 0..512),
+            ) {
+                let _ = decode_qr_luma(w, h, &buf);
+                let _ = decode_qr_rgba(w, h, &buf);
+            }
+        }
+    }
 }

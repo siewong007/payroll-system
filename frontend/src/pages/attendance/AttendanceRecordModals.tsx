@@ -317,7 +317,7 @@ export function EditAttendanceModal({
         </div>
       }
     >
-      <p className="text-sm text-gray-500 dark:text-slate-400 -mt-2 mb-4">
+      <p className="text-sm text-[var(--muted-foreground)] -mt-2 mb-4">
         {record.full_name} ({record.employee_number})
       </p>
       <form id={formId} onSubmit={handleSubmit} className="space-y-4">
@@ -349,11 +349,11 @@ export function EditAttendanceModal({
                   <button
                     type="button"
                     onClick={() => setForm((p) => ({ ...p, check_out_at: '' }))}
-                    className="btn-secondary min-h-11 sm:min-h-9 !py-2 !px-2.5 text-xs shrink-0"
+                    className="btn-secondary shrink-0"
                     title={t('attendance.edit.clearCheckOut')}
                     aria-label={t('attendance.edit.clearCheckOut')}
                   >
-                    <X className="w-3.5 h-3.5" aria-hidden="true" />
+                    <X className="w-4 h-4" aria-hidden="true" />
                     <span className="hidden sm:inline">{t('attendance.edit.clearCheckOut')}</span>
                   </button>
                 )}
@@ -460,8 +460,8 @@ export function RecordCard({
     <div className="p-4">
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <p className="font-medium text-gray-900 dark:text-slate-100 line-clamp-2">{r.full_name}</p>
-          <p className="text-xs text-gray-500 dark:text-slate-400 truncate">
+          <p className="font-medium text-[var(--foreground)] line-clamp-2">{r.full_name}</p>
+          <p className="text-xs text-[var(--muted-foreground)] truncate">
             {r.employee_number} · {formatDate(r.check_in_at, timeZone)}
           </p>
         </div>
@@ -469,7 +469,7 @@ export function RecordCard({
           <button
             type="button"
             onClick={onEdit}
-            className="-mr-1 -mt-1 min-h-11 min-w-11 shrink-0 flex items-center justify-center rounded-lg text-gray-500 dark:text-slate-400 hover:text-gray-700 dark:hover:text-slate-200 hover:bg-gray-100 dark:hover:bg-slate-800 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+            className="-mr-1 -mt-1 min-h-11 min-w-11 shrink-0 flex items-center justify-center rounded-lg text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--surface-subtle)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
             title={t('attendance.records.editRecord')}
             aria-label={`${t('attendance.records.editRecord')} \u2014 ${r.full_name}`}
           >
@@ -506,7 +506,7 @@ export function RecordCard({
           {r.anomaly_flags?.map((flag) => (
             <span
               key={flag}
-              className="inline-flex items-center gap-1 rounded-full bg-red-50 dark:bg-red-500/15 px-2 py-0.5 text-xs font-medium text-red-700 dark:text-red-300"
+              className="badge badge-danger"
             >
               <ShieldAlert className="w-3 h-3" aria-hidden="true" />
               <span>{t(`attendance.anomalies.flags.${flag}`, { defaultValue: flag })}</span>
@@ -517,23 +517,23 @@ export function RecordCard({
 
       <div className="mt-3 grid grid-cols-2 gap-3">
         <div>
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-gray-500 dark:text-slate-400">
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">
             {t('attendance.records.checkIn')}
           </p>
-          <p className="mt-0.5 flex items-center gap-1.5 text-sm tabular-nums text-gray-700 dark:text-slate-200">
+          <p className="mt-0.5 flex items-center gap-1.5 text-sm tabular-nums text-[var(--foreground)]">
             <LogIn className="w-3.5 h-3.5 shrink-0 text-emerald-500 dark:text-emerald-400" aria-hidden="true" />
             {isAbsentPlaceholder ? '—' : formatTime(r.check_in_at, timeZone)}
           </p>
         </div>
         <div>
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-gray-500 dark:text-slate-400">
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">
             {t('attendance.records.checkOut')}
           </p>
-          <p className="mt-0.5 flex items-center gap-1.5 text-sm tabular-nums text-gray-700 dark:text-slate-200">
-            <LogOut className="w-3.5 h-3.5 shrink-0 text-gray-500 dark:text-slate-400" aria-hidden="true" />
+          <p className="mt-0.5 flex items-center gap-1.5 text-sm tabular-nums text-[var(--foreground)]">
+            <LogOut className="w-3.5 h-3.5 shrink-0 text-[var(--muted-foreground)]" aria-hidden="true" />
             {isAbsentPlaceholder ? '—' : formatTime(r.check_out_at, timeZone)}
             {overnightOut && (
-              <span className="rounded bg-gray-100 dark:bg-slate-800 px-1 py-px text-[10px] font-medium text-gray-600 dark:text-slate-300">
+              <span className="badge badge-neutral !rounded !px-1 !py-px !text-[10px]">
                 {t('attendance.records.nextDay')}
               </span>
             )}
@@ -542,11 +542,11 @@ export function RecordCard({
       </div>
 
       {r.notes && (
-        <p className="mt-2 text-xs text-gray-500 dark:text-slate-400 line-clamp-2">{r.notes}</p>
+        <p className="mt-2 text-xs text-[var(--muted-foreground)] line-clamp-2">{r.notes}</p>
       )}
 
       <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs">
-        <span className="tabular-nums text-gray-600 dark:text-slate-300">
+        <span className="tabular-nums text-[var(--muted-foreground)]">
           {r.hours_worked != null
             ? t('attendance.hoursShort', { value: Number(r.hours_worked).toFixed(1) })
             : '—'}
@@ -557,7 +557,7 @@ export function RecordCard({
             </span>
           )}
         </span>
-        <span className={`flex items-center gap-1.5 ${methodCfg?.color ?? 'text-gray-500 dark:text-slate-400'}`}>
+        <span className={`flex items-center gap-1.5 ${methodCfg?.color ?? 'text-[var(--muted-foreground)]'}`}>
           <MethodIcon className="w-3.5 h-3.5" aria-hidden="true" />
           <span className="font-medium">{methodCfg ? attMethodLabel(r.method) : r.method}</span>
         </span>
@@ -566,7 +566,7 @@ export function RecordCard({
             href={`https://maps.google.com/?q=${r.latitude},${r.longitude}`}
             target="_blank"
             rel="noopener noreferrer"
-            className="min-h-11 sm:min-h-9 inline-flex items-center gap-1 text-sky-600 dark:text-sky-400 hover:text-sky-700 dark:hover:text-sky-300 hover:underline"
+            className="min-h-11 sm:min-h-9 inline-flex items-center gap-1 text-sky-600 dark:text-sky-400 hover:text-sky-700 dark:hover:text-sky-300 hover:underline rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
           >
             <MapPin className="w-3.5 h-3.5" aria-hidden="true" />
             {t('attendance.records.checkInLocation')}
@@ -577,14 +577,14 @@ export function RecordCard({
             href={`https://maps.google.com/?q=${r.checkout_latitude},${r.checkout_longitude}`}
             target="_blank"
             rel="noopener noreferrer"
-            className="min-h-11 sm:min-h-9 inline-flex items-center gap-1 text-[var(--accent-1)] hover:underline"
+            className="min-h-11 sm:min-h-9 inline-flex items-center gap-1 text-[var(--accent-1)] hover:underline rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
           >
             <MapPin className="w-3.5 h-3.5" aria-hidden="true" />
             {t('attendance.records.checkOutLocation')}
           </a>
         )}
         {r.check_in_device_label && (
-          <span className="inline-flex items-center gap-1 text-gray-500 dark:text-slate-400">
+          <span className="inline-flex items-center gap-1 text-[var(--muted-foreground)]">
             <Smartphone className="w-3 h-3" aria-hidden="true" />
             {r.check_in_device_label}
           </span>
@@ -593,7 +593,7 @@ export function RecordCard({
           <button
             type="button"
             onClick={onViewPhotos}
-            className="min-h-11 sm:min-h-9 inline-flex items-center gap-1 text-[var(--accent-1)] hover:underline font-medium"
+            className="min-h-11 sm:min-h-9 inline-flex items-center gap-1 text-[var(--accent-1)] hover:underline font-medium rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
           >
             <Camera className="w-3.5 h-3.5" aria-hidden="true" />
             {t('attendance.photo.viewPhotos')}
@@ -624,16 +624,16 @@ export function AttendancePhotoModal({
       maxWidth="max-w-lg"
       footer={
         <div className="flex justify-end">
-          <button type="button" onClick={onClose} className="btn-primary">
+          <button type="button" onClick={onClose} className="btn-secondary w-full sm:w-auto">
             {t('common.close')}
           </button>
         </div>
       }
     >
       <div className="space-y-5">
-        <div className="rounded-xl border border-gray-100 dark:border-slate-800 bg-gray-50/70 dark:bg-slate-800/40 p-3 text-xs space-y-1.5">
+        <div className="surface-panel bg-[var(--surface-subtle)]/60 p-3 text-xs space-y-1.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="font-medium text-gray-800 dark:text-slate-100">
+            <span className="font-medium text-[var(--foreground)]">
               {record.employee_number} · {attMethodLabel(record.method)}
             </span>
             {statusCfg && (
@@ -642,7 +642,7 @@ export function AttendancePhotoModal({
               </span>
             )}
           </div>
-          <div className="text-gray-500 dark:text-slate-400 tabular-nums">
+          <div className="text-[var(--muted-foreground)] tabular-nums">
             {formatDate(record.check_in_at, timeZone)} · {formatTime(record.check_in_at, timeZone)}
             {record.check_out_at ? ` – ${formatTime(record.check_out_at, timeZone)}` : ''}
           </div>
@@ -651,7 +651,7 @@ export function AttendancePhotoModal({
               {record.anomaly_flags.map((flag) => (
                 <span
                   key={flag}
-                  className="inline-flex items-center gap-1 rounded-full bg-red-50 dark:bg-red-500/15 px-2 py-0.5 text-[11px] font-medium text-red-700 dark:text-red-300"
+                  className="badge badge-danger !text-[11px]"
                 >
                   <ShieldAlert className="w-3 h-3" aria-hidden="true" />
                   {t(`attendance.anomalies.flags.${flag}`, { defaultValue: flag })}
@@ -661,32 +661,32 @@ export function AttendancePhotoModal({
           )}
         </div>
         <div>
-          <p className="text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-slate-400 mb-2">
+          <p className="text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)] mb-2">
             {t('attendance.records.checkIn')}
           </p>
           {record.check_in_photo_url ? (
             <AttachmentPreview url={record.check_in_photo_url} name={t('attendance.photo.checkInTitle')} />
           ) : record.check_in_photo_purged_at ? (
-            <p className="text-sm text-gray-500 dark:text-slate-400">
+            <p className="text-sm text-[var(--muted-foreground)]">
               {t('attendance.photo.purgedNotice')}
             </p>
           ) : (
-            <p className="text-sm text-gray-400 dark:text-slate-500">—</p>
+            <p className="text-sm text-[var(--subtle-foreground)]">—</p>
           )}
         </div>
 
         <div>
-          <p className="text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-slate-400 mb-2">
+          <p className="text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)] mb-2">
             {t('attendance.records.checkOut')}
           </p>
           {record.check_out_photo_url ? (
             <AttachmentPreview url={record.check_out_photo_url} name={t('attendance.photo.checkOutTitle')} />
           ) : record.check_out_photo_purged_at ? (
-            <p className="text-sm text-gray-500 dark:text-slate-400">
+            <p className="text-sm text-[var(--muted-foreground)]">
               {t('attendance.photo.purgedNotice')}
             </p>
           ) : (
-            <p className="text-sm text-gray-400 dark:text-slate-500">—</p>
+            <p className="text-sm text-[var(--subtle-foreground)]">—</p>
           )}
         </div>
       </div>

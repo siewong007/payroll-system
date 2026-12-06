@@ -4,11 +4,8 @@ import {
   assertPdfWasmSupported,
   type BulkPayslipsRenderResponse,
   CLIENT_MAX_BULK_PAYSLIPS,
-  type PayslipRenderPayload,
   type PdfRenderCallOptions,
   renderBulkPayslipsPdfInWorker,
-  renderPayslipPdfInWorker,
-  sanitizePdfFilenameSegment,
 } from '@/wasm/pdfClient';
 import { runWithFallback } from '@/wasm/workerClient';
 import type {
@@ -216,28 +213,13 @@ export async function downloadEmployeePayslipPdf(
   employeeId: string,
   opts?: PdfRenderCallOptions,
 ): Promise<void> {
-  await runWithFallback(
-    async () => {
-      assertPdfWasmSupported();
-      const { data } = await api.get<PayslipRenderPayload>(
-        `/payroll/runs/${runId}/items/${employeeId}/payslip-render-data`,
-        opts?.signal ? { signal: opts.signal } : undefined,
-      );
-      const bytes = await renderPayslipPdfInWorker(data, opts);
-      const seg = sanitizePdfFilenameSegment(data.employee?.employee_no);
-      triggerBlobDownload(bytes, `payslip_${seg || employeeId}.pdf`, 'application/pdf');
-    },
-    async () => {
-      const res = await api.get(`/payroll/runs/${runId}/items/${employeeId}/payslip.pdf`, {
-        responseType: 'blob',
-        ...(opts?.signal ? { signal: opts.signal } : {}),
-      });
-      const cd = res.headers['content-disposition'] || '';
-      const match = cd.match(/filename="?([^"]+)"?/);
-      triggerBlobDownload(res.data, match?.[1] || `payslip_${employeeId}.pdf`);
-    },
-    { domain: 'pdf', op: 'employeePayslipPdf', signal: opts?.signal },
-  );
+  const res = await api.get(`/payroll/runs/${runId}/items/${employeeId}/payslip.pdf`, {
+    responseType: 'blob',
+    ...(opts?.signal ? { signal: opts.signal } : {}),
+  });
+  const cd = res.headers['content-disposition'] || '';
+  const match = cd.match(/filename="?([^"]+)"?/);
+  triggerBlobDownload(res.data, match?.[1] || `payslip_${employeeId}.pdf`);
 }
 
 export async function emailRunPayslips(runId: string): Promise<PayslipEmailDispatchResponse> {

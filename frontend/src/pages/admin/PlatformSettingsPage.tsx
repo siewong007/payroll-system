@@ -364,28 +364,28 @@ export function PlatformSettingsPage() {
           />
         ) : (
           <div className="space-y-6">
-            <div className="rounded-xl border border-gray-100 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-800/40 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-gray-200/70 dark:divide-slate-700/60">
+            <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-[var(--border)]">
               <div className="p-4">
-                <p className="text-xs text-gray-500 dark:text-slate-400">
+                <p className="text-xs text-[var(--muted-foreground)]">
                   {t('platformAdmin.health.version')}
                 </p>
-                <p className="text-base font-semibold text-gray-900 dark:text-slate-100 mt-1 tabular-nums">
+                <p className="text-base font-semibold text-[var(--foreground)] mt-1 tabular-nums">
                   {healthQuery.data.version}
                 </p>
               </div>
               <div className="p-4">
-                <p className="text-xs text-gray-500 dark:text-slate-400">
+                <p className="text-xs text-[var(--muted-foreground)]">
                   {t('platformAdmin.health.webVersion')}
                 </p>
                 <div className="mt-1 flex flex-wrap items-center gap-2">
-                  <p className="text-base font-semibold text-gray-900 dark:text-slate-100 tabular-nums">
+                  <p className="text-base font-semibold text-[var(--foreground)] tabular-nums">
                     {`${appVersion} (${formatShortRevision(appRevision)})`}
                   </p>
                   {updateAvailable && (
                     <button
                       type="button"
                       onClick={() => void applyUpdate()}
-                      className="inline-flex items-center rounded-full bg-amber-50 dark:bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-800 dark:text-amber-200 hover:underline"
+                      className="min-h-11 sm:min-h-7 inline-flex items-center rounded-full bg-amber-50 dark:bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-medium text-amber-800 dark:text-amber-200 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
                     >
                       {t('platformAdmin.health.updateAvailableBadge')}
                     </button>

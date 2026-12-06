@@ -269,8 +269,8 @@ export function OvertimeCrudModal({
                       ? 'border-red-400 bg-red-50 dark:bg-red-500/15 dark:border-red-400 text-red-900 dark:text-red-200'
                       : type === 'rest_day'
                         ? 'border-blue-400 bg-blue-50 dark:bg-blue-500/15 dark:border-blue-400 text-blue-900 dark:text-blue-200'
-                        : 'border-gray-900 dark:border-slate-300 bg-gray-50 dark:bg-slate-800 text-gray-900 dark:text-slate-100'
-                    : 'border-gray-200 dark:border-slate-700 hover:border-gray-300 dark:hover:border-slate-600 text-gray-700 dark:text-slate-300'
+                        : 'border-[var(--accent-1)] bg-[var(--accent-soft)] text-[var(--foreground)]'
+                    : 'border-[var(--border)] hover:border-[var(--border-strong)] text-[var(--foreground)]'
                 }`}
               >
                 <input
@@ -281,7 +281,7 @@ export function OvertimeCrudModal({
                   className="sr-only"
                 />
                 <span className="text-xs font-medium">{t(`enums.otType.${type}`)}</span>
-                <span className="text-xs tabular-nums text-gray-500 dark:text-slate-400">
+                <span className="text-xs tabular-nums text-[var(--muted-foreground)]">
                   {type === 'normal' ? '1.5x' : type === 'rest_day' ? '2.0x' : '3.0x'}
                 </span>
               </label>
@@ -307,14 +307,14 @@ export function OvertimeCrudModal({
         <div
           className={`rounded-lg p-3 text-center ${
             form.hours > 0
-              ? 'bg-gray-50 dark:bg-slate-800/70'
+              ? 'surface-panel'
               : 'border border-amber-200 dark:border-amber-500/30 bg-amber-50/70 dark:bg-amber-500/10'
           }`}
         >
           {form.hours > 0 ? (
             <>
-              <span className="text-2xl font-bold text-gray-900 dark:text-slate-100 tabular-nums">{form.hours}</span>
-              <span className="text-sm text-gray-500 dark:text-slate-400 ml-1">{t('common.hours')}</span>
+              <span className="text-2xl font-bold text-[var(--foreground)] tabular-nums">{form.hours}</span>
+              <span className="text-sm text-[var(--muted-foreground)] ml-1">{t('common.hours')}</span>
             </>
           ) : (
             <p className="text-xs font-medium text-amber-800 dark:text-amber-300">

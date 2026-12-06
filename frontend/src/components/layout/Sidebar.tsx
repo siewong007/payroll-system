@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Building2,
   Users,
@@ -37,7 +37,7 @@ import { getPendingApprovalCounts } from '@/api/approvals';
 import { hasAnyRole, roleList, type AppRole } from '@/lib/roles';
 import { userCan, userCanAny } from '@/hooks/usePermissions';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
-import { prefetchRoute } from '@/lib/routePrefetch';
+import { prefetchRoute, prefetchRouteData } from '@/lib/routePrefetch';
 import { ROUTES } from '@/lib/routes';
 import { subscribeSidebarToggle } from '@/lib/shortcuts';
 import type { PermissionKey } from '@/api/permissions';
@@ -113,6 +113,7 @@ function SidebarContent({
 }) {
   const location = useLocation();
   const { user, logout } = useAuth();
+  const queryClient = useQueryClient();
   const { t } = useTranslation();
   const [hoveredItem, setHoveredItem] = useState<{
     label: string;
@@ -221,10 +222,12 @@ function SidebarContent({
                       onClick={onClose}
                       onMouseEnter={(e) => {
                         prefetchRoute(item.href);
+                        prefetchRouteData(queryClient, item.href, user);
                         showTooltip(e.currentTarget);
                       }}
                       onFocus={(e) => {
                         prefetchRoute(item.href);
+                        prefetchRouteData(queryClient, item.href, user);
                         showTooltip(e.currentTarget);
                       }}
                       onMouseLeave={() => setHoveredItem(null)}
@@ -349,6 +352,10 @@ export function Sidebar({ open, onClose }: SidebarProps) {
   });
 
   const pendingApprovals = approvalCounts?.total ?? 0;
+  const onCloseRef = useRef(onClose);
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
 
   useEffect(() => {
     if (!open) return;
@@ -358,7 +365,7 @@ export function Sidebar({ open, onClose }: SidebarProps) {
     mobileDrawerRef.current?.focus();
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        onClose?.();
+        onCloseRef.current?.();
       }
     };
     document.addEventListener('keydown', onKeyDown);
@@ -367,7 +374,7 @@ export function Sidebar({ open, onClose }: SidebarProps) {
       document.removeEventListener('keydown', onKeyDown);
       prevActive?.focus?.();
     };
-  }, [open, onClose]);
+  }, [open]);
 
   const toggleCollapse = useCallback(() => {
     setCollapsed((prev) => {

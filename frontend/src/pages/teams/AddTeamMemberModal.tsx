@@ -113,7 +113,7 @@ export function AddTeamMemberModal({
                 <p role="alert" className="text-sm text-red-600 dark:text-red-400">
                   {availableEmployeesErrorMessage}
                 </p>
-                <button type="button" onClick={() => onRefetch()} className="btn-secondary !py-1.5 !px-3 text-xs">
+                <button type="button" onClick={() => onRefetch()} className="btn-secondary min-h-11 sm:min-h-8 sm:!py-1 sm:!px-3 sm:!text-xs">
                   {t('common.retry')}
                 </button>
               </div>
@@ -125,10 +125,10 @@ export function AddTeamMemberModal({
               availableEmployees.map((emp) => {
                 const isBusy = addingEmployeeIds.has(emp.id);
                 return (
-                  <div key={emp.id} className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 px-4 py-3 hover:bg-gray-50 dark:hover:bg-slate-800/60">
+                  <div key={emp.id} className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 px-4 py-3 hover:bg-[var(--surface-subtle)]">
                     <div className="min-w-0">
-                      <p className="text-sm font-medium text-gray-900 dark:text-slate-100 truncate">{emp.full_name}</p>
-                      <p className="text-xs text-gray-500 dark:text-slate-400 truncate">
+                      <p className="text-sm font-medium text-[var(--foreground)] truncate">{emp.full_name}</p>
+                      <p className="text-xs text-[var(--muted-foreground)] truncate">
                         {emp.employee_number}
                         {emp.department ? ` \u2022 ${emp.department}` : ''}
                         {emp.designation ? ` \u2022 ${emp.designation}` : ''}

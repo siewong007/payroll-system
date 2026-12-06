@@ -60,10 +60,10 @@ export function ShiftSwapsPanel() {
               type="button"
               aria-pressed={statusFilter === st}
               onClick={() => setStatusFilter(st)}
-              className={`px-3 py-1 rounded-full text-xs font-medium border transition-colors ${
+              className={`min-h-11 sm:min-h-8 px-3 py-1 rounded-full text-xs font-medium border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] ${
                 statusFilter === st
                   ? 'bg-[var(--accent-1)] text-[var(--accent-fg)] border-transparent'
-                  : 'bg-[var(--card)] text-[var(--muted-foreground)] border-[var(--border)]'
+                  : 'bg-[var(--card)] text-[var(--muted-foreground)] border-[var(--border)] hover:text-[var(--foreground)]'
               }`}
             >
               {st
@@ -90,7 +90,7 @@ export function ShiftSwapsPanel() {
                   {sw.requester_name || sw.requester_employee_id} ({sw.requester_work_date}) ↔{' '}
                   {sw.target_name || sw.target_employee_id} ({sw.target_work_date})
                 </div>
-                <span className="rounded-full bg-[var(--surface-subtle)] border border-[var(--border)] px-2 py-0.5 font-medium">
+                <span className="badge badge-neutral">
                   {t(`portal.myAttendance.swaps.statuses.${sw.status}`, { defaultValue: sw.status })}
                 </span>
               </div>
@@ -103,14 +103,14 @@ export function ShiftSwapsPanel() {
                     onChange={(e) => setNotesById((p) => ({ ...p, [sw.id]: e.target.value }))}
                     placeholder={t('approvals.reviewNotesPlaceholder')}
                     aria-label={t('approvals.reviewNotesPlaceholder')}
-                    className="form-input py-1.5 text-xs flex-1"
+                    className="form-input flex-1"
                   />
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
                       disabled={rejectM.isPending || approveM.isPending}
                       onClick={() => rejectM.mutate({ id: sw.id, notes: notesById[sw.id] })}
-                      className="btn-secondary !py-1.5 !px-3 text-xs text-red-600 dark:text-red-400"
+                      className="btn-secondary min-h-11 sm:min-h-8 sm:!py-1 sm:!px-2.5 sm:!text-xs text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-500/10 disabled:opacity-50"
                     >
                       <XCircle className="w-3.5 h-3.5" aria-hidden="true" />
                       {t('common.reject')}
@@ -119,7 +119,7 @@ export function ShiftSwapsPanel() {
                       type="button"
                       disabled={approveM.isPending || rejectM.isPending}
                       onClick={() => approveM.mutate({ id: sw.id, notes: notesById[sw.id] })}
-                      className="btn-primary !py-1.5 !px-3 text-xs bg-emerald-600 hover:bg-emerald-700"
+                      className="btn-primary min-h-11 sm:min-h-8 sm:!py-1 sm:!px-2.5 sm:!text-xs bg-emerald-600 hover:bg-emerald-700 text-white disabled:opacity-50"
                     >
                       <CheckCircle className="w-3.5 h-3.5" aria-hidden="true" />
                       {t('common.approve')}

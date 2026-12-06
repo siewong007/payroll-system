@@ -14,6 +14,9 @@ pub enum AppError {
     #[error("Unauthorized: {0}")]
     Unauthorized(String),
 
+    #[error("Session invalid: {0}")]
+    SessionInvalid(String),
+
     #[error("Forbidden: {0}")]
     Forbidden(String),
 
@@ -59,6 +62,7 @@ impl AppError {
             AppError::NotFound(msg) => (StatusCode::NOT_FOUND, msg.clone()),
             AppError::BadRequest(msg) => (StatusCode::BAD_REQUEST, msg.clone()),
             AppError::Unauthorized(msg) => (StatusCode::UNAUTHORIZED, msg.clone()),
+            AppError::SessionInvalid(msg) => (StatusCode::UNAUTHORIZED, msg.clone()),
             AppError::Forbidden(msg) => (StatusCode::FORBIDDEN, msg.clone()),
             AppError::Conflict(msg) => (StatusCode::CONFLICT, msg.clone()),
             AppError::Validation(msg) => (StatusCode::UNPROCESSABLE_ENTITY, msg.clone()),
@@ -93,6 +97,28 @@ impl AppError {
                         "Internal server error".to_string(),
                     )
                 }
+            },
+        }
+    }
+
+    pub fn error_code(&self) -> &'static str {
+        match self {
+            AppError::SessionInvalid(_) => "session_invalid",
+            AppError::Unauthorized(_) => "unauthorized",
+            AppError::Forbidden(_) => "forbidden",
+            AppError::NotFound(_) => "not_found",
+            AppError::BadRequest(_) => "bad_request",
+            AppError::Conflict(_) => "conflict",
+            AppError::Validation(_) => "validation_error",
+            AppError::PayloadTooLarge(_) => "payload_too_large",
+            AppError::TooManyRequests(_) => "rate_limited",
+            AppError::BadGateway(_) => "upstream_error",
+            AppError::Internal(_) => "internal_error",
+            AppError::Database(err) => match classify_db_error(err) {
+                Some((StatusCode::CONFLICT, _)) => "conflict",
+                Some((StatusCode::UNPROCESSABLE_ENTITY, _)) => "validation_error",
+                Some((StatusCode::BAD_REQUEST, _)) => "bad_request",
+                _ => "internal_error",
             },
         }
     }
@@ -250,10 +276,12 @@ pub fn multipart_error(
 
 impl IntoResponse for AppError {
     fn into_response(self) -> Response {
+        let code = self.error_code();
         let (status, message) = self.client_response();
 
         let body = json!({
             "error": message,
+            "code": code,
             "status": status.as_u16(),
         });
 

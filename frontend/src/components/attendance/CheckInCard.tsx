@@ -3,7 +3,7 @@ import { Link, useLocation } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertCircle, Camera, CheckCircle2, Fingerprint, LogIn, LogOut, MapPin, QrCode, RefreshCw, ScanLine, ShieldCheck, ShieldAlert, Smartphone, TriangleAlert, Wifi, X } from 'lucide-react';
-import { beginFaceIdCheckIn, checkInFaceId, checkInQr, checkInQrFaceId, checkOut, claimQrToken, enrollAttendanceDevice, getAttendanceMethod, getMyAttendanceDevices, getMyTodayAttendance, issueDeviceChallenge, type AttendanceCheckOptions } from '@/api/attendance';
+import { beginFaceIdCheckIn, checkInFaceId, checkInQr, checkInQrFaceId, checkOut, claimQrToken, enrollAttendanceDevice, getAttendanceMethod, getMyAttendanceDevices, getMyTodayAttendance, issueDeviceChallenge, type AttendanceCheckOptions, type EmployeeAttendanceDevice } from '@/api/attendance';
 import { getPasskeyCredential, type AuthenticationResponseJSON } from '@/lib/webauthn';
 import { useAuth } from '@/context/AuthContext';
 import { getErrorMessage } from '@/lib/utils';
@@ -16,6 +16,7 @@ import { CheckInClockDisplay, Shell, Spinner } from './CheckInClockDisplay';
 import { QrFaceIdStepModal } from './QrFaceIdStepModal';
 
 const FALLBACK_TZ = 'Asia/Kuala_Lumpur';
+const EMPTY_DEVICES: EmployeeAttendanceDevice[] = [];
 
 type Feedback = { tone: 'success' | 'error' | 'info'; text: string; href?: string; hrefLabel?: string };
 type PendingPhotoAction =
@@ -68,13 +69,17 @@ export function CheckInCard() {
   });
   const deviceMode = method?.device_mode ?? 'none';
   const photoMode = method?.photo_mode ?? 'none';
-  const { data: myDevices = [], refetch: refetchMyDevices } = useQuery({
+  const { data: myDevices = EMPTY_DEVICES, refetch: refetchMyDevices } = useQuery({
     queryKey: ['attendance-my-devices', scopeKey],
     queryFn: getMyAttendanceDevices,
     enabled: hasEmployee && hasCompany && deviceMode !== 'none',
   });
 
   useEffect(() => {
+    if (deviceMode === 'none') {
+      setLocalDeviceId(null);
+      return;
+    }
     let active = true;
     void resolveRotation(scopeKey, async () => myDevices).catch(() => getEnrolledDeviceId(scopeKey)).then((id) => {
       if (active) setLocalDeviceId(id);
@@ -82,7 +87,7 @@ export function CheckInCard() {
     return () => {
       active = false;
     };
-  }, [scopeKey, myDevices]);
+  }, [deviceMode, scopeKey, myDevices]);
 
   const matchedDevice = useMemo(
     () => (localDeviceId ? myDevices.find((d) => d.id === localDeviceId) ?? null : null),

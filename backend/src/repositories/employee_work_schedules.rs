@@ -132,6 +132,51 @@ pub async fn find_effective_for_employee_dates(
         .collect())
 }
 
+pub async fn list_for_employees(
+    executor: impl Executor<'_, Database = Postgres>,
+    company_id: Uuid,
+    employee_ids: &[Uuid],
+) -> AppResult<Vec<(Uuid, EmployeeScheduleRow)>> {
+    if employee_ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let rows = sqlx::query!(
+        r#"SELECT ews.employee_id, ews.day_of_week, ews.effective_from, ews.is_active,
+                  ews.is_day_off, ews.is_open, ews.start_time, ews.end_time,
+                  ews.grace_minutes, ews.shift_template_id,
+                  st.name AS "template_name?", ews.created_at
+           FROM employee_work_schedules ews
+           LEFT JOIN shift_templates st ON st.id = ews.shift_template_id
+           WHERE ews.company_id = $1 AND ews.employee_id = ANY($2)
+           ORDER BY ews.employee_id, ews.effective_from DESC, ews.day_of_week"#,
+        company_id,
+        employee_ids,
+    )
+    .fetch_all(executor)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|r| {
+            (
+                r.employee_id,
+                EmployeeScheduleRow {
+                    day_of_week: r.day_of_week,
+                    effective_from: r.effective_from,
+                    is_active: r.is_active,
+                    is_day_off: r.is_day_off,
+                    is_open: r.is_open,
+                    start_time: r.start_time,
+                    end_time: r.end_time,
+                    grace_minutes: r.grace_minutes,
+                    shift_template_id: r.shift_template_id,
+                    template_name: r.template_name,
+                    created_at: r.created_at,
+                },
+            )
+        })
+        .collect())
+}
+
 /// Every stored row for one employee, newest version first.
 pub async fn list_for_employee(
     executor: impl Executor<'_, Database = Postgres>,
@@ -254,5 +299,173 @@ pub async fn upsert_date(
     )
     .execute(conn)
     .await?;
+    Ok(())
+}
+
+pub async fn delete_versions_many(
+    executor: impl Executor<'_, Database = Postgres>,
+    company_id: Uuid,
+    employee_ids: &[Uuid],
+    effective_from: Date,
+) -> AppResult<u64> {
+    if employee_ids.is_empty() {
+        return Ok(0);
+    }
+    let result = sqlx::query!(
+        "DELETE FROM employee_work_schedules
+         WHERE company_id = $1 AND employee_id = ANY($2) AND effective_from = $3",
+        company_id,
+        employee_ids,
+        effective_from,
+    )
+    .execute(executor)
+    .await?;
+    Ok(result.rows_affected())
+}
+
+pub async fn insert_rows_batch(
+    executor: impl Executor<'_, Database = Postgres>,
+    company_id: Uuid,
+    effective_from: Date,
+    created_by: Option<Uuid>,
+    rows: &[(Uuid, NewScheduleRow)],
+) -> AppResult<()> {
+    if rows.is_empty() {
+        return Ok(());
+    }
+    let mut employee_ids = Vec::with_capacity(rows.len());
+    let mut days_of_week = Vec::with_capacity(rows.len());
+    let mut start_times = Vec::with_capacity(rows.len());
+    let mut end_times = Vec::with_capacity(rows.len());
+    let mut grace_minutes = Vec::with_capacity(rows.len());
+    let mut is_actives = Vec::with_capacity(rows.len());
+    let mut is_day_offs = Vec::with_capacity(rows.len());
+    let mut shift_template_ids = Vec::with_capacity(rows.len());
+    let mut is_opens = Vec::with_capacity(rows.len());
+    for (emp_id, row) in rows {
+        employee_ids.push(*emp_id);
+        days_of_week.push(row.day_of_week);
+        start_times.push(row.start_time);
+        end_times.push(row.end_time);
+        grace_minutes.push(row.grace_minutes);
+        is_actives.push(row.is_active);
+        is_day_offs.push(row.is_day_off);
+        shift_template_ids.push(row.shift_template_id);
+        is_opens.push(row.is_open);
+    }
+    sqlx::query!(
+        "INSERT INTO employee_work_schedules
+             (employee_id, company_id, day_of_week, start_time, end_time, grace_minutes,
+              is_active, is_day_off, shift_template_id, effective_from, created_by, is_open)
+         SELECT t.employee_id, $1, t.day_of_week, t.start_time, t.end_time, t.grace_minutes,
+                t.is_active, t.is_day_off, t.shift_template_id, $2, $3, t.is_open
+         FROM UNNEST(
+             $4::uuid[], $5::int2[], $6::time[], $7::time[], $8::int4[],
+             $9::bool[], $10::bool[], $11::uuid[], $12::bool[]
+         ) AS t(employee_id, day_of_week, start_time, end_time, grace_minutes,
+                is_active, is_day_off, shift_template_id, is_open)",
+        company_id,
+        effective_from,
+        created_by,
+        &employee_ids,
+        &days_of_week,
+        &start_times,
+        &end_times,
+        &grace_minutes,
+        &is_actives,
+        &is_day_offs,
+        &shift_template_ids as &[Option<Uuid>],
+        &is_opens,
+    )
+    .execute(executor)
+    .await?;
+    Ok(())
+}
+
+pub async fn upsert_dates_batch(
+    conn: &mut sqlx::PgConnection,
+    company_id: Uuid,
+    actor: Uuid,
+    rows: &[(Uuid, Date, NewScheduleRow)],
+) -> AppResult<()> {
+    if rows.is_empty() {
+        return Ok(());
+    }
+    let mut off_emp_ids = Vec::new();
+    let mut off_dates = Vec::new();
+
+    let mut shift_emp_ids = Vec::new();
+    let mut shift_dates = Vec::new();
+    let mut is_actives = Vec::new();
+    let mut is_opens = Vec::new();
+    let mut start_times = Vec::new();
+    let mut end_times = Vec::new();
+    let mut grace_minutes = Vec::new();
+    let mut shift_template_ids = Vec::new();
+
+    for (emp_id, work_date, row) in rows {
+        if row.is_day_off {
+            off_emp_ids.push(*emp_id);
+            off_dates.push(*work_date);
+        } else {
+            shift_emp_ids.push(*emp_id);
+            shift_dates.push(*work_date);
+            is_actives.push(row.is_active);
+            is_opens.push(row.is_open);
+            start_times.push(row.start_time);
+            end_times.push(row.end_time);
+            grace_minutes.push(row.grace_minutes);
+            shift_template_ids.push(row.shift_template_id);
+        }
+    }
+
+    if !off_emp_ids.is_empty() {
+        super::shift_off_days::insert_pairs_batch(
+            &mut *conn,
+            company_id,
+            &off_emp_ids,
+            &off_dates,
+            actor,
+        )
+        .await?;
+    }
+    if !shift_emp_ids.is_empty() {
+        super::shift_off_days::delete_pairs_batch(
+            &mut *conn,
+            company_id,
+            &shift_emp_ids,
+            &shift_dates,
+        )
+        .await?;
+        sqlx::query!(
+            "INSERT INTO employee_dated_shifts
+                 (company_id, employee_id, work_date, is_active, is_open, start_time, end_time,
+                  grace_minutes, shift_template_id, created_by)
+             SELECT $1, t.employee_id, t.work_date, t.is_active, t.is_open, t.start_time,
+                    t.end_time, t.grace_minutes, t.shift_template_id, $2
+             FROM UNNEST(
+                 $3::uuid[], $4::date[], $5::bool[], $6::bool[],
+                 $7::time[], $8::time[], $9::int4[], $10::uuid[]
+             ) AS t(employee_id, work_date, is_active, is_open, start_time,
+                    end_time, grace_minutes, shift_template_id)
+             ON CONFLICT (employee_id, work_date) DO UPDATE
+             SET is_active = EXCLUDED.is_active, is_open = EXCLUDED.is_open,
+                 start_time = EXCLUDED.start_time, end_time = EXCLUDED.end_time,
+                 grace_minutes = EXCLUDED.grace_minutes, shift_template_id = EXCLUDED.shift_template_id,
+                 created_by = EXCLUDED.created_by",
+            company_id,
+            actor,
+            &shift_emp_ids,
+            &shift_dates,
+            &is_actives,
+            &is_opens,
+            &start_times,
+            &end_times,
+            &grace_minutes,
+            &shift_template_ids as &[Option<Uuid>],
+        )
+        .execute(conn)
+        .await?;
+    }
     Ok(())
 }

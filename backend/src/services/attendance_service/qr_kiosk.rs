@@ -9,7 +9,7 @@ use super::checkin::{
     determine_checkin_status, ensure_no_active_checkin, insert_checkin, observe_network,
     push_unique_flag, redact_attendance_for_audit,
 };
-use super::photo::{cleanup_stored_photo, parse_photo_payload, store_attendance_photo};
+use super::photo::{cleanup_stored_photo, parse_photo_payload, store_attendance_photo_bytes};
 use super::settings::{get_company_timezone, get_effective_method_on};
 use super::{
     CONSOLE_QR_TOKEN_TTL_SECONDS, CheckInContext, KIOSK_QR_TOKEN_TTL_SECONDS,
@@ -771,9 +771,10 @@ pub async fn kiosk_camera_check_in(
         .as_deref()
         .map(str::trim)
         .filter(|s| !s.is_empty());
-    if let Some(raw) = candidate_photo {
-        let _ = parse_photo_payload(raw)?;
-    }
+    let parsed_candidate_photo = match candidate_photo {
+        Some(raw) => Some(parse_photo_payload(raw)?),
+        None => None,
+    };
 
     let raw_token = req
         .personal_token
@@ -905,8 +906,11 @@ pub async fn kiosk_camera_check_in(
         .await?
     };
 
-    let stored_photo = match raw_photo {
-        Some(raw) => {
+    let stored_photo = match parsed_candidate_photo
+        .as_ref()
+        .filter(|_| security.photo_mode != "none")
+    {
+        Some((bytes, ext)) => {
             if attendance_records::count_photos_for_employee_today(
                 pool,
                 cred.company_id,
@@ -920,7 +924,16 @@ pub async fn kiosk_camera_check_in(
                     "Daily attendance photo limit reached.".into(),
                 ));
             }
-            Some(store_attendance_photo(pool, cred.company_id, Some(personal.user_id), raw).await?)
+            Some(
+                store_attendance_photo_bytes(
+                    pool,
+                    cred.company_id,
+                    Some(personal.user_id),
+                    bytes,
+                    ext,
+                )
+                .await?,
+            )
         }
         None => None,
     };
@@ -1050,6 +1063,19 @@ pub async fn kiosk_camera_check_in(
                 let mut in_tx = pool.begin().await?;
                 employees::lock_for_update(&mut *in_tx, personal.employee_id, cred.company_id)
                     .await?;
+                if !security.allow_split_shifts
+                    && attendance_records::exists_completed_checkin_today(
+                        &mut *in_tx,
+                        personal.employee_id,
+                        &tz,
+                    )
+                    .await?
+                {
+                    return Err(AppError::BadRequest(
+                        "You have already completed a shift today. Split shifts are disabled for this company."
+                            .into(),
+                    ));
+                }
                 let mut tx_flags = flags.clone();
                 let mut shared_other_ids = Vec::new();
                 if let Some(cookie_id) = personal.cookie_device_id {

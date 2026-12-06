@@ -1,6 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import { useQuery } from '@tanstack/react-query';
-import { AlertTriangle, Loader2 } from 'lucide-react';
+import { AlertTriangle } from 'lucide-react';
 import { getOpeningBalanceBatch } from '@/api/payroll';
 import { formatMYR, getErrorMessage } from '@/lib/utils';
 import { formatDate, formatNumber } from '@/lib/format';
@@ -8,6 +8,7 @@ import { Modal } from '@/components/ui/Modal';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { CopyButton } from '@/components/ui/CopyButton';
 import { DataTable, type Column } from '@/components/ui/DataTable';
+import { Skeleton } from '@/components/ui/Skeleton';
 import type { EmployeeOpeningBalanceView } from '@/types';
 
 const rowColumns = (t: (key: string) => string): Column<EmployeeOpeningBalanceView>[] => [
@@ -18,8 +19,8 @@ const rowColumns = (t: (key: string) => string): Column<EmployeeOpeningBalanceVi
     sortValue: (r) => r.employee_name,
     render: (r) => (
       <div>
-        <div className="font-semibold text-gray-900 dark:text-slate-100">{r.employee_name}</div>
-        <div className="text-xs text-gray-500 dark:text-slate-400">{r.employee_number}</div>
+        <div className="font-semibold text-[var(--foreground)]">{r.employee_name}</div>
+        <div className="text-xs text-[var(--muted-foreground)]">{r.employee_number}</div>
       </div>
     ),
   },
@@ -66,7 +67,7 @@ const rowColumns = (t: (key: string) => string): Column<EmployeeOpeningBalanceVi
     align: 'right',
     sortValue: (r) => r.net_ytd,
     render: (r) => (
-      <span className="font-semibold tabular-nums whitespace-nowrap text-gray-900 dark:text-slate-100">
+      <span className="font-semibold tabular-nums whitespace-nowrap text-[var(--foreground)]">
         {formatMYR(r.net_ytd)}
       </span>
     ),
@@ -120,11 +121,18 @@ export function OpeningBalanceDetailModal({
           : t('payroll.openingBalances.detailLoadingTitle')
       }
       maxWidth="max-w-5xl"
+      footer={
+        <div className="flex justify-end">
+          <button type="button" onClick={onClose} className="btn-secondary w-full sm:w-auto">
+            {t('common.close')}
+          </button>
+        </div>
+      }
     >
       {isLoading ? (
-        <div className="flex items-center justify-center py-12 text-sm text-gray-500 dark:text-slate-400 gap-2">
-          <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
-          <span>{t('common.loading')}</span>
+        <div className="space-y-3 py-4" role="status" aria-label={t('common.loading')}>
+          <Skeleton className="h-16 w-full rounded-xl" />
+          <Skeleton className="h-40 w-full rounded-xl" />
         </div>
       ) : isError ? (
         <EmptyState
@@ -139,44 +147,44 @@ export function OpeningBalanceDetailModal({
         />
       ) : data && batch ? (
         <div className="space-y-5">
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 rounded-xl border border-gray-100 dark:border-slate-800 bg-gray-50/70 dark:bg-slate-800/40 p-4 text-xs">
+          <div className="surface-panel grid grid-cols-1 sm:grid-cols-3 gap-3 bg-[var(--surface-subtle)]/60 p-4 text-xs">
             <div>
-              <span className="text-gray-500 dark:text-slate-400 block">{t('payroll.openingBalances.sourceSystem')}</span>
-              <span className="font-semibold text-gray-900 dark:text-slate-100">{batch.source_system}</span>
+              <span className="text-[var(--muted-foreground)] block">{t('payroll.openingBalances.sourceSystem')}</span>
+              <span className="font-semibold text-[var(--foreground)]">{batch.source_system}</span>
             </div>
             <div>
-              <span className="text-gray-500 dark:text-slate-400 block">{t('payroll.openingBalances.importedAt')}</span>
-              <span className="font-medium text-gray-900 dark:text-slate-100 tabular-nums">{formatDate(batch.imported_at)}</span>
+              <span className="text-[var(--muted-foreground)] block">{t('payroll.openingBalances.importedAt')}</span>
+              <span className="font-medium text-[var(--foreground)] tabular-nums">{formatDate(batch.imported_at)}</span>
             </div>
             <div>
-              <span className="text-gray-500 dark:text-slate-400 block">{t('payroll.openingBalances.sourceSha')}</span>
+              <span className="text-[var(--muted-foreground)] block">{t('payroll.openingBalances.sourceSha')}</span>
               <div className="inline-flex items-center gap-1 max-w-full">
-                <code className="font-mono text-gray-700 dark:text-slate-200 truncate max-w-[18ch]">
+                <code className="font-mono text-[var(--foreground)]/90 truncate max-w-[18ch]">
                   {batch.source_sha256}
                 </code>
                 <CopyButton value={batch.source_sha256} label={t('payroll.openingBalances.sourceSha')} />
               </div>
             </div>
             {batch.reconciliation_notes && (
-              <div className="sm:col-span-3 pt-2 border-t border-gray-200/70 dark:border-slate-700">
-                <span className="text-gray-500 dark:text-slate-400 block">{t('payroll.openingBalances.reconciliationNotes')}</span>
-                <span className="text-gray-800 dark:text-slate-200">{batch.reconciliation_notes}</span>
+              <div className="sm:col-span-3 pt-2 border-t border-[var(--border)]">
+                <span className="text-[var(--muted-foreground)] block">{t('payroll.openingBalances.reconciliationNotes')}</span>
+                <span className="text-[var(--foreground)]/90">{batch.reconciliation_notes}</span>
               </div>
             )}
           </div>
 
           <div>
-            <h3 className="text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-slate-400 mb-2">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--muted-foreground)] mb-2">
               {t('payroll.openingBalances.controlTotalsHeading')}
             </h3>
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5">
               {controlItems.map((item) => (
                 <div
                   key={item.label}
-                  className="rounded-lg border border-gray-100 dark:border-slate-800 px-3 py-2 bg-white dark:bg-slate-900"
+                  className="kpi-card !p-3"
                 >
-                  <span className="text-[11px] text-gray-500 dark:text-slate-400 block">{item.label}</span>
-                  <span className="text-sm font-semibold tabular-nums text-gray-900 dark:text-slate-100">
+                  <span className="text-[11px] text-[var(--muted-foreground)] block">{item.label}</span>
+                  <span className="text-sm font-semibold tabular-nums text-[var(--foreground)]">
                     {item.value}
                   </span>
                 </div>

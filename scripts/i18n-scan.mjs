@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 /**
  * i18n hardcoded-string scanner — audit tool + CI gate.
  *
@@ -17,7 +17,7 @@
  * Backend pass extracts AppError::Variant("literal") user-facing strings from
  * backend/src and checks each against frontend/src/i18n/serverErrorMap.ts.
  *
- * Usage: node scripts/i18n-scan.mjs [--ci] [--json]
+ * Usage: bun scripts/i18n-scan.mjs [--ci] [--json]
  *   --ci    exit 1 when frontend findings exist (backend unmapped = warning)
  *   --json  machine-readable report on stdout
  */
@@ -182,7 +182,7 @@ function scanFrontendFile(file) {
 // \n, \" and \\, then whitespace collapse — the runtime form of the literal.
 const normalizeRust = (s) =>
   s
-    .replace(/\\\n\s*/g, ' ')
+    .replace(/\\\r?\n\s*/g, ' ')
     .replace(/\\n/g, ' ')
     .replace(/\\"/g, '"')
     .replace(/\\\\/g, '\\')
@@ -191,7 +191,7 @@ const normalizeRust = (s) =>
 
 function scanBackend() {
   const messages = new Set();
-  const re = /AppError::(BadRequest|Unauthorized|Forbidden|NotFound|Conflict|Validation|BadGateway|PayloadTooLarge|TooManyRequests)\(\s*"((?:[^"\\]|\\[\s\S])*)"/g;
+  const re = /AppError::(BadRequest|Unauthorized|SessionInvalid|Forbidden|NotFound|Conflict|Validation|BadGateway|PayloadTooLarge|TooManyRequests)\(\s*"((?:[^"\\]|\\[\s\S])*)"/g;
   for (const file of walk(BE_SRC)) {
     if (!file.endsWith('.rs') || file.includes('/tests/')) continue;
     const src = readFileSync(file, 'utf8');

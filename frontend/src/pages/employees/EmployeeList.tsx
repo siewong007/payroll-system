@@ -360,7 +360,7 @@ export function EmployeeList() {
               <button
                 type="button"
                 onClick={() => setStatusFilter('all')}
-                className="inline-flex min-h-8 sm:min-h-6 items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface-subtle)] px-2.5 py-0.5 text-[var(--foreground)] hover:border-[var(--border-strong)]"
+                className="inline-flex min-h-11 sm:min-h-6 items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface-subtle)] px-2.5 py-0.5 text-[var(--foreground)] hover:border-[var(--border-strong)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
               >
                 <span>
                   {t(
@@ -376,7 +376,7 @@ export function EmployeeList() {
               <button
                 type="button"
                 onClick={() => setDepartment('')}
-                className="inline-flex min-h-8 sm:min-h-6 items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface-subtle)] px-2.5 py-0.5 text-[var(--foreground)] hover:border-[var(--border-strong)]"
+                className="inline-flex min-h-11 sm:min-h-6 items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface-subtle)] px-2.5 py-0.5 text-[var(--foreground)] hover:border-[var(--border-strong)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
               >
                 <span>{t('ux.employeesFilter.departmentChip', { department })}</span>
                 <X className="w-3 h-3" aria-hidden="true" />
@@ -385,7 +385,7 @@ export function EmployeeList() {
             <button
               type="button"
               onClick={clearAllFilters}
-              className="min-h-8 sm:min-h-6 px-2 text-xs font-medium text-[var(--accent-1)] hover:underline"
+              className="min-h-11 sm:min-h-6 px-2 text-xs font-medium text-[var(--accent-1)] hover:underline rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
             >
               {t('ux.table.clearFilters')}
             </button>

@@ -329,7 +329,7 @@ async fn cp22_and_cp22a_export_valid_pdfs_with_resignation_and_permission_guards
     .await
     .expect("set resignation date");
 
-    sqlx::query("UPDATE employees SET archived_at = NOW() WHERE id = $1")
+    sqlx::query("UPDATE employees SET archived_at = NOW(), is_active = FALSE WHERE id = $1")
         .bind(archived_emp)
         .execute(&pool)
         .await

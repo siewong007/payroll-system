@@ -1,9 +1,9 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 /**
  * Generates frontend/src/i18n/serverErrorMap.ts and the English `serverErrors`
  * locale skeleton from backend AppError literals + format! templates.
  *
- *   node scripts/gen-server-error-map.mjs
+ *   bun scripts/gen-server-error-map.mjs
  *
  * Writes:
  *   frontend/src/i18n/serverErrorMap.ts   (literal map + regex patterns)
@@ -30,7 +30,7 @@ function* walk(dir) {
 // \n, \" and \\.
 const normalize = (s) =>
   s
-    .replace(/\\\n\s*/g, ' ')
+    .replace(/\\\r?\n\s*/g, ' ')
     .replace(/\\n/g, ' ')
     .replace(/\\"/g, '"')
     .replace(/\\\\/g, '\\')

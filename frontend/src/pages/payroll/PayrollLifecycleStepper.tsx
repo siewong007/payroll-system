@@ -67,7 +67,7 @@ export function PayrollLifecycleStepper({ status }: { status: string }) {
               <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold tabular-nums bg-[var(--accent-1)] text-[var(--accent-fg)]">
                 {activeIndex + 1}/{STAGES.length}
               </span>
-              <span className="text-sm font-semibold text-gray-900 dark:text-slate-100 truncate">
+              <span className="text-sm font-semibold text-[var(--foreground)] truncate">
                 {t(activeStage.labelKey)}
               </span>
             </div>
@@ -99,7 +99,7 @@ export function PayrollLifecycleStepper({ status }: { status: string }) {
                 <span
                   className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold tabular-nums transition-all ${
                     completed
-                      ? 'bg-emerald-500 text-white shadow-xs'
+                      ? 'bg-emerald-600 text-white shadow-xs'
                       : current
                         ? 'bg-[var(--accent-1)] text-[var(--accent-fg)]'
                         : 'bg-[var(--surface-subtle)] text-[var(--muted-foreground)] border border-[var(--border)]'
@@ -111,10 +111,10 @@ export function PayrollLifecycleStepper({ status }: { status: string }) {
                 <span
                   className={`text-xs font-medium leading-snug break-words ${
                     current
-                      ? 'font-semibold text-gray-900 dark:text-slate-100'
+                      ? 'font-semibold text-[var(--foreground)]'
                       : completed
                         ? 'text-emerald-700 dark:text-emerald-300'
-                        : 'text-gray-500 dark:text-slate-400'
+                        : 'text-[var(--muted-foreground)]'
                   }`}
                 >
                   {t(stage.labelKey)}

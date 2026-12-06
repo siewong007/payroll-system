@@ -1,5 +1,6 @@
 import { useEffect, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Loader2 } from 'lucide-react';
 import { FormField } from '@/components/ui/FormField';
 import { Modal } from '@/components/ui/Modal';
 import { useCodeItems } from '@/hooks/useCodeItems';
@@ -73,14 +74,17 @@ export function HolidayModal({
   return (
     <Modal
       open={open}
-      onClose={onClose}
+      onClose={() => {
+        if (!isLoading) onClose();
+      }}
       title={holiday ? t('calendar.editHoliday') : t('calendar.addHoliday')}
       footer={
-        <div className="flex flex-col-reverse sm:flex-row justify-end gap-3">
+        <div className="flex flex-col-reverse sm:flex-row justify-end gap-2">
           <button
             type="button"
+            disabled={isLoading}
             onClick={onClose}
-            className="btn-secondary"
+            className="btn-secondary w-full sm:w-auto disabled:opacity-50"
           >
             {t('common.cancel')}
           </button>
@@ -88,8 +92,9 @@ export function HolidayModal({
             type="submit"
             form={formId}
             disabled={isLoading}
-            className="btn-primary"
+            className="btn-primary w-full sm:w-auto disabled:opacity-50"
           >
+            {isLoading && <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />}
             {isLoading ? t('common.saving') : holiday ? t('common.update') : t('common.create')}
           </button>
         </div>
@@ -174,9 +179,9 @@ export function HolidayModal({
             type="checkbox"
             checked={Boolean(form.is_recurring)}
             onChange={(e) => setForm((prev) => ({ ...prev, is_recurring: e.target.checked }))}
-            className="h-4 w-4 rounded border-gray-300 dark:border-slate-700 accent-[var(--accent-1)]"
+            className="h-4 w-4 rounded border-[var(--border-strong)] accent-[var(--accent-1)]"
           />
-          <span className="text-sm text-gray-700 dark:text-slate-200">
+          <span className="text-sm text-[var(--foreground)]">
             {t('calendar.recurringLabel')}
           </span>
         </label>

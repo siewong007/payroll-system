@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE push_outbox\n         SET status = 'sent', attempts = attempts + 1, sent_at = NOW(), last_error = NULL\n         WHERE id = ANY($1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "UuidArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1f15e5ad4613c92988f3be4a5d9e7e8ba6a648e8273b9835da7d0945f6bb1779"
+}

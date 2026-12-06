@@ -114,7 +114,10 @@ describe('pdfClient', () => {
 
     await expect(
       renderPayslipPdfInWorker({
+        data: { employee_number: 'E001' },
         company: { name: '测试科技有限公司' },
+        lines: [],
+        filename: 'payslip_E001.pdf',
         pdf_user_password: null,
       }),
     ).rejects.toBeInstanceOf(WasmUnavailableError);
@@ -128,7 +131,7 @@ describe('pdfClient', () => {
         exceeds_cap: false,
         year: 2026,
         total_count: 2,
-        items: [{ employee_no: 'E001' }, { employee_no: 'E002' }],
+        items: [{ employee_number: 'E001' }, { employee_number: 'E002' }],
       },
       { onProgress: (done, total) => progressCalls.push([done, total]) },
     );
@@ -156,7 +159,11 @@ describe('pdfClient', () => {
     } as never);
 
     const p1 = renderPayslipPdfInWorker({
+      data: { employee_number: 'E001' },
       company: { name: 'Acme Sdn Bhd', logo_url: '/api/uploads/acme.png' },
+      lines: [],
+      filename: 'payslip_E001.pdf',
+      pdf_user_password: null,
     });
     await vi.waitFor(() => expect(MockPdfWorker.instances[0]?.posted.length).toBe(1));
     const w = MockPdfWorker.instances[0];
@@ -165,7 +172,11 @@ describe('pdfClient', () => {
     await p1;
 
     const p2 = renderPayslipPdfInWorker({
+      data: { employee_number: 'E001' },
       company: { name: 'Acme Sdn Bhd', logo_url: '/api/uploads/acme.png' },
+      lines: [],
+      filename: 'payslip_E001.pdf',
+      pdf_user_password: null,
     });
     await vi.waitFor(() => expect(w.posted.length).toBe(2));
     const req2 = w.posted[1].data as WorkerRequest<{ logo: Uint8Array | null }>;

@@ -115,9 +115,13 @@ pub(crate) fn ensure_user_permission_invariants(
     // Mirrors the request-time strip in `AuthUser::from_request_parts`: these
     // roles never receive payroll capabilities through a group, so refuse the
     // grant up front rather than store one that silently does nothing.
-    let is_restricted = user_roles
+    let has_payroll_role = user_roles
         .iter()
-        .any(|r| r == "exec" || r == "employee" || r == "manager");
+        .any(|r| r == "super_admin" || r == "payroll_admin" || r == "finance");
+    let is_restricted = !has_payroll_role
+        && user_roles
+            .iter()
+            .any(|r| r == "exec" || r == "employee" || r == "manager" || r == "admin");
     let is_exec_only = user_roles.iter().any(|r| r == "exec")
         && !user_roles.iter().any(|r| r != "exec" && r != "employee");
 
@@ -387,15 +391,19 @@ pub async fn delete_group(
     auth: &AuthUser,
     audit_meta: Option<&AuditRequestMeta>,
 ) -> AppResult<()> {
-    let existing = get_group(pool, company_id, group_id, false).await?;
-    let permissions = user_groups::permissions_for(pool, group_id).await?;
-    ensure_monotonic_delegation(auth, &permissions)?;
     let actor_id = auth.0.sub;
+    let mut tx = pool.begin().await?;
+    let existing = user_groups::lock_for_update(&mut *tx, company_id, group_id)
+        .await?
+        .ok_or_else(|| AppError::NotFound("Group not found".into()))?;
+    let permissions = user_groups::permissions_for(&mut *tx, group_id).await?;
+    ensure_monotonic_delegation(auth, &permissions)?;
 
-    let rows = user_groups::delete(pool, company_id, group_id).await?;
+    let rows = user_groups::delete(&mut *tx, company_id, group_id).await?;
     if rows == 0 {
         return Err(AppError::NotFound("Group not found".into()));
     }
+    tx.commit().await?;
 
     // Deleting cascades to memberships and grants, revoking access from
     // everyone who held it. The audit row is the only surviving record of what
@@ -527,28 +535,32 @@ pub async fn remove_member(
     auth: &AuthUser,
     audit_meta: Option<&AuditRequestMeta>,
 ) -> AppResult<()> {
-    get_group(pool, company_id, group_id, false).await?;
-    let permissions = user_groups::permissions_for(pool, group_id).await?;
+    let actor_id = auth.0.sub;
+    let mut tx = pool.begin().await?;
+    user_groups::lock_for_update(&mut *tx, company_id, group_id)
+        .await?
+        .ok_or_else(|| AppError::NotFound("Group not found".into()))?;
+    let permissions = user_groups::permissions_for(&mut *tx, group_id).await?;
     ensure_monotonic_delegation(auth, &permissions)?;
     if user_service::hides_privileged_users(auth) {
-        let target = users::get_by_id(pool, user_id)
+        let target = users::get_by_id(&mut *tx, user_id)
             .await?
             .ok_or_else(|| AppError::NotFound("Member not found in this group".into()))?;
         if target
             .roles
             .iter()
             .any(|r| r == "admin" || r == "super_admin")
-            || users::is_archived(pool, user_id).await?
+            || users::is_archived(&mut *tx, user_id).await?
         {
             return Err(AppError::NotFound("Member not found in this group".into()));
         }
     }
-    let actor_id = auth.0.sub;
 
-    let rows = user_groups::remove_member(pool, company_id, group_id, user_id).await?;
+    let rows = user_groups::remove_member(&mut *tx, company_id, group_id, user_id).await?;
     if rows == 0 {
         return Err(AppError::NotFound("Member not found in this group".into()));
     }
+    tx.commit().await?;
 
     let _ = audit_service::log_action_with_metadata(
         pool,

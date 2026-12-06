@@ -394,6 +394,12 @@ html.theme-switching .btn-secondary {
     color: var(--subtle-foreground);
   }
 
+  .form-input[type='search']::-webkit-search-cancel-button,
+  .form-input[type='search']::-webkit-search-decoration {
+    -webkit-appearance: none;
+    appearance: none;
+  }
+
   .form-label {
     display: block;
     font-size: 0.75rem;
@@ -749,7 +755,7 @@ html.theme-switching .btn-secondary {
     border-bottom: 1px solid var(--border);
   }
 
-  .data-table th {
+  .data-table thead th {
     text-align: left;
     padding: 0.5rem 1rem;
     font-weight: 500;

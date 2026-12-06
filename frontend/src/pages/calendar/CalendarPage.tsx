@@ -204,7 +204,7 @@ export function CalendarPage() {
       cells.push(
         <div
           key={`empty-${i}`}
-          className="min-h-12 lg:h-24 bg-gray-50 dark:bg-slate-800/40 border border-gray-100 dark:border-slate-800"
+          className="min-h-12 lg:h-24 bg-[var(--surface-subtle)]/50 border border-[var(--border)]"
         />,
       );
     }
@@ -237,7 +237,7 @@ export function CalendarPage() {
           <div
             className={`text-xs font-medium leading-none tabular-nums ${
               isToday
-                ? 'inline-flex h-6 w-6 items-center justify-center rounded-full bg-[var(--accent-1)] text-white font-semibold'
+                ? 'inline-flex h-6 w-6 items-center justify-center rounded-full bg-[var(--accent-1)] text-[var(--accent-fg)] font-semibold'
                 : isOff
                   ? 'text-[var(--muted-foreground)]'
                   : 'text-[var(--foreground)]'
@@ -253,7 +253,7 @@ export function CalendarPage() {
                 <span key={h.id} className={`w-1.5 h-1.5 rounded-full ${holidayDotClass(h.holiday_type)}`} />
               ))}
               {dayHolidays.length > 3 && (
-                <span className="text-[9px] text-gray-500 dark:text-slate-400 leading-none tabular-nums">+{dayHolidays.length - 3}</span>
+                <span className="text-[9px] text-[var(--muted-foreground)] leading-none tabular-nums">+{dayHolidays.length - 3}</span>
               )}
             </div>
           )}
@@ -270,7 +270,7 @@ export function CalendarPage() {
               </div>
             ))}
             {dayHolidays.length > 2 && (
-              <div className="text-[10px] text-gray-500 dark:text-slate-400 px-1 truncate tabular-nums">
+              <div className="text-[10px] text-[var(--muted-foreground)] px-1 truncate tabular-nums">
                 {t('calendar.moreCount', { count: dayHolidays.length - 2 })}
               </div>
             )}
@@ -292,15 +292,15 @@ export function CalendarPage() {
       cells.push(
         <div
           key={`trailing-${i}`}
-          className="min-h-12 lg:h-24 bg-gray-50 dark:bg-slate-800/40 border border-gray-100 dark:border-slate-800"
+          className="min-h-12 lg:h-24 bg-[var(--surface-subtle)]/50 border border-[var(--border)]"
         />,
       );
     }
 
     return (
-      <div className="grid grid-cols-7 gap-0 rounded-xl overflow-hidden border border-gray-200 dark:border-slate-800">
+      <div className="grid grid-cols-7 gap-0 rounded-xl overflow-hidden border border-[var(--border)]">
         {DAY_INDICES.map((dow) => (
-          <div key={dow} className="text-center text-[11px] sm:text-xs font-medium text-gray-500 dark:text-slate-400 py-2 bg-gray-50 dark:bg-slate-800/80 border-b border-gray-200 dark:border-slate-800 truncate px-0.5">
+          <div key={dow} className="text-center text-[11px] sm:text-xs font-medium text-[var(--muted-foreground)] py-2 bg-[var(--surface-subtle)] border-b border-[var(--border)] truncate px-0.5">
             <span className="lg:hidden">{weekdayName(dow, 'short')}</span>
             <span className="hidden lg:inline">{weekdayName(dow)}</span>
           </div>
@@ -348,7 +348,7 @@ export function CalendarPage() {
       <div
         role="tablist"
         aria-label={t('calendar.title')}
-        className="grid grid-cols-3 sm:inline-flex gap-1 bg-gray-100 dark:bg-slate-800/70 p-1 rounded-xl w-full sm:w-fit"
+        className="tab-group grid grid-cols-3 sm:inline-flex w-full sm:w-fit"
       >
         {(['calendar', 'holidays', 'working-days'] as const).map((tab) => (
           <button
@@ -357,11 +357,7 @@ export function CalendarPage() {
             key={tab}
             aria-selected={activeTab === tab}
             onClick={() => setActiveTab(tab)}
-            className={`min-h-11 sm:min-h-9 px-2 sm:px-4 py-2 rounded-lg text-xs sm:text-sm font-medium text-center leading-tight transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] ${
-              activeTab === tab
-                ? 'bg-white dark:bg-slate-900 text-gray-900 dark:text-slate-100 shadow-sm'
-                : 'text-gray-600 dark:text-slate-400 hover:text-gray-900 dark:hover:text-slate-200'
-            }`}
+            className={`tab-item text-center leading-tight ${activeTab === tab ? 'tab-item-active' : ''}`}
           >
             {t(`calendar.tabs.${tab === 'working-days' ? 'workingDays' : tab}`)}
           </button>
@@ -423,7 +419,7 @@ export function CalendarPage() {
                     )}
                   </div>
                   {monthCal && (
-                    <p className="text-xs sm:text-sm text-gray-500 dark:text-slate-400 tabular-nums">
+                    <p className="text-xs sm:text-sm text-[var(--muted-foreground)] tabular-nums">
                       {t('calendar.workingDaysCount', { count: monthCal.working_days })} &middot; {t('calendar.holidaysCount', { count: monthCal.holidays.length })}
                     </p>
                   )}
@@ -433,7 +429,7 @@ export function CalendarPage() {
                   onClick={handleNextMonth}
                   aria-label={t('calendar.nextMonth')}
                   title={t('calendar.nextMonth')}
-                  className="min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 flex items-center justify-center rounded-lg border border-gray-200 dark:border-slate-700 text-gray-700 dark:text-slate-200 hover:bg-gray-100 dark:hover:bg-slate-800 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] shrink-0"
+                  className="min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 flex items-center justify-center rounded-lg border border-[var(--border)] text-[var(--foreground)] hover:bg-[var(--surface-subtle)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] shrink-0"
                 >
                   <ChevronRight className="w-4 h-4" aria-hidden="true" />
                 </button>
@@ -445,9 +441,9 @@ export function CalendarPage() {
 
               {/* Selected day agenda */}
               {selectedDay !== null && (
-                <div className="mt-4 rounded-xl border border-gray-200 dark:border-slate-800 bg-gray-50 dark:bg-slate-800/50 p-4">
+                <div className="mt-4 surface-panel bg-[var(--surface-subtle)]/60 p-4">
                   <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-                    <h3 className="text-sm font-semibold text-gray-900 dark:text-slate-100 tabular-nums">
+                    <h3 className="text-sm font-semibold text-[var(--foreground)] tabular-nums">
                       {formatDateLong(new Date(selectedYear, selectedMonth - 1, selectedDay))}
                     </h3>
                     <div className="flex items-center gap-2">
@@ -455,11 +451,7 @@ export function CalendarPage() {
                         const dow = new Date(selectedYear, selectedMonth - 1, selectedDay).getDay();
                         const working = isWorkingDay(dow);
                         return (
-                          <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${
-                            working
-                              ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300'
-                              : 'bg-gray-200 text-gray-700 dark:bg-slate-700 dark:text-slate-300'
-                          }`}>
+                          <span className={`badge ${working ? 'badge-success' : 'badge-neutral'}`}>
                             {working ? t('calendar.working') : t('calendar.nonWorkingDay')}
                           </span>
                         );
@@ -473,7 +465,7 @@ export function CalendarPage() {
                             updateMutation.reset();
                             setShowHolidayModal(true);
                           }}
-                          className="btn-secondary min-h-11 sm:min-h-8 !py-1 !px-2.5 text-xs"
+                          className="btn-secondary min-h-11 sm:min-h-8 sm:!py-1 sm:!px-2.5 sm:!text-xs"
                         >
                           <Plus className="w-3.5 h-3.5" aria-hidden="true" />
                           {t('calendar.addHoliday')}
@@ -482,20 +474,20 @@ export function CalendarPage() {
                     </div>
                   </div>
                   {selectedDayHolidays.length === 0 ? (
-                    <p className="text-xs text-gray-500 dark:text-slate-400">
+                    <p className="text-xs text-[var(--muted-foreground)]">
                       {t('calendar.noDayHolidays')}
                     </p>
                   ) : (
                     <div className="space-y-2">
                       {selectedDayHolidays.map((h) => (
-                        <div key={h.id} className="flex items-start justify-between gap-3 rounded-lg bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-800 px-3 py-2">
+                        <div key={h.id} className="flex items-start justify-between gap-3 rounded-lg bg-[var(--card)] border border-[var(--border)] px-3 py-2">
                           <div className="min-w-0">
-                            <p className="text-sm font-medium text-gray-900 dark:text-slate-100 break-words">{h.name}</p>
+                            <p className="text-sm font-medium text-[var(--foreground)] break-words">{h.name}</p>
                             <div className="flex flex-wrap items-center gap-2 mt-0.5">
                               <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-medium ${holidayChipClass(h.holiday_type)}`}>
                                 {t(`enums.holidayType.${h.holiday_type}`, { defaultValue: h.holiday_type })}
                               </span>
-                              {h.state && <span className="text-xs text-gray-500 dark:text-slate-400">{h.state}</span>}
+                              {h.state && <span className="text-xs text-[var(--muted-foreground)]">{h.state}</span>}
                             </div>
                           </div>
                           {canManageCalendar && (
@@ -507,7 +499,7 @@ export function CalendarPage() {
                                 updateMutation.reset();
                                 setShowHolidayModal(true);
                               }}
-                              className="min-h-11 sm:min-h-8 text-xs font-medium text-gray-600 dark:text-slate-300 hover:text-black dark:hover:text-white px-3 py-1 rounded-lg hover:bg-gray-100 dark:hover:bg-slate-800 transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+                              className="btn-ghost min-h-11 sm:min-h-8 sm:!text-xs shrink-0"
                             >
                               {t('common.edit')}
                             </button>
@@ -517,8 +509,8 @@ export function CalendarPage() {
                     </div>
                   )}
                   {selectedDayLeaves.length > 0 && (
-                    <div className="mt-3 pt-3 border-t border-gray-200 dark:border-slate-700 space-y-1.5">
-                      <p className="text-xs font-semibold text-gray-600 dark:text-slate-300 uppercase tracking-wider">
+                    <div className="mt-3 pt-3 border-t border-[var(--border)] space-y-1.5">
+                      <p className="text-xs font-semibold text-[var(--muted-foreground)] uppercase tracking-wider">
                         {t('calendar.approvedLeaves')}
                       </p>
                       {selectedDayLeaves.map((leave) => (
@@ -526,7 +518,7 @@ export function CalendarPage() {
                           key={leave.id}
                           className="flex items-center justify-between gap-2 text-xs rounded-lg bg-teal-50/70 dark:bg-teal-500/10 border border-teal-100 dark:border-teal-500/20 px-3 py-1.5"
                         >
-                          <span className="font-medium text-gray-900 dark:text-slate-100 truncate">
+                          <span className="font-medium text-[var(--foreground)] truncate">
                             {leave.employee_name}
                           </span>
                           <span className="text-teal-700 dark:text-teal-300 shrink-0">
@@ -540,7 +532,7 @@ export function CalendarPage() {
               )}
 
               {/* Legend */}
-              <div className="flex flex-wrap gap-3 sm:gap-4 mt-4 text-xs text-gray-500 dark:text-slate-400">
+              <div className="flex flex-wrap gap-3 sm:gap-4 mt-4 text-xs text-[var(--muted-foreground)]">
                 <span className="flex items-center gap-1.5">
                   <span className="w-3 h-3 rounded bg-red-100 dark:bg-red-500/30 border border-red-200 dark:border-red-500/40" aria-hidden="true" /> {t('enums.holidayType.public_holiday')}
                 </span>
@@ -554,7 +546,7 @@ export function CalendarPage() {
                   <span className="w-3 h-3 rounded bg-yellow-100 dark:bg-amber-500/30 border border-amber-300 dark:border-amber-500/40" aria-hidden="true" /> {t('enums.holidayType.state_holiday')}
                 </span>
                 <span className="flex items-center gap-1.5">
-                  <span className="w-3 h-3 rounded bg-gray-100 dark:bg-slate-800 border border-gray-200 dark:border-slate-700" aria-hidden="true" /> {t('calendar.nonWorkingDay')}
+                  <span className="w-3 h-3 rounded bg-[var(--surface-subtle)] border border-[var(--border)]" aria-hidden="true" /> {t('calendar.nonWorkingDay')}
                 </span>
               </div>
             </>
@@ -564,8 +556,8 @@ export function CalendarPage() {
 
       {activeTab === 'holidays' && (
         <div className="card !p-0 overflow-hidden">
-          <div className="p-4 border-b border-gray-100 dark:border-slate-800 flex items-center gap-3">
-            <label htmlFor="calendar-holiday-year" className="text-sm font-medium text-gray-700 dark:text-slate-300">
+          <div className="p-4 border-b border-[var(--border)] flex items-center gap-3">
+            <label htmlFor="calendar-holiday-year" className="text-sm font-medium text-[var(--foreground)]">
               {t('common.year')}:
             </label>
             <select
@@ -579,7 +571,7 @@ export function CalendarPage() {
                   prev !== null ? Math.min(prev, new Date(nextYear, selectedMonth, 0).getDate()) : null,
                 );
               }}
-              className="form-input !w-auto min-h-11 sm:min-h-9 py-1.5 tabular-nums"
+              className="form-input !w-auto tabular-nums"
             >
               {yearOptions.map((y) => (
                 <option key={y} value={y}>{y}</option>
@@ -630,7 +622,7 @@ export function CalendarPage() {
               />
             </div>
           ) : (
-            <div className="divide-y divide-gray-100 dark:divide-slate-800">
+            <div className="divide-y divide-[var(--border)]">
               {holidays.map((h) => {
                 const parsed = parseYmd(h.date);
                 const isDeletingRow = deletingHolidayId === h.id && deleteMutation.isPending;
@@ -638,30 +630,30 @@ export function CalendarPage() {
                   <div key={h.id} className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 px-4 sm:px-6 py-4">
                     <div className="flex items-center gap-4 min-w-0">
                       <div className="text-center min-w-[50px] shrink-0">
-                        <div className="text-xs text-gray-500 dark:text-slate-400 uppercase">
+                        <div className="text-xs text-[var(--muted-foreground)] uppercase">
                           {parsed ? monthName(parsed.month, 'short') : '\u2014'}
                         </div>
-                        <div className="text-xl font-bold text-gray-900 dark:text-slate-100 tabular-nums">
+                        <div className="text-xl font-bold text-[var(--foreground)] tabular-nums">
                           {parsed ? parsed.day : '\u2014'}
                         </div>
                       </div>
                       <div className="min-w-0">
-                        <p className="text-sm font-medium text-gray-900 dark:text-slate-100 break-words">{h.name}</p>
+                        <p className="text-sm font-medium text-[var(--foreground)] break-words">{h.name}</p>
                         <div className="flex flex-wrap items-center gap-2 mt-0.5">
                           <span className={`text-[10px] px-2 py-0.5 rounded-full font-medium ${holidayChipClass(h.holiday_type)}`}>
                             {t(`enums.holidayType.${h.holiday_type}`, { defaultValue: h.holiday_type })}
                           </span>
                           {h.is_recurring && (
-                            <span className="text-[11px] text-gray-500 dark:text-slate-400">{t('calendar.recurring')}</span>
+                            <span className="text-[11px] text-[var(--muted-foreground)]">{t('calendar.recurring')}</span>
                           )}
                           {h.state && (
-                            <span className="text-[11px] text-gray-500 dark:text-slate-400">{h.state}</span>
+                            <span className="text-[11px] text-[var(--muted-foreground)]">{h.state}</span>
                           )}
                         </div>
                       </div>
                     </div>
                     {canManageCalendar && (
-                      <div className="flex items-center gap-2 self-end sm:self-center shrink-0">
+                      <div className="flex items-center gap-1 self-end sm:self-center shrink-0">
                         <button
                           type="button"
                           onClick={() => {
@@ -670,7 +662,7 @@ export function CalendarPage() {
                             updateMutation.reset();
                             setShowHolidayModal(true);
                           }}
-                          className="min-h-11 sm:min-h-8 px-3 py-1.5 text-xs font-medium text-gray-600 dark:text-slate-300 hover:text-gray-900 dark:hover:text-white rounded-lg hover:bg-gray-100 dark:hover:bg-slate-800 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+                          className="btn-ghost min-h-11 sm:min-h-8 sm:!text-xs"
                         >
                           {t('common.edit')}
                         </button>
@@ -691,7 +683,7 @@ export function CalendarPage() {
                               deleteMutation.mutate({ id: h.id });
                             }
                           }}
-                          className="min-h-11 sm:min-h-8 px-3 py-1.5 text-xs font-medium text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-500/15 rounded-lg disabled:opacity-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] inline-flex items-center gap-1.5"
+                          className="btn-ghost min-h-11 sm:min-h-8 sm:!text-xs text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-500/15 disabled:opacity-50"
                         >
                           {isDeletingRow && <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />}
                           {isDeletingRow ? t('common.deleting') : t('common.delete')}
@@ -762,22 +754,18 @@ export function CalendarPage() {
       {recurringPrompt && (
         <Modal
           open
-          onClose={() => setRecurringPrompt(null)}
+          onClose={() => {
+            if (!updateMutation.isPending && !deleteMutation.isPending) setRecurringPrompt(null);
+          }}
           title={t('calendar.recurringScopeTitle')}
           maxWidth="max-w-md"
-        >
-          <div className="space-y-4">
-            <p className="text-sm text-gray-600 dark:text-slate-300">
-              {t('calendar.recurringScopeBody', {
-                name: recurringPrompt.holiday.name,
-                year: selectedYear,
-              })}
-            </p>
-            <div className="flex flex-col sm:flex-row justify-end gap-2">
+          footer={
+            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
               <button
                 type="button"
+                disabled={updateMutation.isPending || deleteMutation.isPending}
                 onClick={() => setRecurringPrompt(null)}
-                className="btn-secondary"
+                className="btn-secondary w-full sm:w-auto disabled:opacity-50"
               >
                 {t('common.cancel')}
               </button>
@@ -803,7 +791,7 @@ export function CalendarPage() {
                     });
                   }
                 }}
-                className="btn-secondary"
+                className="btn-secondary w-full sm:w-auto disabled:opacity-50"
               >
                 {t('calendar.thisYearOnly', { year: selectedYear })}
               </button>
@@ -824,12 +812,22 @@ export function CalendarPage() {
                     });
                   }
                 }}
-                className="btn-primary"
+                className="btn-primary w-full sm:w-auto disabled:opacity-50"
               >
+                {(updateMutation.isPending || deleteMutation.isPending) && (
+                  <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                )}
                 {t('calendar.allYears')}
               </button>
             </div>
-          </div>
+          }
+        >
+          <p className="text-sm text-[var(--muted-foreground)]">
+            {t('calendar.recurringScopeBody', {
+              name: recurringPrompt.holiday.name,
+              year: selectedYear,
+            })}
+          </p>
         </Modal>
       )}
     </div>

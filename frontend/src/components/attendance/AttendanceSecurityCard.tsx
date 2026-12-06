@@ -9,6 +9,8 @@ import {
   type PhotoCaptureMode,
 } from '@/api/attendance';
 import { Modal } from '@/components/ui/Modal';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { Skeleton } from '@/components/ui/Skeleton';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { useToast } from '@/lib/toast';
 import { getErrorMessage } from '@/lib/utils';
@@ -94,10 +96,10 @@ export function AttendanceSecurityCard({ canManage }: AttendanceSecurityCardProp
             <Shield className="w-5 h-5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
           </div>
           <div>
-            <h2 className="font-semibold text-gray-900 dark:text-slate-100">
+            <h2 className="section-title">
               {t('attendance.security.title')}
             </h2>
-            <p className="text-sm text-gray-500 dark:text-slate-400 mt-0.5">
+            <p className="text-sm text-[var(--muted-foreground)] mt-0.5">
               {t('attendance.security.subtitle')}
             </p>
           </div>
@@ -106,11 +108,11 @@ export function AttendanceSecurityCard({ canManage }: AttendanceSecurityCardProp
 
       {/* Policy controls */}
       {loadingSettings ? (
-        <div className="h-24 rounded-xl bg-gray-100 dark:bg-slate-800 animate-pulse" />
+        <Skeleton className="h-24 w-full rounded-xl" />
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 p-4 rounded-xl bg-[var(--surface-subtle)] border border-[var(--border)]">
           <label className="flex flex-col gap-1.5">
-            <span className="text-xs font-semibold text-gray-600 dark:text-slate-300 flex items-center gap-1.5">
+            <span className="form-label flex items-center gap-1.5 mb-0">
               <Smartphone className="w-3.5 h-3.5" aria-hidden="true" />
               {t('attendance.security.deviceModeLabel')}
             </span>
@@ -118,7 +120,7 @@ export function AttendanceSecurityCard({ canManage }: AttendanceSecurityCardProp
               value={current.device_mode}
               disabled={!canManage || saveMut.isPending}
               onChange={(e) => setDraft({ ...current, device_mode: e.target.value as DeviceBindingMode })}
-              className="form-input min-h-11 sm:min-h-10 !py-1.5 sm:text-sm"
+              className="form-input"
             >
               <option value="none">{t('attendance.security.deviceModes.none')}</option>
               <option value="warn">{t('attendance.security.deviceModes.warn')}</option>
@@ -127,7 +129,7 @@ export function AttendanceSecurityCard({ canManage }: AttendanceSecurityCardProp
           </label>
 
           <label className="flex flex-col gap-1.5">
-            <span className="text-xs font-semibold text-gray-600 dark:text-slate-300 flex items-center gap-1.5">
+            <span className="form-label flex items-center gap-1.5 mb-0">
               <Camera className="w-3.5 h-3.5" aria-hidden="true" />
               {t('attendance.security.photoModeLabel')}
             </span>
@@ -135,7 +137,7 @@ export function AttendanceSecurityCard({ canManage }: AttendanceSecurityCardProp
               value={current.photo_mode}
               disabled={!canManage || saveMut.isPending}
               onChange={(e) => setDraft({ ...current, photo_mode: e.target.value as PhotoCaptureMode })}
-              className="form-input min-h-11 sm:min-h-10 !py-1.5 sm:text-sm"
+              className="form-input"
             >
               <option value="none">{t('attendance.security.photoModes.none')}</option>
               <option value="optional">{t('attendance.security.photoModes.optional')}</option>
@@ -144,7 +146,7 @@ export function AttendanceSecurityCard({ canManage }: AttendanceSecurityCardProp
           </label>
 
           <label className="flex flex-col gap-1.5">
-            <span className="text-xs font-semibold text-gray-600 dark:text-slate-300">
+            <span className="form-label mb-0">
               {t('attendance.security.retentionDaysLabel')}
             </span>
             <input
@@ -167,12 +169,12 @@ export function AttendanceSecurityCard({ canManage }: AttendanceSecurityCardProp
                   photo_retention_days: clampRetentionDays(current.photo_retention_days),
                 })
               }
-              className="form-input min-h-11 sm:min-h-10 !py-1.5 sm:text-sm tabular-nums"
+              className="form-input tabular-nums"
             />
           </label>
 
           <div className="flex flex-col justify-between gap-2">
-            <label className="min-h-10 flex items-center gap-2 text-xs text-gray-700 dark:text-slate-300 cursor-pointer pt-1">
+            <label className="min-h-11 sm:min-h-9 flex items-center gap-2 text-xs text-[var(--foreground)] cursor-pointer pt-1">
               <input
                 type="checkbox"
                 checked={current.device_auto_approve_first}
@@ -180,11 +182,11 @@ export function AttendanceSecurityCard({ canManage }: AttendanceSecurityCardProp
                 onChange={(e) =>
                   setDraft({ ...current, device_auto_approve_first: e.target.checked })
                 }
-                className="w-4 h-4 rounded border-gray-300 dark:border-slate-600 accent-[var(--accent-1)] shrink-0"
+                className="w-4 h-4 rounded border-[var(--border-strong)] accent-[var(--accent-1)] shrink-0"
               />
               <span>{t('attendance.security.autoApproveFirst')}</span>
             </label>
-            <label className="min-h-10 flex items-center gap-2 text-xs text-gray-700 dark:text-slate-300 cursor-pointer">
+            <label className="min-h-11 sm:min-h-9 flex items-center gap-2 text-xs text-[var(--foreground)] cursor-pointer">
               <input
                 type="checkbox"
                 checked={current.allow_split_shifts}
@@ -192,7 +194,7 @@ export function AttendanceSecurityCard({ canManage }: AttendanceSecurityCardProp
                 onChange={(e) =>
                   setDraft({ ...current, allow_split_shifts: e.target.checked })
                 }
-                className="w-4 h-4 rounded border-gray-300 dark:border-slate-600 accent-[var(--accent-1)] shrink-0"
+                className="w-4 h-4 rounded border-[var(--border-strong)] accent-[var(--accent-1)] shrink-0"
               />
               <span>{t('attendance.security.allowSplitShifts')}</span>
             </label>
@@ -201,9 +203,9 @@ export function AttendanceSecurityCard({ canManage }: AttendanceSecurityCardProp
                 type="button"
                 disabled={saveMut.isPending}
                 onClick={() => saveMut.mutate()}
-                className="btn-primary min-h-11 sm:min-h-9 justify-center sm:text-xs"
+                className="btn-primary w-full justify-center"
               >
-                {saveMut.isPending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : null}
+                {saveMut.isPending ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" /> : null}
                 {saveMut.isPending ? t('common.saving') : t('common.save')}
               </button>
             )}
@@ -214,20 +216,17 @@ export function AttendanceSecurityCard({ canManage }: AttendanceSecurityCardProp
       {/* Bound Devices Approval & Revocation Queue */}
       <div className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-sm font-semibold text-gray-900 dark:text-slate-100">
+          <h3 className="section-title">
             {t('attendance.security.devicesHeading')}
           </h3>
-          <div className="inline-flex flex-wrap sm:flex-nowrap max-w-full rounded-xl bg-gray-100 dark:bg-slate-800 p-1 gap-1">
+          <div className="tab-group max-w-full overflow-x-auto">
             {(['pending', 'approved', 'revoked', 'all'] as const).map((status) => (
               <button
                 key={status}
                 type="button"
+                aria-pressed={deviceFilter === status}
                 onClick={() => setDeviceFilter(status)}
-                className={`min-h-11 sm:min-h-8 px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors ${
-                  deviceFilter === status
-                    ? 'bg-white dark:bg-slate-700 text-gray-900 dark:text-white shadow-sm'
-                    : 'text-gray-600 dark:text-slate-400 hover:text-gray-900 dark:hover:text-white'
-                }`}
+                className={`tab-item ${deviceFilter === status ? 'tab-item-active' : ''}`}
               >
                 {t(`attendance.security.deviceFilter.${status}`)}
               </button>
@@ -236,42 +235,42 @@ export function AttendanceSecurityCard({ canManage }: AttendanceSecurityCardProp
         </div>
 
         {loadingDevices ? (
-          <div className="h-20 rounded-xl bg-gray-100 dark:bg-slate-800 animate-pulse" />
+          <Skeleton className="h-24 w-full rounded-xl" />
         ) : devices.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-gray-200 dark:border-slate-700 p-6 text-center text-sm text-gray-500 dark:text-slate-400">
-            {t('attendance.security.noDevices')}
+          <div className="rounded-xl border border-dashed border-[var(--border)]">
+            <EmptyState compact icon={Smartphone} title={t('attendance.security.noDevices')} />
           </div>
         ) : !isDesktop ? (
-          <div className="border border-gray-100 dark:border-slate-800 rounded-xl divide-y divide-gray-100 dark:divide-slate-800">
+          <div className="surface-panel divide-y divide-[var(--border)]">
             {devices.map((dev) => (
               <div key={dev.id} className="p-3.5 space-y-2.5">
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
-                    <p className="font-medium text-sm text-gray-900 dark:text-slate-100 truncate">{dev.full_name}</p>
-                    <p className="text-xs text-gray-500 dark:text-slate-400 truncate">{dev.employee_number}</p>
+                    <p className="font-medium text-sm text-[var(--foreground)] truncate">{dev.full_name}</p>
+                    <p className="text-xs text-[var(--muted-foreground)] truncate">{dev.employee_number}</p>
                   </div>
                   <span
-                    className={`shrink-0 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ${
+                    className={`badge shrink-0 ${
                       dev.status === 'approved'
-                        ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300'
+                        ? 'badge-success'
                         : dev.status === 'pending'
-                          ? 'bg-amber-100 text-amber-700 dark:bg-amber-500/20 dark:text-amber-300'
-                          : 'bg-red-100 text-red-700 dark:bg-red-500/20 dark:text-red-300'
+                          ? 'badge-warning'
+                          : 'badge-danger'
                     }`}
                   >
                     {dev.status === 'approved' ? (
-                      <CheckCircle2 className="w-3 h-3" />
+                      <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
                     ) : dev.status === 'pending' ? (
-                      <ShieldAlert className="w-3 h-3" />
+                      <ShieldAlert className="w-3 h-3" aria-hidden="true" />
                     ) : (
-                      <XCircle className="w-3 h-3" />
+                      <XCircle className="w-3 h-3" aria-hidden="true" />
                     )}
                     {t(`attendance.security.deviceStatus.${dev.status}`)}
                   </span>
                 </div>
-                <div className="text-xs text-gray-600 dark:text-slate-300 flex flex-wrap items-center justify-between gap-2">
+                <div className="text-xs text-[var(--muted-foreground)] flex flex-wrap items-center justify-between gap-2">
                   <span>{dev.device_label}</span>
-                  <span className="font-mono text-gray-500 dark:text-slate-400">{dev.public_key_fingerprint.slice(0, 12)}</span>
+                  <span className="font-mono">{dev.public_key_fingerprint.slice(0, 12)}</span>
                 </div>
                 {canManage && dev.status !== 'revoked' && (
                   <div className="flex gap-2 pt-1">
@@ -280,7 +279,7 @@ export function AttendanceSecurityCard({ canManage }: AttendanceSecurityCardProp
                         type="button"
                         disabled={approveMut.isPending}
                         onClick={() => approveMut.mutate(dev.id)}
-                        className="flex-1 min-h-11 px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium"
+                        className="btn-primary flex-1 bg-emerald-600 hover:bg-emerald-700 text-white"
                       >
                         {t('attendance.security.approveDevice')}
                       </button>
@@ -289,7 +288,7 @@ export function AttendanceSecurityCard({ canManage }: AttendanceSecurityCardProp
                       type="button"
                       disabled={revokeMut.isPending}
                       onClick={() => setConfirmRevokeDevice(dev)}
-                      className="flex-1 min-h-11 px-3 py-2 rounded-lg bg-red-50 hover:bg-red-100 dark:bg-red-500/15 dark:hover:bg-red-500/25 text-red-700 dark:text-red-300 text-sm font-medium"
+                      className="btn-secondary flex-1 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-500/10"
                     >
                       {t('attendance.security.revokeDevice')}
                     </button>
@@ -299,28 +298,28 @@ export function AttendanceSecurityCard({ canManage }: AttendanceSecurityCardProp
             ))}
           </div>
         ) : (
-          <div className="overflow-x-auto border border-gray-100 dark:border-slate-800 rounded-xl">
-            <table className="w-full text-sm">
+          <div className="surface-panel overflow-x-auto">
+            <table className="data-table">
               <thead>
-                <tr className="border-b border-gray-100 dark:border-slate-800 bg-gray-50/70 dark:bg-slate-900/50 text-left text-xs font-semibold text-gray-500 dark:text-slate-400">
-                  <th className="px-4 py-2.5">{t('common.employee')}</th>
-                  <th className="px-4 py-2.5">{t('attendance.security.deviceCol')}</th>
-                  <th className="px-4 py-2.5">{t('attendance.security.fingerprintCol')}</th>
-                  <th className="px-4 py-2.5">{t('common.status')}</th>
-                  {canManage && <th className="px-4 py-2.5 text-right">{t('common.actions')}</th>}
+                <tr>
+                  <th>{t('common.employee')}</th>
+                  <th>{t('attendance.security.deviceCol')}</th>
+                  <th>{t('attendance.security.fingerprintCol')}</th>
+                  <th>{t('common.status')}</th>
+                  {canManage && <th className="text-right">{t('common.actions')}</th>}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-gray-100 dark:divide-slate-800">
+              <tbody>
                 {devices.map((dev) => (
                   <tr key={dev.id}>
-                    <td className="px-4 py-3">
-                      <div className="font-medium text-gray-900 dark:text-slate-100">{dev.full_name}</div>
-                      <div className="text-xs text-gray-500 dark:text-slate-400">{dev.employee_number}</div>
+                    <td>
+                      <div className="font-medium text-[var(--foreground)]">{dev.full_name}</div>
+                      <div className="text-xs text-[var(--muted-foreground)]">{dev.employee_number}</div>
                     </td>
-                    <td className="px-4 py-3 text-gray-700 dark:text-slate-300">
+                    <td className="text-[var(--muted-foreground)]">
                       <div>{dev.device_label}</div>
                       {dev.user_agent && (
-                        <div className="text-[11px] text-gray-500 dark:text-slate-400 truncate max-w-[220px]" title={dev.user_agent}>
+                        <div className="text-[11px] text-[var(--subtle-foreground)] truncate max-w-[220px]" title={dev.user_agent}>
                           {dev.user_agent}
                         </div>
                       )}
@@ -330,37 +329,37 @@ export function AttendanceSecurityCard({ canManage }: AttendanceSecurityCardProp
                         </div>
                       )}
                     </td>
-                    <td className="px-4 py-3 font-mono text-xs text-gray-500 dark:text-slate-400">
+                    <td className="font-mono text-xs text-[var(--muted-foreground)]">
                       {dev.public_key_fingerprint.slice(0, 12)}
                     </td>
-                    <td className="px-4 py-3">
+                    <td>
                       <span
-                        className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ${
+                        className={`badge ${
                           dev.status === 'approved'
-                            ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300'
+                            ? 'badge-success'
                             : dev.status === 'pending'
-                              ? 'bg-amber-100 text-amber-700 dark:bg-amber-500/20 dark:text-amber-300'
-                              : 'bg-red-100 text-red-700 dark:bg-red-500/20 dark:text-red-300'
+                              ? 'badge-warning'
+                              : 'badge-danger'
                         }`}
                       >
                         {dev.status === 'approved' ? (
-                          <CheckCircle2 className="w-3 h-3" />
+                          <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
                         ) : dev.status === 'pending' ? (
-                          <ShieldAlert className="w-3 h-3" />
+                          <ShieldAlert className="w-3 h-3" aria-hidden="true" />
                         ) : (
-                          <XCircle className="w-3 h-3" />
+                          <XCircle className="w-3 h-3" aria-hidden="true" />
                         )}
                         {t(`attendance.security.deviceStatus.${dev.status}`)}
                       </span>
                     </td>
                     {canManage && (
-                      <td className="px-4 py-3 text-right space-x-2 whitespace-nowrap">
+                      <td className="text-right space-x-2 whitespace-nowrap">
                         {dev.status === 'pending' && (
                           <button
                             type="button"
                             disabled={approveMut.isPending}
                             onClick={() => approveMut.mutate(dev.id)}
-                            className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-medium"
+                            className="btn-primary min-h-11 sm:min-h-8 sm:!py-1 sm:!px-2.5 sm:!text-xs bg-emerald-600 hover:bg-emerald-700 text-white disabled:opacity-50"
                           >
                             {t('attendance.security.approveDevice')}
                           </button>
@@ -370,7 +369,7 @@ export function AttendanceSecurityCard({ canManage }: AttendanceSecurityCardProp
                             type="button"
                             disabled={revokeMut.isPending}
                             onClick={() => setConfirmRevokeDevice(dev)}
-                            className="px-2.5 py-1 rounded-lg bg-red-50 hover:bg-red-100 dark:bg-red-500/15 dark:hover:bg-red-500/25 text-red-700 dark:text-red-300 text-xs font-medium"
+                            className="btn-secondary min-h-11 sm:min-h-8 sm:!py-1 sm:!px-2.5 sm:!text-xs text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-500/10 disabled:opacity-50"
                           >
                             {t('attendance.security.revokeDevice')}
                           </button>
@@ -396,7 +395,7 @@ export function AttendanceSecurityCard({ canManage }: AttendanceSecurityCardProp
         title={t('attendance.security.revokeConfirmTitle')}
         maxWidth="max-w-sm"
         footer={
-          <div className="grid grid-cols-2 sm:flex sm:items-center sm:justify-end gap-2">
+          <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
             <button
               type="button"
               disabled={revokeMut.isPending}
@@ -404,7 +403,7 @@ export function AttendanceSecurityCard({ canManage }: AttendanceSecurityCardProp
                 setConfirmRevokeDevice(null);
                 setRevokeReason('');
               }}
-              className="btn-secondary w-full sm:w-auto"
+              className="btn-secondary w-full sm:w-auto disabled:opacity-50"
             >
               {t('common.cancel')}
             </button>
@@ -419,7 +418,7 @@ export function AttendanceSecurityCard({ canManage }: AttendanceSecurityCardProp
                   });
                 }
               }}
-              className="btn-primary w-full sm:w-auto bg-red-600 hover:bg-red-700 border-red-600"
+              className="btn-danger w-full sm:w-auto disabled:opacity-50"
             >
               {revokeMut.isPending ? t('common.saving') : t('attendance.security.revokeDevice')}
             </button>
@@ -427,14 +426,14 @@ export function AttendanceSecurityCard({ canManage }: AttendanceSecurityCardProp
         }
       >
         <div className="space-y-3">
-          <p className="text-sm text-gray-600 dark:text-slate-300">
+          <p className="text-sm text-[var(--muted-foreground)]">
             {t('attendance.security.revokeConfirmBody', {
               name: confirmRevokeDevice?.full_name ?? '',
               device: confirmRevokeDevice?.device_label ?? '',
             })}
           </p>
           <label className="block space-y-1">
-            <span className="text-xs font-medium text-gray-600 dark:text-slate-300">
+            <span className="form-label mb-0">
               {t('attendance.security.revokeReasonLabel')}
             </span>
             <input
@@ -443,7 +442,7 @@ export function AttendanceSecurityCard({ canManage }: AttendanceSecurityCardProp
               value={revokeReason}
               onChange={(e) => setRevokeReason(e.target.value)}
               placeholder={t('attendance.security.revokeReasonPlaceholder')}
-              className="form-input text-sm"
+              className="form-input"
             />
           </label>
         </div>

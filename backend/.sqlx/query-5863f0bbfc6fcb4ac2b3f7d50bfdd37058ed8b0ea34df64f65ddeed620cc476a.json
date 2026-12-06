@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE push_outbox po\n         SET status = 'gone', attempts = po.attempts + 1, last_error = v.err\n         FROM UNNEST($1::uuid[], $2::text[]) AS v(id, err)\n         WHERE po.id = v.id",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5863f0bbfc6fcb4ac2b3f7d50bfdd37058ed8b0ea34df64f65ddeed620cc476a"
+}

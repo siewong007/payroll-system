@@ -422,7 +422,7 @@ export function PortalLayout() {
               </div>
             </div>
             {canUseAdminConsole(user) && (
-              <Link to="/" className="btn-secondary !min-h-9 text-xs shrink-0">
+              <Link to="/" className="btn-secondary min-h-11 sm:!min-h-9 text-xs shrink-0">
                 <LayoutDashboard className="w-3.5 h-3.5" aria-hidden="true" />
                 {t('nav.portal.backToConsole')}
               </Link>

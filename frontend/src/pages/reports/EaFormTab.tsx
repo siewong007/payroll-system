@@ -138,9 +138,9 @@ export function EaFormTab({
     <div className="space-y-4">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-baseline gap-2 flex-wrap">
-          <h2 className="font-semibold text-gray-900 dark:text-slate-100">{t('reports.eaTitle', { year })}</h2>
+          <h2 className="section-title">{t('reports.eaTitle', { year })}</h2>
           {hasRawData && (
-            <span className="text-xs text-gray-500 dark:text-slate-400 tabular-nums">
+            <span className="text-xs text-[var(--muted-foreground)] tabular-nums">
               ({formatNumber(filtered.length)})
             </span>
           )}
@@ -154,14 +154,14 @@ export function EaFormTab({
                 aria-label={t('reports.searchEmployee')}
                 value={search}
                 onChange={(e) => { setSearch(e.target.value); setPage(1); }}
-                className="form-input min-h-11 sm:min-h-10 pr-10 sm:text-sm"
+                className="form-input pr-10"
               />
               {search && (
                 <button
                   type="button"
                   onClick={() => { setSearch(''); setPage(1); }}
                   aria-label={t('common.clear')}
-                  className="absolute right-0.5 top-1/2 -translate-y-1/2 min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 inline-flex items-center justify-center rounded-md text-gray-500 dark:text-slate-400 hover:text-gray-700 dark:hover:text-slate-200"
+                  className="absolute right-0.5 top-1/2 -translate-y-1/2 min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 inline-flex items-center justify-center rounded-md text-[var(--muted-foreground)] hover:text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
                 >
                   <X className="w-4 h-4" aria-hidden="true" />
                 </button>
@@ -171,12 +171,12 @@ export function EaFormTab({
               type="button"
               onClick={() => void handleDownloadAll()}
               disabled={downloadingAll}
-              className="btn-secondary shrink-0 min-h-11 sm:min-h-10 !py-1.5 !px-3 !text-xs disabled:opacity-50"
+              className="btn-secondary shrink-0 disabled:opacity-50"
             >
               {downloadingAll ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
               ) : (
-                <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                <Download className="w-4 h-4" aria-hidden="true" />
               )}
               {downloadingAll
                 ? batchProgress
@@ -188,7 +188,7 @@ export function EaFormTab({
               <button
                 type="button"
                 onClick={() => batchAbortRef.current?.abort()}
-                className="btn-secondary shrink-0 min-h-11 sm:min-h-10 !py-1.5 !px-3 !text-xs"
+                className="btn-secondary shrink-0"
               >
                 {t('common.cancel')}
               </button>
@@ -207,7 +207,7 @@ export function EaFormTab({
             }
             action={
               hasRawData && search.trim() ? (
-                <button type="button" onClick={() => { setSearch(''); setPage(1); }} className="btn-secondary min-h-11 sm:min-h-9">
+                <button type="button" onClick={() => { setSearch(''); setPage(1); }} className="btn-secondary">
                   {t('reports.clearSearch')}
                 </button>
               ) : undefined
@@ -227,24 +227,24 @@ export function EaFormTab({
                 >
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
-                      <p className="font-semibold text-gray-900 dark:text-slate-100 truncate">{emp.employee_name}</p>
-                      <p className="text-xs text-gray-500 dark:text-slate-400">{emp.employee_number}</p>
+                      <p className="font-semibold text-[var(--foreground)] truncate">{emp.employee_name}</p>
+                      <p className="text-xs text-[var(--muted-foreground)]">{emp.employee_number}</p>
                     </div>
                     <div className="text-right shrink-0">
-                      <span className="text-xs text-gray-500 dark:text-slate-400 block">{t('reports.cols.ytdGross')}</span>
-                      <p className="text-sm font-semibold tabular-nums whitespace-nowrap text-gray-900 dark:text-slate-100">
+                      <span className="text-xs text-[var(--muted-foreground)] block">{t('reports.cols.ytdGross')}</span>
+                      <p className="text-sm font-semibold tabular-nums whitespace-nowrap text-[var(--foreground)]">
                         {fmt(emp.ytd_gross)}
                       </p>
                     </div>
                   </div>
-                  <div className="grid grid-cols-2 gap-2 text-xs text-gray-600 dark:text-slate-300">
+                  <div className="grid grid-cols-2 gap-2 text-xs text-[var(--muted-foreground)]">
                     <div>
-                      <span className="text-gray-500 dark:text-slate-400 block">{t('reports.cols.icNumber')}</span>
-                      <span className="tabular-nums">{emp.ic_number || '\u2014'}</span>
+                      <span className="text-[var(--muted-foreground)] block">{t('reports.cols.icNumber')}</span>
+                      <span className="tabular-nums text-[var(--foreground)]">{emp.ic_number || '\u2014'}</span>
                     </div>
                     <div>
-                      <span className="text-gray-500 dark:text-slate-400 block">{t('reports.cols.months')}</span>
-                      <span className="tabular-nums">{formatNumber(emp.months_worked)}</span>
+                      <span className="text-[var(--muted-foreground)] block">{t('reports.cols.months')}</span>
+                      <span className="tabular-nums text-[var(--foreground)]">{formatNumber(emp.months_worked)}</span>
                     </div>
                   </div>
                   <button
@@ -252,12 +252,12 @@ export function EaFormTab({
                     onClick={() => handleDownload(emp.employee_id)}
                     disabled={isDownloading}
                     aria-label={downloadLabel}
-                    className="no-print btn-secondary w-full min-h-11 justify-center text-xs disabled:opacity-50"
+                    className="no-print btn-secondary w-full justify-center disabled:opacity-50"
                   >
                     {isDownloading ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                      <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
                     ) : (
-                      <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                      <Download className="w-4 h-4" aria-hidden="true" />
                     )}
                     {isDownloading ? t('common.generating') : t('reports.downloadPdf')}
                   </button>
@@ -267,42 +267,42 @@ export function EaFormTab({
           </div>
 
           <div className="hidden md:block card !p-0 overflow-x-auto">
-            <table className="w-full text-sm">
+            <table className="data-table">
               <thead>
-                <tr className="bg-gray-50 dark:bg-slate-950/70 text-gray-500 dark:text-slate-400 text-xs uppercase tracking-wide">
-                  <th className="text-left px-5 py-3 font-medium whitespace-nowrap">{t('common.employee')}</th>
-                  <th className="text-left px-5 py-3 font-medium whitespace-nowrap">{t('reports.cols.icNumber')}</th>
-                  <th className="text-center px-5 py-3 font-medium whitespace-nowrap">{t('reports.cols.months')}</th>
-                  <th className="text-right px-5 py-3 font-medium whitespace-nowrap">{t('reports.cols.ytdGross')}</th>
-                  <th className="no-print text-right px-5 py-3 font-medium whitespace-nowrap">{t('common.action')}</th>
+                <tr>
+                  <th>{t('common.employee')}</th>
+                  <th>{t('reports.cols.icNumber')}</th>
+                  <th className="text-center">{t('reports.cols.months')}</th>
+                  <th className="text-right">{t('reports.cols.ytdGross')}</th>
+                  <th className="no-print text-right">{t('common.action')}</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-gray-100 dark:divide-slate-800">
+              <tbody>
                 {paged.map((emp) => {
                   const isDownloading = downloadingIds.has(emp.employee_id);
                   const downloadLabel = `${t('reports.downloadPdf')} \u2014 ${emp.employee_name}`;
                   return (
-                    <tr key={emp.employee_id} className="hover:bg-gray-50/70 dark:hover:bg-slate-800/50">
-                      <td className="px-5 py-3">
-                        <div className="font-semibold text-gray-900 dark:text-slate-100">{emp.employee_name}</div>
-                        <div className="text-xs text-gray-500 dark:text-slate-400">{emp.employee_number}</div>
+                    <tr key={emp.employee_id}>
+                      <td>
+                        <div className="font-semibold text-[var(--foreground)]">{emp.employee_name}</div>
+                        <div className="text-xs text-[var(--muted-foreground)]">{emp.employee_number}</div>
                       </td>
-                      <td className="px-5 py-3 text-gray-600 dark:text-slate-300 tabular-nums whitespace-nowrap">
+                      <td className="text-[var(--muted-foreground)] tabular-nums whitespace-nowrap">
                         {emp.ic_number || '\u2014'}
                       </td>
-                      <td className="px-5 py-3 text-center text-gray-700 dark:text-slate-300 tabular-nums">
+                      <td className="text-center text-[var(--foreground)]/85 tabular-nums">
                         {formatNumber(emp.months_worked)}
                       </td>
-                      <td className="px-5 py-3 text-right font-medium text-gray-900 dark:text-slate-100 tabular-nums whitespace-nowrap">
+                      <td className="text-right font-medium text-[var(--foreground)] tabular-nums whitespace-nowrap">
                         {fmt(emp.ytd_gross)}
                       </td>
-                      <td className="no-print px-5 py-3 text-right">
+                      <td className="no-print text-right">
                         <button
                           type="button"
                           onClick={() => handleDownload(emp.employee_id)}
                           disabled={isDownloading}
                           aria-label={downloadLabel}
-                          className="btn-secondary min-h-9 !py-1.5 !px-3 !text-xs disabled:opacity-50"
+                          className="btn-secondary min-h-11 sm:min-h-8 sm:!py-1 sm:!px-2.5 sm:!text-xs disabled:opacity-50"
                         >
                           {isDownloading ? (
                             <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
@@ -320,7 +320,7 @@ export function EaFormTab({
           </div>
 
           {totalPages > 1 && (
-            <div className="no-print flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between card !py-3 !px-4 text-xs text-gray-500 dark:text-slate-400">
+            <div className="no-print flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between card !py-3 !px-4 text-xs text-[var(--muted-foreground)]">
               <span className="tabular-nums">
                 {t('common.showing', {
                   from: (safePage - 1) * perPage + 1,
@@ -334,11 +334,11 @@ export function EaFormTab({
                   onClick={() => setPage((p) => Math.max(1, p - 1))}
                   disabled={safePage <= 1}
                   aria-label={t('common.previousPage')}
-                  className="min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 flex items-center justify-center rounded-lg hover:bg-gray-100 dark:hover:bg-slate-800 disabled:opacity-30"
+                  className="min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 flex items-center justify-center rounded-lg hover:bg-[var(--surface-subtle)] disabled:opacity-30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
                 >
                   <ChevronLeft className="w-4 h-4" aria-hidden="true" />
                 </button>
-                <span className="px-2 tabular-nums font-medium text-gray-700 dark:text-slate-200">
+                <span className="px-2 tabular-nums font-medium text-[var(--foreground)]">
                   {safePage} / {totalPages}
                 </span>
                 <button
@@ -346,7 +346,7 @@ export function EaFormTab({
                   onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
                   disabled={safePage >= totalPages}
                   aria-label={t('common.nextPage')}
-                  className="min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 flex items-center justify-center rounded-lg hover:bg-gray-100 dark:hover:bg-slate-800 disabled:opacity-30"
+                  className="min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 flex items-center justify-center rounded-lg hover:bg-[var(--surface-subtle)] disabled:opacity-30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
                 >
                   <ChevronRight className="w-4 h-4" aria-hidden="true" />
                 </button>

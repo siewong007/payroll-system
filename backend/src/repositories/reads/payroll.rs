@@ -203,6 +203,60 @@ pub async fn attendance_ot_hours(
                SELECT day_of_week, is_working_day
                FROM working_day_config
                WHERE company_id = $2
+           ),
+           raw_records AS (
+               SELECT ar.employee_id,
+                      (ar.check_in_at AT TIME ZONE $5)::date AS local_date,
+                      ar.overtime_hours
+               FROM attendance_records ar
+               WHERE ar.company_id = $2
+                 AND ar.employee_id = ANY($1)
+                 AND ar.check_in_at >= ($3::date)::timestamp AT TIME ZONE $5
+                 AND ar.check_in_at < ($4::date + 1)::timestamp AT TIME ZONE $5
+                 AND ar.status <> 'absent'
+                 AND ar.is_outside_geofence IS NOT TRUE
+                 AND ar.is_offsite_network IS NOT TRUE
+                 AND ar.overtime_hours IS NOT NULL
+                 AND ar.overtime_hours > 0
+                 AND ar.overtime_hours <= $6
+           ),
+           emp_dates AS (
+               SELECT DISTINCT employee_id, local_date FROM raw_records
+           ),
+           sched_fallback AS (
+               SELECT DISTINCT ON (ed.employee_id, ed.local_date)
+                      ed.employee_id,
+                      ed.local_date,
+                      w.is_active,
+                      w.is_day_off
+               FROM emp_dates ed
+               JOIN employee_work_schedules w
+                 ON w.employee_id = ed.employee_id
+                AND w.day_of_week = EXTRACT(DOW FROM ed.local_date)::smallint
+                AND w.effective_from <= ed.local_date
+               ORDER BY ed.employee_id, ed.local_date, w.effective_from DESC
+           ),
+           effective_shifts AS (
+               SELECT ed.employee_id,
+                      ed.local_date,
+                      CASE
+                          WHEN o.employee_id IS NOT NULL THEN TRUE
+                          WHEN s.employee_id IS NOT NULL THEN s.is_active
+                          ELSE sf.is_active
+                      END AS is_active,
+                      CASE
+                          WHEN o.employee_id IS NOT NULL THEN TRUE
+                          WHEN s.employee_id IS NOT NULL THEN FALSE
+                          ELSE sf.is_day_off
+                      END AS is_day_off
+               FROM emp_dates ed
+               LEFT JOIN employee_shift_off_days o
+                 ON o.employee_id = ed.employee_id AND o.work_date = ed.local_date
+               LEFT JOIN employee_dated_shifts s
+                 ON s.employee_id = ed.employee_id AND s.work_date = ed.local_date AND o.employee_id IS NULL
+               LEFT JOIN sched_fallback sf
+                 ON sf.employee_id = ed.employee_id AND sf.local_date = ed.local_date
+                AND o.employee_id IS NULL AND s.employee_id IS NULL
            )
            SELECT employee_id, day_type AS "day_type!", COALESCE(SUM(day_hours), 0::NUMERIC) AS "hours!"
            FROM (
@@ -211,49 +265,37 @@ pub async fn attendance_ot_hours(
                       day_type,
                       LEAST(COALESCE(SUM(overtime_hours), 0::NUMERIC), $6) AS day_hours
                FROM (
-                   SELECT ar.employee_id,
-                          ld.local_date,
-                          ar.overtime_hours,
+                   SELECT rr.employee_id,
+                          rr.local_date,
+                          rr.overtime_hours,
                           CASE
                             WHEN EXISTS (
                               SELECT 1 FROM company_holidays h
-                              WHERE h.date = ld.local_date
+                              WHERE h.date = rr.local_date
                                  OR (h.is_recurring
-                                     AND h.date <= ld.local_date
-                                     AND h.h_month = EXTRACT(MONTH FROM ld.local_date)::int
-                                     AND h.h_day = EXTRACT(DAY FROM ld.local_date)::int)
+                                     AND h.date <= rr.local_date
+                                     AND h.h_month = EXTRACT(MONTH FROM rr.local_date)::int
+                                     AND h.h_day = EXTRACT(DAY FROM rr.local_date)::int)
                             ) THEN 'public_holiday'
-                            WHEN ews.is_active IS TRUE THEN
-                              CASE WHEN ews.is_day_off IS TRUE THEN 'rest_day' ELSE 'normal' END
+                            WHEN COALESCE(ews.is_active, FALSE) IS TRUE THEN
+                              CASE WHEN COALESCE(ews.is_day_off, FALSE) IS TRUE THEN 'rest_day' ELSE 'normal' END
                             WHEN COALESCE(
                               cwd.is_working_day,
-                              EXTRACT(DOW FROM ld.local_date)::int NOT IN (0, 6)
+                              EXTRACT(DOW FROM rr.local_date)::int NOT IN (0, 6)
                             ) = FALSE THEN 'rest_day'
                             ELSE 'normal'
                           END AS day_type
-                   FROM attendance_records ar
-                   CROSS JOIN LATERAL (
-                       SELECT (ar.check_in_at AT TIME ZONE $5)::date AS local_date
-                   ) ld
-                   LEFT JOIN LATERAL effective_employee_shift(ar.employee_id, ld.local_date) ews ON TRUE
+                   FROM raw_records rr
+                   LEFT JOIN effective_shifts ews
+                       ON ews.employee_id = rr.employee_id AND ews.local_date = rr.local_date
                    LEFT JOIN company_working_days cwd
-                       ON cwd.day_of_week = EXTRACT(DOW FROM ld.local_date)::int
+                       ON cwd.day_of_week = EXTRACT(DOW FROM rr.local_date)::int
                    LEFT JOIN overtime_applications oa
-                       ON ar.employee_id = oa.employee_id
-                       AND oa.ot_date = ld.local_date
+                       ON rr.employee_id = oa.employee_id
+                       AND oa.ot_date = rr.local_date
                        AND oa.ot_date >= $3 AND oa.ot_date <= $4
                        AND oa.status IN ('approved', 'processed')
-                   WHERE ar.company_id = $2
-                     AND ar.employee_id = ANY($1)
-                     AND ar.check_in_at >= ($3::date)::timestamp AT TIME ZONE $5
-                     AND ar.check_in_at < ($4::date + 1)::timestamp AT TIME ZONE $5
-                     AND ar.status <> 'absent'
-                     AND ar.is_outside_geofence IS NOT TRUE
-                     AND ar.is_offsite_network IS NOT TRUE
-                     AND ar.overtime_hours IS NOT NULL
-                     AND ar.overtime_hours > 0
-                     AND ar.overtime_hours <= $6
-                     AND oa.id IS NULL
+                   WHERE oa.id IS NULL
                ) buckets
                GROUP BY employee_id, local_date, day_type
            ) daily_capped
@@ -580,6 +622,7 @@ pub struct SameMonthPriorRow {
     pub lindung_24h_employee: i64,
     pub hrdf_wage: i64,
     pub hrdf_levy: i64,
+    pub has_prior_regular_run: bool,
 }
 
 /// Statutory wage bases and remittances already recorded in committed runs of the
@@ -611,14 +654,15 @@ pub async fn same_month_prior_statutory(
             COALESCE(SUM(pi.eis_employer), 0)::BIGINT AS "eis_employer!",
             COALESCE(SUM(pi.lindung_24h_employee), 0)::BIGINT AS "lindung_24h_employee!",
             COALESCE(SUM(COALESCE(pi.hrdf_wage, 0)), 0)::BIGINT AS "hrdf_wage!",
-            COALESCE(SUM(pi.hrdf_levy), 0)::BIGINT AS "hrdf_levy!"
+            COALESCE(SUM(pi.hrdf_levy), 0)::BIGINT AS "hrdf_levy!",
+            COALESCE(BOOL_OR(pr.run_type IN ('regular', 'final_settlement')), FALSE) AS "has_prior_regular_run!"
         FROM payroll_items pi
         JOIN payroll_runs pr ON pi.payroll_run_id = pr.id
         WHERE pr.company_id = $1
           AND pi.employee_id = ANY($2)
           AND pr.period_year = $3
           AND pr.period_month = $4
-          AND ($5::boolean OR pr.run_type <> 'regular')
+          AND ($5::boolean OR pr.run_type NOT IN ('regular', 'final_settlement'))
           AND pr.status IN ('processed', 'pending_approval', 'approved', 'paid')
         GROUP BY pi.employee_id"#,
         company_id,
@@ -769,7 +813,7 @@ pub async fn run_has_later_committed_run(
 ) -> AppResult<bool> {
     let exists = sqlx::query_scalar!(
         r#"WITH target AS (
-               SELECT tax_year, period_year, period_month FROM payroll_runs WHERE id = $2
+               SELECT tax_year, period_year, period_month, created_at FROM payroll_runs WHERE id = $2
            )
            SELECT EXISTS(
                SELECT 1
@@ -783,6 +827,11 @@ pub async fn run_has_later_committed_run(
                  AND (
                      pr.period_year > t.period_year
                      OR (pr.period_year = t.period_year AND pr.period_month > t.period_month)
+                     OR (
+                         pr.period_year = t.period_year
+                         AND pr.period_month = t.period_month
+                         AND (pr.created_at > t.created_at OR (pr.created_at = t.created_at AND pr.id > $2))
+                     )
                  )
                  AND pi.employee_id IN (
                      SELECT employee_id FROM payroll_items WHERE payroll_run_id = $2
@@ -821,7 +870,7 @@ pub async fn employees_already_paid_in_period(
              AND pr.company_id = $2
              AND pr.period_year = $3
              AND pr.period_month = $4
-             AND pr.run_type = 'regular'
+             AND pr.run_type IN ('regular', 'final_settlement')
              AND pr.status <> 'cancelled'
              AND ($5::uuid IS NULL OR pr.id <> $5)
            GROUP BY e.id, e.employee_number, e.full_name, pr.period_year, pr.period_month
@@ -908,27 +957,39 @@ pub async fn employee_has_later_run(
     executor: impl Executor<'_, Database = Postgres>,
     employee_id: Uuid,
     company_id: Uuid,
+    run_id: Uuid,
     tax_year: i32,
     period_year: i32,
     period_month: i32,
 ) -> AppResult<bool> {
     let exists = sqlx::query_scalar!(
-        r#"SELECT EXISTS(
-            SELECT 1
-            FROM payroll_items pi
-            JOIN payroll_runs pr ON pi.payroll_run_id = pr.id
-            WHERE pi.employee_id = $1
-              AND pr.company_id = $2
-              AND pr.status IN ('processed', 'pending_approval', 'approved', 'paid')
-              AND pr.tax_year = $3
-              AND (
-                  pr.period_year > $4
-                  OR (pr.period_year = $4 AND pr.period_month > $5)
-              )
-        ) AS "exists!""#,
+        r#"WITH target AS (
+               SELECT created_at FROM payroll_runs WHERE id = $4
+           )
+           SELECT EXISTS(
+               SELECT 1
+               FROM payroll_items pi
+               JOIN payroll_runs pr ON pi.payroll_run_id = pr.id
+               CROSS JOIN target t
+               WHERE pi.employee_id = $1
+                 AND pr.company_id = $2
+                 AND pr.id <> $4
+                 AND pr.status IN ('processed', 'pending_approval', 'approved', 'paid')
+                 AND pr.tax_year = $3
+                 AND (
+                     pr.period_year > $5
+                     OR (pr.period_year = $5 AND pr.period_month > $6)
+                     OR (
+                         pr.period_year = $5
+                         AND pr.period_month = $6
+                         AND (pr.created_at > t.created_at OR (pr.created_at = t.created_at AND pr.id > $4))
+                     )
+                 )
+           ) AS "exists!""#,
         employee_id,
         company_id,
         tax_year,
+        run_id,
         period_year,
         period_month,
     )

@@ -262,11 +262,16 @@ pub(super) fn sanitize_header_text(s: &str) -> String {
 /// scripts, event handlers, forms, iframes, `<img>` tags (preventing remote
 /// tracking pixels/IP leaks), stylesheets, and unsafe URI schemes while preserving
 /// standard semantic formatting and `https`/`http`/`mailto` links.
+static EMAIL_HTML_SANITIZER: std::sync::LazyLock<ammonia::Builder<'static>> =
+    std::sync::LazyLock::new(|| {
+        let mut builder = ammonia::Builder::default();
+        builder.rm_tags(["img"]);
+        builder.url_schemes(std::collections::HashSet::from(["https", "http", "mailto"]));
+        builder
+    });
+
 pub fn sanitize_email_html(html: &str) -> String {
-    let mut builder = ammonia::Builder::default();
-    builder.rm_tags(["img"]);
-    builder.url_schemes(std::collections::HashSet::from(["https", "http", "mailto"]));
-    builder.clean(html).to_string()
+    EMAIL_HTML_SANITIZER.clean(html).to_string()
 }
 
 pub(super) fn redact_smtp_error(raw: &str) -> &'static str {

@@ -9,14 +9,14 @@ use crate::core::crypto::sha256_hex;
 use crate::core::error::{AppError, AppResult};
 use crate::models::shift::{
     BulkShiftDayChange, BulkShiftEmployee, BulkShiftPreview, BulkShiftPublished, BulkShiftRequest,
-    CompanyDefaultTiming, EmployeeShiftOverviewRow, PublishBulkShiftRequest, RosterScope, ShiftDay,
-    ShiftDayMode, ShiftTemplate,
+    CompanyDefaultTiming, EmployeeScheduleRow, EmployeeShiftOverviewRow, PublishBulkShiftRequest,
+    RosterScope, ShiftDay, ShiftDayMode, ShiftTemplate,
 };
 use crate::repositories::employee_work_schedules::{self, NewScheduleRow};
 use crate::repositories::reads::shifts as shift_reads;
 use crate::repositories::{clock, employees, shift_templates};
 use crate::services::attendance_service::get_company_timezone;
-use crate::services::audit_service::{self, AuditRequestMeta};
+use crate::services::audit_service::AuditRequestMeta;
 
 use super::{MAX_FUTURE_DAYS, company_default, company_today, group_versions};
 
@@ -150,6 +150,15 @@ pub(super) async fn plan(
             }
         }
     }
+    let mut schedules_by_emp: HashMap<Uuid, Vec<EmployeeScheduleRow>> = HashMap::new();
+    if scope == RosterScope::RepeatWeekly {
+        let emp_ids: Vec<Uuid> = patterns.iter().map(|(id, _)| *id).collect();
+        for (emp_id, row) in
+            employee_work_schedules::list_for_employees(&mut *conn, company, &emp_ids).await?
+        {
+            schedules_by_emp.entry(emp_id).or_default().push(row);
+        }
+    }
     let mut planned = Vec::with_capacity(patterns.len());
 
     for (employee_id, pattern) in patterns {
@@ -159,12 +168,11 @@ pub(super) async fn plan(
                 "An employee is unavailable for scheduling".into(),
             ));
         }
-        let rows = if scope == RosterScope::RepeatWeekly {
-            employee_work_schedules::list_for_employee(&mut *conn, company, employee_id).await?
-        } else {
-            Vec::new()
-        };
-        let versions = group_versions(&rows);
+        let rows = schedules_by_emp
+            .get(&employee_id)
+            .map(Vec::as_slice)
+            .unwrap_or(&[]);
+        let versions = group_versions(rows);
         let baseline = versions
             .iter()
             .find(|version| version.effective_from <= effective_from);
@@ -443,21 +451,32 @@ pub(super) async fn apply_plan(
             "A bulk shift change must start within the next year",
         ));
     }
-    let mut published = 0;
+    let mut repeat_emp_ids = Vec::new();
+    let mut repeat_rows = Vec::new();
+    let mut dated_rows = Vec::new();
     let mut notified_ids = Vec::new();
+
+    let mut audit_company_ids = Vec::new();
+    let mut audit_user_ids = Vec::new();
+    let mut audit_actions = Vec::new();
+    let mut audit_entity_types = Vec::new();
+    let mut audit_entity_ids = Vec::new();
+    let mut audit_old_values = Vec::new();
+    let mut audit_new_values = Vec::new();
+    let mut audit_descriptions = Vec::new();
+    let mut audit_ips = Vec::new();
+    let mut audit_uas = Vec::new();
+
+    let req_ip = audit_meta.and_then(|m| m.ip_address.clone());
+    let req_ua = audit_meta.and_then(|m| m.user_agent.clone());
+
     for employee in plan.employees {
         let review = employee.review;
         if review.changes.is_empty() || request.exclude_ids.contains(&review.employee_id) {
             continue;
         }
         if scope == RosterScope::RepeatWeekly {
-            employee_work_schedules::delete_version(
-                &mut *tx,
-                company,
-                review.employee_id,
-                effective_from,
-            )
-            .await?;
+            repeat_emp_ids.push(review.employee_id);
         }
         for day in employee.days {
             let row = NewScheduleRow {
@@ -477,40 +496,75 @@ pub(super) async fn apply_plan(
                     .any(|change| change.after.day_of_week == day.day_of_week)
                 {
                     let date = roster_date(effective_from, day.day_of_week as usize);
-                    employee_work_schedules::upsert_date(
-                        &mut *tx,
-                        company,
-                        review.employee_id,
-                        date,
-                        actor,
-                        &row,
-                    )
-                    .await?;
+                    dated_rows.push((review.employee_id, date, row));
                 }
-                continue;
+            } else {
+                repeat_rows.push((review.employee_id, row));
             }
-            employee_work_schedules::insert_row(
-                &mut *tx,
-                company,
-                review.employee_id,
-                effective_from,
-                Some(actor),
-                &row,
-            )
-            .await?;
         }
-        if effective_from == today {
-            super::clear_absence_for_rest_day(&mut *tx, review.employee_id, today, tz).await?;
-        }
-        audit_service::log_action_with_metadata(
-            &mut *tx, Some(company), Some(actor),
-            if review.replaces_existing { "update" } else { "create" },
-            "employee_shift_schedule", Some(review.employee_id), None,
-            Some(serde_json::json!({ "effective_from": effective_from, "scope": scope, "review_token": request.token, "changes": review.changes })),
-            Some("Published as part of a bulk shift batch"), audit_meta,
-        ).await?;
+
+        audit_company_ids.push(Some(company));
+        audit_user_ids.push(Some(actor));
+        audit_actions.push(if review.replaces_existing {
+            "update".to_owned()
+        } else {
+            "create".to_owned()
+        });
+        audit_entity_types.push("employee_shift_schedule".to_owned());
+        audit_entity_ids.push(Some(review.employee_id));
+        audit_old_values.push(None);
+        audit_new_values.push(Some(serde_json::json!({
+            "effective_from": effective_from,
+            "scope": scope,
+            "review_token": request.token,
+            "changes": review.changes,
+        })));
+        audit_descriptions.push(Some("Published as part of a bulk shift batch".to_owned()));
+        audit_ips.push(req_ip.clone());
+        audit_uas.push(req_ua.clone());
+
         notified_ids.push(review.employee_id);
-        published += 1;
     }
+
+    let published = notified_ids.len();
+    if scope == RosterScope::RepeatWeekly {
+        employee_work_schedules::delete_versions_many(
+            &mut *tx,
+            company,
+            &repeat_emp_ids,
+            effective_from,
+        )
+        .await?;
+        employee_work_schedules::insert_rows_batch(
+            &mut *tx,
+            company,
+            effective_from,
+            Some(actor),
+            &repeat_rows,
+        )
+        .await?;
+    } else {
+        employee_work_schedules::upsert_dates_batch(&mut *tx, company, actor, &dated_rows).await?;
+    }
+
+    if effective_from == today && !notified_ids.is_empty() {
+        super::clear_absences_for_rest_days(&mut *tx, &notified_ids, today, tz).await?;
+    }
+
+    crate::repositories::audit_logs::insert_batch(
+        &mut *tx,
+        &audit_company_ids,
+        &audit_user_ids,
+        &audit_actions,
+        &audit_entity_types,
+        &audit_entity_ids,
+        &audit_old_values,
+        &audit_new_values,
+        &audit_descriptions,
+        &audit_ips,
+        &audit_uas,
+    )
+    .await?;
+
     Ok((BulkShiftPublished { published }, notified_ids))
 }

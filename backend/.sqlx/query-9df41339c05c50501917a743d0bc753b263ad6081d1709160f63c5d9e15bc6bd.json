@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS(\n            SELECT 1 FROM salary_history\n            WHERE employee_id = $1\n              AND company_id = $2\n              AND approval_status = 'approved'\n              AND id <> $4\n              AND effective_date > $3\n        ) AS \"exists!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "exists!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Date",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "9df41339c05c50501917a743d0bc753b263ad6081d1709160f63c5d9e15bc6bd"
+}

@@ -370,7 +370,7 @@ fn random_index_unbiased(len: usize) -> usize {
     }
 }
 
-fn generate_random_password() -> String {
+pub(crate) fn generate_random_password() -> String {
     const UPPER: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ";
     const LOWER: &[u8] = b"abcdefghijklmnopqrstuvwxyz";
     const DIGIT: &[u8] = b"0123456789";
@@ -634,6 +634,11 @@ pub async fn update_employee(
     let existing = employees::get_locked(&mut *tx, id, company_id)
         .await?
         .ok_or_else(|| AppError::NotFound("Employee not found".into()))?;
+    if existing.archived_at.is_some() {
+        return Err(AppError::BadRequest(
+            "Archived employees cannot be modified. Unarchive first.".into(),
+        ));
+    }
     if req.clear_manager_id != Some(true) && req.manager_id.is_some() {
         validate_manager_assignment(&mut tx, company_id, Some(id), req.manager_id).await?;
     }
@@ -938,8 +943,10 @@ pub async fn archive_employee(
         "Employee archived",
     )
     .await?;
+    let mut revoked_user_ids = Vec::new();
     for user_id in users::archive_for_employee(&mut *tx, id).await? {
         revoke_linked_login(&mut tx, user_id).await?;
+        revoked_user_ids.push(user_id);
     }
     let updated = get_employee(&mut *tx, id, company_id).await?;
     crate::services::audit_service::log_action_with_metadata(
@@ -959,6 +966,10 @@ pub async fn archive_employee(
     )
     .await?;
     tx.commit().await?;
+    let hub = crate::core::notification_hub::NotificationHub::global();
+    for user_id in revoked_user_ids {
+        hub.publish_revoke_user(user_id);
+    }
 
     Ok(updated)
 }

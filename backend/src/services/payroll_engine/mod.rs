@@ -252,7 +252,7 @@ pub async fn preview_payroll_with_options(
         );
     }
 
-    if run_type == "regular" {
+    if matches!(run_type, "regular" | "final_settlement") {
         for row in payroll_reads::employees_already_paid_in_period(
             &mut *conn,
             &employee_ids,
@@ -1079,7 +1079,7 @@ pub(crate) async fn process_payroll_inner_with_options(
         )));
     }
 
-    let same_period_runs = if run_type == "regular" {
+    let same_period_runs = if matches!(run_type, "regular" | "final_settlement") {
         payroll_reads::employees_already_paid_in_period(
             &mut *tx,
             &employee_ids,

@@ -119,7 +119,7 @@ export function RoleManagement() {
                   className={`min-h-11 shrink-0 px-3.5 py-2 rounded-full text-xs font-medium whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] ${
                     active
                       ? 'bg-[var(--accent-1)] text-[var(--accent-fg)] shadow-sm'
-                      : 'bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-700 text-gray-700 dark:text-slate-300'
+                      : 'bg-[var(--card)] border border-[var(--border)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
                   }`}
                 >
                   {roleLabel(role.key)}
@@ -152,16 +152,16 @@ export function RoleManagement() {
           </div>
 
           <div className="card !p-0 overflow-hidden">
-            <div className="p-4 border-b border-gray-100 dark:border-slate-800">
-              <h2 className="text-base font-semibold text-gray-900 dark:text-slate-100">{t('roles.matrixTitle')}</h2>
+            <div className="p-4 border-b border-[var(--border)]">
+              <h2 className="text-base font-semibold text-[var(--foreground)]">{t('roles.matrixTitle')}</h2>
             </div>
-            <div className="divide-y divide-gray-100 dark:divide-slate-800">
+            <div className="divide-y divide-[var(--border)]">
               {groups.map((group) => (
                 <div key={group}>
-                  <div className="bg-gray-50 dark:bg-slate-800 px-4 py-2 text-xs font-semibold uppercase tracking-wider text-gray-600 dark:text-slate-300">
+                  <div className="bg-[var(--surface-subtle)] px-4 py-2 text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">
                     {t(`permissions.groups.${groupKey(group)}`, { defaultValue: group })}
                   </div>
-                  <ul className="divide-y divide-gray-100 dark:divide-slate-800/70">
+                  <ul className="divide-y divide-[var(--border)]">
                     {data.permissions
                       .filter((permission) => permission.group === group)
                       .map((permission) => {
@@ -169,13 +169,13 @@ export function RoleManagement() {
                         const has = Boolean(grantedBy.get(activeRole.key)?.has(permission.key));
                         return (
                           <li key={permission.key} className="flex items-center justify-between gap-3 px-4 py-3 text-sm">
-                            <span className={has ? 'text-gray-900 dark:text-slate-100 font-medium' : 'text-gray-500 dark:text-slate-400'}>
+                            <span className={has ? 'text-[var(--foreground)] font-medium' : 'text-[var(--muted-foreground)]'}>
                               {permLabel}
                             </span>
                             {has ? (
                               <Check className="w-4 h-4 text-green-600 dark:text-emerald-400 shrink-0" aria-label={t('common.yes')} />
                             ) : (
-                              <X className="w-4 h-4 text-gray-300 dark:text-slate-600 shrink-0" aria-label={t('common.no')} />
+                              <X className="w-4 h-4 text-[var(--subtle-foreground)] shrink-0" aria-label={t('common.no')} />
                             )}
                           </li>
                         );
@@ -183,8 +183,8 @@ export function RoleManagement() {
                   </ul>
                 </div>
               ))}
-              <div className="flex items-center justify-between gap-3 px-4 py-3 text-sm bg-gray-50/60 dark:bg-slate-900/40">
-                <span className="font-medium text-gray-900 dark:text-slate-100">{t('roles.multiCompany')}</span>
+              <div className="flex items-center justify-between gap-3 px-4 py-3 text-sm bg-[var(--surface-subtle)]">
+                <span className="font-medium text-[var(--foreground)]">{t('roles.multiCompany')}</span>
                 {activeMultiCompany ? (
                   <Check className="w-4 h-4 text-green-600 dark:text-emerald-400 shrink-0" aria-label={t('common.yes')} />
                 ) : (

@@ -166,48 +166,42 @@ export function PayrollGroupsSection() {
         </div>
       ) : (
         <div className="card overflow-x-auto !p-0">
-          <table className="min-w-full divide-y divide-gray-100 dark:divide-slate-800 text-sm">
-            <thead className="bg-gray-50/80 dark:bg-slate-800/60 text-xs uppercase text-gray-500 dark:text-slate-400">
+          <table className="data-table min-w-full">
+            <thead>
               <tr>
-                <th className="px-4 py-3 text-left font-semibold">{t('settings.payrollGroups.cols.name')}</th>
-                <th className="px-4 py-3 text-right font-semibold">{t('settings.payrollGroups.cols.cutoffDay')}</th>
-                <th className="px-4 py-3 text-right font-semibold">{t('settings.payrollGroups.cols.paymentDay')}</th>
-                <th className="px-4 py-3 text-left font-semibold">{t('common.status')}</th>
-                <th className="px-4 py-3 text-right font-semibold">{t('common.actions')}</th>
+                <th className="text-left">{t('settings.payrollGroups.cols.name')}</th>
+                <th className="text-right">{t('settings.payrollGroups.cols.cutoffDay')}</th>
+                <th className="text-right">{t('settings.payrollGroups.cols.paymentDay')}</th>
+                <th className="text-left">{t('common.status')}</th>
+                <th className="text-right">{t('common.actions')}</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-gray-100 dark:divide-slate-800">
+            <tbody>
               {groups.map((g) => (
-                <tr key={g.id} className="hover:bg-gray-50/50 dark:hover:bg-slate-800/30">
-                  <td className="px-4 py-3">
-                    <p className="font-medium text-gray-900 dark:text-slate-100">{g.name}</p>
+                <tr key={g.id}>
+                  <td>
+                    <p className="font-medium text-[var(--foreground)]">{g.name}</p>
                     {g.description && (
-                      <p className="text-xs text-gray-500 dark:text-slate-400 mt-0.5">{g.description}</p>
+                      <p className="text-xs text-[var(--muted-foreground)] mt-0.5">{g.description}</p>
                     )}
                   </td>
-                  <td className="px-4 py-3 text-right tabular-nums text-gray-800 dark:text-slate-200">
+                  <td className="text-right tabular-nums text-[var(--foreground)]">
                     {g.cutoff_day}
                   </td>
-                  <td className="px-4 py-3 text-right tabular-nums text-gray-800 dark:text-slate-200">
+                  <td className="text-right tabular-nums text-[var(--foreground)]">
                     {g.payment_day}
                   </td>
-                  <td className="px-4 py-3">
-                    <span
-                      className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ${
-                        g.is_active
-                          ? 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                          : 'bg-gray-100 dark:bg-slate-800 text-gray-600 dark:text-slate-400'
-                      }`}
-                    >
+                  <td>
+                    <span className={g.is_active ? 'badge-success' : 'badge-neutral'}>
                       {g.is_active ? t('common.active') : t('common.inactive')}
                     </span>
                   </td>
-                  <td className="px-4 py-3 text-right whitespace-nowrap">
+                  <td className="text-right whitespace-nowrap">
                     <div className="inline-flex items-center gap-1.5">
                       <button
                         type="button"
                         onClick={() => openEdit(g)}
-                        className="btn-secondary !min-h-8 !py-1 !px-2.5 !text-xs"
+                        className="btn-secondary min-h-11 sm:min-h-8 sm:!py-1 sm:!px-2.5 sm:!text-xs"
                       >
                         <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
                         {t('common.edit')}
@@ -216,7 +210,7 @@ export function PayrollGroupsSection() {
                         type="button"
                         onClick={() => void handleDelete(g)}
                         disabled={deleteMutation.isPending}
-                        className="btn-secondary !min-h-8 !py-1 !px-2.5 !text-xs text-red-600 dark:text-red-400"
+                        className="btn-secondary min-h-11 sm:min-h-8 sm:!py-1 sm:!px-2.5 sm:!text-xs text-red-600 dark:text-red-400"
                       >
                         <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                         {t('common.delete')}
@@ -307,25 +301,25 @@ export function PayrollGroupsSection() {
           </div>
 
           {editing && (
-            <label className="flex items-center gap-2 text-sm text-gray-800 dark:text-slate-200 cursor-pointer">
+            <label className="flex items-center gap-2 text-sm text-[var(--foreground)] cursor-pointer">
               <input
                 type="checkbox"
                 checked={isActive}
                 onChange={(e) => setIsActive(e.target.checked)}
-                className="rounded border-gray-300 dark:border-slate-600"
+                className="rounded border-[var(--border-strong)] accent-[var(--accent-1)]"
               />
               {t('common.active')}
             </label>
           )}
 
-          <div className="flex justify-end gap-2 pt-2">
-            <button type="button" onClick={() => setModalOpen(false)} className="btn-secondary">
+          <div className="flex flex-col-reverse sm:flex-row justify-end gap-2 pt-2">
+            <button type="button" onClick={() => setModalOpen(false)} className="btn-secondary w-full sm:w-auto">
               {t('common.cancel')}
             </button>
             <button
               type="submit"
               disabled={saveMutation.isPending || !name.trim()}
-              className="btn-primary inline-flex items-center gap-2"
+              className="btn-primary w-full sm:w-auto inline-flex items-center gap-2"
             >
               {saveMutation.isPending && <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />}
               {t('common.save')}

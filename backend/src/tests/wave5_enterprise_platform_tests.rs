@@ -1194,7 +1194,9 @@ async fn wave5e_company_groups_rbac_and_background_job_leases() {
         .await
         .expect("live job survives fail_stale");
     assert_eq!(still_live.status, "running");
-    background_jobs::succeed(&pool, live_job_id, json!({ "ok": true }))
-        .await
-        .expect("cleanup live job");
+    assert!(
+        background_jobs::succeed(&pool, live_job_id, "worker-live", json!({ "ok": true }))
+            .await
+            .expect("cleanup live job")
+    );
 }

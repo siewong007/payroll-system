@@ -104,7 +104,7 @@ fn ensure_entry_is_manual(entry: &PayrollEntry) -> AppResult<()> {
         || entry.leave_request_id.is_some()
         || matches!(
             normalized_type.as_str(),
-            "overtime" | "claim_reimbursement" | "unpaid_leave"
+            "overtime" | "claim_reimbursement" | "unpaid_leave" | "leave_encashment"
         )
     {
         return Err(AppError::BadRequest(

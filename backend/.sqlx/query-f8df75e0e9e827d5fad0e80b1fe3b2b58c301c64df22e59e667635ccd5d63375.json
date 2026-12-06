@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE merit_items SET is_active = FALSE WHERE id = ANY($1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "UuidArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f8df75e0e9e827d5fad0e80b1fe3b2b58c301c64df22e59e667635ccd5d63375"
+}

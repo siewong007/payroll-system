@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertCircle, Check, ShieldAlert, Smartphone, Trash2, Users } from 'lucide-react';
+import { AlertCircle, Check, Loader2, ShieldAlert, Smartphone, Trash2, Users } from 'lucide-react';
 import {
   createAnomalyDismissal,
   deleteAnomalyDismissal,
@@ -34,6 +34,7 @@ export function AttendanceAnomaliesTab({
 }: AttendanceAnomaliesTabProps) {
   const { t } = useTranslation();
   const toast = useToast();
+  const dismissFormId = useId();
   const queryClient = useQueryClient();
   const { can } = usePermissions();
   const canManageAttendance = can('manage_attendance');
@@ -119,10 +120,10 @@ export function AttendanceAnomaliesTab({
   return (
     <div className="space-y-6">
       {/* Date range filter */}
-      <div className="card p-4 flex flex-wrap items-end justify-between gap-3">
+      <div className="filter-bar flex flex-wrap items-end justify-between gap-3">
         <div className="grid grid-cols-2 w-full sm:w-auto sm:flex items-end gap-2.5 sm:gap-3">
           <label className="flex flex-col gap-1 min-w-0">
-            <span className="text-xs font-medium text-gray-500 dark:text-slate-400">
+            <span className="form-label mb-0">
               {t('attendance.page.from')}
             </span>
             <input
@@ -130,11 +131,11 @@ export function AttendanceAnomaliesTab({
               value={dateFrom || data.date_from}
               max={dateTo || data.date_to || today}
               onChange={(e) => setDateFrom(e.target.value)}
-              className="form-input w-full min-w-0 max-w-full min-h-11 sm:min-h-9 !py-1 sm:text-xs"
+              className="form-input w-full min-w-0 max-w-full tabular-nums"
             />
           </label>
           <label className="flex flex-col gap-1 min-w-0">
-            <span className="text-xs font-medium text-gray-500 dark:text-slate-400">
+            <span className="form-label mb-0">
               {t('attendance.page.to')}
             </span>
             <input
@@ -143,7 +144,7 @@ export function AttendanceAnomaliesTab({
               min={dateFrom || data.date_from}
               max={today}
               onChange={(e) => setDateTo(e.target.value)}
-              className="form-input w-full min-w-0 max-w-full min-h-11 sm:min-h-9 !py-1 sm:text-xs"
+              className="form-input w-full min-w-0 max-w-full tabular-nums"
             />
           </label>
         </div>
@@ -154,7 +155,7 @@ export function AttendanceAnomaliesTab({
               setDateFrom('');
               setDateTo('');
             }}
-            className="min-h-11 sm:min-h-9 px-2 text-xs text-gray-500 dark:text-slate-400 hover:underline"
+            className="btn-ghost"
           >
             {t('common.clear')}
           </button>
@@ -166,7 +167,7 @@ export function AttendanceAnomaliesTab({
         <button
           type="button"
           onClick={onViewFlaggedRecords}
-          className="kpi-card !p-3.5 sm:!p-5 min-h-11 text-left hover:border-[var(--accent-1)]/50 transition-colors"
+          className="kpi-card !p-3.5 sm:!p-5 min-h-11 text-left hover:border-[var(--accent-1)]/50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
         >
           <p className="text-xs font-medium text-[var(--muted-foreground)]">
             {t('attendance.anomalies.flaggedRecords')}
@@ -197,7 +198,7 @@ export function AttendanceAnomaliesTab({
         <button
           type="button"
           onClick={onReviewDevices}
-          className="kpi-card !p-3.5 sm:!p-5 min-h-11 text-left hover:border-[var(--accent-1)]/50 transition-colors"
+          className="kpi-card !p-3.5 sm:!p-5 min-h-11 text-left hover:border-[var(--accent-1)]/50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
         >
           <p className="text-xs font-medium text-[var(--muted-foreground)]">
             {t('attendance.anomalies.pendingDevices')}
@@ -210,9 +211,9 @@ export function AttendanceAnomaliesTab({
 
       {/* Shared Devices / Same Browser */}
       <div className="card !p-0 overflow-hidden">
-        <div className="px-5 py-3.5 border-b border-[var(--border)] flex items-center gap-2">
+        <div className="section-header flex items-center gap-2">
           <Smartphone className="w-4 h-4 text-red-500" aria-hidden="true" />
-          <h3 className="font-semibold text-[var(--foreground)]">
+          <h3 className="section-title">
             {t('attendance.anomalies.sharedDeviceHeading')}
           </h3>
         </div>
@@ -232,7 +233,7 @@ export function AttendanceAnomaliesTab({
                   {ev.employees.map((emp) => (
                     <span
                       key={emp.employee_id}
-                      className="inline-flex items-center gap-1 rounded-full bg-red-50 dark:bg-red-500/15 text-red-700 dark:text-red-300 px-2.5 py-0.5 text-xs font-medium"
+                      className="badge badge-danger"
                     >
                       {emp.full_name} ({emp.employee_number})
                     </span>
@@ -243,27 +244,27 @@ export function AttendanceAnomaliesTab({
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-sm">
+            <table className="data-table">
               <thead>
-                <tr className="border-b border-[var(--border)] text-left text-xs font-semibold text-[var(--muted-foreground)]">
-                  <th className="px-5 py-2.5">{t('common.date')}</th>
-                  <th className="px-5 py-2.5">{t('attendance.anomalies.deviceTag')}</th>
-                  <th className="px-5 py-2.5">{t('attendance.anomalies.employeesInvolved')}</th>
+                <tr>
+                  <th>{t('common.date')}</th>
+                  <th>{t('attendance.anomalies.deviceTag')}</th>
+                  <th>{t('attendance.anomalies.employeesInvolved')}</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[var(--border)]">
+              <tbody>
                 {data.shared_device_events.map((ev, idx) => (
                   <tr key={`${ev.local_date}-${ev.device_tag}-${idx}`}>
-                    <td className="px-5 py-3 tabular-nums whitespace-nowrap">{ev.local_date}</td>
-                    <td className="px-5 py-3 font-mono text-xs text-[var(--muted-foreground)]">
+                    <td className="tabular-nums whitespace-nowrap">{ev.local_date}</td>
+                    <td className="font-mono text-xs text-[var(--muted-foreground)]">
                       {ev.device_tag.slice(0, 18)}
                     </td>
-                    <td className="px-5 py-3">
+                    <td>
                       <div className="flex flex-wrap gap-1.5">
                         {ev.employees.map((emp) => (
                           <span
                             key={emp.employee_id}
-                            className="inline-flex items-center gap-1 rounded-full bg-red-50 dark:bg-red-500/15 text-red-700 dark:text-red-300 px-2.5 py-0.5 text-xs font-medium"
+                            className="badge badge-danger"
                           >
                             {emp.full_name} ({emp.employee_number})
                           </span>
@@ -280,9 +281,9 @@ export function AttendanceAnomaliesTab({
 
       {/* Paired Co-Check-In Clusters */}
       <div className="card !p-0 overflow-hidden">
-        <div className="px-5 py-3.5 border-b border-[var(--border)] flex items-center gap-2">
+        <div className="section-header flex items-center gap-2">
           <Users className="w-4 h-4 text-[var(--accent-1)]" aria-hidden="true" />
-          <h3 className="font-semibold text-[var(--foreground)]">
+          <h3 className="section-title">
             {t('attendance.anomalies.pairedHeading')}
           </h3>
         </div>
@@ -302,7 +303,7 @@ export function AttendanceAnomaliesTab({
                     </span>
                   </div>
                   {pair.co_located_days > 0 && (
-                    <span className="shrink-0 rounded-full bg-amber-50 dark:bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300 tabular-nums">
+                    <span className="badge badge-warning shrink-0 !text-[11px] tabular-nums">
                       {t('attendance.anomalies.coLocatedDays', { count: pair.co_located_days })}
                     </span>
                   )}
@@ -334,7 +335,7 @@ export function AttendanceAnomaliesTab({
                           onClick={() =>
                             onViewPairRecords(pair.employee_a_id, dateFrom || undefined, dateTo || undefined)
                           }
-                          className="btn-secondary !min-h-8 !py-1 !px-2.5 !text-xs"
+                          className="btn-secondary min-h-11 sm:min-h-8 sm:!py-1 sm:!px-2.5 sm:!text-xs"
                         >
                           {pair.employee_a_name}
                         </button>
@@ -343,7 +344,7 @@ export function AttendanceAnomaliesTab({
                           onClick={() =>
                             onViewPairRecords(pair.employee_b_id, dateFrom || undefined, dateTo || undefined)
                           }
-                          className="btn-secondary !min-h-8 !py-1 !px-2.5 !text-xs"
+                          className="btn-secondary min-h-11 sm:min-h-8 sm:!py-1 sm:!px-2.5 sm:!text-xs"
                         >
                           {pair.employee_b_name}
                         </button>
@@ -357,7 +358,7 @@ export function AttendanceAnomaliesTab({
                           setDismissReason('');
                           setDismissValidDays('90');
                         }}
-                        className="btn-secondary !min-h-8 !py-1 !px-2.5 !text-xs"
+                        className="btn-secondary min-h-11 sm:min-h-8 sm:!py-1 sm:!px-2.5 sm:!text-xs"
                       >
                         <Check className="w-3.5 h-3.5" aria-hidden="true" />
                         {t('attendance.anomalies.dismissals.dismissPair')}
@@ -370,24 +371,24 @@ export function AttendanceAnomaliesTab({
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-sm">
+            <table className="data-table">
               <thead>
-                <tr className="border-b border-[var(--border)] text-left text-xs font-semibold text-[var(--muted-foreground)]">
-                  <th className="px-5 py-2.5">{t('attendance.anomalies.pairCol')}</th>
-                  <th className="px-5 py-2.5">{t('attendance.anomalies.pairedDaysCol')}</th>
-                  <th className="px-5 py-2.5">{t('attendance.anomalies.pairedCheckoutsCol')}</th>
-                  <th className="px-5 py-2.5">{t('attendance.anomalies.coLocatedCol')}</th>
-                  <th className="px-5 py-2.5">{t('attendance.anomalies.avgGapCol')}</th>
-                  <th className="px-5 py-2.5">{t('attendance.anomalies.lastDateCol')}</th>
+                <tr>
+                  <th>{t('attendance.anomalies.pairCol')}</th>
+                  <th>{t('attendance.anomalies.pairedDaysCol')}</th>
+                  <th>{t('attendance.anomalies.pairedCheckoutsCol')}</th>
+                  <th>{t('attendance.anomalies.coLocatedCol')}</th>
+                  <th>{t('attendance.anomalies.avgGapCol')}</th>
+                  <th>{t('attendance.anomalies.lastDateCol')}</th>
                   {(onViewPairRecords || canManageAttendance) && (
-                    <th className="px-5 py-2.5 text-right">{t('common.actions')}</th>
+                    <th className="text-right">{t('common.actions')}</th>
                   )}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[var(--border)]">
+              <tbody>
                 {data.paired_checkins.map((pair) => (
                   <tr key={`${pair.employee_a_id}-${pair.employee_b_id}`}>
-                    <td className="px-5 py-3">
+                    <td>
                       <div className="flex items-center gap-1.5 font-medium text-[var(--foreground)]">
                         <ShieldAlert className="w-3.5 h-3.5 text-amber-500 shrink-0" />
                         <span>
@@ -395,21 +396,21 @@ export function AttendanceAnomaliesTab({
                         </span>
                       </div>
                     </td>
-                    <td className="px-5 py-3 tabular-nums font-semibold">{pair.paired_days}</td>
-                    <td className="px-5 py-3 tabular-nums">{pair.paired_checkout_days}</td>
-                    <td className="px-5 py-3 tabular-nums">
+                    <td className="tabular-nums font-semibold">{pair.paired_days}</td>
+                    <td className="tabular-nums">{pair.paired_checkout_days}</td>
+                    <td className="tabular-nums">
                       {pair.co_located_days > 0 ? (
-                        <span className="inline-flex items-center rounded-full bg-amber-50 dark:bg-amber-500/15 px-2 py-0.5 text-xs font-medium text-amber-700 dark:text-amber-300">
+                        <span className="badge badge-warning">
                           {t('attendance.anomalies.coLocatedDays', { count: pair.co_located_days })}
                         </span>
                       ) : (
                         '—'
                       )}
                     </td>
-                    <td className="px-5 py-3 tabular-nums">{pair.avg_gap_seconds}s</td>
-                    <td className="px-5 py-3 tabular-nums">{pair.last_paired_date}</td>
+                    <td className="tabular-nums">{pair.avg_gap_seconds}s</td>
+                    <td className="tabular-nums">{pair.last_paired_date}</td>
                     {(onViewPairRecords || canManageAttendance) && (
-                      <td className="px-5 py-3 text-right whitespace-nowrap space-x-1.5">
+                      <td className="text-right whitespace-nowrap space-x-1.5">
                         {onViewPairRecords && (
                           <>
                             <button
@@ -417,7 +418,7 @@ export function AttendanceAnomaliesTab({
                               onClick={() =>
                                 onViewPairRecords(pair.employee_a_id, dateFrom || undefined, dateTo || undefined)
                               }
-                              className="btn-secondary !min-h-8 !py-1 !px-2 !text-xs"
+                              className="btn-secondary min-h-11 sm:min-h-8 sm:!py-1 sm:!px-2 sm:!text-xs"
                             >
                               {pair.employee_a_number}
                             </button>
@@ -426,7 +427,7 @@ export function AttendanceAnomaliesTab({
                               onClick={() =>
                                 onViewPairRecords(pair.employee_b_id, dateFrom || undefined, dateTo || undefined)
                               }
-                              className="btn-secondary !min-h-8 !py-1 !px-2 !text-xs"
+                              className="btn-secondary min-h-11 sm:min-h-8 sm:!py-1 sm:!px-2 sm:!text-xs"
                             >
                               {pair.employee_b_number}
                             </button>
@@ -440,7 +441,7 @@ export function AttendanceAnomaliesTab({
                               setDismissReason('');
                               setDismissValidDays('90');
                             }}
-                            className="btn-secondary !min-h-8 !py-1 !px-2 !text-xs"
+                            className="btn-secondary min-h-11 sm:min-h-8 sm:!py-1 sm:!px-2 sm:!text-xs"
                           >
                             <Check className="w-3.5 h-3.5" aria-hidden="true" />
                             {t('attendance.anomalies.dismissals.dismissPair')}
@@ -458,8 +459,8 @@ export function AttendanceAnomaliesTab({
 
       {/* Active Carpool / Pair Dismissals */}
       <div className="card !p-0 overflow-hidden">
-        <div className="px-5 py-3.5 border-b border-[var(--border)] flex items-center justify-between gap-2">
-          <h3 className="font-semibold text-[var(--foreground)] text-sm">
+        <div className="section-header flex items-center justify-between gap-2">
+          <h3 className="section-title">
             {t('attendance.anomalies.dismissals.activeHeading')}
           </h3>
         </div>
@@ -489,7 +490,7 @@ export function AttendanceAnomaliesTab({
                     disabled={deleteDismissalM.isPending}
                     onClick={() => deleteDismissalM.mutate(dis.id)}
                     aria-label={t('common.delete')}
-                    className="p-1.5 text-red-500 hover:bg-red-50 dark:hover:bg-red-500/15 rounded shrink-0"
+                    className="min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 inline-flex items-center justify-center text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-500/15 rounded-lg shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
                   >
                     <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                   </button>
@@ -503,11 +504,35 @@ export function AttendanceAnomaliesTab({
       {dismissPair && (
         <Modal
           open
-          onClose={() => setDismissPair(null)}
+          onClose={() => {
+            if (!createDismissalM.isPending) setDismissPair(null);
+          }}
           title={t('attendance.anomalies.dismissals.modalTitle')}
           maxWidth="max-w-md"
+          footer={
+            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
+              <button
+                type="button"
+                disabled={createDismissalM.isPending}
+                onClick={() => setDismissPair(null)}
+                className="btn-secondary w-full sm:w-auto disabled:opacity-50"
+              >
+                {t('common.cancel')}
+              </button>
+              <button
+                type="submit"
+                form={dismissFormId}
+                disabled={!dismissReason.trim() || createDismissalM.isPending}
+                className="btn-primary w-full sm:w-auto disabled:opacity-50"
+              >
+                {createDismissalM.isPending && <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />}
+                {t('attendance.anomalies.dismissals.confirmButton')}
+              </button>
+            </div>
+          }
         >
           <form
+            id={dismissFormId}
             onSubmit={(e) => {
               e.preventDefault();
               if (!dismissReason.trim()) return;
@@ -547,22 +572,6 @@ export function AttendanceAnomaliesTab({
                 />
               )}
             </FormField>
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setDismissPair(null)}
-                className="btn-secondary text-xs"
-              >
-                {t('common.cancel')}
-              </button>
-              <button
-                type="submit"
-                disabled={!dismissReason.trim() || createDismissalM.isPending}
-                className="btn-primary text-xs"
-              >
-                {t('attendance.anomalies.dismissals.confirmButton')}
-              </button>
-            </div>
           </form>
         </Modal>
       )}

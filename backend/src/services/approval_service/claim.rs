@@ -114,8 +114,9 @@ pub async fn update_claim_admin(
     validate_optional_managed_upload_url(non_empty_receipt)?;
     upload_service::ensure_upload_attach_authorized(pool, access, non_empty_receipt, false).await?;
 
-    let updated = claims::update_full(
-        pool,
+    let mut tx = pool.begin().await?;
+    let mut updated = claims::update_full(
+        &mut *tx,
         claim_id,
         company_id,
         req.employee_id,
@@ -134,6 +135,36 @@ pub async fn update_claim_admin(
             "This claim changed state while it was being updated. Reload and try again.".into(),
         )
     })?;
+
+    let required_levels = crate::services::approval_routing_service::evaluate_required_levels(
+        &mut *tx,
+        company_id,
+        "claim",
+        updated.amount,
+        rust_decimal::Decimal::ZERO,
+    )
+    .await?;
+    let reset_level1 = updated.amount != current.amount
+        || updated.employee_id != current.employee_id
+        || updated.required_approval_levels != required_levels;
+    if updated.required_approval_levels != required_levels || reset_level1 {
+        claims::update_approval_levels_and_reset(
+            &mut *tx,
+            updated.id,
+            company_id,
+            required_levels,
+            reset_level1,
+        )
+        .await?;
+        updated.required_approval_levels = required_levels;
+        if reset_level1 && updated.status == "pending" {
+            updated.current_approval_level = 1;
+            updated.level1_reviewed_by = None;
+            updated.level1_reviewed_at = None;
+            updated.level1_review_notes = None;
+        }
+    }
+    tx.commit().await?;
 
     let _ = crate::services::audit_service::log_action_with_metadata(
         pool,

@@ -532,6 +532,7 @@ export const enAdmin = {
       addTier: 'Add Tier',
       tierMinYears: 'Min Years ≥',
       tierDays: 'Days',
+      monthsShort: '{{count}}m',
     },
     payrollGroups: {
       add: 'Add Payroll Group',
@@ -598,6 +599,7 @@ export const enAdmin = {
         bic: 'SWIFT / BIC Code',
         ibgCode: 'IBG Bank Code',
         color: 'Badge Colour',
+        colorPlaceholder: 'e.g. blue',
         effectiveFrom: 'Effective From (optional)',
         effectiveTo: 'Effective To (optional)',
       },

@@ -1,0 +1,73 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH runs AS (\n               SELECT period_year, period_month, total_net, total_gross,\n                      total_epf_employer, total_socso_employer, total_eis_employer,\n                      employee_count\n               FROM payroll_runs\n               WHERE company_id = $1 AND status IN ('approved', 'paid')\n           ),\n           latest AS (\n               SELECT\n                   period_year::text || '-' || LPAD(period_month::text, 2, '0') AS period,\n                   COALESCE(SUM(total_net), 0)::BIGINT AS total_net,\n                   COALESCE(SUM(total_gross), 0)::BIGINT AS total_gross,\n                   COALESCE(SUM(employee_count), 0)::INT4 AS employee_count\n               FROM runs\n               GROUP BY period_year, period_month\n               ORDER BY period_year DESC, period_month DESC\n               LIMIT 1\n           ),\n           ytd AS (\n               SELECT\n                   COALESCE(SUM(total_gross), 0)::BIGINT AS ytd_total_gross,\n                   COALESCE(SUM(total_epf_employer), 0)::BIGINT AS ytd_total_epf_employer,\n                   COALESCE(SUM(total_socso_employer), 0)::BIGINT AS ytd_total_socso_employer,\n                   COALESCE(SUM(total_eis_employer), 0)::BIGINT AS ytd_total_eis_employer\n               FROM runs\n               WHERE period_year = $2\n           )\n           SELECT l.period AS \"period?\",\n                  l.total_net AS \"last_total_net?\",\n                  l.total_gross AS \"last_total_gross?\",\n                  l.employee_count AS \"last_employee_count?\",\n                  y.ytd_total_gross AS \"ytd_total_gross!\",\n                  y.ytd_total_epf_employer AS \"ytd_total_epf_employer!\",\n                  y.ytd_total_socso_employer AS \"ytd_total_socso_employer!\",\n                  y.ytd_total_eis_employer AS \"ytd_total_eis_employer!\"\n           FROM ytd y\n           LEFT JOIN latest l ON TRUE",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "period?",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "last_total_net?",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "last_total_gross?",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "last_employee_count?",
+        "type_info": "Int4",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "ytd_total_gross!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "ytd_total_epf_employer!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "ytd_total_socso_employer!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "ytd_total_eis_employer!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      true,
+      true,
+      true,
+      true,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "5febfe89d0c06530641567f8cb9a5063694b2b5f56183d40b0df061e66b703c1"
+}

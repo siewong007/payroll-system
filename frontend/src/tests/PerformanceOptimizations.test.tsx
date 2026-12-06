@@ -1,4 +1,5 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import axios from 'axios';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -10,9 +11,15 @@ import {
   isNotificationStreamLive,
   useNotificationStream,
 } from '@/hooks/useNotificationStream';
-import { setAccessToken } from '@/api/client';
+import api, { ensureErrorMapForResponse, setAccessToken } from '@/api/client';
+import i18n from '@/i18n';
+import { extractBackupMetadataPreview } from '@/pages/backup/backupPreview';
 import { FESTIVE_STORAGE_KEY } from '@/lib/festiveThemes';
-import { isServerErrorMapLoaded, preloadServerErrorMap } from '@/lib/serverErrorTranslator';
+import {
+  isServerErrorMapLoaded,
+  preloadServerErrorMap,
+  resetServerErrorMapForTest,
+} from '@/lib/serverErrorTranslator';
 import { translateServerMessage } from '@/lib/utils';
 import { formatDate, formatTime } from '@/pages/attendance/attendanceHelpers';
 
@@ -112,6 +119,36 @@ describe('Performance optimizations', () => {
     expect(mainCtx.drawImage).toHaveBeenCalled();
     expect(mainCtx.createRadialGradient).not.toHaveBeenCalled();
     expect(offscreenCtx.createRadialGradient).toHaveBeenCalledTimes(3);
+  });
+
+  it('skips serverErrors preload on en locale and /auth/refresh 401 before preload', async () => {
+    const prevLang = i18n.language;
+    const prevResolved = i18n.resolvedLanguage;
+    const prevAdapter = api.defaults.adapter;
+    resetServerErrorMapForTest();
+    try {
+      expect(isServerErrorMapLoaded()).toBe(false);
+      i18n.language = 'en';
+      i18n.resolvedLanguage = 'en';
+      await ensureErrorMapForResponse({ response: { data: { error: 'Unauthorized' } } });
+      expect(isServerErrorMapLoaded()).toBe(false);
+
+      i18n.language = 'ms';
+      i18n.resolvedLanguage = 'ms';
+      api.defaults.adapter = (config) =>
+        Promise.reject({
+          config,
+          isAxiosError: true,
+          response: { status: 401, data: { error: 'Refresh token missing' } },
+        });
+      await expect(api.post('/auth/refresh', {})).rejects.toBeTruthy();
+      expect(isServerErrorMapLoaded()).toBe(false);
+    } finally {
+      api.defaults.adapter = prevAdapter;
+      i18n.language = prevLang;
+      i18n.resolvedLanguage = prevResolved;
+      await preloadServerErrorMap();
+    }
   });
 
   it('preloads and caches server error map for translateServerMessage', async () => {
@@ -289,5 +326,153 @@ describe('Performance optimizations', () => {
     resolveRead({ done: true });
     unmount();
     await waitFor(() => expect(isNotificationStreamLive()).toBe(false));
+  });
+
+  it('extractBackupMetadataPreview extracts leading metadata with escaped strings without full parse', () => {
+    const truncatedHead =
+      '{"metadata":{"format_version":"2.0","exported_at":"2026-12-06T00:00:00Z","source_company_name":"A {B} \\"C\\" Sdn Bhd","record_counts":{"employees":42},"export_warnings":["w1"]},"employees":[{"id":"e1","name":"unterminated';
+    const meta = extractBackupMetadataPreview(truncatedHead);
+    expect(meta?.source_company_name).toBe('A {B} "C" Sdn Bhd');
+    expect(meta?.record_counts).toEqual({ employees: 42 });
+
+    const truncatedMeta =
+      '{"metadata":{"format_version":"2.0","source_company_name":"Incomplete';
+    expect(extractBackupMetadataPreview(truncatedMeta)).toBeUndefined();
+  });
+
+  it('useNotificationStream stops after one failed refresh on 401 and pauses after 30s hidden', async () => {
+    vi.useFakeTimers();
+    try {
+      setAccessToken('tok-expired');
+      const postSpy = vi.spyOn(axios, 'post').mockRejectedValue(new Error('refresh 401'));
+      const fetchMock = vi.fn().mockResolvedValue({ ok: false, status: 401 });
+      globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      function Harness() {
+        useNotificationStream({ enabled: true, userId: 'u-1', companyId: 'c-1' });
+        return null;
+      }
+
+      const first = render(
+        <QueryClientProvider client={client}>
+          <Harness />
+        </QueryClientProvider>,
+      );
+
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(10_000);
+      });
+
+      expect(postSpy).toHaveBeenCalledTimes(1);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      first.unmount();
+
+      vi.clearAllMocks();
+      setAccessToken('tok-live');
+      const reader = {
+        read: vi.fn(() => new Promise<{ done: boolean; value?: Uint8Array }>(() => {})),
+      };
+      const liveFetchMock = vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        body: { getReader: () => reader },
+      });
+      globalThis.fetch = liveFetchMock as unknown as typeof fetch;
+
+      const second = render(
+        <QueryClientProvider client={client}>
+          <Harness />
+        </QueryClientProvider>,
+      );
+
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(isNotificationStreamLive()).toBe(true);
+
+      Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
+      await act(async () => {
+        document.dispatchEvent(new Event('visibilitychange'));
+        await vi.advanceTimersByTimeAsync(30_000);
+      });
+      expect(isNotificationStreamLive()).toBe(false);
+
+      Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+      await act(async () => {
+        document.dispatchEvent(new Event('visibilitychange'));
+        await Promise.resolve();
+      });
+      expect(liveFetchMock).toHaveBeenCalledTimes(2);
+      second.unmount();
+    } finally {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+      vi.useRealTimers();
+    }
+  });
+
+  it('FestiveAmbientLayer clamps DPR to <=2, throttles to 30 FPS, and zeroes canvases on unmount', () => {
+    const prevDpr = window.devicePixelRatio;
+    const rafCallbacks: FrameRequestCallback[] = [];
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => {
+      rafCallbacks.push(cb);
+      return rafCallbacks.length;
+    });
+    vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {});
+    window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+      matches: false,
+      media: query,
+      onchange: null,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }));
+
+    const canvases: HTMLCanvasElement[] = [];
+    const mainCtx = createCanvasMock();
+    const offscreenCtx = createCanvasMock();
+    const origCreateElement = document.createElement.bind(document);
+    vi.spyOn(document, 'createElement').mockImplementation((tagName: string) => {
+      const el = origCreateElement(tagName);
+      if (tagName.toLowerCase() === 'canvas') {
+        const canvas = el as HTMLCanvasElement;
+        canvases.push(canvas);
+        const idx = canvases.length;
+        vi.spyOn(canvas, 'getContext').mockImplementation(() => (idx === 1 ? mainCtx : offscreenCtx));
+      }
+      return el;
+    });
+
+    Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: 4 });
+    localStorage.setItem(FESTIVE_STORAGE_KEY, 'christmas');
+    const { unmount } = render(
+      <ThemeProvider>
+        <FestiveAmbientLayer />
+      </ThemeProvider>,
+    );
+
+    try {
+      expect(canvases[0].width).toBe(Math.round(Math.max(window.innerWidth || 0, 320) * 2));
+      rafCallbacks[0](100);
+      const countAfterFirst = (mainCtx.drawImage as ReturnType<typeof vi.fn>).mock.calls.length;
+      rafCallbacks[1](116);
+      expect((mainCtx.drawImage as ReturnType<typeof vi.fn>).mock.calls.length).toBe(countAfterFirst);
+      rafCallbacks[2](140);
+      expect((mainCtx.drawImage as ReturnType<typeof vi.fn>).mock.calls.length).toBeGreaterThan(
+        countAfterFirst,
+      );
+
+      unmount();
+      expect(canvases.every((c) => c.width === 0 && c.height === 0)).toBe(true);
+    } finally {
+      Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: prevDpr });
+    }
   });
 });

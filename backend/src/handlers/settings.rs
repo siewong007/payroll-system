@@ -1,10 +1,15 @@
+use std::time::Duration;
+
 use axum::{
     Json,
     extract::{Path, Query, State},
+    http::HeaderMap,
+    response::Response,
 };
 
 use crate::core::app_state::AppState;
 use crate::core::auth::{AuthUser, Permission};
+use crate::core::cache::cached_json_response;
 use crate::core::error::{AppError, AppResult};
 use crate::models::setting::{
     BulkUpdateSettingsRequest, CompanySetting, SettingsQuery, UpdateSettingRequest,
@@ -18,19 +23,41 @@ fn is_payroll_category(category: &str) -> bool {
 pub async fn list(
     State(state): State<AppState>,
     auth: AuthUser,
+    headers: HeaderMap,
     Query(query): Query<SettingsQuery>,
-) -> AppResult<Json<Vec<CompanySetting>>> {
+) -> AppResult<Response> {
     let company_id = auth.authorize(Permission::ManageCompanySettings)?;
+    let payroll_priv = auth.is_payroll_privileged();
+    let key = format!(
+        "settings:{company_id}:{}:{payroll_priv}",
+        query.category.as_deref().unwrap_or("")
+    );
 
-    let mut settings =
-        settings_service::get_all_settings(&state.pool, company_id, query.category.as_deref())
+    let entry = match state.cache.get(&key) {
+        Some(cached) => cached,
+        None => {
+            let mut settings = settings_service::get_all_settings(
+                &state.pool,
+                company_id,
+                query.category.as_deref(),
+            )
             .await?;
 
-    if !auth.is_payroll_privileged() {
-        settings.retain(|s| s.category != "payroll" && s.category != "statutory");
-    }
+            if !payroll_priv {
+                settings.retain(|s| s.category != "payroll" && s.category != "statutory");
+            }
 
-    Ok(Json(settings))
+            state.cache.put_json(
+                key,
+                Some(company_id),
+                "settings",
+                &settings,
+                Duration::from_secs(300),
+            )?
+        }
+    };
+
+    Ok(cached_json_response(&headers, &entry, "private, no-cache"))
 }
 
 pub async fn get(
@@ -81,6 +108,9 @@ pub async fn update(
         Some(&audit_meta),
     )
     .await?;
+    state
+        .cache
+        .invalidate_namespace(Some(company_id), "settings");
     Ok(Json(setting))
 }
 
@@ -114,5 +144,8 @@ pub async fn bulk_update(
         Some(&audit_meta),
     )
     .await?;
+    state
+        .cache
+        .invalidate_namespace(Some(company_id), "settings");
     Ok(Json(settings))
 }

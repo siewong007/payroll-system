@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE push_subscriptions ps\n         SET revoked_at = COALESCE(ps.revoked_at, NOW()),\n             last_error = v.reason,\n             updated_at = NOW()\n         FROM UNNEST($1::uuid[], $2::text[]) AS v(id, reason)\n         WHERE ps.id = v.id AND ps.revoked_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b9dcdc05d49842ea60e2f00fac445bc8cebc6df225dee578aa9e8090e4044312"
+}

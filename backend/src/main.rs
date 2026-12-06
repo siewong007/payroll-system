@@ -17,6 +17,7 @@ use webauthn_rs::prelude::*;
 
 use payroll_system::core::app_state::AppState;
 use payroll_system::core::auth::JwtSecret;
+use payroll_system::core::cache::ResponseCache;
 use payroll_system::core::config::{AppConfig, BUILD_REVISION, BUILD_VERSION};
 use payroll_system::core::db;
 use payroll_system::core::notification_hub::NotificationHub;
@@ -41,17 +42,34 @@ fn panic_response(err: Box<dyn std::any::Any + Send + 'static>) -> axum::respons
         axum::http::StatusCode::INTERNAL_SERVER_ERROR,
         axum::Json(serde_json::json!({
             "error": "Internal server error",
+            "code": "internal_error",
             "status": 500,
         })),
     )
         .into_response()
 }
 
-#[tokio::main]
-async fn main() -> anyhow::Result<()> {
-    // Load .env
-    dotenvy::dotenv().ok();
+fn env_usize_or(name: &str, default: usize) -> usize {
+    std::env::var(name)
+        .ok()
+        .and_then(|v| v.trim().parse::<usize>().ok())
+        .unwrap_or(default)
+}
 
+fn main() -> anyhow::Result<()> {
+    // Load .env early so worker thread overrides are visible to runtime setup.
+    dotenvy::dotenv().ok();
+    let worker_threads = env_usize_or("TOKIO_WORKER_THREADS", 2).clamp(1, 16);
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .worker_threads(worker_threads)
+        .max_blocking_threads(16)
+        .build()
+        .context("failed to build Tokio runtime")?;
+    runtime.block_on(async_main())
+}
+
+async fn async_main() -> anyhow::Result<()> {
     // Init tracing
     // Structured JSON when running as a container (LOG_FORMAT=json); humans
     // get the pretty formatter locally (plan item 24). Without per-request
@@ -117,8 +135,12 @@ async fn main() -> anyhow::Result<()> {
         .allow_headers([
             axum::http::header::AUTHORIZATION,
             axum::http::header::CONTENT_TYPE,
+            axum::http::header::IF_NONE_MATCH,
         ])
-        .expose_headers([axum::http::header::CONTENT_DISPOSITION])
+        .expose_headers([
+            axum::http::header::CONTENT_DISPOSITION,
+            axum::http::header::ETAG,
+        ])
         .allow_credentials(true)
         .max_age(std::time::Duration::from_secs(7_200));
 
@@ -130,7 +152,8 @@ async fn main() -> anyhow::Result<()> {
         .build()
         .expect("Failed to build WebAuthn");
 
-    // Shared SMTP transport + Web Push client + App state
+    // Shared SMTP transport + Web Push client + App state + shutdown broadcast
+    let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
     let mailer = services::email_service::SharedMailer::from_config(&config);
     let push = services::push_service::SharedPushClient::from_config(&config);
     let state = AppState {
@@ -140,6 +163,8 @@ async fn main() -> anyhow::Result<()> {
         mailer: mailer.clone(),
         push: push.clone(),
         notification_hub: NotificationHub::global(),
+        cache: ResponseCache::new(),
+        shutdown_rx: shutdown_rx.clone(),
     };
 
     // Build router
@@ -227,7 +252,6 @@ async fn main() -> anyhow::Result<()> {
         ));
     }
 
-    let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
     let background_workers = workers::spawn_all(&pool, &mailer, &push, &shutdown_rx);
 
     tracing::info!("Starting server on {}", addr);
@@ -236,7 +260,7 @@ async fn main() -> anyhow::Result<()> {
         listener,
         app.into_make_service_with_connect_info::<SocketAddr>(),
     )
-    .with_graceful_shutdown(shutdown_signal())
+    .with_graceful_shutdown(shutdown_signal(shutdown_tx.clone()))
     .await
     .context("API server stopped unexpectedly")?;
 
@@ -268,7 +292,7 @@ async fn bind_api_listener(addr: SocketAddr) -> anyhow::Result<TcpListener> {
     }
 }
 
-async fn shutdown_signal() {
+async fn shutdown_signal(shutdown_tx: tokio::sync::watch::Sender<bool>) {
     let ctrl_c = async {
         tokio::signal::ctrl_c()
             .await
@@ -290,6 +314,7 @@ async fn shutdown_signal() {
         _ = ctrl_c => tracing::info!("Received SIGINT"),
         _ = terminate => tracing::info!("Received SIGTERM"),
     }
+    let _ = shutdown_tx.send(true);
 }
 
 #[cfg(test)]

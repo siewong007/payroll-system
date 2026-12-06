@@ -7,7 +7,9 @@ import { getPayrollGroups } from '@/api/payroll';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { FormField } from '@/components/ui/FormField';
 import { Modal } from '@/components/ui/Modal';
+import { PageHeader } from '@/components/ui/PageHeader';
 import { Skeleton } from '@/components/ui/Skeleton';
+import { UnsavedChangesBar } from '@/components/ui/UnsavedChangesBar';
 import { formatEmployeeLabel, stripPayrollFields } from '@/lib/employeeFields';
 import { usePermissions } from '@/hooks/usePermissions';
 import { useCodeItems } from '@/hooks/useCodeItems';
@@ -109,8 +111,9 @@ export function EmployeeFormModal({
   );
 }
 
-function EmployeeFormContent({
+export function EmployeeFormContent({
   mode,
+  variant = 'modal',
   employeeId,
   initialData,
   payrollGroups,
@@ -120,6 +123,7 @@ function EmployeeFormContent({
   canViewPayroll,
 }: {
   mode: 'create' | 'edit';
+  variant?: 'modal' | 'page';
   employeeId?: string;
   initialData?: Employee;
   payrollGroups?: { id: string; name: string }[];
@@ -178,6 +182,11 @@ function EmployeeFormContent({
       } else {
         toast.success(t('employees.createSuccess'));
         onClose();
+      }
+    },
+    onError: (err: unknown) => {
+      if (variant === 'page') {
+        toast.error(getErrorMessage(err, t('employees.createFailed')));
       }
     },
   });
@@ -358,45 +367,15 @@ function EmployeeFormContent({
   };
 
   const sectionClass =
-    'bg-gray-50 dark:bg-slate-800/50 rounded-xl border border-gray-100 dark:border-slate-800 p-4 sm:p-6';
+    variant === 'page'
+      ? 'card'
+      : 'bg-gray-50 dark:bg-slate-800/50 rounded-xl border border-gray-100 dark:border-slate-800 p-4 sm:p-6';
   const sectionTitleClass =
-    'text-xs font-bold text-gray-500 dark:text-slate-400 uppercase tracking-wider mb-4';
+    variant === 'page'
+      ? 'text-lg font-semibold text-gray-900 dark:text-slate-100 mb-4'
+      : 'text-xs font-bold text-gray-500 dark:text-slate-400 uppercase tracking-wider mb-4';
 
-  return (
-    <>
-      <Modal
-        open={accountDialog === null}
-        onClose={handleRequestClose}
-        title={mode === 'create' ? t('employees.createTitle') : t('employees.editTitle')}
-        maxWidth="max-w-3xl"
-        footer={
-          <div className="grid grid-cols-2 sm:flex sm:flex-row sm:justify-end gap-3">
-            <button
-              type="button"
-              onClick={handleRequestClose}
-              disabled={mutation.isPending}
-              className="btn-secondary"
-            >
-              {t('common.cancel')}
-            </button>
-            <button
-              type="submit"
-              form={formId}
-              disabled={mutation.isPending}
-              className="btn-primary"
-            >
-              {mutation.isPending && <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />}
-              {mutation.isPending
-                ? mode === 'create'
-                  ? t('common.creating')
-                  : t('common.saving')
-                : mode === 'create'
-                  ? t('employees.createSubmit')
-                  : t('common.saveChanges')}
-            </button>
-          </div>
-        }
-      >
+  const formBody = (
         <form id={formId} onSubmit={handleSubmit} className="space-y-6">
           {/* Mobile section jump bar */}
           <div className="md:hidden flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-thin">
@@ -689,16 +668,105 @@ function EmployeeFormContent({
           employmentSectionId={`${formId}-employment`}
           statutorySectionId={`${formId}-statutory`}
         />
-      </form>
-    </Modal>
 
-      <EmployeeAccountDialog
-        accountDialog={accountDialog}
-        onDone={() => {
-          setAccountDialog(null);
-          onClose();
-        }}
-      />
+        {variant === 'page' && !isDirty && (
+          <div className="flex flex-col-reverse sm:flex-row gap-3">
+            <button
+              type="button"
+              onClick={onClose}
+              disabled={mutation.isPending}
+              className="btn-secondary"
+            >
+              {t('common.cancel')}
+            </button>
+            <button
+              type="submit"
+              disabled={mutation.isPending}
+              className="btn-primary"
+            >
+              {mutation.isPending && <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />}
+              {mutation.isPending ? t('common.creating') : t('employees.createSubmit')}
+            </button>
+          </div>
+        )}
+
+        {variant === 'page' && (
+          <UnsavedChangesBar
+            isDirty={isDirty}
+            onDiscard={onClose}
+            submitForm
+            saveLabel={t('employees.createSubmit')}
+            isSaving={mutation.isPending}
+          />
+        )}
+      </form>
+  );
+
+  const accountDialogNode = (
+    <EmployeeAccountDialog
+      accountDialog={accountDialog}
+      onDone={() => {
+        setAccountDialog(null);
+        onClose();
+      }}
+    />
+  );
+
+  if (variant === 'page') {
+    return (
+      <div className="max-w-4xl space-y-6">
+        <PageHeader
+          className="mb-0"
+          title={t('employees.createTitle')}
+          breadcrumbs={[
+            { label: t('nav.employees'), href: '/employees' },
+            { label: t('employees.createTitle') },
+          ]}
+        />
+        {accountDialog === null ? formBody : null}
+        {accountDialogNode}
+      </div>
+    );
+  }
+
+  return (
+    <>
+      <Modal
+        open={accountDialog === null}
+        onClose={handleRequestClose}
+        title={mode === 'create' ? t('employees.createTitle') : t('employees.editTitle')}
+        maxWidth="max-w-3xl"
+        footer={
+          <div className="grid grid-cols-2 sm:flex sm:flex-row sm:justify-end gap-3">
+            <button
+              type="button"
+              onClick={handleRequestClose}
+              disabled={mutation.isPending}
+              className="btn-secondary"
+            >
+              {t('common.cancel')}
+            </button>
+            <button
+              type="submit"
+              form={formId}
+              disabled={mutation.isPending}
+              className="btn-primary"
+            >
+              {mutation.isPending && <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />}
+              {mutation.isPending
+                ? mode === 'create'
+                  ? t('common.creating')
+                  : t('common.saving')
+                : mode === 'create'
+                  ? t('employees.createSubmit')
+                  : t('common.saveChanges')}
+            </button>
+          </div>
+        }
+      >
+        {formBody}
+      </Modal>
+      {accountDialogNode}
     </>
   );
 }

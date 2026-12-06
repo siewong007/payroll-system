@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM attendance_qr_tokens\n               WHERE ctid IN (\n                   SELECT t.ctid FROM attendance_qr_tokens t\n                   WHERE t.expires_at < NOW() - ($1::int * INTERVAL '1 day')\n                     AND NOT EXISTS (\n                         SELECT 1 FROM attendance_records ar WHERE ar.qr_token_id = t.id\n                     )\n                   LIMIT 1000\n               )",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "94f02a6140fb27b37078b32e2b3c4039a753e0f2c7d8f2965130180c9a1b990a"
+}

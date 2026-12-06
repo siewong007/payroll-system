@@ -1243,3 +1243,56 @@ pub async fn list_active_colleagues(
     .await?;
     Ok(rows)
 }
+
+pub async fn insert_bulk_import_batch(
+    conn: &mut sqlx::PgConnection,
+    rows: &[serde_json::Value],
+) -> AppResult<()> {
+    if rows.is_empty() {
+        return Ok(());
+    }
+    for chunk in rows.chunks(1500) {
+        sqlx::query(
+            r#"INSERT INTO employees (
+                    id, company_id, employee_number, full_name, ic_number, passport_number,
+                    date_of_birth, gender, nationality, race, residency_status, marital_status,
+                    email, phone, address_line1, address_line2, city, state, postcode,
+                    department, designation, cost_centre, branch,
+                    employment_type, date_joined, probation_start, probation_end,
+                    basic_salary, hourly_rate, daily_rate,
+                    bank_name, bank_account_number, bank_account_type,
+                    tax_identification_number, epf_number, socso_number, eis_number,
+                    working_spouse, num_children, epf_category, lindung_24h_opted_out,
+                    socso_prior_contributor, eis_prior_contributor, is_tax_resident,
+                    is_disabled, spouse_disabled, num_disabled_children, num_children_18_plus_edu,
+                    bik_monthly_sen, vola_monthly_sen,
+                    is_muslim, zakat_eligible, zakat_monthly_amount,
+                    ptptn_monthly_amount, tabung_haji_amount,
+                    payroll_group_id, salary_group,
+                    created_by
+                )
+                SELECT
+                    id, company_id, employee_number, full_name, ic_number, passport_number,
+                    date_of_birth, gender, nationality, race, residency_status, marital_status,
+                    email, phone, address_line1, address_line2, city, state, postcode,
+                    department, designation, cost_centre, branch,
+                    employment_type, date_joined, probation_start, probation_end,
+                    basic_salary, hourly_rate, daily_rate,
+                    bank_name, bank_account_number, bank_account_type,
+                    tax_identification_number, epf_number, socso_number, eis_number,
+                    working_spouse, num_children, epf_category, lindung_24h_opted_out,
+                    socso_prior_contributor, eis_prior_contributor, is_tax_resident,
+                    is_disabled, spouse_disabled, num_disabled_children, num_children_18_plus_edu,
+                    bik_monthly_sen, vola_monthly_sen,
+                    is_muslim, zakat_eligible, zakat_monthly_amount,
+                    ptptn_monthly_amount, tabung_haji_amount,
+                    payroll_group_id, salary_group,
+                    created_by
+                FROM jsonb_populate_recordset(NULL::employees, $1::jsonb)"#,
+        )
+        .bind(serde_json::Value::Array(chunk.to_vec()))
+        .execute(&mut *conn)
+        .await?;
+    }
+    Ok(())
+}

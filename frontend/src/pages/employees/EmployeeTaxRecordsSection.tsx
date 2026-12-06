@@ -213,7 +213,7 @@ export function EmployeeTaxRecordsSection({
               value={taxYear}
               onChange={(e) => setTaxYear(Number(e.target.value))}
               aria-label={t('payroll.openingBalances.taxYear')}
-              className="form-input !w-auto min-h-9 !py-1.5 text-xs tabular-nums"
+              className="form-input !w-auto min-h-11 sm:min-h-9 sm:!py-1.5 text-xs tabular-nums"
             >
               {yearChoices.map((y) => (
                 <option key={y} value={y}>
@@ -226,7 +226,7 @@ export function EmployeeTaxRecordsSection({
             <button
               type="button"
               onClick={() => setShowTp1Modal(true)}
-              className="btn-secondary min-h-9 !py-1.5 !px-3 !text-xs"
+              className="btn-secondary min-h-11 sm:min-h-8 sm:!py-1 sm:!px-2.5 sm:!text-xs"
             >
               <Plus className="w-3.5 h-3.5" aria-hidden="true" />
               {t('employees.taxRecords.addTp1')}
@@ -236,7 +236,7 @@ export function EmployeeTaxRecordsSection({
             <button
               type="button"
               onClick={() => setShowCp38Modal(true)}
-              className="btn-secondary min-h-9 !py-1.5 !px-3 !text-xs"
+              className="btn-secondary min-h-11 sm:min-h-8 sm:!py-1 sm:!px-2.5 sm:!text-xs"
             >
               <Plus className="w-3.5 h-3.5" aria-hidden="true" />
               {t('employees.taxRecords.addCp38')}
@@ -249,7 +249,7 @@ export function EmployeeTaxRecordsSection({
                 setTp3Year(taxYear);
                 setShowTp3Modal(true);
               }}
-              className="btn-secondary min-h-9 !py-1.5 !px-3 !text-xs"
+              className="btn-secondary min-h-11 sm:min-h-8 sm:!py-1 sm:!px-2.5 sm:!text-xs"
             >
               <Plus className="w-3.5 h-3.5" aria-hidden="true" />
               {t('employees.taxRecords.addTp3')}
@@ -271,7 +271,7 @@ export function EmployeeTaxRecordsSection({
                     setDownloadingForm(null);
                   }
                 }}
-                className="btn-secondary min-h-9 !py-1.5 !px-3 !text-xs"
+                className="btn-secondary min-h-11 sm:min-h-8 sm:!py-1 sm:!px-2.5 sm:!text-xs"
               >
                 <Download className="w-3.5 h-3.5" aria-hidden="true" />
                 {t('employees.taxRecords.downloadCp22')}
@@ -291,7 +291,7 @@ export function EmployeeTaxRecordsSection({
                     setDownloadingForm(null);
                   }
                 }}
-                className="btn-secondary min-h-9 !py-1.5 !px-3 !text-xs disabled:opacity-50 disabled:cursor-not-allowed"
+                className="btn-secondary min-h-11 sm:min-h-8 sm:!py-1 sm:!px-2.5 sm:!text-xs disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 <Download className="w-3.5 h-3.5" aria-hidden="true" />
                 {t('employees.taxRecords.downloadCp22a')}
@@ -301,16 +301,17 @@ export function EmployeeTaxRecordsSection({
         </div>
       </div>
 
-      <div className="flex gap-2 border-b border-gray-100 dark:border-slate-800 pb-2 overflow-x-auto">
+      <div className="flex gap-2 border-b border-[var(--border)] pb-2 overflow-x-auto">
         {(['tp1', 'cp38', 'tp3'] as const).map((key) => (
           <button
             key={key}
             type="button"
+            aria-pressed={tab === key}
             onClick={() => setTab(key)}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap min-h-9 transition-colors ${
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap min-h-11 sm:min-h-9 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] ${
               tab === key
-                ? 'bg-[var(--accent-1)] text-white'
-                : 'text-gray-600 dark:text-slate-300 hover:bg-gray-100 dark:hover:bg-slate-800'
+                ? 'bg-[var(--accent-1)] text-[var(--accent-fg)]'
+                : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--surface-subtle)]'
             }`}
           >
             {t(`employees.taxRecords.tabs.${key}`)}
@@ -321,25 +322,25 @@ export function EmployeeTaxRecordsSection({
       {tab === 'tp1' && (
         <div>
           {(tp1Query.data ?? []).length === 0 ? (
-            <p className="text-sm text-gray-500 dark:text-slate-400">
+            <p className="text-sm text-[var(--muted-foreground)]">
               {t('employees.taxRecords.emptyTp1', { year: taxYear })}
             </p>
           ) : (
-            <div className="divide-y divide-gray-100 dark:divide-slate-800">
+            <div className="divide-y divide-[var(--border)]">
               {tp1Query.data!.map((c) => (
                 <div key={c.id} className="py-2.5 flex items-center justify-between gap-3 text-sm">
                   <div className="min-w-0">
-                    <div className="font-medium text-gray-900 dark:text-slate-100">
+                    <div className="font-medium text-[var(--foreground)]">
                       {c.relief_code} · {t('employees.taxRecords.monthLabel', { month: c.claim_month })}
                     </div>
                     {(c.description || c.source_reference) && (
-                      <div className="text-xs text-gray-500 dark:text-slate-400 truncate">
+                      <div className="text-xs text-[var(--muted-foreground)] truncate">
                         {[c.description, c.source_reference].filter(Boolean).join(' · ')}
                       </div>
                     )}
                   </div>
                   <div className="flex items-center gap-2">
-                    <span className="font-semibold tabular-nums whitespace-nowrap text-gray-900 dark:text-slate-100">
+                    <span className="font-semibold tabular-nums whitespace-nowrap text-[var(--foreground)]">
                       {formatMYR(c.amount_sen)}
                     </span>
                     {canEdit && (
@@ -359,7 +360,7 @@ export function EmployeeTaxRecordsSection({
                           if (ok) deleteTp1Mutation.mutate(c.id);
                         }}
                         aria-label={t('common.delete')}
-                        className="btn-secondary min-h-8 !py-1 !px-2 !text-xs text-red-600 dark:text-red-400"
+                        className="btn-secondary min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 sm:!py-1 sm:!px-2 sm:!text-xs text-red-600 dark:text-red-400"
                       >
                         <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                       </button>
@@ -375,29 +376,23 @@ export function EmployeeTaxRecordsSection({
       {tab === 'cp38' && (
         <div>
           {(cp38Query.data ?? []).length === 0 ? (
-            <p className="text-sm text-gray-500 dark:text-slate-400">
+            <p className="text-sm text-[var(--muted-foreground)]">
               {t('employees.taxRecords.emptyCp38', { year: taxYear })}
             </p>
           ) : (
-            <div className="divide-y divide-gray-100 dark:divide-slate-800">
+            <div className="divide-y divide-[var(--border)]">
               {cp38Query.data!.map((d) => (
                 <div key={d.id} className="py-2.5 flex flex-wrap items-center justify-between gap-3 text-sm">
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
-                      <span className="font-medium text-gray-900 dark:text-slate-100">
+                      <span className="font-medium text-[var(--foreground)]">
                         {d.directive_reference}
                       </span>
-                      <span
-                        className={`px-2 py-0.5 rounded-full text-[11px] font-medium ${
-                          d.is_active
-                            ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300'
-                            : 'bg-gray-100 text-gray-600 dark:bg-slate-800 dark:text-slate-400'
-                        }`}
-                      >
+                      <span className={d.is_active ? 'badge-success' : 'badge-neutral'}>
                         {d.is_active ? t('common.active') : t('common.inactive')}
                       </span>
                     </div>
-                    <div className="text-xs text-gray-500 dark:text-slate-400">
+                    <div className="text-xs text-[var(--muted-foreground)]">
                       {t('employees.taxRecords.cp38Window', {
                         start: d.start_month,
                         end: d.end_month,
@@ -407,7 +402,7 @@ export function EmployeeTaxRecordsSection({
                     </div>
                   </div>
                   <div className="flex items-center gap-3">
-                    <span className="font-semibold tabular-nums whitespace-nowrap text-gray-900 dark:text-slate-100">
+                    <span className="font-semibold tabular-nums whitespace-nowrap text-[var(--foreground)]">
                       {formatMYR(d.monthly_amount)}
                     </span>
                     {canEdit && d.is_active && (
@@ -425,7 +420,7 @@ export function EmployeeTaxRecordsSection({
                           });
                           if (ok) deactivateCp38Mutation.mutate(d.id);
                         }}
-                        className="btn-secondary min-h-9 !py-1 !px-2.5 !text-xs text-red-600 dark:text-red-400"
+                        className="btn-secondary min-h-11 sm:min-h-8 sm:!py-1 sm:!px-2.5 sm:!text-xs text-red-600 dark:text-red-400"
                       >
                         <Ban className="w-3.5 h-3.5" aria-hidden="true" />
                         {t('employees.taxRecords.deactivateAction')}

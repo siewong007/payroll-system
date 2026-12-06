@@ -1,5 +1,6 @@
 import axios from 'axios';
-import type { User } from '@/types';
+import i18n from '@/i18n';
+import type { LoginResponse, User } from '@/types';
 import { isServerErrorMapLoaded, preloadServerErrorMap } from '@/lib/serverErrorTranslator';
 
 function resolveApiBaseUrl(rawBaseUrl?: string) {
@@ -28,6 +29,34 @@ export function runSerializedRefresh<T>(fn: () => Promise<T>): Promise<T> {
     return locks.request('payrollmy-auth-refresh', fn);
   }
   return fn();
+}
+
+export function shouldSkipSessionRestore(pathname: string): boolean {
+  return pathname === '/kiosk' || pathname.startsWith('/kiosk/');
+}
+
+let primedRefreshPromise: Promise<{ data: LoginResponse }> | null = null;
+
+/** Starts cookie-backed session refresh immediately before i18n/React mount finishes. */
+export function primeSessionRestore(): void {
+  if (typeof window === 'undefined' || shouldSkipSessionRestore(window.location.pathname)) {
+    return;
+  }
+  if (!primedRefreshPromise) {
+    const p = runSerializedRefresh(() => api.post<LoginResponse>('/auth/refresh', {}));
+    p.catch(() => {});
+    primedRefreshPromise = p;
+  }
+}
+
+export function consumePrimedSessionRestore(): Promise<{ data: LoginResponse }> | null {
+  const pending = primedRefreshPromise;
+  primedRefreshPromise = null;
+  return pending;
+}
+
+export function resetPrimedSessionRestoreForTest(): void {
+  primedRefreshPromise = null;
 }
 
 // Module-level token storage (in-memory only, not localStorage)
@@ -170,11 +199,89 @@ async function decodeBlobErrorData(error: { response?: { data?: unknown } }): Pr
   }
 }
 
-async function ensureErrorMapForResponse(error: { response?: { data?: unknown } }): Promise<void> {
+export async function ensureErrorMapForResponse(error: { response?: { data?: unknown } }): Promise<void> {
+  const lang = i18n.resolvedLanguage ?? i18n.language ?? 'en';
+  if (lang === 'en' || lang.startsWith('en-')) return;
   if (isServerErrorMapLoaded()) return;
   const data = error.response?.data as { error?: unknown } | undefined;
   if (typeof data?.error === 'string' && data.error.length > 0) {
     await preloadServerErrorMap();
+  }
+}
+
+async function requestRefreshToken(redirectOnFailure = true): Promise<string> {
+  if (isRefreshing) {
+    return new Promise((resolve, reject) => {
+      failedQueue.push({ resolve, reject });
+    });
+  }
+
+  isRefreshing = true;
+  let isIdentityChange = false;
+  try {
+    // Refresh token is sent automatically via httpOnly cookie
+    const { data } = await runSerializedRefresh(() =>
+      axios.post(`${API_BASE_URL}/auth/refresh`, {}, { withCredentials: true, timeout: 30_000 }),
+    );
+    const nextUser: User = data.user;
+    const identityChanged =
+      currentIdentity.userId !== null &&
+      (currentIdentity.userId !== nextUser.id || currentIdentity.companyId !== nextUser.company_id);
+
+    accessToken = data.token;
+    currentIdentity = { userId: nextUser.id, companyId: nextUser.company_id };
+    try {
+      localStorage.setItem('user', JSON.stringify(nextUser));
+    } catch {
+      // Ignore storage restrictions
+    }
+    authRefreshedListeners.forEach((listener) => listener(data.token, nextUser));
+
+    if (identityChanged) {
+      notifyAuthScopeChanged();
+      authIdentityChangedListeners.forEach((listener) => listener(nextUser));
+      const identityError = new Error('Session identity changed');
+      processQueue(identityError, null);
+      isIdentityChange = true;
+      throw identityError;
+    }
+
+    processQueue(null, data.token);
+    return data.token;
+  } catch (refreshError) {
+    processQueue(refreshError, null);
+    if (redirectOnFailure && !isIdentityChange) {
+      accessToken = null;
+      currentIdentity = { userId: null, companyId: null };
+      notifyAuthScopeChanged();
+      try {
+        localStorage.removeItem('user');
+      } catch {
+        // Ignore storage restrictions
+      }
+      try {
+        sessionStorage.removeItem('kiosk_secret_v1');
+      } catch {
+        // Ignore storage restrictions
+      }
+      const nextPath = window.location.pathname + window.location.search;
+      window.location.href =
+        nextPath && nextPath !== '/login'
+          ? `/login?redirect=${encodeURIComponent(nextPath)}`
+          : '/login';
+    }
+    throw refreshError;
+  } finally {
+    isRefreshing = false;
+  }
+}
+
+/** Single-flight cookie-backed session refresh shared by Axios and SSE subscribers. */
+export async function refreshSessionToken(): Promise<string | null> {
+  try {
+    return await requestRefreshToken(false);
+  } catch {
+    return null;
   }
 }
 
@@ -213,82 +320,25 @@ api.interceptors.response.use(
     // "Invalid authentication code" message could render and abandoning the
     // pending enrolment secret. Reject and let the caller display it; the next
     // genuine expiry refreshes, fails, and logs out normally.
+    const errorCode = (error.response?.data as { code?: unknown } | undefined)?.code;
+    const isNonSession401 = typeof errorCode === 'string' && errorCode !== 'session_invalid';
+
     if (
       originalRequest._retry ||
       isKioskEndpoint ||
+      isNonSession401 ||
       NO_REFRESH_401_ENDPOINTS.includes(requestPath)
     ) {
-      await ensureErrorMapForResponse(error);
+      if (requestPath !== '/auth/refresh') {
+        await ensureErrorMapForResponse(error);
+      }
       return Promise.reject(error);
     }
 
-    if (isRefreshing) {
-      return new Promise((resolve, reject) => {
-        failedQueue.push({ resolve, reject });
-      }).then((token) => {
-        originalRequest._retry = true;
-        originalRequest.headers.Authorization = `Bearer ${token}`;
-        return api(originalRequest);
-      });
-    }
-
     originalRequest._retry = true;
-    isRefreshing = true;
-
-    try {
-      // Refresh token is sent automatically via httpOnly cookie
-      const { data } = await runSerializedRefresh(() =>
-        axios.post(`${API_BASE_URL}/auth/refresh`, {}, { withCredentials: true, timeout: 30_000 }),
-      );
-      const nextUser: User = data.user;
-      const identityChanged =
-        currentIdentity.userId !== null &&
-        (currentIdentity.userId !== nextUser.id || currentIdentity.companyId !== nextUser.company_id);
-
-      accessToken = data.token;
-      currentIdentity = { userId: nextUser.id, companyId: nextUser.company_id };
-      try {
-        localStorage.setItem('user', JSON.stringify(nextUser));
-      } catch {
-        // Ignore storage restrictions
-      }
-      authRefreshedListeners.forEach((listener) => listener(data.token, nextUser));
-
-      if (identityChanged) {
-        notifyAuthScopeChanged();
-        authIdentityChangedListeners.forEach((listener) => listener(nextUser));
-        const identityError = new Error('Session identity changed');
-        processQueue(identityError, null);
-        return Promise.reject(identityError);
-      }
-
-      processQueue(null, data.token);
-      originalRequest.headers.Authorization = `Bearer ${data.token}`;
-      return api(originalRequest);
-    } catch (refreshError) {
-      processQueue(refreshError, null);
-      accessToken = null;
-      currentIdentity = { userId: null, companyId: null };
-      notifyAuthScopeChanged();
-      try {
-        localStorage.removeItem('user');
-      } catch {
-        // Ignore storage restrictions
-      }
-      try {
-        sessionStorage.removeItem('kiosk_secret_v1');
-      } catch {
-        // Ignore storage restrictions
-      }
-      const nextPath = window.location.pathname + window.location.search;
-      window.location.href =
-        nextPath && nextPath !== '/login'
-          ? `/login?redirect=${encodeURIComponent(nextPath)}`
-          : '/login';
-      return Promise.reject(refreshError);
-    } finally {
-      isRefreshing = false;
-    }
+    const token = await requestRefreshToken(true);
+    originalRequest.headers.Authorization = `Bearer ${token}`;
+    return api(originalRequest);
   }
 );
 

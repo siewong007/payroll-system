@@ -27,10 +27,12 @@ export interface PayslipCompanyInfo {
 
 export interface PayslipRenderPayload {
   company: PayslipCompanyInfo;
-  employee?: {
-    employee_no?: string;
+  data: {
+    employee_number?: string;
     [key: string]: unknown;
   };
+  lines: unknown[];
+  filename: string;
   pdf_user_password?: string | null;
   [key: string]: unknown;
 }
@@ -48,9 +50,9 @@ export interface BulkPayslipsRenderResponse {
 }
 
 export interface EaFormRenderPayload {
-  employee_no?: string;
+  employee_number?: string;
   employee_name?: string;
-  year?: number;
+  tax_year?: number;
   [key: string]: unknown;
 }
 
@@ -62,13 +64,19 @@ export interface BatchEaRenderResponse {
 }
 
 export interface FormERenderPayload {
-  year?: number;
+  tax_year?: number;
   [key: string]: unknown;
 }
 
 export interface Cp22RenderPayload {
-  employee_no?: string;
+  employee_number?: string;
   employee_name?: string;
+  [key: string]: unknown;
+}
+
+export interface Cp22aRenderPayload {
+  base: Cp22RenderPayload;
+  tax_year?: number;
   [key: string]: unknown;
 }
 
@@ -200,10 +208,21 @@ export async function fetchCachedCompanyLogo(
   }
 }
 
-function toStrictUint8Array(bytes: Uint8Array): Uint8Array<ArrayBuffer> {
+function cloneForTransfer(bytes: Uint8Array): Uint8Array<ArrayBuffer> {
   const copy = new Uint8Array(new ArrayBuffer(bytes.byteLength));
   copy.set(bytes);
   return copy;
+}
+
+function toStrictUint8Array(bytes: Uint8Array): Uint8Array<ArrayBuffer> {
+  if (
+    bytes.buffer instanceof ArrayBuffer &&
+    bytes.byteOffset === 0 &&
+    bytes.byteLength === bytes.buffer.byteLength
+  ) {
+    return bytes as Uint8Array<ArrayBuffer>;
+  }
+  return cloneForTransfer(bytes);
 }
 
 export async function renderPayslipPdfInWorker(
@@ -215,7 +234,7 @@ export async function renderPayslipPdfInWorker(
   assertNoCjkFallbackNeeded(payloadJson);
 
   const logo = await fetchCachedCompanyLogo(payload.company?.logo_url, opts.signal);
-  const logoCopy = logo ? toStrictUint8Array(logo) : null;
+  const logoCopy = logo ? cloneForTransfer(logo) : null;
   const result = await getPdfWorker().call<
     { payloadJson: string; logo: Uint8Array<ArrayBuffer> | null },
     Uint8Array
@@ -249,7 +268,7 @@ export async function renderBulkPayslipsPdfInWorker(
   assertNoCjkFallbackNeeded(payloadJson);
 
   const logo = await fetchCachedCompanyLogo(response.payload.company?.logo_url, opts.signal);
-  const logoCopy = logo ? toStrictUint8Array(logo) : null;
+  const logoCopy = logo ? cloneForTransfer(logo) : null;
   const result = await getPdfWorker().call<
     { payloadJson: string; logo: Uint8Array<ArrayBuffer> | null },
     Uint8Array
@@ -343,7 +362,7 @@ export async function renderCp22PdfInWorker(
 }
 
 export async function renderCp22aPdfInWorker(
-  data: Cp22RenderPayload,
+  data: Cp22aRenderPayload,
   opts: PdfRenderCallOptions = {},
 ): Promise<Uint8Array<ArrayBuffer>> {
   assertPdfWasmSupported();

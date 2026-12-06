@@ -12,6 +12,7 @@ import { getErrorMessage } from '@/lib/utils';
 import { EmployeePicker } from '@/components/employees/EmployeePicker';
 import { HelpArticleLink } from '@/pages/help/HelpArticleLink';
 import { PageHeader } from '@/components/ui/PageHeader';
+import { Skeleton } from '@/components/ui/Skeleton';
 import { StatsBar, SummaryTab } from './AttendanceSummaryTab';
 import { AttendancePhotoModal, EditAttendanceModal, ManualEntryModal } from './AttendanceRecordModals';
 import { AttendanceRecordsSection } from './AttendanceRecordsSection';
@@ -289,13 +290,13 @@ export function AttendancePage() {
         className="mb-0"
         title={t('attendance.page.title')}
         actions={
-          <div className="flex flex-wrap gap-2 shrink-0 w-full sm:w-auto">
+          <>
             {canEdit && <HelpArticleLink slug="correct-attendance" compact />}
             {canManageKiosks && method?.method !== 'qr_code' && method?.method !== 'qr_and_face_id' && (
               <button
                 type="button"
                 onClick={() => setShowHeaderKiosks(true)}
-                className="btn-secondary flex-1 sm:flex-none min-h-11 sm:min-h-10"
+                className="btn-secondary flex-1 sm:flex-none"
               >
                 <Link2 className="w-4 h-4 shrink-0" aria-hidden="true" />
                 {t('attendance.kioskModal.title')}
@@ -327,7 +328,7 @@ export function AttendancePage() {
                   }
                 }}
                 disabled={exporting}
-                className="btn-secondary flex-1 sm:flex-none min-h-11 sm:min-h-10"
+                className="btn-secondary flex-1 sm:flex-none"
               >
                 {exporting ? (
                   <Loader2 className="w-4 h-4 shrink-0 animate-spin" aria-hidden="true" />
@@ -341,18 +342,18 @@ export function AttendancePage() {
               <button
                 type="button"
                 onClick={() => setShowManual(true)}
-                className="btn-primary flex-1 sm:flex-none min-h-11 sm:min-h-10"
+                className="btn-primary flex-1 sm:flex-none"
               >
                 <Plus className="w-4 h-4 shrink-0" aria-hidden="true" />
                 {t('attendance.page.manualEntry')}
               </button>
             )}
-          </div>
+          </>
         }
       />
 
       {method && (
-        <div className="-mt-3 text-sm text-gray-500 dark:text-slate-400 flex flex-wrap items-center gap-2">
+        <div className="-mt-3 text-sm text-[var(--muted-foreground)] flex flex-wrap items-center gap-2">
           <span>{t('attendance.page.method')}</span>
           {canSwitchMethod ? (
             <select
@@ -360,7 +361,7 @@ export function AttendancePage() {
               onChange={e => methodMut.mutate(e.target.value || null)}
               disabled={methodMut.isPending}
               aria-label={t('attendance.page.method')}
-              className="form-input !w-auto min-h-11 sm:min-h-9 !py-1.5 !px-3 sm:text-sm font-medium disabled:opacity-50"
+              className="form-input !w-auto font-medium disabled:opacity-50"
             >
               <option value="">
                 {method.is_company_override
@@ -372,12 +373,12 @@ export function AttendancePage() {
               <option value="qr_and_face_id">{attMethodLabel('qr_and_face_id')}</option>
             </select>
           ) : (
-            <span className="font-medium text-gray-700 dark:text-slate-200">
+            <span className="font-medium text-[var(--foreground)]">
               {attMethodLabel(method.method)}
             </span>
           )}
           {method.is_company_override && (
-            <span className="text-xs bg-amber-100 dark:bg-amber-500/20 text-amber-700 dark:text-amber-300 px-2 py-0.5 rounded-full font-medium">
+            <span className="badge badge-warning">
               {t('attendance.page.companyOverride')}
             </span>
           )}
@@ -394,7 +395,7 @@ export function AttendancePage() {
       {canView && <StatsBar today={today} onShowOpen={showOpenSessions} />}
 
       {/* Tabs */}
-      <div role="tablist" aria-label={t('attendance.page.title')} className="flex items-center gap-1 border-b border-gray-200 dark:border-slate-800 overflow-x-auto">
+      <div role="tablist" aria-label={t('attendance.page.title')} className="flex items-center gap-1 border-b border-[var(--border)] overflow-x-auto scrollbar-thin">
         {tabItems.map((item, idx) => {
           const selected = tab === item.key;
           return (
@@ -413,8 +414,8 @@ export function AttendancePage() {
               onKeyDown={(e) => handleTabKeyDown(e, idx)}
               className={`min-h-11 flex items-center gap-1.5 px-4 py-2.5 text-sm font-medium border-b-2 -mb-px transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] ${
                 selected
-                  ? 'border-[var(--accent-1)] text-gray-900 dark:text-slate-100'
-                  : 'border-transparent text-gray-500 dark:text-slate-400 hover:text-gray-800 dark:hover:text-slate-200'
+                  ? 'border-[var(--accent-1)] text-[var(--foreground)] font-semibold'
+                  : 'border-transparent text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
               }`}
             >
               <item.icon className="w-4 h-4" aria-hidden="true" />
@@ -426,11 +427,11 @@ export function AttendancePage() {
 
       <div id={activePanelId} role="tabpanel" aria-labelledby={activeTabId}>
       {tab === 'shifts' && canManageSchedule ? (
-        <Suspense fallback={null}>
+        <Suspense fallback={<Skeleton className="h-64 w-full rounded-xl" />}>
           <ShiftsTab />
         </Suspense>
       ) : tab === 'settings' && canConfigure ? (
-        <Suspense fallback={null}>
+        <Suspense fallback={<Skeleton className="h-64 w-full rounded-xl" />}>
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             {(canManageSchedule || canManageCalendar) && (
               <div className="space-y-6">
@@ -448,7 +449,7 @@ export function AttendancePage() {
           </div>
         </Suspense>
       ) : tab === 'anomalies' && canView ? (
-        <Suspense fallback={null}>
+        <Suspense fallback={<Skeleton className="h-64 w-full rounded-xl" />}>
           <AttendanceAnomaliesTab
             today={today}
             onViewFlaggedRecords={() => {
@@ -477,7 +478,7 @@ export function AttendancePage() {
       <div className={`grid grid-cols-1 gap-6 ${showQrPanel ? '2xl:grid-cols-[300px_minmax(0,1fr)]' : ''}`}>
         {/* QR Panel — only in QR mode */}
         {showQrPanel && (
-          <Suspense fallback={null}>
+          <Suspense fallback={<Skeleton className="h-72 w-full rounded-xl" />}>
             <div>
               <QrPanel canGenerate={canGenerateQr} canManageKiosks={canManageKiosks} />
             </div>
@@ -489,13 +490,13 @@ export function AttendancePage() {
           <div className="card !p-0 overflow-hidden">
             {/* Filters */}
             {!isDesktop && (
-              <div className="p-3.5 space-y-3 border-b border-gray-100 dark:border-slate-800">
+              <div className="p-3.5 space-y-3 border-b border-[var(--border)]">
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
                     aria-expanded={filtersExpanded}
                     onClick={() => setFiltersExpanded((prev) => !prev)}
-                    className="btn-secondary flex-1 justify-between min-h-11 px-3 text-sm"
+                    className="btn-secondary flex-1 justify-between"
                   >
                     <span className="inline-flex items-center gap-2">
                       <Filter className="w-4 h-4" aria-hidden="true" />
@@ -515,7 +516,7 @@ export function AttendancePage() {
                     <button
                       type="button"
                       onClick={clearFilters}
-                      className="btn-secondary min-h-11 px-3 text-xs shrink-0"
+                      className="btn-secondary shrink-0"
                     >
                       {t('common.clear')}
                     </button>
@@ -543,7 +544,7 @@ export function AttendancePage() {
                         className={`min-h-11 px-3 rounded-xl text-xs font-medium whitespace-nowrap shrink-0 border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] ${
                           active
                             ? 'bg-[var(--accent-1)] text-[var(--accent-fg)] border-transparent'
-                            : 'bg-gray-50 dark:bg-slate-800/70 text-gray-700 dark:text-slate-200 border-gray-200 dark:border-slate-700'
+                            : 'bg-[var(--surface-subtle)] text-[var(--foreground)] border-[var(--border)]'
                         }`}
                       >
                         {t(labelKey)}
@@ -559,28 +560,28 @@ export function AttendancePage() {
                 />
 
                 {filtersExpanded && (
-                  <div className="space-y-3 pt-2 border-t border-gray-100 dark:border-slate-800">
+                  <div className="space-y-3 pt-2 border-t border-[var(--border)]">
                     <div className="grid grid-cols-2 gap-2.5">
                       <label className="flex flex-col gap-1 min-w-0">
-                        <span className="text-xs font-medium text-gray-500 dark:text-slate-400">{t('attendance.page.from')}</span>
+                        <span className="form-label mb-0">{t('attendance.page.from')}</span>
                         <input
                           type="date"
                           value={filters.date_from}
                           max={filters.date_to || undefined}
                           onChange={e => updateFilter('date_from', e.target.value)}
                           aria-label={t('attendance.page.from')}
-                          className="form-input w-full min-w-0 max-w-full min-h-11 !py-1.5"
+                          className="form-input w-full min-w-0 max-w-full tabular-nums"
                         />
                       </label>
                       <label className="flex flex-col gap-1 min-w-0">
-                        <span className="text-xs font-medium text-gray-500 dark:text-slate-400">{t('attendance.page.to')}</span>
+                        <span className="form-label mb-0">{t('attendance.page.to')}</span>
                         <input
                           type="date"
                           value={filters.date_to}
                           min={filters.date_from || undefined}
                           onChange={e => updateFilter('date_to', e.target.value)}
                           aria-label={t('attendance.page.to')}
-                          className="form-input w-full min-w-0 max-w-full min-h-11 !py-1.5"
+                          className="form-input w-full min-w-0 max-w-full tabular-nums"
                         />
                       </label>
                     </div>
@@ -589,7 +590,7 @@ export function AttendancePage() {
                         value={filters.status}
                         onChange={e => updateFilter('status', e.target.value)}
                         aria-label={t('attendance.page.allStatus')}
-                        className="form-input w-full min-w-0 min-h-11 !py-1.5"
+                        className="form-input w-full min-w-0"
                       >
                         <option value="">{t('attendance.page.allStatus')}</option>
                         <option value="present">{attStatusLabel('present')}</option>
@@ -601,7 +602,7 @@ export function AttendancePage() {
                         value={filters.method}
                         onChange={e => updateFilter('method', e.target.value)}
                         aria-label={t('attendance.page.allMethods')}
-                        className="form-input w-full min-w-0 min-h-11 !py-1.5"
+                        className="form-input w-full min-w-0"
                       >
                         <option value="">{t('attendance.page.allMethods')}</option>
                         <option value="qr_code">{attMethodLabel('qr_code')}</option>
@@ -617,37 +618,37 @@ export function AttendancePage() {
             )}
 
             {isDesktop && (
-              <div className="flex flex-wrap items-end gap-2.5 sm:gap-3 p-4 sm:p-5 border-b border-gray-100 dark:border-slate-800">
-                <div className="flex w-full sm:w-auto items-center gap-2 self-center text-sm text-gray-600 dark:text-slate-300">
-                  <Filter className="w-4 h-4" aria-hidden="true" /> {t('attendance.page.filters')}
+              <div className="flex flex-wrap items-end gap-2.5 sm:gap-3 p-4 sm:p-5 border-b border-[var(--border)]">
+                <div className="flex w-full sm:w-auto items-center gap-2 self-center text-sm font-medium text-[var(--foreground)]">
+                  <Filter className="w-4 h-4 text-[var(--muted-foreground)]" aria-hidden="true" /> {t('attendance.page.filters')}
                 </div>
                 <label className="flex flex-col gap-1 min-w-[8.5rem] flex-1 sm:flex-none">
-                  <span className="text-xs font-medium text-gray-500 dark:text-slate-400">{t('attendance.page.from')}</span>
+                  <span className="form-label mb-0">{t('attendance.page.from')}</span>
                   <input
                     type="date"
                     value={filters.date_from}
                     max={filters.date_to || undefined}
                     onChange={e => updateFilter('date_from', e.target.value)}
                     aria-label={t('attendance.page.from')}
-                    className="form-input !w-full min-h-11 sm:min-h-9 !py-1.5 sm:text-xs"
+                    className="form-input !w-full tabular-nums"
                   />
                 </label>
                 <label className="flex flex-col gap-1 min-w-[8.5rem] flex-1 sm:flex-none">
-                  <span className="text-xs font-medium text-gray-500 dark:text-slate-400">{t('attendance.page.to')}</span>
+                  <span className="form-label mb-0">{t('attendance.page.to')}</span>
                   <input
                     type="date"
                     value={filters.date_to}
                     min={filters.date_from || undefined}
                     onChange={e => updateFilter('date_to', e.target.value)}
                     aria-label={t('attendance.page.to')}
-                    className="form-input !w-full min-h-11 sm:min-h-9 !py-1.5 sm:text-xs"
+                    className="form-input !w-full tabular-nums"
                   />
                 </label>
                 <select
                   value={filters.status}
                   onChange={e => updateFilter('status', e.target.value)}
                   aria-label={t('attendance.page.allStatus')}
-                  className="form-input !w-auto min-w-[8.5rem] min-h-11 sm:min-h-9 flex-1 sm:flex-none !py-1.5 sm:text-xs"
+                  className="form-input !w-auto min-w-[8.5rem] flex-1 sm:flex-none"
                 >
                   <option value="">{t('attendance.page.allStatus')}</option>
                   <option value="present">{attStatusLabel('present')}</option>
@@ -659,7 +660,7 @@ export function AttendancePage() {
                   value={filters.method}
                   onChange={e => updateFilter('method', e.target.value)}
                   aria-label={t('attendance.page.allMethods')}
-                  className="form-input !w-auto min-w-[8.5rem] min-h-11 sm:min-h-9 flex-1 sm:flex-none !py-1.5 sm:text-xs"
+                  className="form-input !w-auto min-w-[8.5rem] flex-1 sm:flex-none"
                 >
                   <option value="">{t('attendance.page.allMethods')}</option>
                   <option value="qr_code">{attMethodLabel('qr_code')}</option>
@@ -668,48 +669,48 @@ export function AttendancePage() {
                   <option value="kiosk_photo">{attMethodLabel('kiosk_photo')}</option>
                   <option value="manual">{attMethodLabel('manual')}</option>
                 </select>
-                <label className="min-h-11 sm:min-h-9 flex w-full sm:w-auto items-center gap-2 text-sm text-gray-600 dark:text-slate-300 cursor-pointer select-none">
+                <label className="min-h-11 sm:min-h-9 flex w-full sm:w-auto items-center gap-2 text-sm text-[var(--muted-foreground)] cursor-pointer select-none">
                   <input
                     type="checkbox"
                     checked={filters.open_only}
                     onChange={e => updateFilter('open_only', e.target.checked)}
-                    className="w-4 h-4 rounded border-gray-300 dark:border-slate-600 accent-[var(--accent-1)]"
+                    className="w-4 h-4 rounded border-[var(--border-strong)] accent-[var(--accent-1)]"
                   />
                   {t('attendance.page.openOnly')}
                 </label>
-                <label className="min-h-11 sm:min-h-9 flex w-full sm:w-auto items-center gap-2 text-sm text-gray-600 dark:text-slate-300 cursor-pointer select-none">
+                <label className="min-h-11 sm:min-h-9 flex w-full sm:w-auto items-center gap-2 text-sm text-[var(--muted-foreground)] cursor-pointer select-none">
                   <input
                     type="checkbox"
                     checked={filters.outside_geofence_only}
                     onChange={e => updateFilter('outside_geofence_only', e.target.checked)}
-                    className="w-4 h-4 rounded border-gray-300 dark:border-slate-600 accent-[var(--accent-1)]"
+                    className="w-4 h-4 rounded border-[var(--border-strong)] accent-[var(--accent-1)]"
                   />
                   {t('attendance.page.offsiteOnly')}
                 </label>
-                <label className="min-h-11 sm:min-h-9 flex w-full sm:w-auto items-center gap-2 text-sm text-gray-600 dark:text-slate-300 cursor-pointer select-none">
+                <label className="min-h-11 sm:min-h-9 flex w-full sm:w-auto items-center gap-2 text-sm text-[var(--muted-foreground)] cursor-pointer select-none">
                   <input
                     type="checkbox"
                     checked={filters.offsite_network_only}
                     onChange={e => updateFilter('offsite_network_only', e.target.checked)}
-                    className="w-4 h-4 rounded border-gray-300 dark:border-slate-600 accent-[var(--accent-1)]"
+                    className="w-4 h-4 rounded border-[var(--border-strong)] accent-[var(--accent-1)]"
                   />
                   {t('attendance.page.offsiteNetworkOnly')}
                 </label>
-                <label className="min-h-11 sm:min-h-9 flex w-full sm:w-auto items-center gap-2 text-sm text-gray-600 dark:text-slate-300 cursor-pointer select-none">
+                <label className="min-h-11 sm:min-h-9 flex w-full sm:w-auto items-center gap-2 text-sm text-[var(--muted-foreground)] cursor-pointer select-none">
                   <input
                     type="checkbox"
                     checked={filters.flagged_only}
                     onChange={e => updateFilter('flagged_only', e.target.checked)}
-                    className="w-4 h-4 rounded border-gray-300 dark:border-slate-600 accent-[var(--accent-1)]"
+                    className="w-4 h-4 rounded border-[var(--border-strong)] accent-[var(--accent-1)]"
                   />
                   {t('attendance.page.flaggedOnly')}
                 </label>
-                <label className="min-h-11 sm:min-h-9 flex w-full sm:w-auto items-center gap-2 text-sm text-gray-600 dark:text-slate-300 cursor-pointer select-none">
+                <label className="min-h-11 sm:min-h-9 flex w-full sm:w-auto items-center gap-2 text-sm text-[var(--muted-foreground)] cursor-pointer select-none">
                   <input
                     type="checkbox"
                     checked={filters.has_photo}
                     onChange={e => updateFilter('has_photo', e.target.checked)}
-                    className="w-4 h-4 rounded border-gray-300 dark:border-slate-600 accent-[var(--accent-1)]"
+                    className="w-4 h-4 rounded border-[var(--border-strong)] accent-[var(--accent-1)]"
                   />
                   {t('attendance.page.withPhotos')}
                 </label>
@@ -717,7 +718,7 @@ export function AttendancePage() {
                   <button
                     type="button"
                     onClick={clearFilters}
-                    className="min-h-11 sm:min-h-9 px-2 text-xs text-gray-500 dark:text-slate-400 hover:text-gray-900 dark:hover:text-slate-100 underline rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+                    className="btn-ghost underline"
                   >
                     {t('common.clear')}
                   </button>
@@ -734,8 +735,8 @@ export function AttendancePage() {
 
             {/* Backfill */}
             {canEdit && (isDesktop || filtersExpanded) && (
-              <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2 px-4 sm:px-5 py-3 border-b border-gray-100 dark:border-slate-800 bg-gray-50/60 dark:bg-slate-950/40">
-                <span className="text-xs text-gray-500 dark:text-slate-400">
+              <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2 px-4 sm:px-5 py-3 border-b border-[var(--border)] bg-[var(--surface-subtle)]/60">
+                <span className="text-xs text-[var(--muted-foreground)]">
                   {t('attendance.page.backfillHint')}
                 </span>
                 <div className="flex items-center gap-2">
@@ -745,19 +746,19 @@ export function AttendancePage() {
                     max={today}
                     onChange={e => setBackfillDate(e.target.value)}
                     aria-label={t('attendance.page.markAbsences')}
-                    className="form-input flex-1 sm:flex-none sm:!w-auto min-w-0 max-w-full min-h-11 sm:min-h-9 !py-1.5 !px-2.5 sm:text-xs"
+                    className="form-input flex-1 sm:flex-none sm:!w-auto min-w-0 max-w-full tabular-nums"
                   />
                   <button
                     type="button"
                     onClick={() => void handleBackfill()}
                     disabled={!backfillDate || backfillMut.isPending}
-                    className="btn-secondary min-h-11 sm:min-h-9 !py-1.5 !px-3 sm:text-xs shrink-0"
+                    className="btn-secondary shrink-0"
                   >
-                    {backfillMut.isPending && <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />}
+                    {backfillMut.isPending && <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />}
                     {backfillMut.isPending ? t('common.running') : t('attendance.page.markAbsences')}
                   </button>
                 </div>
-                <span className="text-xs text-gray-500 dark:text-slate-400">
+                <span className="text-xs text-[var(--muted-foreground)]">
                   {t('attendance.page.backfillSafe')}
                 </span>
               </div>

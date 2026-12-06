@@ -81,7 +81,7 @@ function NotificationActions({
   openInstallModal: () => void;
 }) {
   const { t } = useTranslation();
-  const sizeClass = compact ? 'min-h-11 sm:!min-h-9 !py-1.5 !px-3 text-xs' : '';
+  const sizeClass = compact ? 'min-h-11 sm:!min-h-9 sm:!py-1.5 sm:!px-3 text-xs' : '';
   const iconClass = compact ? 'h-3.5 w-3.5' : 'h-4 w-4';
 
   const widthClass = compact ? 'w-full @md:w-auto' : 'w-full @lg:w-auto';

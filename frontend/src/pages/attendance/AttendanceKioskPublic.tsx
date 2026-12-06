@@ -196,7 +196,8 @@ export function AttendanceKioskPublic() {
   }, []);
 
   const fetchToken = useCallback(async () => {
-    if (!mountedRef.current) return;
+    if (!mountedRef.current || modeRef.current !== 'qr') return;
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
     // Defer rather than drop: the backoff retry after a network error asks for
     // 2 s, and silently swallowing it would strand the kiosk on its error card.
     const sinceLastMint = performance.now() - lastMintRef.current;
@@ -430,6 +431,7 @@ export function AttendanceKioskPublic() {
     enabled: cameraEnabled,
     paused: captureCountdown !== null || submittingCamera,
     facingMode: 'user',
+    fps: 4,
     videoRef: kioskVideoRef,
     onDecoded: handleKioskDecoded,
     onError: handleKioskCameraError,
@@ -520,15 +522,16 @@ export function AttendanceKioskPublic() {
   // Countdown. Both terms come from the same monotonic local clock, so a device
   // whose wall clock is minutes off the server still shows a full TTL.
   useEffect(() => {
-    if (status.kind !== 'ok') return;
+    if (status.kind !== 'ok' || mode !== 'qr') return;
     const { ttl, startedAt } = status;
     const tick = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       setTimeLeft(Math.max(0, Math.ceil(ttl - (performance.now() - startedAt) / 1000)));
     };
     tick();
     const id = setInterval(tick, 1000);
     return () => clearInterval(id);
-  }, [status]);
+  }, [status, mode]);
 
   const performUnpair = useCallback(() => {
     try {
@@ -855,8 +858,8 @@ export function AttendanceKioskPublic() {
                 className="h-2 bg-gray-800 rounded-full overflow-hidden"
               >
                 <div
-                  className={`h-full rounded-full transition-all duration-1000 ${isLow ? 'bg-red-500' : 'bg-emerald-500'}`}
-                  style={{ width: `${pctLeft}%` }}
+                  className={`h-full rounded-full origin-left transition-transform duration-1000 ${isLow ? 'bg-red-500' : 'bg-emerald-500'}`}
+                  style={{ transform: `scaleX(${Math.max(0, Math.min(100, pctLeft)) / 100})` }}
                 />
               </div>
             </div>

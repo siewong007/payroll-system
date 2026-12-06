@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { AlertTriangle, Download, ScrollText, Search, X, ChevronLeft, ChevronRight } from 'lucide-react';
@@ -88,6 +88,10 @@ export function AuditTrailPage() {
     start_date: startDate || undefined,
     end_date: endDate || undefined,
   };
+  const filterKey = JSON.stringify(queryFilterParams);
+  const cursorMapRef = useRef<Map<string, Record<number, { created_at: string; id: string }>>>(
+    new Map(),
+  );
 
   const {
     data,
@@ -98,11 +102,29 @@ export function AuditTrailPage() {
     refetch,
   } = useQuery({
     queryKey: ['audit-logs', activeScope ?? 'company', debouncedSearch, entityType, entityId, action, startDate, endDate, page],
-    queryFn: () => getAuditLogs({
-      ...queryFilterParams,
-      page,
-      per_page: perPage,
-    }),
+    queryFn: async () => {
+      const pageCursors = page > 1 ? cursorMapRef.current.get(filterKey) : undefined;
+      const cursor = page > 1 ? pageCursors?.[page] : undefined;
+      const res = await getAuditLogs({
+        ...queryFilterParams,
+        page,
+        per_page: perPage,
+        cursor_created_at: cursor?.created_at,
+        cursor_id: cursor?.id,
+      });
+      if (res.next_cursor_created_at && res.next_cursor_id) {
+        let mapForFilter = cursorMapRef.current.get(filterKey);
+        if (!mapForFilter) {
+          mapForFilter = {};
+          cursorMapRef.current.set(filterKey, mapForFilter);
+        }
+        mapForFilter[page + 1] = {
+          created_at: res.next_cursor_created_at,
+          id: res.next_cursor_id,
+        };
+      }
+      return res;
+    },
     placeholderData: keepPreviousData,
   });
 
@@ -173,7 +195,7 @@ export function AuditTrailPage() {
             <span className="text-xs font-medium text-gray-600 dark:text-slate-300">
               {t('audit.scopeLabel')}
             </span>
-            <div className="inline-flex rounded-xl border border-gray-200 dark:border-slate-800 bg-gray-50 dark:bg-slate-900 p-0.5">
+            <div className="tab-group">
               {(['company', 'platform', 'all'] as const).map((nextScope) => (
                 <button
                   key={nextScope}
@@ -185,10 +207,8 @@ export function AuditTrailPage() {
                     setAction('');
                     setPage(1);
                   }}
-                  className={`min-h-11 sm:min-h-8 px-3 rounded-lg text-xs font-medium transition-colors ${
-                    scope === nextScope
-                      ? 'bg-[var(--accent-1)] text-[var(--accent-fg)]'
-                      : 'text-gray-600 dark:text-slate-300 hover:text-gray-900 dark:hover:text-white'
+                  className={`tab-item min-h-11 sm:min-h-8 ${
+                    scope === nextScope ? 'tab-item-active' : ''
                   }`}
                 >
                   {t(`audit.scope.${nextScope}`)}
@@ -339,14 +359,14 @@ export function AuditTrailPage() {
           />
         ) : (
           <div className={`overflow-x-auto transition-opacity ${isFetching ? 'opacity-60' : ''}`}>
-            <table className="w-full text-sm">
+            <table className="data-table w-full">
               <thead className="hidden md:table-header-group">
-                <tr className="border-b border-gray-100 dark:border-slate-800 bg-gray-50/50 dark:bg-slate-800/50">
-                  <th className="text-left px-4 py-3 font-medium text-gray-600 dark:text-slate-300">{t('audit.timestamp')}</th>
-                  <th className="text-left px-4 py-3 font-medium text-gray-600 dark:text-slate-300">{t('audit.user')}</th>
-                  <th className="text-left px-4 py-3 font-medium text-gray-600 dark:text-slate-300">{t('audit.entity')}</th>
-                  <th className="text-left px-4 py-3 font-medium text-gray-600 dark:text-slate-300">{t('audit.action')}</th>
-                  <th className="text-left px-4 py-3 font-medium text-gray-600 dark:text-slate-300">{t('audit.details')}</th>
+                <tr>
+                  <th className="text-left">{t('audit.timestamp')}</th>
+                  <th className="text-left">{t('audit.user')}</th>
+                  <th className="text-left">{t('audit.entity')}</th>
+                  <th className="text-left">{t('audit.action')}</th>
+                  <th className="text-left">{t('audit.details')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -362,18 +382,18 @@ export function AuditTrailPage() {
                         setSelectedLog(log);
                       }
                     }}
-                    className="block md:table-row p-4 md:p-0 space-y-1.5 md:space-y-0 border-b border-gray-100 dark:border-slate-800/70 hover:bg-gray-50/80 dark:hover:bg-slate-800/40 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--ring)]"
+                    className="block md:table-row p-4 md:p-0 space-y-1.5 md:space-y-0 border-b border-[var(--border)] hover:bg-[var(--surface-subtle)] cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--ring)]"
                   >
-                    <td className="block md:table-cell md:px-4 md:py-3 text-xs md:text-sm text-gray-600 dark:text-slate-300 md:whitespace-nowrap">
+                    <td className="block md:table-cell text-xs md:text-sm text-[var(--muted-foreground)] md:whitespace-nowrap">
                       {formatDateTime(log.created_at)}
                     </td>
-                    <td className="block md:table-cell md:px-4 md:py-3">
-                      <div className="font-medium md:font-normal text-gray-900 dark:text-slate-100">{log.user_full_name || '—'}</div>
-                      <div className="text-xs text-gray-600 dark:text-slate-400 break-all">{log.user_email}</div>
+                    <td className="block md:table-cell">
+                      <div className="font-medium md:font-normal text-[var(--foreground)]">{log.user_full_name || '—'}</div>
+                      <div className="text-xs text-[var(--muted-foreground)] break-all">{log.user_email}</div>
                     </td>
-                    <td className="inline-block mr-2 md:mr-0 md:table-cell md:px-4 md:py-3">
+                    <td className="inline-block mr-2 md:mr-0 md:table-cell">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="inline-flex px-2 py-0.5 text-xs font-medium bg-gray-100 dark:bg-slate-800 text-gray-700 dark:text-slate-300 rounded-full">
+                        <span className="badge-neutral">
                           {entityLabels.get(log.entity_type) ?? formatEntityType(log.entity_type)}
                         </span>
                         {log.company_id === null && (
@@ -383,10 +403,10 @@ export function AuditTrailPage() {
                         )}
                       </div>
                     </td>
-                    <td className="inline-block md:table-cell md:px-4 md:py-3">
+                    <td className="inline-block md:table-cell">
                       <ActionBadge action={log.action} label={actionLabels.get(log.action)} />
                     </td>
-                    <td className="block md:table-cell md:px-4 md:py-3 text-gray-600 dark:text-slate-300 text-xs md:max-w-[280px]">
+                    <td className="block md:table-cell text-[var(--muted-foreground)] text-xs md:max-w-[280px]">
                       <div className="md:truncate">{log.description || '—'}</div>
                     </td>
                   </tr>
@@ -640,13 +660,13 @@ function AuditDetailModal({
                 ))}
               </div>
             ) : (
-              <div className="border border-gray-200 dark:border-slate-700 rounded-xl overflow-x-auto">
-                <table className="w-full text-xs">
+              <div className="border border-[var(--border)] rounded-xl overflow-x-auto">
+                <table className="data-table w-full text-xs">
                   <thead>
-                    <tr className="bg-gray-50 dark:bg-slate-800/70 border-b border-gray-200 dark:border-slate-700">
-                      <th className="text-left px-3 py-2 font-medium text-gray-600 dark:text-slate-300">{t('audit.field')}</th>
-                      <th className="text-left px-3 py-2 font-medium text-gray-600 dark:text-slate-300">{t('audit.previousValues')}</th>
-                      <th className="text-left px-3 py-2 font-medium text-gray-600 dark:text-slate-300">{t('audit.newValues')}</th>
+                    <tr>
+                      <th className="text-left">{t('audit.field')}</th>
+                      <th className="text-left">{t('audit.previousValues')}</th>
+                      <th className="text-left">{t('audit.newValues')}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -654,27 +674,25 @@ function AuditDetailModal({
                       <tr
                         key={row.key}
                         data-changed={row.changed ? 'true' : 'false'}
-                        className={`border-b border-gray-100 dark:border-slate-800 last:border-0 ${
-                          row.changed ? 'bg-amber-50/40 dark:bg-amber-500/5' : ''
-                        }`}
+                        className={row.changed ? 'bg-amber-50/40 dark:bg-amber-500/5' : ''}
                       >
-                        <td className="px-3 py-2 font-mono font-medium text-gray-800 dark:text-slate-200 align-top whitespace-nowrap">
+                        <td className="font-mono font-medium text-[var(--foreground)] align-top whitespace-nowrap">
                           {row.key}
                         </td>
                         <td
-                          className={`px-3 py-2 font-mono break-all align-top ${
+                          className={`font-mono break-all align-top ${
                             row.changed && row.oldVal !== undefined
                               ? 'text-red-700 dark:text-red-300 bg-red-50/60 dark:bg-red-500/10'
-                              : 'text-gray-500 dark:text-slate-400'
+                              : 'text-[var(--muted-foreground)]'
                           }`}
                         >
                           {formatAuditValue(row.oldVal)}
                         </td>
                         <td
-                          className={`px-3 py-2 font-mono break-all align-top ${
+                          className={`font-mono break-all align-top ${
                             row.changed && row.newVal !== undefined
                               ? 'text-green-700 dark:text-emerald-300 bg-green-50/60 dark:bg-emerald-500/10'
-                              : 'text-gray-500 dark:text-slate-400'
+                              : 'text-[var(--muted-foreground)]'
                           }`}
                         >
                           {formatAuditValue(row.newVal)}

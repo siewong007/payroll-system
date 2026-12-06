@@ -703,7 +703,7 @@ fn roster_choices() -> String {
 
 fn classify_cell(
     value: &str,
-    templates: &[crate::models::shift::ShiftTemplate],
+    templates: &std::collections::HashMap<String, Uuid>,
 ) -> Result<Option<Assignment>, ()> {
     let value = value.trim();
     if value.is_empty() {
@@ -719,11 +719,8 @@ fn classify_cell(
         return Ok(Some(Assignment::Default));
     }
     let name = value.strip_prefix("Shift: ").unwrap_or(value);
-    if let Some(template) = templates
-        .iter()
-        .find(|item| item.name.to_lowercase() == name.to_lowercase())
-    {
-        return Ok(Some(Assignment::Template(template.id)));
+    if let Some(&template_id) = templates.get(&name.to_ascii_lowercase()) {
+        return Ok(Some(Assignment::Template(template_id)));
     }
     if let Some((start, end, grace)) = custom_times(value) {
         return Ok(Some(Assignment::Custom { start, end, grace }));
@@ -758,6 +755,14 @@ async fn resolve_batch(
         return Err(invalid("Maximum 1000 employee rows per workbook"));
     }
     let staff = shifts::overview_for_date(&mut *conn, company, batch.effective_from, true).await?;
+    let staff_by_number: std::collections::HashMap<&str, _> = staff
+        .iter()
+        .map(|person| (person.employee_number.as_str(), person))
+        .collect();
+    let templates_by_name: std::collections::HashMap<String, Uuid> = templates
+        .iter()
+        .map(|item| (item.name.to_ascii_lowercase(), item.id))
+        .collect();
 
     let mut seen = HashSet::new();
     let mut problems = Vec::new();
@@ -768,7 +773,7 @@ async fn resolve_batch(
         if row.weekdays.iter().all(|cell| cell.trim().is_empty()) {
             continue;
         }
-        let Some(person) = staff.iter().find(|person| person.employee_number == number) else {
+        let Some(&person) = staff_by_number.get(number) else {
             problems.push(format!(
                 "Employee roster row {} · Enter a valid employee number for this company",
                 row.row
@@ -790,7 +795,7 @@ async fn resolve_batch(
         }
         let mut pattern = [None; 7];
         for (index, cell) in row.weekdays.iter().enumerate() {
-            match classify_cell(cell, templates) {
+            match classify_cell(cell, &templates_by_name) {
                 Ok(assignment) => pattern[(index + 1) % 7] = assignment,
                 Err(()) => problems.push(format!(
                     "Employee roster row {} · {} {}",
@@ -1193,7 +1198,7 @@ mod tests {
         assert_eq!(choices, roster_choices().trim_start_matches('='));
         assert!(!choices.contains(','));
         assert!(!choices.contains("$A$2"));
-        assert!(classify_cell(SAMPLE_SHIFT, &[]).is_err());
+        assert!(classify_cell(SAMPLE_SHIFT, &template_lookup(&[])).is_err());
         assert_eq!(
             shift_cell_problem(SAMPLE_SHIFT),
             "uses Example Night. Copy it onto a blank Shift settings row and rename it before using it"
@@ -1201,7 +1206,7 @@ mod tests {
         let mut named = morning();
         named.name = SAMPLE_SHIFT.into();
         assert!(matches!(
-            classify_cell(SAMPLE_SHIFT, &[named]),
+            classify_cell(SAMPLE_SHIFT, &template_lookup(&[named])),
             Ok(Some(Assignment::Template(_)))
         ));
     }
@@ -1309,10 +1314,18 @@ mod tests {
         workbook.save_to_buffer().unwrap()
     }
 
+    fn template_lookup(list: &[ShiftTemplate]) -> std::collections::HashMap<String, Uuid> {
+        let mut map = std::collections::HashMap::with_capacity(list.len());
+        for t in list {
+            map.entry(t.name.to_ascii_lowercase()).or_insert(t.id);
+        }
+        map
+    }
+
     #[test]
     fn cell_values_cover_flexi_company_templates_and_custom_hours() {
         let template = morning();
-        let templates = [template.clone()];
+        let templates = template_lookup(std::slice::from_ref(&template));
         assert!(matches!(
             classify_cell("Flexi", &templates),
             Ok(Some(Assignment::Open))

@@ -549,7 +549,7 @@ export function LettersPage() {
       <div
         role="tablist"
         aria-label={t('letters.title')}
-        className="flex gap-1 bg-gray-100 dark:bg-slate-800/70 p-1 rounded-xl mb-6 w-full sm:w-fit max-w-full overflow-x-auto scrollbar-thin"
+        className="tab-group mb-6 w-full sm:w-fit max-w-full overflow-x-auto scrollbar-thin"
       >
         {availableTabs.map((tabKey) => (
           <button
@@ -558,10 +558,8 @@ export function LettersPage() {
             key={tabKey}
             aria-selected={activeTab === tabKey}
             onClick={() => setTab(tabKey)}
-            className={`min-h-11 sm:min-h-0 px-4 py-2 rounded-lg text-sm font-medium transition-colors capitalize whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] ${
-              activeTab === tabKey
-                ? 'bg-white dark:bg-slate-900 text-gray-900 dark:text-slate-100 shadow-sm'
-                : 'text-gray-600 dark:text-slate-400 hover:text-gray-900 dark:hover:text-slate-200'
+            className={`tab-item min-h-11 sm:min-h-0 capitalize whitespace-nowrap shrink-0 ${
+              activeTab === tabKey ? 'tab-item-active' : ''
             }`}
           >
             {tabKey === 'compose' && (
@@ -575,7 +573,7 @@ export function LettersPage() {
                 <Clock className="w-4 h-4" aria-hidden="true" />
                 {t('letters.tabs.history')}
                 {logs?.total !== undefined && (
-                  <span className="ml-0.5 px-1.5 py-0.5 text-[11px] rounded-full bg-gray-200/80 dark:bg-slate-700 text-gray-700 dark:text-slate-200 tabular-nums" aria-hidden="true">
+                  <span className="ml-0.5 px-1.5 py-0.5 text-[11px] rounded-full bg-[var(--surface-subtle)] border border-[var(--border)] text-[var(--muted-foreground)] tabular-nums" aria-hidden="true">
                     {logs.total}
                   </span>
                 )}
@@ -586,7 +584,7 @@ export function LettersPage() {
                 <FileText className="w-4 h-4" aria-hidden="true" />
                 {t('letters.tabs.templates')}
                 {templates !== undefined && (
-                  <span className="ml-0.5 px-1.5 py-0.5 text-[11px] rounded-full bg-gray-200/80 dark:bg-slate-700 text-gray-700 dark:text-slate-200 tabular-nums" aria-hidden="true">
+                  <span className="ml-0.5 px-1.5 py-0.5 text-[11px] rounded-full bg-[var(--surface-subtle)] border border-[var(--border)] text-[var(--muted-foreground)] tabular-nums" aria-hidden="true">
                     {templates.length}
                   </span>
                 )}
@@ -603,7 +601,7 @@ export function LettersPage() {
           <div className="lg:col-span-2 space-y-4">
             {/* Letter Type */}
             <div className="card p-4 sm:p-6">
-              <h2 className="text-sm font-semibold text-gray-900 dark:text-slate-100 mb-3">{t('letters.type')}</h2>
+              <h2 className="text-sm font-semibold text-[var(--foreground)] mb-3">{t('letters.type')}</h2>
               <div className="grid grid-cols-2 xl:grid-cols-3 gap-2 sm:gap-2.5">
                 {letterTypeOptions.map((lt) => {
                   const code = lt.code as LetterType;
@@ -616,15 +614,15 @@ export function LettersPage() {
                       className={`min-h-11 text-left p-2.5 sm:p-3 rounded-xl border-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] ${
                         selectedType === code
                           ? 'border-[var(--accent-1)] bg-[var(--accent-soft)]'
-                          : 'border-gray-100 dark:border-slate-800 hover:border-gray-200 dark:hover:border-slate-700'
+                          : 'border-[var(--border)] hover:border-[var(--border-strong)]'
                       }`}
                     >
-                      <p className="text-sm font-medium text-gray-900 dark:text-slate-100">
+                      <p className="text-sm font-medium text-[var(--foreground)]">
                         {t(`letters.types.${lt.code}`, {
                           defaultValue: localizeCodeLabel(lt, i18n.language),
                         })}
                       </p>
-                      <p className="text-xs text-gray-500 dark:text-slate-400 mt-0.5 line-clamp-2">
+                      <p className="text-xs text-[var(--muted-foreground)] mt-0.5 line-clamp-2">
                         {t(`letters.types.${lt.code}Description`, { defaultValue: '' })}
                       </p>
                     </button>
@@ -636,17 +634,15 @@ export function LettersPage() {
             {/* Recipient */}
             <div className="card p-5 sm:p-6">
               <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-                <h2 className="text-sm font-semibold text-gray-900 dark:text-slate-100">{t('letters.recipient')}</h2>
+                <h2 className="text-sm font-semibold text-[var(--foreground)]">{t('letters.recipient')}</h2>
                 {(canUseCustomEmail || (canSendLetters && canViewEmployees)) && (
-                  <div className="flex flex-wrap gap-1 bg-gray-100 dark:bg-slate-800 p-0.5 rounded-lg">
+                  <div className="tab-group">
                     <button
                       type="button"
                       aria-pressed={effectiveRecipientMode === 'employee'}
                       onClick={() => { setRecipientMode('employee'); setBulkResult(null); }}
-                      className={`min-h-11 sm:min-h-9 flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] ${
-                        effectiveRecipientMode === 'employee'
-                          ? 'bg-white dark:bg-slate-900 text-gray-900 dark:text-slate-100 shadow-sm'
-                          : 'text-gray-500 dark:text-slate-400 hover:text-gray-700 dark:hover:text-slate-200'
+                      className={`tab-item min-h-11 sm:min-h-9 flex items-center gap-1.5 text-xs ${
+                        effectiveRecipientMode === 'employee' ? 'tab-item-active' : ''
                       }`}
                     >
                       <Users className="w-3.5 h-3.5" aria-hidden="true" />
@@ -657,10 +653,8 @@ export function LettersPage() {
                         type="button"
                         aria-pressed={effectiveRecipientMode === 'custom'}
                         onClick={() => { setRecipientMode('custom'); setBulkResult(null); }}
-                        className={`min-h-11 sm:min-h-9 flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] ${
-                          effectiveRecipientMode === 'custom'
-                            ? 'bg-white dark:bg-slate-900 text-gray-900 dark:text-slate-100 shadow-sm'
-                            : 'text-gray-500 dark:text-slate-400 hover:text-gray-700 dark:hover:text-slate-200'
+                        className={`tab-item min-h-11 sm:min-h-9 flex items-center gap-1.5 text-xs ${
+                          effectiveRecipientMode === 'custom' ? 'tab-item-active' : ''
                         }`}
                       >
                         <AtSign className="w-3.5 h-3.5" aria-hidden="true" />
@@ -672,10 +666,8 @@ export function LettersPage() {
                         type="button"
                         aria-pressed={effectiveRecipientMode === 'bulk'}
                         onClick={() => setRecipientMode('bulk')}
-                        className={`min-h-11 sm:min-h-9 flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] ${
-                          effectiveRecipientMode === 'bulk'
-                            ? 'bg-white dark:bg-slate-900 text-gray-900 dark:text-slate-100 shadow-sm'
-                            : 'text-gray-500 dark:text-slate-400 hover:text-gray-700 dark:hover:text-slate-200'
+                        className={`tab-item min-h-11 sm:min-h-9 flex items-center gap-1.5 text-xs ${
+                          effectiveRecipientMode === 'bulk' ? 'tab-item-active' : ''
                         }`}
                       >
                         <Users className="w-3.5 h-3.5" aria-hidden="true" />
@@ -902,13 +894,13 @@ export function LettersPage() {
               <FormField label={t('letters.bodyHtml')} required>
                 {(aria) => (
                   <div className="space-y-2">
-                    <div className="flex flex-wrap items-center gap-1 border border-gray-200 dark:border-slate-700 rounded-lg p-1 bg-gray-50 dark:bg-slate-800/50">
+                    <div className="flex flex-wrap items-center gap-1 border border-[var(--border)] rounded-lg p-1 bg-[var(--surface-subtle)]">
                       <button
                         type="button"
                         onClick={() => applyFormatTag('bold')}
                         aria-label={t('letters.formatBold')}
                         title={t('letters.formatBold')}
-                        className="min-h-9 px-2 py-1 rounded text-xs font-medium text-gray-700 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-700 inline-flex items-center gap-1"
+                        className="min-h-11 sm:min-h-8 px-2.5 py-1 rounded text-xs font-medium text-[var(--foreground)] hover:bg-[var(--card)] inline-flex items-center gap-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
                       >
                         <Bold className="w-3.5 h-3.5" aria-hidden="true" /> {t('letters.formatBold')}
                       </button>
@@ -917,7 +909,7 @@ export function LettersPage() {
                         onClick={() => applyFormatTag('italic')}
                         aria-label={t('letters.formatItalic')}
                         title={t('letters.formatItalic')}
-                        className="min-h-9 px-2 py-1 rounded text-xs font-medium text-gray-700 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-700 inline-flex items-center gap-1"
+                        className="min-h-11 sm:min-h-8 px-2.5 py-1 rounded text-xs font-medium text-[var(--foreground)] hover:bg-[var(--card)] inline-flex items-center gap-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
                       >
                         <Italic className="w-3.5 h-3.5" aria-hidden="true" /> {t('letters.formatItalic')}
                       </button>
@@ -926,7 +918,7 @@ export function LettersPage() {
                         onClick={() => applyFormatTag('list')}
                         aria-label={t('letters.formatList')}
                         title={t('letters.formatList')}
-                        className="min-h-9 px-2 py-1 rounded text-xs font-medium text-gray-700 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-700 inline-flex items-center gap-1"
+                        className="min-h-11 sm:min-h-8 px-2.5 py-1 rounded text-xs font-medium text-[var(--foreground)] hover:bg-[var(--card)] inline-flex items-center gap-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
                       >
                         <List className="w-3.5 h-3.5" aria-hidden="true" /> {t('letters.formatList')}
                       </button>
@@ -935,7 +927,7 @@ export function LettersPage() {
                         onClick={() => applyFormatTag('link')}
                         aria-label={t('letters.formatLink')}
                         title={t('letters.formatLink')}
-                        className="min-h-9 px-2 py-1 rounded text-xs font-medium text-gray-700 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-700 inline-flex items-center gap-1"
+                        className="min-h-11 sm:min-h-8 px-2.5 py-1 rounded text-xs font-medium text-[var(--foreground)] hover:bg-[var(--card)] inline-flex items-center gap-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
                       >
                         <Link2 className="w-3.5 h-3.5" aria-hidden="true" /> {t('letters.formatLink')}
                       </button>
@@ -953,8 +945,8 @@ export function LettersPage() {
               </FormField>
 
               {/* CC / BCC / Reply-To & Attachment */}
-              <details className="rounded-xl border border-gray-200 dark:border-slate-800 p-3 bg-gray-50/50 dark:bg-slate-900/40">
-                <summary className="text-xs font-medium text-gray-700 dark:text-slate-300 cursor-pointer select-none">
+              <details className="surface-panel p-3">
+                <summary className="text-xs font-medium text-[var(--foreground)] cursor-pointer select-none">
                   {t('letters.deliveryOptions')}
                 </summary>
                 <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-3">

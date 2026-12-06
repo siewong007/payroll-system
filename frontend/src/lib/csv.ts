@@ -1,3 +1,5 @@
+import { triggerBlobDownload } from './download';
+
 /**
  * RFC 4180 CSV writing for browser-produced exports.
  *
@@ -78,16 +80,7 @@ export function toCsv(headers: string[], rows: unknown[][]): string {
 
 /** Build the CSV and hand it to the browser as a download. */
 export function downloadCsv(filename: string, headers: string[], rows: unknown[][]): void {
-  const blob = new Blob([toCsv(headers, rows)], { type: 'text/csv;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement('a');
-  anchor.href = url;
-  anchor.download = filename;
-  anchor.click();
-  // Revoking synchronously races the click in some browsers, which download an
-  // empty file. One turn of the event loop is enough for the navigation to take
-  // the blob.
-  setTimeout(() => URL.revokeObjectURL(url), 0);
+  triggerBlobDownload(toCsv(headers, rows), filename, 'text/csv;charset=utf-8');
 }
 
 /**

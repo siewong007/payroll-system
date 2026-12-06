@@ -12,4 +12,6 @@ pub enum PdfError {
     Overflow(String),
     #[error("{0}")]
     Empty(String),
+    #[error("Unsupported glyph U+{:04X} requires server font fallback", *.0 as u32)]
+    UnsupportedGlyph(char),
 }

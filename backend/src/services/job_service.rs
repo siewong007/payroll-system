@@ -215,7 +215,7 @@ where
     Fut: std::future::Future<Output = AppResult<serde_json::Value>> + Send + 'static,
 {
     let Ok(_permit) = JOB_SEMAPHORE.acquire().await else {
-        let _ = background_jobs::fail(&pool, job_id, "Internal server error").await;
+        let _ = background_jobs::fail_unclaimed(&pool, job_id, "Internal server error").await;
         return;
     };
 
@@ -244,11 +244,12 @@ where
         }
         Err(e) => {
             error!(%job_id, error = %e, "could not mark background job running");
-            let _ = background_jobs::fail(&pool, job_id, "Internal server error").await;
+            let _ = background_jobs::fail_unclaimed(&pool, job_id, "Internal server error").await;
             return;
         }
     }
 
+    let (lease_lost_tx, mut lease_lost_rx) = tokio::sync::watch::channel(false);
     let renew_pool = pool.clone();
     let renew_handle = tokio::spawn(async move {
         let mut interval =
@@ -257,19 +258,43 @@ where
         interval.tick().await;
         loop {
             interval.tick().await;
-            let _ = background_jobs::renew_lease(&renew_pool, job_id, wid, LEASE_TTL_SECS).await;
+            if matches!(
+                background_jobs::renew_lease(&renew_pool, job_id, wid, LEASE_TTL_SECS).await,
+                Ok(false)
+            ) {
+                warn!(%job_id, "background job lease lost; cancelling execution");
+                let _ = lease_lost_tx.send(true);
+                break;
+            }
         }
     });
 
-    let work_outcome = tokio::spawn(work).await;
+    let mut work_handle = tokio::spawn(work);
+    let work_outcome = tokio::select! {
+        res = &mut work_handle => Some(res),
+        _ = lease_lost_rx.changed(), if *lease_lost_rx.borrow() => {
+            work_handle.abort();
+            None
+        }
+    };
     renew_handle.abort();
+
+    let Some(work_outcome) = work_outcome else {
+        warn!(%job_id, "dropped background job completion after lease loss");
+        return;
+    };
 
     match work_outcome {
         Ok(Ok(result)) => {
             let mut last_err = None;
             for attempt in 0..3 {
-                match background_jobs::succeed(&pool, job_id, result.clone()).await {
-                    Ok(()) => {
+                match background_jobs::succeed(&pool, job_id, wid, result.clone()).await {
+                    Ok(true) => {
+                        last_err = None;
+                        break;
+                    }
+                    Ok(false) => {
+                        warn!(%job_id, "background job succeed skipped: lease no longer owned");
                         last_err = None;
                         break;
                     }
@@ -295,8 +320,8 @@ where
             let (_, message) = e.client_response();
             warn!(%job_id, error = %e, "background job failed");
             for attempt in 0..3 {
-                match background_jobs::fail(&pool, job_id, &message).await {
-                    Ok(()) => break,
+                match background_jobs::fail(&pool, job_id, wid, &message).await {
+                    Ok(_) => break,
                     Err(write_err) => {
                         if attempt == 2 {
                             error!(%job_id, error = %write_err, "job failure was not recorded");
@@ -313,8 +338,8 @@ where
         Err(join_err) => {
             error!(%job_id, error = %join_err, "background job task panicked or was aborted");
             for attempt in 0..3 {
-                match background_jobs::fail(&pool, job_id, "Internal server error").await {
-                    Ok(()) => break,
+                match background_jobs::fail(&pool, job_id, wid, "Internal server error").await {
+                    Ok(_) => break,
                     Err(write_err) => {
                         if attempt == 2 {
                             error!(%job_id, error = %write_err, "job panic failure was not recorded");

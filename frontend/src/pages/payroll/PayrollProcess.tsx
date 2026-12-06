@@ -390,194 +390,205 @@ export function PayrollProcess() {
         </div>
       )}
 
-      <div className={`card space-y-6 max-w-2xl ${preview ? 'hidden' : ''}`}>
-        <FormField label={t('employees.form.payrollGroup')} required>
-          {(aria) => (
-            <select
-              {...aria}
-              value={groupId}
-              onChange={(e) => {
-                setGroupId(e.target.value);
-                invalidatePreview();
-              }}
-              className="form-input"
-            >
-              <option value="">{t('payroll.process.selectGroup')}</option>
-              {groups?.map((g) => (
-                <option key={g.id} value={g.id}>
-                  {t('payroll.process.groupOption', { name: g.name, cutoff: g.cutoff_day, pay: g.payment_day })}
-                </option>
-              ))}
-            </select>
-          )}
-        </FormField>
-        {groupsError && (
-          <div
-            role="alert"
-            className="rounded-xl border border-red-200 dark:border-red-900/50 bg-red-50 dark:bg-red-950/30 px-4 py-3 text-sm text-red-700 dark:text-red-300 flex items-center justify-between gap-2"
-          >
-            <span>{getErrorMessage(groupsErrorObj, t('common.error'))}</span>
-            <button type="button" onClick={() => void refetchGroups()} className="btn-secondary min-h-11 sm:min-h-9 !py-1.5 !px-3 text-xs shrink-0">
-              {t('common.retry')}
-            </button>
-          </div>
-        )}
-
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
-          <FormField label={t('payroll.process.runTypeLabel')}>
-            {(aria) => (
-              <select
-                {...aria}
-                value={runType}
-                onChange={(e) => {
-                  const nextType = e.target.value as PayrollRunType;
-                  setRunType(nextType);
-                  if (nextType === 'regular') {
-                    setSelectedEmployeeIds([]);
-                  }
-                  invalidatePreview();
-                }}
-                className="form-input"
-              >
-                <option value="regular">{t('payroll.runTypes.regular')}</option>
-                <option value="bonus">{t('payroll.runTypes.bonus')}</option>
-                <option value="commission">{t('payroll.runTypes.commission')}</option>
-                <option value="off_cycle">{t('payroll.runTypes.off_cycle')}</option>
-                <option value="final_settlement">{t('payroll.runTypes.final_settlement')}</option>
-              </select>
-            )}
-          </FormField>
-          <FormField label={t('payroll.process.year')} required>
-            {(aria) => (
-              <select
-                {...aria}
-                value={year}
-                onChange={(e) => {
-                  setYear(parseInt(e.target.value, 10));
-                  invalidatePreview();
-                  if (editingEntry) resetEntryForm();
-                }}
-                className="form-input"
-              >
-                {[year - 1, year, year + 1].map((y) => (
-                  <option key={y} value={y}>{y}</option>
-                ))}
-              </select>
-            )}
-          </FormField>
-          <FormField label={t('payroll.process.month')} required>
-            {(aria) => (
-              <select
-                {...aria}
-                value={month}
-                onChange={(e) => {
-                  setMonth(parseInt(e.target.value, 10));
-                  invalidatePreview();
-                  if (editingEntry) resetEntryForm();
-                }}
-                className="form-input"
-              >
-                {MONTH_VALUES.map((m) => (
-                  <option key={m} value={m}>{monthName(m)}</option>
-                ))}
-              </select>
-            )}
-          </FormField>
+      <div className={`card space-y-5 ${preview ? 'hidden' : ''}`}>
+        <div className="section-header !mb-0">
+          <h2 className="section-title">{t('payroll.process.title')}</h2>
         </div>
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+          <div className="space-y-4">
+            <FormField label={t('employees.form.payrollGroup')} required>
+              {(aria) => (
+                <select
+                  {...aria}
+                  value={groupId}
+                  onChange={(e) => {
+                    setGroupId(e.target.value);
+                    invalidatePreview();
+                  }}
+                  className="form-input"
+                >
+                  <option value="">{t('payroll.process.selectGroup')}</option>
+                  {groups?.map((g) => (
+                    <option key={g.id} value={g.id}>
+                      {t('payroll.process.groupOption', { name: g.name, cutoff: g.cutoff_day, pay: g.payment_day })}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </FormField>
+            {groupsError && (
+              <div
+                role="alert"
+                className="rounded-lg border border-red-200 dark:border-red-500/30 bg-red-50 dark:bg-red-500/10 px-4 py-3 text-sm text-red-700 dark:text-red-300 flex items-center justify-between gap-2"
+              >
+                <span>{getErrorMessage(groupsErrorObj, t('common.error'))}</span>
+                <button type="button" onClick={() => void refetchGroups()} className="btn-secondary shrink-0">
+                  {t('common.retry')}
+                </button>
+              </div>
+            )}
 
-        {runType !== 'regular' && (
-          <div className="space-y-3 rounded-xl border border-blue-200 dark:border-blue-500/30 bg-blue-50/70 dark:bg-blue-500/10 p-4">
-            <p className="text-xs text-blue-800 dark:text-blue-200">
-              {t('payroll.process.offCycleNotice')}
-            </p>
-            <div className="space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-gray-800 dark:text-slate-200">
-                  {t('payroll.process.employeeFilterLabel')}
-                </span>
-                {selectedEmployeeIds.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelectedEmployeeIds([]);
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
+              <FormField label={t('payroll.process.runTypeLabel')}>
+                {(aria) => (
+                  <select
+                    {...aria}
+                    value={runType}
+                    onChange={(e) => {
+                      const nextType = e.target.value as PayrollRunType;
+                      setRunType(nextType);
+                      if (nextType === 'regular') {
+                        setSelectedEmployeeIds([]);
+                      }
                       invalidatePreview();
                     }}
-                    className="text-xs text-blue-700 dark:text-blue-300 hover:underline"
+                    className="form-input"
                   >
-                    {t('payroll.process.clearEmployeeFilter')}
-                  </button>
+                    <option value="regular">{t('payroll.runTypes.regular')}</option>
+                    <option value="bonus">{t('payroll.runTypes.bonus')}</option>
+                    <option value="commission">{t('payroll.runTypes.commission')}</option>
+                    <option value="off_cycle">{t('payroll.runTypes.off_cycle')}</option>
+                    <option value="final_settlement">{t('payroll.runTypes.final_settlement')}</option>
+                  </select>
                 )}
-              </div>
-              <div className="max-h-36 overflow-y-auto rounded-lg border border-blue-200/70 dark:border-blue-500/20 bg-white dark:bg-slate-900 p-2 space-y-1">
-                {eligibleOffCycleEmployees.length === 0 ? (
-                  <p className="text-xs text-gray-500 dark:text-slate-400 px-1 py-1">
-                    {t('payroll.process.allGroupEmployeesHint')}
-                  </p>
-                ) : (
-                  eligibleOffCycleEmployees.map((emp) => {
-                    const checked = selectedEmployeeIds.includes(emp.id);
-                    return (
-                      <label
-                        key={emp.id}
-                        className="flex items-center gap-2 px-2 py-1 rounded hover:bg-gray-50 dark:hover:bg-slate-800 text-xs cursor-pointer"
+              </FormField>
+              <FormField label={t('payroll.process.year')} required>
+                {(aria) => (
+                  <select
+                    {...aria}
+                    value={year}
+                    onChange={(e) => {
+                      setYear(parseInt(e.target.value, 10));
+                      invalidatePreview();
+                      if (editingEntry) resetEntryForm();
+                    }}
+                    className="form-input tabular-nums"
+                  >
+                    {[year - 1, year, year + 1].map((y) => (
+                      <option key={y} value={y}>{y}</option>
+                    ))}
+                  </select>
+                )}
+              </FormField>
+              <FormField label={t('payroll.process.month')} required>
+                {(aria) => (
+                  <select
+                    {...aria}
+                    value={month}
+                    onChange={(e) => {
+                      setMonth(parseInt(e.target.value, 10));
+                      invalidatePreview();
+                      if (editingEntry) resetEntryForm();
+                    }}
+                    className="form-input"
+                  >
+                    {MONTH_VALUES.map((m) => (
+                      <option key={m} value={m}>{monthName(m)}</option>
+                    ))}
+                  </select>
+                )}
+              </FormField>
+            </div>
+
+            {runType !== 'regular' && (
+              <div className="space-y-3 rounded-lg border border-blue-200 dark:border-blue-500/30 bg-blue-50/70 dark:bg-blue-500/10 p-4">
+                <p className="text-xs text-blue-800 dark:text-blue-200">
+                  {t('payroll.process.offCycleNotice')}
+                </p>
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-[var(--foreground)]">
+                      {t('payroll.process.employeeFilterLabel')}
+                    </span>
+                    {selectedEmployeeIds.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedEmployeeIds([]);
+                          invalidatePreview();
+                        }}
+                        className="btn-ghost min-h-11 sm:min-h-8 sm:!py-1 sm:!px-2 text-xs text-blue-700 dark:text-blue-300"
                       >
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          onChange={(e) => {
-                            const next = e.target.checked
-                              ? [...selectedEmployeeIds, emp.id]
-                              : selectedEmployeeIds.filter((id) => id !== emp.id);
-                            setSelectedEmployeeIds(next);
-                            invalidatePreview();
-                          }}
-                          className="h-3.5 w-3.5 rounded border-gray-300 text-[var(--accent-1)]"
-                        />
-                        <span className="font-medium text-gray-900 dark:text-slate-100">
-                          {emp.full_name}
-                        </span>
-                        <span className="text-gray-500 dark:text-slate-400">
-                          ({emp.employee_number})
-                        </span>
-                      </label>
-                    );
-                  })
-                )}
+                        {t('payroll.process.clearEmployeeFilter')}
+                      </button>
+                    )}
+                  </div>
+                  <div className="max-h-36 overflow-y-auto rounded-lg border border-[var(--border)] bg-[var(--card)] p-2 space-y-1">
+                    {eligibleOffCycleEmployees.length === 0 ? (
+                      <p className="text-xs text-[var(--muted-foreground)] px-1 py-1">
+                        {t('payroll.process.allGroupEmployeesHint')}
+                      </p>
+                    ) : (
+                      eligibleOffCycleEmployees.map((emp) => {
+                        const checked = selectedEmployeeIds.includes(emp.id);
+                        return (
+                          <label
+                            key={emp.id}
+                            className="flex min-h-11 sm:min-h-8 items-center gap-2 px-2 py-1 rounded hover:bg-[var(--surface-subtle)] text-xs cursor-pointer"
+                          >
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={(e) => {
+                                const next = e.target.checked
+                                  ? [...selectedEmployeeIds, emp.id]
+                                  : selectedEmployeeIds.filter((id) => id !== emp.id);
+                                setSelectedEmployeeIds(next);
+                                invalidatePreview();
+                              }}
+                              className="h-4 w-4 rounded border-[var(--border-strong)] accent-[var(--accent-1)]"
+                            />
+                            <span className="font-medium text-[var(--foreground)]">
+                              {emp.full_name}
+                            </span>
+                            <span className="text-[var(--muted-foreground)] tabular-nums">
+                              ({emp.employee_number})
+                            </span>
+                          </label>
+                        );
+                      })
+                    )}
+                  </div>
+                </div>
               </div>
+            )}
+          </div>
+
+          <div className="space-y-4">
+            <FormField label={t('payroll.process.notesLabel')}>
+              {(aria) => (
+                <textarea
+                  {...aria}
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  rows={4}
+                  className="form-input"
+                  placeholder={t('payroll.process.notesPlaceholder')}
+                />
+              )}
+            </FormField>
+
+            <div className="rounded-lg border border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10 p-4 text-sm text-amber-800 dark:text-amber-200">
+              {t('payroll.process.previewNotice')}
+            </div>
+
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={handleReview}
+                disabled={!groupId || previewMutation.isPending}
+                className="btn-primary w-full sm:w-auto px-6"
+              >
+                {previewMutation.isPending ? (
+                  <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Calculator className="w-4 h-4" aria-hidden="true" />
+                )}
+                {previewMutation.isPending ? t('payroll.process.calculating') : t('payroll.process.reviewButton')}
+              </button>
             </div>
           </div>
-        )}
-
-        <FormField label={t('payroll.process.notesLabel')}>
-          {(aria) => (
-            <textarea
-              {...aria}
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              rows={3}
-              className="form-input"
-              placeholder={t('payroll.process.notesPlaceholder')}
-            />
-          )}
-        </FormField>
-
-        <div className="rounded-xl border border-amber-200 dark:border-amber-900/50 bg-amber-50 dark:bg-amber-950/30 p-4 text-sm text-amber-800 dark:text-amber-200">
-          {t('payroll.process.previewNotice')}
         </div>
-
-        <button
-          type="button"
-          onClick={handleReview}
-          disabled={!groupId || previewMutation.isPending}
-          className="btn-primary min-h-11 w-full sm:w-auto justify-center px-6"
-        >
-          {previewMutation.isPending ? (
-            <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
-          ) : (
-            <Calculator className="w-4 h-4" aria-hidden="true" />
-          )}
-          {previewMutation.isPending ? t('payroll.process.calculating') : t('payroll.process.reviewButton')}
-        </button>
       </div>
       <StagedEntriesCard
         year={year}

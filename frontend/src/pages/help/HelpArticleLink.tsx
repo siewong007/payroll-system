@@ -16,8 +16,8 @@ export function HelpArticleLink({
     <Link
       className={
         compact
-          ? 'btn-secondary min-h-11 min-w-11 !px-2.5 sm:!px-3.5 shrink-0'
-          : 'btn-secondary min-h-11'
+          ? 'btn-secondary min-w-11 sm:min-w-0 !px-2.5 sm:!px-3.5 shrink-0'
+          : 'btn-secondary'
       }
       to={helpPath(slug)}
       aria-label={compact ? title : undefined}

@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE background_jobs\n        SET status = 'failed', error = $2, finished_at = now(), lease_expires_at = NULL\n        WHERE id = $1 AND status = 'pending'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "02ac8b0f8894ce11239139cd906f458e33aa8cba3b5fc7323e50beaa4fdc1eda"
+}

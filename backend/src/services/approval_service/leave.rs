@@ -319,7 +319,7 @@ pub async fn update_leave_request_admin(
     )
     .await?;
 
-    let updated = leave_requests::update_full(
+    let mut updated = leave_requests::update_full(
         &mut *tx,
         request_id,
         company_id,
@@ -342,6 +342,38 @@ pub async fn update_leave_request_admin(
                 .into(),
         )
     })?;
+
+    let required_levels = crate::services::approval_routing_service::evaluate_required_levels(
+        &mut *tx,
+        company_id,
+        "leave",
+        0,
+        updated.days,
+    )
+    .await?;
+    let reset_level1 = updated.employee_id != current.employee_id
+        || updated.leave_type_id != current.leave_type_id
+        || updated.start_date != current.start_date
+        || updated.end_date != current.end_date
+        || updated.days != current.days
+        || updated.required_approval_levels != required_levels;
+    if updated.required_approval_levels != required_levels || reset_level1 {
+        leave_requests::update_approval_levels_and_reset(
+            &mut *tx,
+            updated.id,
+            company_id,
+            required_levels,
+            reset_level1,
+        )
+        .await?;
+        updated.required_approval_levels = required_levels;
+        if reset_level1 && updated.status == "pending" {
+            updated.current_approval_level = 1;
+            updated.level1_reviewed_by = None;
+            updated.level1_reviewed_at = None;
+            updated.level1_review_notes = None;
+        }
+    }
 
     tx.commit().await?;
 

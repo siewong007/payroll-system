@@ -1,11 +1,16 @@
+use std::time::Duration;
+
 use axum::{
     Json,
     extract::{Multipart, Path, Query, State},
+    http::HeaderMap,
+    response::Response,
 };
 use uuid::Uuid;
 
 use crate::core::app_state::AppState;
 use crate::core::auth::{AuthUser, Permission};
+use crate::core::cache::cached_json_response;
 use crate::core::error::{AppError, AppResult, multipart_error, payload_too_large};
 use crate::core::http_client;
 use crate::models::calendar::{
@@ -31,14 +36,28 @@ pub const ICS_REQUEST_MAX_BYTES: usize = ICS_FILE_MAX_BYTES + 1024 * 1024;
 pub async fn list_holidays(
     State(state): State<AppState>,
     auth: AuthUser,
+    headers: HeaderMap,
     Query(q): Query<YearQuery>,
-) -> AppResult<Json<Vec<Holiday>>> {
+) -> AppResult<Response> {
     let company_id = auth.authorize(Permission::ViewCalendar)?;
     let year = q
         .year
         .unwrap_or_else(|| time::OffsetDateTime::now_utc().year());
-    let holidays = calendar_service::get_holidays(&state.pool, company_id, year).await?;
-    Ok(Json(holidays))
+    let key = format!("holidays:{company_id}:{year}");
+    let entry = match state.cache.get(&key) {
+        Some(cached) => cached,
+        None => {
+            let holidays = calendar_service::get_holidays(&state.pool, company_id, year).await?;
+            state.cache.put_json(
+                key,
+                Some(company_id),
+                "holidays",
+                &holidays,
+                Duration::from_secs(300),
+            )?
+        }
+    };
+    Ok(cached_json_response(&headers, &entry, "private, no-cache"))
 }
 
 pub async fn get_holiday(
@@ -71,6 +90,9 @@ pub async fn create_holiday(
         Some(&audit_meta),
     )
     .await?;
+    state
+        .cache
+        .invalidate_namespace(Some(company_id), "holidays");
     Ok(Json(holiday))
 }
 
@@ -98,6 +120,9 @@ pub async fn update_holiday(
         Some(&audit_meta),
     )
     .await?;
+    state
+        .cache
+        .invalidate_namespace(Some(company_id), "holidays");
     Ok(Json(holiday))
 }
 
@@ -119,6 +144,9 @@ pub async fn delete_holiday(
         Some(&audit_meta),
     )
     .await?;
+    state
+        .cache
+        .invalidate_namespace(Some(company_id), "holidays");
     Ok(Json(serde_json::json!({"success": true})))
 }
 
@@ -193,6 +221,9 @@ pub async fn import_ics(
         Some(&audit_meta),
     )
     .await?;
+    state
+        .cache
+        .invalidate_namespace(Some(company_id), "holidays");
     Ok(Json(holidays))
 }
 
@@ -244,5 +275,8 @@ pub async fn import_ics_file(
         Some(&audit_meta),
     )
     .await?;
+    state
+        .cache
+        .invalidate_namespace(Some(company_id), "holidays");
     Ok(Json(holidays))
 }

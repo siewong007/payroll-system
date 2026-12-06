@@ -304,11 +304,12 @@ export function CodeSetupSection() {
                   <button
                     key={g.code}
                     type="button"
+                    aria-pressed={active}
                     onClick={() => setSelectedGroupCode(g.code)}
-                    className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
+                    className={`min-h-11 sm:min-h-8 inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] ${
                       active
-                        ? 'bg-[var(--accent-1)] text-white'
-                        : 'bg-gray-100 dark:bg-slate-800 text-gray-700 dark:text-slate-300 hover:bg-gray-200 dark:hover:bg-slate-700'
+                        ? 'bg-[var(--accent-1)] text-[var(--accent-fg)]'
+                        : 'bg-[var(--surface-subtle)] border border-[var(--border)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
                     }`}
                   >
                     {!g.is_user_editable && <Lock className="w-3 h-3" aria-hidden="true" />}
@@ -337,20 +338,20 @@ export function CodeSetupSection() {
             </div>
           ) : (
             <div className="card overflow-x-auto !p-0">
-              <table className="min-w-full divide-y divide-gray-100 dark:divide-slate-800 text-sm">
-                <thead className="bg-gray-50/80 dark:bg-slate-800/60 text-xs uppercase text-gray-500 dark:text-slate-400">
+              <table className="data-table min-w-full">
+                <thead>
                   <tr>
-                    <th className="px-4 py-3 text-left font-semibold">{t('settings.codeSetup.cols.code')}</th>
-                    <th className="px-4 py-3 text-left font-semibold">{t('settings.codeSetup.cols.label')}</th>
-                    <th className="px-4 py-3 text-left font-semibold">{t('settings.codeSetup.cols.details')}</th>
-                    <th className="px-4 py-3 text-right font-semibold">{t('settings.codeSetup.cols.sortOrder')}</th>
-                    <th className="px-4 py-3 text-left font-semibold">{t('common.status')}</th>
+                    <th className="text-left">{t('settings.codeSetup.cols.code')}</th>
+                    <th className="text-left">{t('settings.codeSetup.cols.label')}</th>
+                    <th className="text-left">{t('settings.codeSetup.cols.details')}</th>
+                    <th className="text-right">{t('settings.codeSetup.cols.sortOrder')}</th>
+                    <th className="text-left">{t('common.status')}</th>
                     {selectedGroup?.is_user_editable && (
-                      <th className="px-4 py-3 text-right font-semibold">{t('common.actions')}</th>
+                      <th className="text-right">{t('common.actions')}</th>
                     )}
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-gray-100 dark:divide-slate-800">
+                <tbody>
                   {groupItems.map((item) => {
                     const bic =
                       readMetadataString(item.metadata, 'swift_bic') ||
@@ -359,44 +360,44 @@ export function CodeSetupSection() {
                     const iso = readMetadataString(item.metadata, 'iso_code');
                     const color = readMetadataString(item.metadata, 'color');
                     return (
-                      <tr key={item.id} className="hover:bg-gray-50/50 dark:hover:bg-slate-800/30">
-                        <td className="px-4 py-3 font-mono text-xs text-gray-700 dark:text-slate-300">
+                      <tr key={item.id}>
+                        <td className="font-mono text-xs text-[var(--muted-foreground)]">
                           {item.code}
                         </td>
-                        <td className="px-4 py-3">
+                        <td>
                           <div className="flex items-center gap-2">
-                            <span className="font-medium text-gray-900 dark:text-slate-100">
+                            <span className="font-medium text-[var(--foreground)]">
                               {localizeCodeLabel(item, i18n.language)}
                             </span>
                             {item.is_system && (
-                              <span className="inline-flex items-center rounded-full bg-slate-100 dark:bg-slate-800 px-2 py-0.5 text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                              <span className="badge-neutral">
                                 {t('settings.codeSetup.systemBadge')}
                               </span>
                             )}
                           </div>
                           {localizeCodeLabel(item, i18n.language) !== item.label && (
-                            <p className="text-xs text-gray-500 dark:text-slate-400 mt-0.5">{item.label}</p>
+                            <p className="text-xs text-[var(--muted-foreground)] mt-0.5">{item.label}</p>
                           )}
                         </td>
-                        <td className="px-4 py-3">
+                        <td>
                           <div className="flex flex-wrap gap-1.5 text-xs">
                             {bic && (
-                              <span className="inline-flex items-center rounded bg-gray-100 dark:bg-slate-800 px-1.5 py-0.5 font-mono text-gray-700 dark:text-slate-300">
+                              <span className="inline-flex items-center rounded bg-[var(--surface-subtle)] border border-[var(--border)] px-1.5 py-0.5 font-mono text-[var(--foreground)]">
                                 {t('settings.codeSetup.meta.bicShort')}: {bic}
                               </span>
                             )}
                             {ibg && (
-                              <span className="inline-flex items-center rounded bg-gray-100 dark:bg-slate-800 px-1.5 py-0.5 font-mono text-gray-700 dark:text-slate-300">
+                              <span className="inline-flex items-center rounded bg-[var(--surface-subtle)] border border-[var(--border)] px-1.5 py-0.5 font-mono text-[var(--foreground)]">
                                 {t('settings.codeSetup.meta.ibgShort')}: {ibg}
                               </span>
                             )}
                             {iso && (
-                              <span className="inline-flex items-center rounded bg-gray-100 dark:bg-slate-800 px-1.5 py-0.5 font-mono text-gray-700 dark:text-slate-300">
+                              <span className="inline-flex items-center rounded bg-[var(--surface-subtle)] border border-[var(--border)] px-1.5 py-0.5 font-mono text-[var(--foreground)]">
                                 {iso}
                               </span>
                             )}
                             {color && (
-                              <span className="inline-flex items-center rounded bg-gray-100 dark:bg-slate-800 px-1.5 py-0.5 text-gray-700 dark:text-slate-300">
+                              <span className="inline-flex items-center rounded bg-[var(--surface-subtle)] border border-[var(--border)] px-1.5 py-0.5 text-[var(--foreground)]">
                                 {color}
                               </span>
                             )}
@@ -407,28 +408,22 @@ export function CodeSetupSection() {
                             )}
                           </div>
                         </td>
-                        <td className="px-4 py-3 text-right tabular-nums text-gray-700 dark:text-slate-300">
+                        <td className="text-right tabular-nums text-[var(--foreground)]">
                           {item.sort_order}
                         </td>
-                        <td className="px-4 py-3">
-                          <span
-                            className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ${
-                              item.is_active
-                                ? 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                                : 'bg-gray-100 dark:bg-slate-800 text-gray-600 dark:text-slate-400'
-                            }`}
-                          >
+                        <td>
+                          <span className={item.is_active ? 'badge-success' : 'badge-neutral'}>
                             {item.is_active ? t('common.active') : t('common.inactive')}
                           </span>
                         </td>
                         {selectedGroup?.is_user_editable && (
-                          <td className="px-4 py-3 text-right whitespace-nowrap">
+                          <td className="text-right whitespace-nowrap">
                             {item.company_id !== null ? (
                               <div className="inline-flex items-center gap-1.5">
                                 <button
                                   type="button"
                                   onClick={() => openEdit(item)}
-                                  className="btn-secondary !min-h-8 !py-1 !px-2.5 !text-xs"
+                                  className="btn-secondary min-h-11 sm:min-h-8 sm:!py-1 sm:!px-2.5 sm:!text-xs"
                                 >
                                   <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
                                   {t('common.edit')}
@@ -437,14 +432,14 @@ export function CodeSetupSection() {
                                   type="button"
                                   onClick={() => void handleDelete(item)}
                                   disabled={deleteMutation.isPending}
-                                  className="btn-secondary !min-h-8 !py-1 !px-2.5 !text-xs text-red-600 dark:text-red-400"
+                                  className="btn-secondary min-h-11 sm:min-h-8 sm:!py-1 sm:!px-2.5 sm:!text-xs text-red-600 dark:text-red-400"
                                 >
                                   <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                                   {t('common.delete')}
                                 </button>
                               </div>
                             ) : (
-                              <span className="text-xs text-gray-400 dark:text-slate-500">
+                              <span className="text-xs text-[var(--muted-foreground)]">
                                 {t('settings.codeSetup.systemDefault')}
                               </span>
                             )}
@@ -566,7 +561,7 @@ export function CodeSetupSection() {
                     value={metaBic}
                     onChange={(e) => setMetaBic(e.target.value)}
                     className="form-input font-mono"
-                    placeholder="MBBEMYKL"
+                    placeholder="MBBEMYKL" // i18n-ok: standard Malaysian SWIFT/BIC bank code example
                   />
                 )}
               </FormField>
@@ -586,7 +581,7 @@ export function CodeSetupSection() {
           )}
 
           {(effectiveGroupCode === 'TEAM_TAG' || effectiveGroupCode === 'LETTER_TYPE') && (
-            <FormField label={t('settings.codeSetup.fields.color')}>
+              <FormField label={t('settings.codeSetup.fields.color')}>
               {(aria) => (
                 <input
                   {...aria}
@@ -594,19 +589,19 @@ export function CodeSetupSection() {
                   value={metaColor}
                   onChange={(e) => setMetaColor(e.target.value)}
                   className="form-input"
-                  placeholder="blue"
+                  placeholder={t('settings.codeSetup.fields.colorPlaceholder')}
                 />
               )}
             </FormField>
           )}
 
           {editing && (
-            <label className="inline-flex items-center gap-2 text-sm text-gray-700 dark:text-slate-300">
+            <label className="inline-flex items-center gap-2 text-sm text-[var(--foreground)] cursor-pointer">
               <input
                 type="checkbox"
                 checked={isActive}
                 onChange={(e) => setIsActive(e.target.checked)}
-                className="h-4 w-4 rounded border-gray-300 dark:border-slate-600 accent-[var(--accent-1)]"
+                className="h-4 w-4 rounded border-[var(--border-strong)] accent-[var(--accent-1)]"
               />
               {t('common.active')}
             </label>
@@ -638,18 +633,18 @@ export function CodeSetupSection() {
             </FormField>
           </div>
 
-          <div className="flex justify-end gap-2 pt-2">
+          <div className="flex flex-col-reverse sm:flex-row justify-end gap-2 pt-2">
             <button
               type="button"
               onClick={() => setModalOpen(false)}
-              className="btn-secondary"
+              className="btn-secondary w-full sm:w-auto"
             >
               {t('common.cancel')}
             </button>
             <button
               type="submit"
               disabled={saveMutation.isPending}
-              className="btn-primary"
+              className="btn-primary w-full sm:w-auto"
             >
               {saveMutation.isPending && <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />}
               {editing ? t('common.save') : t('common.create')}

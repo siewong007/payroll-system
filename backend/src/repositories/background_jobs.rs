@@ -123,28 +123,49 @@ pub async fn set_progress(
     Ok(())
 }
 
-/// Terminal success write: status, result payload and timestamp in one
-/// statement so a polled read can never see a result on a `running` row.
+/// Terminal success write fenced by `status = 'running' AND worker_id = $3`
+/// so a stale executor whose lease was reaped can never overwrite a recovered/failed row.
 pub async fn succeed(
     executor: impl Executor<'_, Database = Postgres>,
     id: Uuid,
+    worker_id: &str,
     result: serde_json::Value,
-) -> AppResult<()> {
-    sqlx::query!(
+) -> AppResult<bool> {
+    let done = sqlx::query!(
         r#"UPDATE background_jobs
         SET status = 'succeeded', result = $2, finished_at = now(), lease_expires_at = NULL
-        WHERE id = $1"#,
+        WHERE id = $1 AND status = 'running' AND worker_id = $3"#,
         id,
         result,
+        worker_id,
     )
     .execute(executor)
     .await?;
-    Ok(())
+    Ok(done.rows_affected() == 1)
 }
 
-/// Terminal failure write. The message is the client-facing `AppError` text,
-/// stored verbatim — it is already sanitized for the caller.
+/// Terminal failure write fenced by `status = 'running' AND worker_id = $3`.
 pub async fn fail(
+    executor: impl Executor<'_, Database = Postgres>,
+    id: Uuid,
+    worker_id: &str,
+    error: &str,
+) -> AppResult<bool> {
+    let done = sqlx::query!(
+        r#"UPDATE background_jobs
+        SET status = 'failed', error = $2, finished_at = now(), lease_expires_at = NULL
+        WHERE id = $1 AND status = 'running' AND worker_id = $3"#,
+        id,
+        error,
+        worker_id,
+    )
+    .execute(executor)
+    .await?;
+    Ok(done.rows_affected() == 1)
+}
+
+/// Pre-claim failure write when semaphore/claim fails before `mark_running`.
+pub async fn fail_unclaimed(
     executor: impl Executor<'_, Database = Postgres>,
     id: Uuid,
     error: &str,
@@ -152,7 +173,7 @@ pub async fn fail(
     sqlx::query!(
         r#"UPDATE background_jobs
         SET status = 'failed', error = $2, finished_at = now(), lease_expires_at = NULL
-        WHERE id = $1"#,
+        WHERE id = $1 AND status = 'pending'"#,
         id,
         error,
     )

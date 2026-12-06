@@ -83,17 +83,23 @@ pub async fn revoke_by_id_for_user(
     Ok(res.rows_affected())
 }
 
-pub async fn revoke_by_id(
+pub async fn revoke_many(
     executor: impl Executor<'_, Database = Postgres>,
-    id: Uuid,
-    reason: &str,
+    ids: &[Uuid],
+    reasons: &[String],
 ) -> AppResult<()> {
+    if ids.is_empty() {
+        return Ok(());
+    }
     sqlx::query!(
-        "UPDATE push_subscriptions
-         SET revoked_at = NOW(), last_error = $2, updated_at = NOW()
-         WHERE id = $1 AND revoked_at IS NULL",
-        id,
-        reason,
+        "UPDATE push_subscriptions ps
+         SET revoked_at = COALESCE(ps.revoked_at, NOW()),
+             last_error = v.reason,
+             updated_at = NOW()
+         FROM UNNEST($1::uuid[], $2::text[]) AS v(id, reason)
+         WHERE ps.id = v.id AND ps.revoked_at IS NULL",
+        ids,
+        reasons,
     )
     .execute(executor)
     .await?;
@@ -283,35 +289,47 @@ pub async fn exists_active_for_user_endpoint(
     Ok(exists)
 }
 
-pub async fn record_delivery_success(
+pub async fn record_delivery_success_batch(
     executor: impl Executor<'_, Database = Postgres>,
-    id: Uuid,
+    ids: &[Uuid],
 ) -> AppResult<()> {
+    if ids.is_empty() {
+        return Ok(());
+    }
     sqlx::query!(
         "UPDATE push_subscriptions
          SET failure_count = 0, last_error = NULL, last_seen_at = NOW(), updated_at = NOW()
-         WHERE id = $1",
-        id,
+         WHERE id = ANY($1)",
+        ids,
     )
     .execute(executor)
     .await?;
     Ok(())
 }
 
-pub async fn record_delivery_failure(
+pub async fn record_delivery_failure_batch(
     executor: impl Executor<'_, Database = Postgres>,
-    id: Uuid,
-    error: &str,
+    ids: &[Uuid],
+    increments: &[i32],
+    errors: &[String],
 ) -> AppResult<()> {
+    if ids.is_empty() {
+        return Ok(());
+    }
     sqlx::query!(
-        "UPDATE push_subscriptions
-         SET failure_count = failure_count + 1,
-             last_error = $2,
-             revoked_at = CASE WHEN failure_count + 1 >= 10 THEN COALESCE(revoked_at, NOW()) ELSE revoked_at END,
+        "UPDATE push_subscriptions ps
+         SET failure_count = ps.failure_count + v.inc,
+             last_error = v.err,
+             revoked_at = CASE
+                 WHEN ps.failure_count + v.inc >= 10 THEN COALESCE(ps.revoked_at, NOW())
+                 ELSE ps.revoked_at
+             END,
              updated_at = NOW()
-         WHERE id = $1",
-        id,
-        error,
+         FROM UNNEST($1::uuid[], $2::int4[], $3::text[]) AS v(id, inc, err)
+         WHERE ps.id = v.id",
+        ids,
+        increments,
+        errors,
     )
     .execute(executor)
     .await?;

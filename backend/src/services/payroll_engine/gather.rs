@@ -499,7 +499,8 @@ pub(super) async fn gather_run_inputs(
     // Read every rule table once. The per-employee calculators are pure over
     // this snapshot, so a run is not held open across ~15 statutory round trips
     // per employee.
-    let ytd_component_earnings = payroll_reads::ytd_component_earnings(
+    let mut ytd_component_earnings: HashMap<Uuid, HashMap<Uuid, i64>> = HashMap::new();
+    for row in payroll_reads::ytd_component_earnings(
         &mut *conn,
         company_id,
         &employee_ids,
@@ -508,9 +509,12 @@ pub(super) async fn gather_run_inputs(
         month,
     )
     .await?
-    .into_iter()
-    .map(|row| ((row.employee_id, row.pay_component_id), row.total_amount))
-    .collect();
+    {
+        ytd_component_earnings
+            .entry(row.employee_id)
+            .or_default()
+            .insert(row.pay_component_id, row.total_amount);
+    }
     let same_month_prior: HashMap<Uuid, SameMonthPriorTotals> =
         payroll_reads::same_month_prior_statutory(
             &mut *conn,
@@ -538,6 +542,7 @@ pub(super) async fn gather_run_inputs(
                     lindung_24h_employee: row.lindung_24h_employee,
                     hrdf_wage: row.hrdf_wage,
                     hrdf_levy: row.hrdf_levy,
+                    has_prior_regular_run: row.has_prior_regular_run,
                 },
             )
         })

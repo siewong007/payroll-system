@@ -93,7 +93,7 @@ export function ClaimsSummaryReport({
   return (
     <div className="space-y-4">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <h2 className="font-semibold text-gray-900 dark:text-slate-100">{t('reports.claimsTitle', { year })}</h2>
+        <h2 className="section-title">{t('reports.claimsTitle', { year })}</h2>
         <div className="no-print flex items-center gap-2 w-full sm:w-auto">
           <div className="relative flex-1 min-w-0 sm:w-56">
             <input
@@ -102,22 +102,22 @@ export function ClaimsSummaryReport({
               aria-label={t('reports.searchEmployee')}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="form-input min-h-11 sm:min-h-10 pr-10 sm:text-sm"
+              className="form-input pr-10"
             />
             {search && (
               <button
                 type="button"
                 onClick={() => setSearch('')}
                 aria-label={t('common.clear')}
-                className="absolute right-0.5 top-1/2 -translate-y-1/2 min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 inline-flex items-center justify-center rounded-md text-gray-500 dark:text-slate-400 hover:text-gray-700 dark:hover:text-slate-200"
+                className="absolute right-0.5 top-1/2 -translate-y-1/2 min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 inline-flex items-center justify-center rounded-md text-[var(--muted-foreground)] hover:text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
               >
                 <X className="w-4 h-4" aria-hidden="true" />
               </button>
             )}
           </div>
           {hasRawData && (
-            <button type="button" onClick={onExport} className="btn-secondary shrink-0 min-h-11 sm:min-h-9 !py-1.5 !px-3 !text-xs">
-              <Download className="w-3.5 h-3.5" aria-hidden="true" /> {t('common.export')}
+            <button type="button" onClick={onExport} className="btn-secondary shrink-0">
+              <Download className="w-4 h-4" aria-hidden="true" /> {t('common.export')}
             </button>
           )}
         </div>
@@ -154,7 +154,7 @@ export function ClaimsSummaryReport({
             }
             action={
               hasRawData && search.trim() ? (
-                <button type="button" onClick={() => setSearch('')} className="btn-secondary min-h-11 sm:min-h-9">
+                <button type="button" onClick={() => setSearch('')} className="btn-secondary">
                   {t('reports.clearSearch')}
                 </button>
               ) : undefined
@@ -171,23 +171,23 @@ export function ClaimsSummaryReport({
               >
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
-                    <p className="font-semibold text-gray-900 dark:text-slate-100 truncate">{r.employee_name}</p>
-                    <p className="text-xs text-gray-500 dark:text-slate-400">
+                    <p className="font-semibold text-[var(--foreground)] truncate">{r.employee_name}</p>
+                    <p className="text-xs text-[var(--muted-foreground)]">
                       {r.employee_number} · {r.department || t('common.unassigned')}
                     </p>
                   </div>
                   <div className="text-right shrink-0">
-                    <p className="text-sm font-semibold tabular-nums text-gray-900 dark:text-slate-100">
+                    <p className="text-sm font-semibold tabular-nums text-[var(--foreground)]">
                       {fmt(r.total_amount)}
                     </p>
-                    <p className="text-xs text-gray-500 dark:text-slate-400 tabular-nums">
+                    <p className="text-xs text-[var(--muted-foreground)] tabular-nums">
                       {t('reports.claimsCount', { count: r.total_claims })}
                     </p>
                   </div>
                 </div>
-                <div className="grid grid-cols-3 gap-2 pt-2 border-t border-gray-100 dark:border-slate-800 text-xs">
+                <div className="grid grid-cols-3 gap-2 pt-2 border-t border-[var(--border)] text-xs">
                   <div>
-                    <span className="text-gray-500 dark:text-slate-400 block">{t('enums.requestStatus.approved')}</span>
+                    <span className="text-[var(--muted-foreground)] block">{t('enums.requestStatus.approved')}</span>
                     <span className="font-semibold text-emerald-600 dark:text-emerald-400 tabular-nums">
                       {formatNumber(r.approved_count)}
                     </span>
@@ -198,7 +198,7 @@ export function ClaimsSummaryReport({
                     )}
                   </div>
                   <div>
-                    <span className="text-gray-500 dark:text-slate-400 block">{t('enums.requestStatus.pending')}</span>
+                    <span className="text-[var(--muted-foreground)] block">{t('enums.requestStatus.pending')}</span>
                     <span className="font-semibold text-amber-600 dark:text-amber-400 tabular-nums">
                       {formatNumber(r.pending_count)}
                     </span>
@@ -209,8 +209,8 @@ export function ClaimsSummaryReport({
                     )}
                   </div>
                   <div>
-                    <span className="text-gray-500 dark:text-slate-400 block">{t('enums.requestStatus.rejected')}</span>
-                    <span className={`font-semibold tabular-nums ${r.rejected_count > 0 ? 'text-red-600 dark:text-red-400' : 'text-gray-500 dark:text-slate-400'}`}>
+                    <span className="text-[var(--muted-foreground)] block">{t('enums.requestStatus.rejected')}</span>
+                    <span className={`font-semibold tabular-nums ${r.rejected_count > 0 ? 'text-red-600 dark:text-red-400' : 'text-[var(--muted-foreground)]'}`}>
                       {formatNumber(r.rejected_count)}
                     </span>
                   </div>
@@ -220,53 +220,53 @@ export function ClaimsSummaryReport({
           </div>
 
           <div className="hidden md:block card !p-0 overflow-x-auto">
-            <table className="w-full text-sm">
+            <table className="data-table">
               <thead>
-                <tr className="bg-gray-50 dark:bg-slate-950/70 text-gray-500 dark:text-slate-400 text-xs uppercase tracking-wide">
-                  <th className="text-left px-5 py-3 font-medium whitespace-nowrap">{t('common.employee')}</th>
-                  <th className="text-left px-5 py-3 font-medium whitespace-nowrap">{t('common.department')}</th>
-                  <th className="text-center px-5 py-3 font-medium whitespace-nowrap">{t('common.total')}</th>
-                  <th className="text-right px-5 py-3 font-medium whitespace-nowrap">{t('common.amount')}</th>
-                  <th className="text-center px-5 py-3 font-medium whitespace-nowrap">
+                <tr>
+                  <th>{t('common.employee')}</th>
+                  <th>{t('common.department')}</th>
+                  <th className="text-center">{t('common.total')}</th>
+                  <th className="text-right">{t('common.amount')}</th>
+                  <th className="text-center">
                     {t('enums.requestStatus.approved')}
                   </th>
-                  <th className="text-center px-5 py-3 font-medium whitespace-nowrap">
+                  <th className="text-center">
                     {t('enums.requestStatus.pending')}
                   </th>
-                  <th className="text-center px-5 py-3 font-medium whitespace-nowrap">
+                  <th className="text-center">
                     {t('enums.requestStatus.rejected')}
                   </th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-gray-100 dark:divide-slate-800">
+              <tbody>
                 {filtered.map((r) => (
-                  <tr key={r.employee_number} className="hover:bg-gray-50/70 dark:hover:bg-slate-800/50">
-                    <td className="px-5 py-3">
-                      <div className="font-semibold text-gray-900 dark:text-slate-100">{r.employee_name}</div>
-                      <div className="text-xs text-gray-500 dark:text-slate-400">{r.employee_number}</div>
+                  <tr key={r.employee_number}>
+                    <td>
+                      <div className="font-semibold text-[var(--foreground)]">{r.employee_name}</div>
+                      <div className="text-xs text-[var(--muted-foreground)]">{r.employee_number}</div>
                     </td>
-                    <td className="px-5 py-3 text-gray-600 dark:text-slate-300">{r.department || '\u2014'}</td>
-                    <td className="px-5 py-3 text-center font-medium text-gray-900 dark:text-slate-100 tabular-nums">
+                    <td className="text-[var(--muted-foreground)]">{r.department || '\u2014'}</td>
+                    <td className="text-center font-medium text-[var(--foreground)] tabular-nums">
                       {formatNumber(r.total_claims)}
                     </td>
-                    <td className="px-5 py-3 text-right font-semibold text-gray-900 dark:text-slate-100 tabular-nums whitespace-nowrap">
+                    <td className="text-right font-semibold text-[var(--foreground)] tabular-nums whitespace-nowrap">
                       {fmt(r.total_amount)}
                     </td>
-                    <td className="px-5 py-3 text-center tabular-nums">
+                    <td className="text-center tabular-nums">
                       <span className="text-emerald-600 dark:text-emerald-400 font-medium">{formatNumber(r.approved_count)}</span>
                       {r.approved_amount > 0 && (
                         <div className="text-xs text-emerald-600/80 dark:text-emerald-400/80 whitespace-nowrap">{fmt(r.approved_amount)}</div>
                       )}
                     </td>
-                    <td className="px-5 py-3 text-center tabular-nums">
+                    <td className="text-center tabular-nums">
                       <span className="text-amber-600 dark:text-amber-400 font-medium">{formatNumber(r.pending_count)}</span>
                       {r.pending_amount > 0 && (
                         <div className="text-xs text-amber-600/80 dark:text-amber-400/80 whitespace-nowrap">{fmt(r.pending_amount)}</div>
                       )}
                     </td>
-                    <td className="px-5 py-3 text-center tabular-nums">
+                    <td className="text-center tabular-nums">
                       <span
-                        className={`font-medium ${r.rejected_count > 0 ? 'text-red-600 dark:text-red-400' : 'text-gray-500 dark:text-slate-400'}`}
+                        className={`font-medium ${r.rejected_count > 0 ? 'text-red-600 dark:text-red-400' : 'text-[var(--muted-foreground)]'}`}
                       >
                         {formatNumber(r.rejected_count)}
                       </span>

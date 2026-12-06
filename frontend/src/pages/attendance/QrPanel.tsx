@@ -5,6 +5,7 @@ import { AlertCircle, Eye, EyeOff, Link2, QrCode, RefreshCw } from 'lucide-react
 import QRCode from 'qrcode';
 import { generateQrToken } from '@/api/attendance';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
+import { Skeleton } from '@/components/ui/Skeleton';
 import { KioskCredentialsModal } from './KioskCredentialsModal';
 
 export function QrPanel({ canGenerate, canManageKiosks = true }: { canGenerate: boolean; canManageKiosks?: boolean }) {
@@ -62,9 +63,10 @@ export function QrPanel({ canGenerate, canManageKiosks = true }: { canGenerate: 
   // arrived here. `expires_at` is a *server* instant, so comparing it with
   // Date.now() folded the device's clock offset into the countdown.
   useEffect(() => {
-    if (!token || !dataUpdatedAt) return;
+    if (!showQr || !token || !dataUpdatedAt) return;
     const ttl = token.ttl_seconds > 0 ? token.ttl_seconds : 60;
     const tick = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       const left = Math.max(0, Math.ceil(ttl - (Date.now() - dataUpdatedAt) / 1000));
       setTimeLeft(left);
       setIsExpired(left === 0);
@@ -72,7 +74,7 @@ export function QrPanel({ canGenerate, canManageKiosks = true }: { canGenerate: 
     tick();
     const id = setInterval(tick, 1000);
     return () => clearInterval(id);
-  }, [token, dataUpdatedAt]);
+  }, [showQr, token, dataUpdatedAt]);
 
   const handleRefresh = useCallback(async () => {
     await queryClient.removeQueries({ queryKey: ['attendance-qr'] });
@@ -113,7 +115,7 @@ export function QrPanel({ canGenerate, canManageKiosks = true }: { canGenerate: 
               <button
                 type="button"
                 onClick={() => setShowQr(true)}
-                className="btn-primary min-h-11 !py-1.5 !px-3 text-sm rounded-lg"
+                className="btn-primary rounded-lg"
               >
                 <Eye className="w-4 h-4" aria-hidden="true" />
                 {t('attendance.qrPanel.showButton')}
@@ -152,7 +154,7 @@ export function QrPanel({ canGenerate, canManageKiosks = true }: { canGenerate: 
             type="button"
             onClick={handleRefresh}
             disabled={isFetching}
-            className="min-h-11 sm:min-h-9 flex items-center gap-1.5 text-xs font-medium text-[var(--foreground)] bg-[var(--surface-subtle)] border border-[var(--border)] hover:bg-[var(--border)]/40 px-3 py-1.5 rounded-lg transition-colors disabled:opacity-50 shrink-0"
+            className="btn-secondary min-h-11 sm:min-h-9 sm:!py-1 sm:!px-2.5 sm:!text-xs shrink-0"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${isFetching ? 'animate-spin' : ''}`} aria-hidden="true" />
             {t('common.refresh')}
@@ -189,7 +191,7 @@ export function QrPanel({ canGenerate, canManageKiosks = true }: { canGenerate: 
             type="button"
             onClick={handleRefresh}
             disabled={isFetching}
-            className="btn-secondary min-h-11 sm:min-h-9 text-xs"
+            className="btn-secondary"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${isFetching ? 'animate-spin' : ''}`} aria-hidden="true" /> {t('common.retry')}
           </button>
@@ -198,9 +200,9 @@ export function QrPanel({ canGenerate, canManageKiosks = true }: { canGenerate: 
         <div
           role="status"
           aria-label={t('common.loading')}
-          className="w-full max-w-[240px] aspect-square rounded-xl bg-[var(--surface-subtle)] motion-safe:animate-pulse flex items-center justify-center"
+          className="w-full max-w-[240px]"
         >
-          <div className="spinner" />
+          <Skeleton className="w-full aspect-square rounded-xl" />
         </div>
       ) : (
         <>
@@ -247,10 +249,10 @@ export function QrPanel({ canGenerate, canManageKiosks = true }: { canGenerate: 
               className="h-1.5 bg-[var(--surface-subtle)] rounded-full overflow-hidden"
             >
               <div
-                className={`h-full rounded-full transition-all ${
+                className={`h-full rounded-full origin-left transition-transform duration-300 ${
                   timeLeft <= 10 ? 'bg-red-500' : 'bg-[var(--accent-1)]'
                 }`}
-                style={{ width: `${pct}%` }}
+                style={{ transform: `scaleX(${Math.max(0, Math.min(100, pct)) / 100})` }}
               />
             </div>
           </div>

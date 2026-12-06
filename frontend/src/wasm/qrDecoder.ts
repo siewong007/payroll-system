@@ -11,7 +11,13 @@ function getQrWorker(): LazyWasmWorker {
     workerWarmed = false;
     qrWorkerInstance = new LazyWasmWorker(
       () => new Worker(new URL('./qrWorker.ts', import.meta.url), { type: 'module' }),
-      { idleMs: 120_000, defaultTimeoutMs: COLD_INIT_TIMEOUT_MS },
+      {
+        idleMs: 120_000,
+        defaultTimeoutMs: COLD_INIT_TIMEOUT_MS,
+        onTerminate: () => {
+          workerWarmed = false;
+        },
+      },
     );
   }
   return qrWorkerInstance;

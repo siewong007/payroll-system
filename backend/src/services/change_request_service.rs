@@ -387,6 +387,11 @@ pub async fn approve_request(
     let existing_emp = employees::get_locked(&mut *tx, req_row.employee_id, company_id)
         .await?
         .ok_or_else(|| AppError::NotFound("Employee not found".into()))?;
+    if existing_emp.archived_at.is_some() {
+        return Err(AppError::BadRequest(
+            "Cannot apply profile changes to an archived employee".into(),
+        ));
+    }
     let updated_emp = employees::update(
         &mut *tx,
         req_row.employee_id,

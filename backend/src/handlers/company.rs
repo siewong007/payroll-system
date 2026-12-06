@@ -76,6 +76,7 @@ pub async fn update(
     if !auth.is_payroll_privileged() {
         redact_payroll_fields(&mut company);
     }
+    state.cache.invalidate_company(company_id);
 
     Ok(Json(company))
 }

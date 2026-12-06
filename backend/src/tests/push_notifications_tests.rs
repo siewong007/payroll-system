@@ -62,6 +62,11 @@ fn app_with_push(pool: sqlx::PgPool, push: SharedPushClient) -> axum::Router {
             .build()
             .unwrap(),
     );
+    static TEST_SHUTDOWN_TX: std::sync::OnceLock<tokio::sync::watch::Sender<bool>> =
+        std::sync::OnceLock::new();
+    let shutdown_rx = TEST_SHUTDOWN_TX
+        .get_or_init(|| tokio::sync::watch::channel(false).0)
+        .subscribe();
     let state = AppState {
         pool,
         config: config.clone(),
@@ -69,6 +74,8 @@ fn app_with_push(pool: sqlx::PgPool, push: SharedPushClient) -> axum::Router {
         mailer: crate::services::email_service::SharedMailer::disabled(),
         push,
         notification_hub: crate::core::notification_hub::NotificationHub::global(),
+        cache: crate::core::cache::ResponseCache::new(),
+        shutdown_rx,
     };
     routes::create_router(state).layer(axum::Extension(crate::core::auth::JwtSecret(
         config.jwt_secret,

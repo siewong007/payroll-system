@@ -317,25 +317,23 @@ export function MyAttendance() {
 
       {hasEmployee && hasCompany && myShiftsData && (
         <div className="card !p-0 overflow-hidden">
-          <div className="px-4 sm:px-5 py-4 border-b border-gray-100 dark:border-slate-800 flex flex-wrap items-center gap-3">
+          <div className="px-4 sm:px-5 py-4 border-b border-[var(--border)] flex flex-wrap items-center gap-3">
             <div className="flex items-center gap-2">
               <CalendarClock className="w-4 h-4 text-[var(--accent-1)]" aria-hidden="true" />
-              <h2 className="font-semibold text-gray-900 dark:text-slate-100 text-sm">
+              <h2 className="font-semibold text-[var(--foreground)] text-sm">
                 {t('portal.myAttendance.upcomingShifts')}
               </h2>
             </div>
             <div className="w-full sm:w-auto sm:ml-auto flex flex-wrap items-center gap-2">
-              <div className="inline-flex rounded-xl border border-gray-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-0.5">
+              <div className="tab-group">
                 {([7, 14, 30] as const).map((daysCount) => (
                   <button
                     key={daysCount}
                     type="button"
                     aria-pressed={shiftDays === daysCount}
                     onClick={() => setShiftDays(daysCount)}
-                    className={`min-h-9 sm:min-h-7 px-2.5 rounded-lg text-xs font-medium transition-colors ${
-                      shiftDays === daysCount
-                        ? 'bg-[var(--accent-1)] text-[var(--accent-fg)]'
-                        : 'text-gray-600 dark:text-slate-300'
+                    className={`tab-item min-h-11 sm:min-h-7 text-xs ${
+                      shiftDays === daysCount ? 'tab-item-active' : ''
                     }`}
                   >
                     {t('portal.myAttendance.daysWindow', { count: daysCount })}
@@ -353,18 +351,18 @@ export function MyAttendance() {
                     setExportingShifts(false);
                   }
                 }}
-                className="btn-secondary min-h-9 sm:min-h-8 !py-1 !px-3 text-xs"
+                className="btn-secondary min-h-11 sm:min-h-8 sm:!py-1 sm:!px-3 sm:!text-xs"
               >
                 <Download className="w-3.5 h-3.5" aria-hidden="true" />
                 {t('portal.myAttendance.exportShiftsIcs')}
               </button>
             </div>
           </div>
-          <div className="divide-y divide-gray-100 dark:divide-slate-800 max-h-80 overflow-y-auto">
+          <div className="divide-y divide-[var(--border)] max-h-80 overflow-y-auto">
             {myShiftsData.days.map((day) => (
               <div key={day.date} className="px-4 sm:px-5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
                 <div className="flex items-center gap-2 min-w-0">
-                  <span className="font-medium text-gray-900 dark:text-slate-100 tabular-nums">
+                  <span className="font-medium text-[var(--foreground)] tabular-nums">
                     {day.date}
                   </span>
                   {day.is_holiday && (

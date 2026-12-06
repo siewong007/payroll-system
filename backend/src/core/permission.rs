@@ -321,9 +321,13 @@ impl Permission {
 /// Filters company-scoped `user_group` permission keys consistently across both
 /// request authentication (`AuthUser`) and login/profile responses (`UserResponse`).
 pub fn filter_group_permissions_for_roles(roles: &[String], keys: &[String]) -> Vec<Permission> {
-    let has_restricted_payroll = roles
+    let has_payroll_role = roles
         .iter()
-        .any(|r| r == "exec" || r == "employee" || r == "manager");
+        .any(|r| r == "super_admin" || r == "payroll_admin" || r == "finance");
+    let has_restricted_payroll = !has_payroll_role
+        && roles
+            .iter()
+            .any(|r| r == "exec" || r == "employee" || r == "manager" || r == "admin");
     let is_exec_only =
         roles.iter().any(|r| r == "exec") && !roles.iter().any(|r| r != "exec" && r != "employee");
 
@@ -768,5 +772,41 @@ mod tests {
         assert!(!P::ManageMerit.is_payroll_capability());
         assert!(!P::ManageMerit.is_platform_only());
         assert!(P::ManageMerit.is_write_capability());
+    }
+
+    #[test]
+    fn admin_role_cannot_receive_payroll_permissions_via_group() {
+        let filtered = filter_group_permissions_for_roles(
+            &["admin".to_string()],
+            &[
+                "view_employees".to_string(),
+                "view_payroll".to_string(),
+                "approve_payroll".to_string(),
+                "mark_payroll_paid".to_string(),
+                "manage_company_groups".to_string(),
+                "manage_users".to_string(),
+            ],
+        );
+        assert_eq!(filtered, vec![P::ViewEmployees]);
+    }
+}
+
+#[cfg(kani)]
+mod kani_proofs {
+    use super::*;
+
+    #[kani::proof]
+    fn prove_admin_or_manager_group_never_grants_platform_or_group_admin() {
+        let idx: usize = kani::any();
+        kani::assume(idx < Permission::ALL.len());
+        let perm = Permission::ALL[idx];
+        let roles = vec!["admin".to_string()];
+        let keys = vec![perm.as_str().to_string()];
+        let granted = filter_group_permissions_for_roles(&roles, &keys);
+        for g in granted {
+            assert!(!g.is_platform_only());
+            assert!(g != Permission::ManageCompanyGroups);
+            assert!(!g.is_payroll_capability());
+        }
     }
 }

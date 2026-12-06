@@ -702,6 +702,7 @@ function NotificationBadgeSync({
     queryFn: getNotificationCount,
     staleTime: 25_000,
     refetchInterval: () => (isNotificationStreamLive() ? 300_000 : 60_000),
+    refetchIntervalInBackground: false,
     enabled,
   });
 

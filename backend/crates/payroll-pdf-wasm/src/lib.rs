@@ -19,8 +19,9 @@ fn init_fonts_inner(
     bold_font: &[u8],
     cjk_font: Option<&[u8]>,
 ) -> Result<(), String> {
-    let parsed =
-        ParsedFontSet::from_bytes(regular_font, bold_font, cjk_font).map_err(|e| e.to_string())?;
+    let parsed = ParsedFontSet::from_bytes(regular_font, bold_font, cjk_font)
+        .map_err(|e| e.to_string())?
+        .with_strict_glyphs(true);
     CACHED_FONTS.with(|slot| {
         *slot.borrow_mut() = Some(parsed);
     });

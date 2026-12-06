@@ -39,7 +39,7 @@ fn load_cjk_font_bytes() -> Option<Vec<u8>> {
 pub fn host_font_set() -> &'static ParsedFontSet {
     HOST_FONT_SET.get_or_init(|| {
         let cjk = load_cjk_font_bytes();
-        ParsedFontSet::from_bytes(
+        ParsedFontSet::from_static(
             NOTO_SANS_REGULAR_BYTES,
             NOTO_SANS_BOLD_BYTES,
             cjk.as_deref(),

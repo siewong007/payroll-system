@@ -32,6 +32,7 @@ export interface WorkerCallOptions {
 export interface LazyWasmWorkerOptions {
   idleMs?: number;
   defaultTimeoutMs?: number;
+  onTerminate?: () => void;
 }
 
 export class WasmUnavailableError extends Error {
@@ -96,6 +97,7 @@ export class LazyWasmWorker {
   private readonly factory: () => Worker;
   private readonly idleMs: number;
   private readonly defaultTimeoutMs: number;
+  private readonly onTerminate?: () => void;
   private worker: Worker | null = null;
   private idleTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly pending = new Map<string, PendingCall>();
@@ -104,6 +106,7 @@ export class LazyWasmWorker {
     this.factory = factory;
     this.idleMs = options.idleMs ?? 120_000;
     this.defaultTimeoutMs = options.defaultTimeoutMs ?? 30_000;
+    this.onTerminate = options.onTerminate;
   }
 
   private clearIdleTimer(): void {
@@ -195,6 +198,9 @@ export class LazyWasmWorker {
     this.clearIdleTimer();
     const active = this.worker;
     this.worker = null;
+    if (active) {
+      this.onTerminate?.();
+    }
     if (active) {
       active.onmessage = null;
       active.onerror = null;

@@ -22,12 +22,12 @@ function CalculationProvenance({ snapshot }: { snapshot: PayrollSummary['calcula
         : null;
     return (
       <details open={isDesktop} className="card !p-4 mt-6 group">
-        <summary className="min-h-11 sm:min-h-0 flex items-center justify-between gap-2 cursor-pointer list-none [&::-webkit-details-marker]:hidden">
+        <summary className="min-h-11 sm:min-h-0 flex items-center justify-between gap-2 cursor-pointer list-none [&::-webkit-details-marker]:hidden rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]">
           <div className="min-w-0">
-            <h2 className="text-sm font-semibold text-gray-900 dark:text-slate-100">
+            <h2 className="section-title">
               {t('payroll.detail.externalProvenanceTitle')}
             </h2>
-            <p className="text-xs text-gray-500 dark:text-slate-400">
+            <p className="text-xs text-[var(--muted-foreground)]">
               {t('payroll.detail.externalProvenanceBody', {
                 system: snapshot.external_source_system || t('common.external'),
               })}
@@ -38,50 +38,50 @@ function CalculationProvenance({ snapshot }: { snapshot: PayrollSummary['calcula
         <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
           {snapshot.external_source_system && (
             <div>
-              <span className="text-gray-500 dark:text-slate-400 block">
+              <span className="text-[var(--muted-foreground)] block">
                 {t('payroll.externalImport.sourceSystem')}
               </span>
-              <span className="font-medium text-gray-900 dark:text-slate-100">
+              <span className="font-medium text-[var(--foreground)]">
                 {snapshot.external_source_system}
               </span>
             </div>
           )}
           {snapshot.pay_date && (
             <div>
-              <span className="text-gray-500 dark:text-slate-400 block">
+              <span className="text-[var(--muted-foreground)] block">
                 {t('payroll.payDate')}
               </span>
-              <span className="font-medium tabular-nums text-gray-900 dark:text-slate-100">
+              <span className="font-medium tabular-nums text-[var(--foreground)]">
                 {formatDate(snapshot.pay_date)}
               </span>
             </div>
           )}
           {snapshot.tax_year && (
             <div>
-              <span className="text-gray-500 dark:text-slate-400 block">
+              <span className="text-[var(--muted-foreground)] block">
                 {t('payroll.openingBalances.taxYear')}
               </span>
-              <span className="font-medium tabular-nums text-gray-900 dark:text-slate-100">
+              <span className="font-medium tabular-nums text-[var(--foreground)]">
                 {snapshot.tax_year}
               </span>
             </div>
           )}
           {contribLabel && (
             <div>
-              <span className="text-gray-500 dark:text-slate-400 block">
+              <span className="text-[var(--muted-foreground)] block">
                 {t('payroll.detail.contributionMonth')}
               </span>
-              <span className="font-medium tabular-nums text-gray-900 dark:text-slate-100">
+              <span className="font-medium tabular-nums text-[var(--foreground)]">
                 {contribLabel}
               </span>
             </div>
           )}
           {snapshot.external_source_sha256 && (
             <div className="sm:col-span-2">
-              <span className="text-gray-500 dark:text-slate-400 block">
+              <span className="text-[var(--muted-foreground)] block">
                 {t('payroll.openingBalances.sourceSha')}
               </span>
-              <span className="inline-flex items-center gap-1.5 font-mono text-gray-800 dark:text-slate-200 break-all">
+              <span className="inline-flex items-center gap-1.5 font-mono text-[var(--foreground)]/90 break-all">
                 {snapshot.external_source_sha256}
                 <CopyButton
                   value={snapshot.external_source_sha256}
@@ -92,10 +92,10 @@ function CalculationProvenance({ snapshot }: { snapshot: PayrollSummary['calcula
           )}
           {snapshot.external_review_notes && (
             <div className="sm:col-span-2 lg:col-span-3">
-              <span className="text-gray-500 dark:text-slate-400 block">
+              <span className="text-[var(--muted-foreground)] block">
                 {t('payroll.externalImport.reviewNotes')}
               </span>
-              <span className="text-gray-800 dark:text-slate-200 whitespace-pre-wrap">
+              <span className="text-[var(--foreground)]/90 whitespace-pre-wrap">
                 {snapshot.external_review_notes}
               </span>
             </div>
@@ -111,11 +111,11 @@ function CalculationProvenance({ snapshot }: { snapshot: PayrollSummary['calcula
 
   return (
     <details open={isDesktop} className="card !p-4 mt-6 group">
-      <summary className="min-h-11 sm:min-h-0 flex items-center justify-between gap-2 cursor-pointer list-none [&::-webkit-details-marker]:hidden">
+      <summary className="min-h-11 sm:min-h-0 flex items-center justify-between gap-2 cursor-pointer list-none [&::-webkit-details-marker]:hidden rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]">
         <div className="min-w-0">
-          <h2 className="text-sm font-semibold text-gray-900 dark:text-slate-100">{t('payroll.detail.basisTitle')}</h2>
+          <h2 className="section-title">{t('payroll.detail.basisTitle')}</h2>
           {snapshot.effective_date && (
-            <p className="text-xs text-gray-500 dark:text-slate-400">
+            <p className="text-xs text-[var(--muted-foreground)]">
               {t('payroll.detail.basisBody', { date: formatDate(snapshot.effective_date) })}
             </p>
           )}
@@ -125,23 +125,23 @@ function CalculationProvenance({ snapshot }: { snapshot: PayrollSummary['calcula
       <div className="mt-3">
         {ruleSets.length > 0 && (
           isDesktop ? (
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm text-gray-900 dark:text-slate-100">
-                <thead className="text-left text-xs uppercase tracking-wide text-gray-500 dark:text-slate-400">
+            <div className="surface-panel overflow-x-auto">
+              <table className="data-table">
+                <thead>
                   <tr>
-                    <th className="py-1 pr-4">{t('payroll.detail.basisCols.domain')}</th>
-                    <th className="py-1 pr-4">{t('payroll.detail.basisCols.dataset')}</th>
-                    <th className="py-1 pr-4">{t('payroll.detail.basisCols.sourceVersion')}</th>
-                    <th className="py-1">{t('payroll.detail.basisCols.effective')}</th>
+                    <th>{t('payroll.detail.basisCols.domain')}</th>
+                    <th>{t('payroll.detail.basisCols.dataset')}</th>
+                    <th>{t('payroll.detail.basisCols.sourceVersion')}</th>
+                    <th>{t('payroll.detail.basisCols.effective')}</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-gray-100 dark:divide-slate-800">
+                <tbody>
                   {ruleSets.map((ruleSet) => (
                     <tr key={ruleSet.rule_set_id}>
-                      <td className="py-1.5 pr-4 font-medium uppercase whitespace-nowrap">{ruleSet.rule_code}</td>
-                      <td className="py-1.5 pr-4 text-gray-600 dark:text-slate-300">{ruleSet.dataset_key}</td>
-                      <td className="py-1.5 pr-4 text-gray-600 dark:text-slate-300">{ruleSet.source_version ?? '—'}</td>
-                      <td className="py-1.5 text-gray-600 dark:text-slate-300 whitespace-nowrap">
+                      <td className="font-medium uppercase whitespace-nowrap text-[var(--foreground)]">{ruleSet.rule_code}</td>
+                      <td className="text-[var(--muted-foreground)]">{ruleSet.dataset_key}</td>
+                      <td className="text-[var(--muted-foreground)]">{ruleSet.source_version ?? '—'}</td>
+                      <td className="text-[var(--muted-foreground)] whitespace-nowrap tabular-nums">
                         {formatDate(ruleSet.effective_from)} → {ruleSet.effective_to ? formatDate(ruleSet.effective_to) : t('payroll.detail.effectiveOpen')}
                       </td>
                     </tr>
@@ -150,17 +150,17 @@ function CalculationProvenance({ snapshot }: { snapshot: PayrollSummary['calcula
               </table>
             </div>
           ) : (
-            <div className="divide-y divide-gray-100 dark:divide-slate-800">
+            <div className="divide-y divide-[var(--border)]">
               {ruleSets.map((ruleSet) => (
                 <div key={ruleSet.rule_set_id} className="py-2 first:pt-0 last:pb-0 space-y-0.5 text-xs">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-semibold uppercase text-gray-900 dark:text-slate-100">{ruleSet.rule_code}</span>
-                    <span className="text-gray-500 dark:text-slate-400 tabular-nums">
+                    <span className="font-semibold uppercase text-[var(--foreground)]">{ruleSet.rule_code}</span>
+                    <span className="text-[var(--muted-foreground)] tabular-nums">
                       {ruleSet.source_version ?? '—'}
                     </span>
                   </div>
-                  <p className="text-gray-600 dark:text-slate-300 break-words">{ruleSet.dataset_key}</p>
-                  <p className="text-gray-500 dark:text-slate-400 tabular-nums">
+                  <p className="text-[var(--muted-foreground)] break-words">{ruleSet.dataset_key}</p>
+                  <p className="text-[var(--muted-foreground)] tabular-nums">
                     {formatDate(ruleSet.effective_from)} → {ruleSet.effective_to ? formatDate(ruleSet.effective_to) : t('payroll.detail.effectiveOpen')}
                   </p>
                 </div>
@@ -169,7 +169,7 @@ function CalculationProvenance({ snapshot }: { snapshot: PayrollSummary['calcula
           )
         )}
         {ot && (
-          <p className="mt-3 text-xs text-gray-500 dark:text-slate-400">
+          <p className="mt-3 text-xs text-[var(--muted-foreground)]">
             {t('payroll.detail.otRated', {
               normal: ot.multiplier_normal,
               restDay: ot.multiplier_rest_day,

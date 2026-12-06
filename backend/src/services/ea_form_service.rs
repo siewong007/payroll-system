@@ -58,13 +58,13 @@ pub async fn get_batch_ea_form_data(
 ) -> AppResult<BatchEaRenderResponse> {
     use std::collections::HashMap;
 
-    let employees = list_employees_for_ea(pool, company_id, year).await?;
-    if employees.is_empty() {
+    let ytd_rows = ea_reads::ytd_totals_for_company(pool, company_id, year).await?;
+    if ytd_rows.is_empty() {
         return Err(AppError::NotFound(
             "No EA form records found for the selected tax year".into(),
         ));
     }
-    let total_count = employees.len();
+    let total_count = ytd_rows.len();
     if max_items.is_some_and(|cap| total_count > cap) {
         return Ok(BatchEaRenderResponse {
             exceeds_cap: true,
@@ -74,15 +74,12 @@ pub async fn get_batch_ea_form_data(
         });
     }
 
-    let employee_ids: Vec<Uuid> = employees.iter().map(|e| e.employee_id).collect();
-    let (company, emp_rows, ytd_rows, box_rows) = tokio::try_join!(
+    let employee_ids: Vec<Uuid> = ytd_rows.iter().map(|r| r.employee_id).collect();
+    let (company, emp_rows, box_rows) = tokio::try_join!(
         ea_reads::company_for_ea(pool, company_id),
         ea_reads::employees_for_ea_batch(pool, company_id, &employee_ids),
-        ea_reads::ytd_totals_for_company(pool, company_id, year),
         ea_reads::ea_box_totals_for_company(pool, company_id, year),
     )?;
-    let emp_map: HashMap<Uuid, EaEmployeeRow> =
-        emp_rows.into_iter().map(|row| row.into_row()).collect();
     let ytd_map: HashMap<Uuid, EaYtdTotals> =
         ytd_rows.into_iter().map(|row| row.into_totals()).collect();
     let box_map: HashMap<Uuid, EaBoxTotals> = box_rows
@@ -90,16 +87,17 @@ pub async fn get_batch_ea_form_data(
         .map(|row| (row.employee_id, row))
         .collect();
 
-    let mut items = Vec::with_capacity(employees.len());
-    for emp_summary in employees {
-        let emp = emp_map
-            .get(&emp_summary.employee_id)
-            .ok_or_else(|| AppError::NotFound("Employee not found".into()))?;
+    let mut ordered_emps: Vec<(Uuid, EaEmployeeRow)> =
+        emp_rows.into_iter().map(|row| row.into_row()).collect();
+    ordered_emps.sort_by(|(_, a), (_, b)| a.employee_number.cmp(&b.employee_number));
+
+    let mut items = Vec::with_capacity(ordered_emps.len());
+    for (employee_id, emp) in ordered_emps {
         let agg = ytd_map
-            .get(&emp_summary.employee_id)
+            .get(&employee_id)
             .ok_or_else(|| AppError::NotFound("Employee not found".into()))?;
-        let boxes = box_map.get(&emp_summary.employee_id);
-        items.push(assemble_ea_form_data(&company, emp, agg, boxes, year));
+        let boxes = box_map.get(&employee_id);
+        items.push(assemble_ea_form_data(&company, &emp, agg, boxes, year));
     }
 
     Ok(BatchEaRenderResponse {
@@ -257,10 +255,7 @@ pub async fn get_ea_form_data(
         .ok_or_else(|| AppError::NotFound("Employee not found".into()))?;
 
     let agg = ea_reads::ytd_totals(pool, employee_id, company_id, year).await?;
-    let boxes_list = ea_reads::ea_box_totals_for_company(pool, company_id, year).await?;
-    let boxes = boxes_list
-        .into_iter()
-        .find(|b| b.employee_id == employee_id);
+    let boxes = ea_reads::ea_box_totals_for_employee(pool, company_id, year, employee_id).await?;
 
     Ok(assemble_ea_form_data(
         &company,

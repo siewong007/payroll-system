@@ -18,6 +18,9 @@ vi.mock('@/api/client', () => ({
   default: { get: apiMocks.get, post: apiMocks.post, put: apiMocks.put },
   setAccessToken: apiMocks.setAccessToken,
   setAuthIdentity: vi.fn(),
+  runSerializedRefresh: <T,>(fn: () => Promise<T>) => fn(),
+  consumePrimedSessionRestore: () => null,
+  shouldSkipSessionRestore: (p: string) => p === '/kiosk' || p.startsWith('/kiosk/'),
   onAuthRefreshed: vi.fn(() => () => {}),
   onAuthIdentityChanged: vi.fn(() => () => {}),
 }));

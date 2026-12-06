@@ -159,7 +159,7 @@ export function EmployeeAllowancesSection({
   return (
     <section className="card space-y-4">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <h2 className="text-lg font-semibold text-gray-900 dark:text-slate-100 flex items-center gap-2">
+        <h2 className="text-lg font-semibold text-[var(--foreground)] flex items-center gap-2">
           <Coins className="w-4 h-4" aria-hidden="true" />
           {t('employees.allowances.title')}
         </h2>
@@ -167,7 +167,7 @@ export function EmployeeAllowancesSection({
           <button
             type="button"
             onClick={openCreate}
-            className="btn-secondary min-h-9 !py-1.5 !px-3 !text-xs self-start sm:self-auto"
+            className="btn-secondary min-h-11 sm:min-h-8 sm:!py-1 sm:!px-2.5 sm:!text-xs self-start sm:self-auto"
           >
             <Plus className="w-3.5 h-3.5" aria-hidden="true" />
             {t('employees.allowances.add')}
@@ -180,17 +180,17 @@ export function EmployeeAllowancesSection({
           {getErrorMessage(allowancesQuery.error, t('employees.allowances.loadFailed'))}
         </p>
       ) : items.length === 0 ? (
-        <p className="text-sm text-gray-500 dark:text-slate-400">
+        <p className="text-sm text-[var(--muted-foreground)]">
           {t('employees.allowances.empty')}
         </p>
       ) : (
-        <div className="divide-y divide-gray-100 dark:divide-slate-800">
+        <div className="divide-y divide-[var(--border)]">
           {items.map((item) => (
             <div key={item.id} className="py-2.5 flex flex-wrap items-center justify-between gap-3 text-sm">
               <div className="min-w-0 space-y-0.5">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-medium text-gray-900 dark:text-slate-100">{item.name}</span>
-                  <span className="px-2 py-0.5 rounded-full text-[11px] font-medium bg-gray-100 text-gray-700 dark:bg-slate-800 dark:text-slate-300">
+                  <span className="font-medium text-[var(--foreground)]">{item.name}</span>
+                  <span className="badge-neutral">
                     {item.is_taxable !== false
                       ? t('employees.allowances.taxable')
                       : t('employees.allowances.nonTaxable')}
@@ -201,7 +201,7 @@ export function EmployeeAllowancesSection({
                     </span>
                   )}
                 </div>
-                <div className="text-xs text-gray-500 dark:text-slate-400">
+                <div className="text-xs text-[var(--muted-foreground)]">
                   {t('employees.allowances.effectiveWindow', {
                     from: formatDate(item.effective_from),
                     to: item.effective_to ? formatDate(item.effective_to) : t('employees.allowances.ongoing'),
@@ -210,7 +210,7 @@ export function EmployeeAllowancesSection({
                 </div>
               </div>
               <div className="flex items-center gap-2">
-                <span className="font-semibold tabular-nums whitespace-nowrap text-gray-900 dark:text-slate-100">
+                <span className="font-semibold tabular-nums whitespace-nowrap text-[var(--foreground)]">
                   {formatMYR(item.amount)}
                 </span>
                 {canEdit && (
@@ -219,7 +219,7 @@ export function EmployeeAllowancesSection({
                       type="button"
                       onClick={() => openEdit(item)}
                       aria-label={t('common.edit')}
-                      className="btn-secondary min-h-8 !py-1 !px-2 !text-xs"
+                      className="btn-secondary min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 sm:!py-1 sm:!px-2 sm:!text-xs"
                     >
                       <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
                     </button>
@@ -236,7 +236,7 @@ export function EmployeeAllowancesSection({
                         if (ok) deleteMutation.mutate(item.id);
                       }}
                       aria-label={t('common.delete')}
-                      className="btn-secondary min-h-8 !py-1 !px-2 !text-xs text-red-600 dark:text-red-400"
+                      className="btn-secondary min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 sm:!py-1 sm:!px-2 sm:!text-xs text-red-600 dark:text-red-400"
                     >
                       <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                     </button>

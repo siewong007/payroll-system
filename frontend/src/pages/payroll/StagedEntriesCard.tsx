@@ -5,6 +5,7 @@ import { EmployeePicker } from '@/components/employees/EmployeePicker';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { formatMYR } from '@/lib/utils';
 import { formatPeriod } from '@/lib/format';
+import { EmptyState } from '@/components/ui/EmptyState';
 import { FormField } from '@/components/ui/FormField';
 import { useConfirm } from '@/lib/confirm';
 import type { PayComponent, PayrollEntryWithEmployee } from '@/types';
@@ -117,7 +118,7 @@ export function StagedEntriesCard({
                   </span>
                 )}
               </h2>
-              <p className="text-sm text-gray-500 dark:text-slate-400">
+              <p className="text-sm text-[var(--muted-foreground)]">
                 {t('payroll.process.adjustmentsBody')}
               </p>
             </div>
@@ -127,7 +128,7 @@ export function StagedEntriesCard({
                 onClick={() => setMobileExpanded(true)}
                 aria-expanded={false}
                 aria-label={t('payroll.process.adjustmentsTitle')}
-                className="btn-secondary min-h-11 shrink-0 text-xs"
+                className="btn-secondary shrink-0"
               >
                 <Plus className="w-4 h-4" aria-hidden="true" />
                 {t('common.add')}
@@ -139,7 +140,7 @@ export function StagedEntriesCard({
                 onClick={() => setMobileExpanded(false)}
                 aria-expanded={true}
                 aria-label={t('payroll.process.adjustmentsTitle')}
-                className="min-h-11 min-w-11 inline-flex items-center justify-center rounded-lg text-[var(--muted-foreground)]"
+                className="btn-ghost min-w-11 !p-0"
               >
                 <ChevronDown className="w-4 h-4 rotate-180" aria-hidden="true" />
               </button>
@@ -150,20 +151,10 @@ export function StagedEntriesCard({
               <button
                 type="button"
                 onClick={onOpenAttendanceStaging}
-                className="btn-secondary text-xs min-h-10"
+                className="btn-secondary w-full sm:w-auto"
               >
                 <CalendarClock className="w-4 h-4" aria-hidden="true" />
                 {t('payroll.process.stageFromAttendance')}
-              </button>
-            )}
-            {editingEntry && (
-              <button
-                type="button"
-                onClick={onResetEntryForm}
-                disabled={adjustmentsLocked}
-                className="btn-secondary text-sm"
-              >
-                <X className="w-4 h-4" aria-hidden="true" /> {t('payroll.process.cancelEdit')}
               </button>
             )}
           </div>
@@ -173,7 +164,7 @@ export function StagedEntriesCard({
         <>
 
         {adjustmentsLocked && (
-          <div className="flex items-center gap-2 border-b border-amber-100 dark:border-amber-900/50 bg-amber-50/80 dark:bg-amber-950/30 px-6 py-3 text-xs text-amber-800 dark:text-amber-200">
+          <div className="flex items-center gap-2 border-b border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10 px-6 py-3 text-xs text-amber-800 dark:text-amber-200">
             <Lock className="w-4 h-4 shrink-0" aria-hidden="true" />
             <span>
               {jobRunning
@@ -185,7 +176,7 @@ export function StagedEntriesCard({
 
         <fieldset
           disabled={adjustmentsLocked}
-          className="grid grid-cols-1 gap-4 border-b border-gray-100 dark:border-slate-800 p-4 sm:p-6 md:grid-cols-2 xl:grid-cols-6 disabled:opacity-60"
+          className="grid grid-cols-1 gap-4 border-b border-[var(--border)] p-4 sm:p-6 md:grid-cols-2 xl:grid-cols-6 disabled:opacity-60"
         >
           <div className="md:col-span-2 xl:col-span-2">
             <FormField label={t('employees.columns.employee')} required>
@@ -268,7 +259,7 @@ export function StagedEntriesCard({
                         : prev.description,
                     }));
                   }}
-                  className="form-input disabled:bg-gray-50 disabled:text-gray-500 dark:disabled:bg-slate-800/60 dark:disabled:text-slate-400"
+                  className="form-input disabled:bg-[var(--surface-subtle)] disabled:text-[var(--muted-foreground)]"
                 >
                   <option value="monthly_allowance">{t('payroll.process.entryKinds.monthly_allowance')}</option>
                   <option value="other_earning">{t('payroll.process.entryKinds.other_earning')}</option>
@@ -285,8 +276,21 @@ export function StagedEntriesCard({
                   value={entryForm.item_type}
                   onChange={(e) => setEntryForm((prev) => ({ ...prev, item_type: e.target.value }))}
                   disabled={Boolean(selectedComponent) || selectedEntryKind === 'monthly_allowance' || adjustmentsLocked}
-                  className="form-input disabled:bg-gray-50 disabled:text-gray-500 dark:disabled:bg-slate-800/60 dark:disabled:text-slate-400"
+                  className="form-input disabled:bg-[var(--surface-subtle)] disabled:text-[var(--muted-foreground)]"
                   placeholder="monthly_allowance"
+                />
+              )}
+            </FormField>
+          </div>
+          <div className="md:col-span-2 xl:col-span-2">
+            <FormField label={t('payroll.process.description')} required>
+              {(aria) => (
+                <input
+                  {...aria}
+                  value={entryForm.description}
+                  onChange={(e) => setEntryForm((prev) => ({ ...prev, description: e.target.value }))}
+                  className="form-input"
+                  placeholder={t('payroll.process.descriptionPlaceholder')}
                 />
               )}
             </FormField>
@@ -304,34 +308,6 @@ export function StagedEntriesCard({
                   onChange={(e) => setEntryForm((prev) => ({ ...prev, amount: e.target.value }))}
                   className="form-input tabular-nums"
                   placeholder="0.00"
-                />
-              )}
-            </FormField>
-          </div>
-          <div className="flex items-end order-last md:col-span-2 xl:order-none xl:col-span-1">
-            <button
-              type="button"
-              onClick={onSaveEntry}
-              disabled={adjustmentsLocked || savePending}
-              className="btn-primary min-h-11 w-full justify-center"
-            >
-              {savePending ? (
-                <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
-              ) : (
-                <Plus className="w-4 h-4" aria-hidden="true" />
-              )}
-              {savePending ? t('common.saving') : editingEntry ? t('common.update') : t('common.add')}
-            </button>
-          </div>
-          <div className="md:col-span-2 xl:col-span-3">
-            <FormField label={t('payroll.process.description')} required>
-              {(aria) => (
-                <input
-                  {...aria}
-                  value={entryForm.description}
-                  onChange={(e) => setEntryForm((prev) => ({ ...prev, description: e.target.value }))}
-                  className="form-input"
-                  placeholder={t('payroll.process.descriptionPlaceholder')}
                 />
               )}
             </FormField>
@@ -370,46 +346,74 @@ export function StagedEntriesCard({
           </div>
           <label
             htmlFor={taxableCheckboxId}
-            className="min-h-11 sm:min-h-9 flex items-center gap-2.5 pt-1 xl:pt-7 text-sm font-medium text-gray-700 dark:text-slate-300 cursor-pointer"
+            className="min-h-11 sm:min-h-9 flex items-center gap-2.5 pt-1 xl:pt-6 text-sm font-medium text-[var(--foreground)] cursor-pointer"
           >
             <input
               id={taxableCheckboxId}
               type="checkbox"
               checked={entryForm.is_taxable}
               onChange={(e) => setEntryForm((prev) => ({ ...prev, is_taxable: e.target.checked }))}
-              className="h-4 w-4 rounded border-gray-300 dark:border-slate-600 accent-[var(--accent-1)] focus:ring-[var(--ring)]"
+              className="h-4 w-4 rounded border-[var(--border-strong)] accent-[var(--accent-1)] focus:ring-[var(--ring)]"
             />
             {t('payroll.process.taxable')}
           </label>
           {entryError && (
             <div
-              className="md:col-span-2 xl:col-span-6 rounded-xl border border-red-200 dark:border-red-900/50 bg-red-50 dark:bg-red-950/30 px-4 py-3 text-sm text-red-700 dark:text-red-300"
+              className="md:col-span-2 xl:col-span-6 rounded-lg border border-red-200 dark:border-red-500/30 bg-red-50 dark:bg-red-500/10 px-4 py-3 text-sm text-red-700 dark:text-red-300"
               role="alert"
             >
               {entryError}
             </div>
           )}
+          <div className="md:col-span-2 xl:col-span-6 flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
+            {editingEntry && (
+              <button
+                type="button"
+                onClick={onResetEntryForm}
+                disabled={adjustmentsLocked || savePending}
+                className="btn-secondary w-full sm:w-auto"
+              >
+                <X className="w-4 h-4" aria-hidden="true" />
+                {t('payroll.process.cancelEdit')}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onSaveEntry}
+              disabled={adjustmentsLocked || savePending}
+              className="btn-secondary w-full sm:w-auto"
+            >
+              {savePending ? (
+                <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+              ) : (
+                <Plus className="w-4 h-4" aria-hidden="true" />
+              )}
+              {savePending ? t('common.saving') : editingEntry ? t('common.update') : t('common.add')}
+            </button>
+          </div>
         </fieldset>
 
         {entriesError && (
           <div
             role="alert"
-            className="mx-6 mb-4 rounded-xl border border-red-200 dark:border-red-900/50 bg-red-50 dark:bg-red-950/30 px-4 py-3 text-sm text-red-700 dark:text-red-300 flex items-center justify-between gap-2"
+            className="mx-6 mb-4 rounded-lg border border-red-200 dark:border-red-500/30 bg-red-50 dark:bg-red-500/10 px-4 py-3 text-sm text-red-700 dark:text-red-300 flex items-center justify-between gap-2"
           >
             <span>{entriesErrorMessage}</span>
-            <button type="button" onClick={() => void onRefetchEntries()} className="btn-secondary min-h-11 sm:min-h-9 !py-1.5 !px-3 text-xs shrink-0">
+            <button type="button" onClick={() => void onRefetchEntries()} className="btn-secondary shrink-0">
               {t('common.retry')}
             </button>
           </div>
         )}
 
         {entries.length === 0 ? (
-          <div className="px-6 py-10 text-center text-sm text-gray-500 dark:text-slate-400">
-            {t('payroll.process.noAdjustments', { period: formatPeriod(year, month) })}
-          </div>
+          <EmptyState
+            compact
+            icon={CalendarClock}
+            title={t('payroll.process.noAdjustments', { period: formatPeriod(year, month) })}
+          />
         ) : (
           <>
-            <div className="md:hidden divide-y divide-gray-100 dark:divide-slate-800">
+            <div className="md:hidden divide-y divide-[var(--border)]">
               {entries.map((entry) => {
                 const isAutoManaged = Boolean(
                   entry.overtime_application_id ||
@@ -422,23 +426,23 @@ export function StagedEntriesCard({
                   <div key={entry.id} className="p-4 space-y-2.5">
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
-                        <div className="font-medium text-sm text-gray-900 dark:text-slate-100 truncate">
+                        <div className="font-medium text-sm text-[var(--foreground)] truncate">
                           {entry.employee_name}
                         </div>
-                        <div className="text-xs text-gray-500 dark:text-slate-400">{entry.employee_number}</div>
+                        <div className="text-xs text-[var(--muted-foreground)] tabular-nums">{entry.employee_number}</div>
                       </div>
-                      <span className="text-sm font-semibold tabular-nums whitespace-nowrap text-gray-900 dark:text-slate-100 shrink-0">
+                      <span className="text-sm font-semibold tabular-nums whitespace-nowrap text-[var(--foreground)] shrink-0">
                         {formatMYR(entry.amount)}
                       </span>
                     </div>
-                    <p className="text-sm text-gray-700 dark:text-slate-300 break-words">{entry.description}</p>
-                    <div className="flex items-center justify-between gap-2 pt-1">
-                      <div className="flex flex-wrap items-center gap-2 text-xs text-gray-500 dark:text-slate-400">
+                    <p className="text-sm text-[var(--muted-foreground)] break-words">{entry.description}</p>
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                      <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--muted-foreground)]">
                         <span className={`badge ${entry.category === 'earning' ? 'badge-approved' : 'badge-rejected'}`}>
                           {getEntryKindLabel(entry, t)}
                         </span>
                         {entry.pay_component_code && (
-                          <span className="rounded bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 font-mono text-[11px] text-slate-700 dark:text-slate-300">
+                          <span className="rounded bg-[var(--surface-subtle)] border border-[var(--border)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--foreground)]">
                             {entry.pay_component_code}
                           </span>
                         )}
@@ -446,7 +450,7 @@ export function StagedEntriesCard({
                         <span>· {t('payroll.process.taxable')}: {entry.is_taxable ? t('common.yes') : t('common.no')}</span>
                       </div>
                       {isAutoManaged ? (
-                        <span className="text-xs text-gray-500 dark:text-slate-400 shrink-0">
+                        <span className="text-xs text-[var(--muted-foreground)] shrink-0">
                           {t('payroll.process.approvalManaged')}
                         </span>
                       ) : (
@@ -455,7 +459,7 @@ export function StagedEntriesCard({
                             type="button"
                             onClick={() => onStartEditEntry(entry)}
                             disabled={adjustmentsLocked}
-                            className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-gray-600 dark:text-slate-300 hover:bg-gray-100 dark:hover:bg-slate-800 disabled:opacity-40 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+                            className="btn-ghost min-w-11 !p-0 text-[var(--muted-foreground)]"
                             aria-label={`${t('common.edit')} \u2014 ${entry.employee_name}`}
                             title={t('common.edit')}
                           >
@@ -472,7 +476,7 @@ export function StagedEntriesCard({
                               if (ok) onDeleteEntry(entry.id);
                             }}
                             disabled={adjustmentsLocked || isDeletingThis}
-                            className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 disabled:opacity-40 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+                            className="btn-ghost min-w-11 !p-0 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-500/10"
                             aria-label={t('common.deleteName', { name: entry.description })}
                             title={t('common.delete')}
                           >
@@ -491,18 +495,18 @@ export function StagedEntriesCard({
             </div>
 
             <div className="hidden md:block overflow-x-auto">
-              <table className="w-full">
-                <thead className="bg-gray-50 dark:bg-slate-950/70 text-left">
+              <table className="data-table">
+                <thead>
                   <tr>
-                    <th className="px-6 py-3 text-xs font-medium uppercase tracking-wide text-gray-500 dark:text-slate-400">{t('employees.columns.employee')}</th>
-                    <th className="px-6 py-3 text-xs font-medium uppercase tracking-wide text-gray-500 dark:text-slate-400">{t('payroll.process.colType')}</th>
-                    <th className="px-6 py-3 text-xs font-medium uppercase tracking-wide text-gray-500 dark:text-slate-400">{t('payroll.process.description')}</th>
-                    <th className="px-6 py-3 text-right text-xs font-medium uppercase tracking-wide text-gray-500 dark:text-slate-400">{t('common.amount')}</th>
-                    <th className="px-6 py-3 text-center text-xs font-medium uppercase tracking-wide text-gray-500 dark:text-slate-400">{t('payroll.process.taxable')}</th>
-                    <th className="px-6 py-3 text-center text-xs font-medium uppercase tracking-wide text-gray-500 dark:text-slate-400">{t('common.actions')}</th>
+                    <th>{t('employees.columns.employee')}</th>
+                    <th>{t('payroll.process.colType')}</th>
+                    <th>{t('payroll.process.description')}</th>
+                    <th className="!text-right">{t('common.amount')}</th>
+                    <th className="!text-center">{t('payroll.process.taxable')}</th>
+                    <th className="!text-center">{t('common.actions')}</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-gray-100 dark:divide-slate-800">
+                <tbody>
                   {entries.map((entry) => {
                     const isAutoManaged = Boolean(
                       entry.overtime_application_id ||
@@ -512,36 +516,36 @@ export function StagedEntriesCard({
                     );
                     const isDeletingThis = deletingEntryId === entry.id && deletePending;
                     return (
-                      <tr key={entry.id} className="hover:bg-gray-50 dark:hover:bg-slate-800/50">
-                        <td className="px-6 py-4 text-sm">
-                          <div className="font-medium text-gray-900 dark:text-slate-100">{entry.employee_name}</div>
-                          <div className="text-xs text-gray-500 dark:text-slate-400">{entry.employee_number}</div>
+                      <tr key={entry.id}>
+                        <td>
+                          <div className="font-medium text-[var(--foreground)]">{entry.employee_name}</div>
+                          <div className="text-xs text-[var(--muted-foreground)] tabular-nums">{entry.employee_number}</div>
                         </td>
-                        <td className="px-6 py-4 text-sm">
+                        <td>
                           <div className="flex flex-wrap items-center gap-1.5">
                             <span className={`badge ${entry.category === 'earning' ? 'badge-approved' : 'badge-rejected'}`}>
                               {getEntryKindLabel(entry, t)}
                             </span>
                             {entry.pay_component_code && (
-                              <span className="rounded bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 font-mono text-[11px] text-slate-700 dark:text-slate-300">
+                              <span className="rounded bg-[var(--surface-subtle)] border border-[var(--border)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--foreground)]">
                                 {entry.pay_component_code}
                               </span>
                             )}
                           </div>
-                          <div className="mt-1 text-xs text-gray-500 dark:text-slate-400">
+                          <div className="mt-1 text-xs text-[var(--muted-foreground)]">
                             {formatEntryItemType(entry.item_type, t)}
                           </div>
                         </td>
-                        <td className="px-6 py-4 text-sm text-gray-700 dark:text-slate-300">{entry.description}</td>
-                        <td className="px-6 py-4 text-right text-sm font-semibold tabular-nums whitespace-nowrap text-gray-900 dark:text-slate-100">
+                        <td className="text-[var(--foreground)]">{entry.description}</td>
+                        <td className="text-right font-semibold tabular-nums whitespace-nowrap text-[var(--foreground)]">
                           {formatMYR(entry.amount)}
                         </td>
-                        <td className="px-6 py-4 text-center text-sm text-gray-600 dark:text-slate-300">
+                        <td className="text-center text-[var(--muted-foreground)]">
                           {entry.is_taxable ? t('common.yes') : t('common.no')}
                         </td>
-                        <td className="px-6 py-4 text-center">
+                        <td className="text-center">
                           {isAutoManaged ? (
-                            <span className="text-xs text-gray-500 dark:text-slate-400">
+                            <span className="text-xs text-[var(--muted-foreground)]">
                               {t('payroll.process.approvalManaged')}
                             </span>
                           ) : (
@@ -550,7 +554,7 @@ export function StagedEntriesCard({
                                 type="button"
                                 onClick={() => onStartEditEntry(entry)}
                                 disabled={adjustmentsLocked}
-                                className="inline-flex min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 items-center justify-center rounded-lg text-gray-600 dark:text-slate-300 hover:bg-gray-100 dark:hover:bg-slate-800 disabled:opacity-40 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+                                className="btn-ghost min-w-11 sm:min-w-8 !p-0 text-[var(--muted-foreground)]"
                                 aria-label={`${t('common.edit')} \u2014 ${entry.employee_name}`}
                                 title={t('common.edit')}
                               >
@@ -567,7 +571,7 @@ export function StagedEntriesCard({
                                   if (ok) onDeleteEntry(entry.id);
                                 }}
                                 disabled={adjustmentsLocked || isDeletingThis}
-                                className="inline-flex min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 items-center justify-center rounded-lg text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 disabled:opacity-40 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+                                className="btn-ghost min-w-11 sm:min-w-8 !p-0 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-500/10"
                                 aria-label={t('common.deleteName', { name: entry.description })}
                                 title={t('common.delete')}
                               >

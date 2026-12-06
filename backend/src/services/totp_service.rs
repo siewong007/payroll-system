@@ -968,5 +968,6 @@ pub async fn admin_reset_verified(
     .await?;
 
     tx.commit().await?;
+    crate::core::notification_hub::NotificationHub::global().publish_revoke_user(target_user_id);
     Ok(())
 }

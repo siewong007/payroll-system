@@ -105,7 +105,7 @@ bun run typecheck
 bun run test
 bun run build
 cd ..
-node scripts/i18n-scan.mjs --ci
+bun scripts/i18n-scan.mjs --ci
 ```
 
 ## Commit and Pull Request Guidelines

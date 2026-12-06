@@ -142,7 +142,12 @@ pub async fn list_audit_logs_with_scope(
 ) -> AppResult<(Vec<AuditLogWithUser>, i64)> {
     let page = query.page.unwrap_or(1).clamp(1, 100_000);
     let per_page = query.per_page.unwrap_or(25).clamp(1, 100);
-    let offset = (page - 1).saturating_mul(per_page);
+    let has_cursor = query.cursor_created_at.is_some() && query.cursor_id.is_some();
+    let offset = if has_cursor {
+        0
+    } else {
+        (page - 1).saturating_mul(per_page)
+    };
     let search_pattern = escape_like_pattern(query.search.as_deref());
     let from_date = query.date_from.or(query.start_date);
     let to_date = query.date_to.or(query.end_date);
@@ -177,6 +182,8 @@ pub async fn list_audit_logs_with_scope(
         hide_privileged,
         per_page,
         offset,
+        query.cursor_created_at,
+        query.cursor_id,
     )
     .await?;
 

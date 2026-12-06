@@ -1,6 +1,6 @@
 const SW_BUILD_ID = 'dev';
 const CACHE_NAME = `payrollmy-shell-${SW_BUILD_ID}`;
-const ASSETS_CACHE = 'payrollmy-assets-v2';
+const ASSETS_CACHE = `payrollmy-assets-${SW_BUILD_ID}`;
 const MAX_CACHED_ASSETS = 250;
 const CACHE_PREFIXES = ['payrollmy-shell-', 'payrollmy-assets-'];
 const PRECACHE_URLS = ['/offline.html', '/icons/icon-192.png', '/icons/badge-72.png'];
@@ -91,12 +91,15 @@ self.addEventListener('fetch', (event) => {
           !contentType.includes('text/html') &&
           (!isWasm || contentType.includes('application/wasm'));
         if (response.status === 200 && response.type === 'basic' && validType) {
-          try {
-            await cache.put(request, response.clone());
-            void pruneAssetsCache(cache);
-          } catch {
-            // Ignore QuotaExceededError / storage errors so valid assets still load.
-          }
+          const copy = response.clone();
+          event.waitUntil(
+            cache
+              .put(request, copy)
+              .then(() => pruneAssetsCache(cache))
+              .catch(() => {
+                // Ignore QuotaExceededError / storage errors so valid assets still load.
+              }),
+          );
         }
         return response;
       }),

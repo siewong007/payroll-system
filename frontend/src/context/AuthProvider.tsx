@@ -2,11 +2,13 @@ import { useState, useEffect, useCallback, useMemo, useRef, type ReactNode } fro
 import { useQueryClient } from '@tanstack/react-query';
 import type { User, LoginResponse, MfaRequiredResponse } from '@/types';
 import api, {
+  consumePrimedSessionRestore,
   onAuthIdentityChanged,
   onAuthRefreshed,
   runSerializedRefresh,
   setAccessToken,
   setAuthIdentity,
+  shouldSkipSessionRestore,
 } from '@/api/client';
 import { deletePushSubscription } from '@/api/notifications';
 import { verifyTwoFactorLogin } from '@/api/totp';
@@ -28,10 +30,6 @@ function safeLocalStorageRemove(key: string): void {
   } catch {
     // Ignore storage restrictions
   }
-}
-
-function shouldSkipSessionRestore(pathname: string): boolean {
-  return pathname === '/kiosk' || pathname.startsWith('/kiosk/');
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -136,8 +134,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     restorationStarted.current = true;
     const restoreSession = async () => {
       try {
-        // Refresh token is sent automatically via httpOnly cookie
-        const { data } = await runSerializedRefresh(() => api.post<LoginResponse>('/auth/refresh', {}));
+        // Refresh token is sent automatically via httpOnly cookie (reuse pre-mount flight if primed)
+        const { data } = await (consumePrimedSessionRestore() ??
+          runSerializedRefresh(() => api.post<LoginResponse>('/auth/refresh', {})));
         setAccessToken(data.token);
         setAuthIdentity(data.user);
         setToken(data.token);

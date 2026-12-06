@@ -280,6 +280,30 @@ interface SpriteBank {
   };
 }
 
+function releaseSpriteBank(sprites: SpriteBank | null): void {
+  if (!sprites) return;
+  const zeroEntry = (entry: SpriteEntry) => {
+    entry.canvas.width = 0;
+    entry.canvas.height = 0;
+  };
+  sprites.christmas?.forEach(zeroEntry);
+  if (sprites.newYear) {
+    zeroEntry(sprites.newYear.goldOrb);
+    zeroEntry(sprites.newYear.indigoOrb);
+    zeroEntry(sprites.newYear.goldStar);
+    zeroEntry(sprites.newYear.indigoStar);
+  }
+  if (sprites.hariRaya) {
+    zeroEntry(sprites.hariRaya.emeraldStar);
+    zeroEntry(sprites.hariRaya.goldDiamond);
+    zeroEntry(sprites.hariRaya.goldMote);
+  }
+  if (sprites.deepavali) {
+    zeroEntry(sprites.deepavali.orb);
+    zeroEntry(sprites.deepavali.lotus);
+  }
+}
+
 function makeOffscreenSprite(
   logicalSize: number,
   dpr: number,
@@ -714,19 +738,20 @@ function FestiveAmbientLayerInner({ pathname }: { pathname: string }) {
     const canBlit = typeof ctx.drawImage === 'function';
     let width = Math.max(window.innerWidth || 0, 320);
     let height = Math.max(window.innerHeight || 0, 320);
-    let currentDpr = Math.min(window.devicePixelRatio || 1, 3);
+    let currentDpr = Math.min(window.devicePixelRatio || 1, 2);
     let scene = buildScene(resolvedFestive, width, height);
     let sprites = buildSpriteBank(resolvedFestive, effectiveDark, currentDpr, canBlit);
 
     const syncSize = () => {
       const nextW = Math.max(window.innerWidth || 0, 320);
       const nextH = Math.max(window.innerHeight || 0, 320);
-      const dpr = Math.min(window.devicePixelRatio || 1, 3);
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
       canvas.width = Math.round(nextW * dpr);
       canvas.height = Math.round(nextH * dpr);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       if (dpr !== currentDpr) {
         currentDpr = dpr;
+        releaseSpriteBank(sprites);
         sprites = buildSpriteBank(resolvedFestive, effectiveDark, currentDpr, canBlit);
       }
       const minorMobileBarResize =
@@ -750,28 +775,40 @@ function FestiveAmbientLayerInner({ pathname }: { pathname: string }) {
         renderScene(ctx, scene, sprites, width, height, 0, 0, effectiveDark, false);
       };
       window.addEventListener('resize', onResizeStatic);
-      return () => window.removeEventListener('resize', onResizeStatic);
+      return () => {
+        window.removeEventListener('resize', onResizeStatic);
+        releaseSpriteBank(sprites);
+        canvas.width = 0;
+        canvas.height = 0;
+      };
     }
 
+    const FRAME_INTERVAL_MS = 1000 / 30;
     let rafId = 0;
     let resizeRaf = 0;
+    let hasRendered = false;
     let lastTime = performance.now();
+    let lastRenderTime = lastTime;
     const startTime = lastTime;
 
     const frame = (now: number) => {
-      const dt = Math.min(Math.max((now - lastTime) / 1000, 0), 0.05);
-      lastTime = now;
-      renderScene(
-        ctx,
-        scene,
-        sprites,
-        width,
-        height,
-        (now - startTime) / 1000,
-        dt,
-        effectiveDark,
-        true,
-      );
+      if (!hasRendered || now - lastRenderTime >= FRAME_INTERVAL_MS) {
+        const dt = Math.min(Math.max((now - lastTime) / 1000, 0), 0.1);
+        lastTime = now;
+        lastRenderTime = now;
+        hasRendered = true;
+        renderScene(
+          ctx,
+          scene,
+          sprites,
+          width,
+          height,
+          (now - startTime) / 1000,
+          dt,
+          effectiveDark,
+          true,
+        );
+      }
       if (document.visibilityState !== 'hidden') {
         rafId = window.requestAnimationFrame(frame);
       } else {
@@ -787,6 +824,7 @@ function FestiveAmbientLayerInner({ pathname }: { pathname: string }) {
         }
       } else if (!rafId) {
         lastTime = performance.now();
+        hasRendered = false;
         rafId = window.requestAnimationFrame(frame);
       }
     };
@@ -809,6 +847,9 @@ function FestiveAmbientLayerInner({ pathname }: { pathname: string }) {
       if (resizeRaf) window.cancelAnimationFrame(resizeRaf);
       window.removeEventListener('resize', onResize);
       document.removeEventListener('visibilitychange', onVisibility);
+      releaseSpriteBank(sprites);
+      canvas.width = 0;
+      canvas.height = 0;
     };
   }, [effectiveDark, festiveMotion, prefersReducedMotion, resolvedFestive]);
 
@@ -828,7 +869,7 @@ function FestiveAmbientLayerInner({ pathname }: { pathname: string }) {
           aria-hidden="true"
           data-festive-layer="true"
           data-festive-theme={resolvedFestive}
-          className="no-print pointer-events-none fixed inset-0 z-0 select-none overflow-hidden [contain:strict] will-change-[opacity] transition-opacity duration-300"
+          className="no-print pointer-events-none fixed inset-0 z-0 select-none overflow-hidden [contain:strict] transition-opacity duration-300"
         >
           <canvas
             ref={canvasRef}

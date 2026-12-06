@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO users (id, email, password_hash, full_name, roles, company_id, employee_id, must_change_password)\n           SELECT t.id, t.email, t.password_hash, t.full_name, ARRAY['employee']::VARCHAR(50)[], $5, t.employee_id, TRUE\n           FROM UNNEST($1::uuid[], $2::text[], $3::text[], $4::text[], $6::uuid[])\n               AS t(id, email, password_hash, full_name, employee_id)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "TextArray",
+        "TextArray",
+        "TextArray",
+        "Uuid",
+        "UuidArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "67d4de38f4559e0c1c96b4664b1ce22428559fefcd1a342925cb1da5059ef65c"
+}

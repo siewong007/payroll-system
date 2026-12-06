@@ -250,7 +250,8 @@ pub async fn employees_for_ea_batch(
             epf_number, socso_number, address_line1, address_line2, city, state, postcode,
             date_joined, date_resigned, designation, num_children, bik_monthly_sen, vola_monthly_sen
         FROM employees
-        WHERE company_id = $1 AND id = ANY($2)"#,
+        WHERE company_id = $1 AND id = ANY($2)
+        ORDER BY employee_number"#,
         company_id,
         employee_ids,
     )
@@ -397,4 +398,47 @@ pub async fn ea_box_totals_for_company(
     .fetch_all(executor)
     .await?;
     Ok(rows)
+}
+
+pub async fn ea_box_totals_for_employee(
+    executor: impl Executor<'_, Database = Postgres>,
+    company_id: Uuid,
+    year: i32,
+    employee_id: Uuid,
+) -> AppResult<Option<EaBoxTotals>> {
+    let row = sqlx::query_as!(
+        EaBoxTotals,
+        r#"WITH active_opening AS (
+               SELECT id, as_of_month
+               FROM payroll_opening_balance_batches
+               WHERE company_id = $1 AND tax_year = $2 AND status = 'reconciled'
+           )
+           SELECT
+               pi.employee_id AS "employee_id!",
+               COALESCE(SUM(pid.amount) FILTER (WHERE upper(btrim(pc.ea_form_box)) = 'B1A'), 0)::bigint AS "b1a_salary!",
+               COALESCE(SUM(pid.amount) FILTER (WHERE upper(btrim(pc.ea_form_box)) = 'B1B'), 0)::bigint AS "b1b_allowances!",
+               COALESCE(SUM(pid.amount) FILTER (WHERE upper(btrim(pc.ea_form_box)) = 'B1C'), 0)::bigint AS "b1c_bonus!",
+               COALESCE(SUM(pid.amount) FILTER (WHERE upper(btrim(pc.ea_form_box)) = 'B1D'), 0)::bigint AS "b1d_gratuity!",
+               COALESCE(SUM(pid.amount) FILTER (WHERE upper(btrim(pc.ea_form_box)) = 'B2'), 0)::bigint AS "b2_bik!",
+               COALESCE(SUM(pid.amount) FILTER (WHERE upper(btrim(pc.ea_form_box)) = 'B3'), 0)::bigint AS "b3_vola!",
+               COALESCE(SUM(pid.amount) FILTER (WHERE upper(btrim(pc.ea_form_box)) IN ('F', 'G')), 0)::bigint AS "f_exempt!"
+           FROM payroll_item_details pid
+           JOIN payroll_items pi ON pid.payroll_item_id = pi.id
+           JOIN payroll_runs pr ON pi.payroll_run_id = pr.id
+           JOIN pay_components pc ON pid.pay_component_id = pc.id
+           LEFT JOIN active_opening ao ON TRUE
+           WHERE pr.company_id = $1
+             AND pr.tax_year = $2
+             AND pi.employee_id = $3
+             AND pr.status IN ('approved', 'paid')
+             AND (ao.as_of_month IS NULL OR pr.period_year > $2 OR pr.period_month > ao.as_of_month)
+             AND pc.ea_form_box IS NOT NULL
+           GROUP BY pi.employee_id"#,
+        company_id,
+        year,
+        employee_id,
+    )
+    .fetch_optional(executor)
+    .await?;
+    Ok(row)
 }

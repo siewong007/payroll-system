@@ -216,7 +216,7 @@ See [.env.example](.env.example) for full descriptions.
 | `WEBAUTHN_RP_ID`, `WEBAUTHN_RP_ORIGIN`                                                          | Backend            | WebAuthn relying party ID and origin URL                                                                        |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`                                                      | Optional           | Google OAuth2 credentials                                                                                       |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM_EMAIL`, `SMTP_FROM_NAME` | Optional           | SMTP mail delivery settings                                                                                     |
-| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`                                        | Optional           | Web Push VAPID keys (`node scripts/generate-vapid-keys.mjs`; `mailto:` or `https://`)                           |
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`                                        | Optional           | Web Push VAPID keys (`bun scripts/generate-vapid-keys.mjs`; `mailto:` or `https://`)                            |
 | `VITE_API_URL`, `VITE_TURNSTILE_SITE_KEY`                                                       | Optional frontend  | Split-origin API base URL and Turnstile public site key                                                         |
 
 ## Create the Initial Administrator

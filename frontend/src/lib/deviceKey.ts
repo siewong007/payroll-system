@@ -39,8 +39,28 @@ export function isDeviceKeySupported(): boolean {
   );
 }
 
+let cachedIndexedDbRef: IDBFactory | null = null;
+let cachedDbPromise: Promise<IDBDatabase> | null = null;
+const recordCache = new Map<string, StoredDeviceRecord | null>();
+
+function syncIndexedDbCacheEpoch() {
+  if (typeof indexedDB === 'undefined') {
+    cachedIndexedDbRef = null;
+    cachedDbPromise = null;
+    recordCache.clear();
+    return;
+  }
+  if (cachedIndexedDbRef !== indexedDB) {
+    cachedIndexedDbRef = indexedDB;
+    cachedDbPromise = null;
+    recordCache.clear();
+  }
+}
+
 function openKeyDb(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
+  syncIndexedDbCacheEpoch();
+  if (cachedDbPromise) return cachedDbPromise;
+  const pending = new Promise<IDBDatabase>((resolve, reject) => {
     const req = indexedDB.open(DB_NAME, 1);
     req.onupgradeneeded = () => {
       const db = req.result;
@@ -48,24 +68,46 @@ function openKeyDb(): Promise<IDBDatabase> {
         db.createObjectStore(STORE_NAME, { keyPath: 'id' });
       }
     };
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error ?? new Error('Failed to open device key store'));
+    req.onsuccess = () => {
+      const db = req.result;
+      const invalidate = () => {
+        if (cachedDbPromise === pending) {
+          cachedDbPromise = null;
+        }
+      };
+      db.onclose = invalidate;
+      db.onversionchange = () => {
+        invalidate();
+        db.close();
+      };
+      resolve(db);
+    };
+    req.onerror = () => {
+      if (cachedDbPromise === pending) {
+        cachedDbPromise = null;
+      }
+      reject(req.error ?? new Error('Failed to open device key store'));
+    };
   });
+  cachedDbPromise = pending;
+  return pending;
 }
 
 async function readRecordByKey(key: string): Promise<StoredDeviceRecord | null> {
   if (!isDeviceKeySupported()) return null;
-  const db = await openKeyDb();
-  try {
-    return await new Promise((resolve, reject) => {
-      const tx = db.transaction(STORE_NAME, 'readonly');
-      const req = tx.objectStore(STORE_NAME).get(key);
-      req.onsuccess = () => resolve((req.result as StoredDeviceRecord | undefined) ?? null);
-      req.onerror = () => reject(req.error ?? new Error('Failed to read device key'));
-    });
-  } finally {
-    db.close();
+  syncIndexedDbCacheEpoch();
+  if (recordCache.has(key)) {
+    return recordCache.get(key) ?? null;
   }
+  const db = await openKeyDb();
+  const record = await new Promise<StoredDeviceRecord | null>((resolve, reject) => {
+    const tx = db.transaction(STORE_NAME, 'readonly');
+    const req = tx.objectStore(STORE_NAME).get(key);
+    req.onsuccess = () => resolve((req.result as StoredDeviceRecord | undefined) ?? null);
+    req.onerror = () => reject(req.error ?? new Error('Failed to read device key'));
+  });
+  recordCache.set(key, record);
+  return record;
 }
 
 async function readStoredRecord(scopeKey = 'default'): Promise<StoredDeviceRecord | null> {
@@ -77,17 +119,15 @@ async function readStoredRecord(scopeKey = 'default'): Promise<StoredDeviceRecor
 
 async function deleteRecordByKey(key: string): Promise<void> {
   if (!isDeviceKeySupported()) return;
+  syncIndexedDbCacheEpoch();
   const db = await openKeyDb();
-  try {
-    await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(STORE_NAME, 'readwrite');
-      const req = tx.objectStore(STORE_NAME).delete(key);
-      req.onsuccess = () => resolve();
-      req.onerror = () => reject(req.error ?? new Error('Failed to clear device key'));
-    });
-  } finally {
-    db.close();
-  }
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(STORE_NAME, 'readwrite');
+    const req = tx.objectStore(STORE_NAME).delete(key);
+    req.onsuccess = () => resolve();
+    req.onerror = () => reject(req.error ?? new Error('Failed to clear device key'));
+  });
+  recordCache.set(key, null);
 }
 
 // Read and update in one IndexedDB transaction so tabs cannot replace each
@@ -96,28 +136,27 @@ async function updateRecord(
   id: string,
   update: (current: StoredDeviceRecord | undefined) => StoredDeviceRecord,
 ): Promise<StoredDeviceRecord> {
+  syncIndexedDbCacheEpoch();
   const db = await openKeyDb();
-  try {
-    return await new Promise<StoredDeviceRecord>((resolve, reject) => {
-      const tx = db.transaction(STORE_NAME, 'readwrite');
-      const store = tx.objectStore(STORE_NAME);
-      const read = store.get(id);
-      let next: StoredDeviceRecord;
-      read.onsuccess = () => {
-        try {
-          next = update(read.result);
-          store.put(next);
-        } catch (error) {
-          tx.abort();
-          reject(error);
-        }
-      };
-      tx.oncomplete = () => resolve(next);
-      tx.onabort = () => reject(tx.error ?? new Error('Failed to store device key'));
-    });
-  } finally {
-    db.close();
-  }
+  const saved = await new Promise<StoredDeviceRecord>((resolve, reject) => {
+    const tx = db.transaction(STORE_NAME, 'readwrite');
+    const store = tx.objectStore(STORE_NAME);
+    const read = store.get(id);
+    let next: StoredDeviceRecord;
+    read.onsuccess = () => {
+      try {
+        next = update(read.result);
+        store.put(next);
+      } catch (error) {
+        tx.abort();
+        reject(error);
+      }
+    };
+    tx.oncomplete = () => resolve(next);
+    tx.onabort = () => reject(tx.error ?? new Error('Failed to store device key'));
+  });
+  recordCache.set(id, saved);
+  return saved;
 }
 
 async function generateKeyPair(): Promise<DeviceKeyPair> {

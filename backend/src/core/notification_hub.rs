@@ -25,6 +25,20 @@ pub enum NotificationStreamEvent {
         company_id: Uuid,
         user_id: Uuid,
     },
+    RevokeUser {
+        user_id: Uuid,
+    },
+    RevokeSession {
+        session_id: Uuid,
+    },
+    RevokeOtherSessions {
+        user_id: Uuid,
+        keep_session_id: Uuid,
+    },
+    RevokeCompanyUser {
+        company_id: Uuid,
+        user_id: Uuid,
+    },
 }
 
 #[derive(Clone)]
@@ -58,6 +72,32 @@ impl NotificationHub {
 
     pub fn publish_unread_changed(&self, company_id: Uuid, user_id: Uuid) {
         let _ = self.tx.send(NotificationStreamEvent::UnreadCountChanged {
+            company_id,
+            user_id,
+        });
+    }
+
+    pub fn publish_revoke_user(&self, user_id: Uuid) {
+        let _ = self
+            .tx
+            .send(NotificationStreamEvent::RevokeUser { user_id });
+    }
+
+    pub fn publish_revoke_session(&self, session_id: Uuid) {
+        let _ = self
+            .tx
+            .send(NotificationStreamEvent::RevokeSession { session_id });
+    }
+
+    pub fn publish_revoke_other_sessions(&self, user_id: Uuid, keep_session_id: Uuid) {
+        let _ = self.tx.send(NotificationStreamEvent::RevokeOtherSessions {
+            user_id,
+            keep_session_id,
+        });
+    }
+
+    pub fn publish_revoke_company_user(&self, company_id: Uuid, user_id: Uuid) {
+        let _ = self.tx.send(NotificationStreamEvent::RevokeCompanyUser {
             company_id,
             user_id,
         });

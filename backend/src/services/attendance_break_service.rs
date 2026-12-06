@@ -64,19 +64,20 @@ pub async fn start_break(
         ));
     }
 
-    let record_id = attendance_breaks::find_open_record_in_24h(pool, company_id, employee_id)
+    let mut tx = pool.begin().await?;
+    let record_id = attendance_breaks::lock_open_record_in_24h(&mut *tx, company_id, employee_id)
         .await?
         .ok_or_else(|| AppError::BadRequest("No active check-in found to start a break".into()))?;
 
-    if attendance_breaks::find_open_break_for_record(pool, company_id, record_id)
+    if attendance_breaks::find_open_break_for_record(&mut *tx, company_id, record_id)
         .await?
         .is_some()
     {
         return Err(AppError::Conflict("A break is already in progress".into()));
     }
 
-    match attendance_breaks::insert_open(
-        pool,
+    let created = match attendance_breaks::insert_open(
+        &mut *tx,
         company_id,
         record_id,
         employee_id,
@@ -85,14 +86,16 @@ pub async fn start_break(
     )
     .await
     {
-        Ok(created) => Ok(created),
+        Ok(created) => created,
         Err(AppError::Database(sqlx::Error::Database(ref db_err)))
             if db_err.code().as_deref() == Some("23505") =>
         {
-            Err(AppError::Conflict("A break is already in progress".into()))
+            return Err(AppError::Conflict("A break is already in progress".into()));
         }
-        Err(err) => Err(err),
-    }
+        Err(err) => return Err(err),
+    };
+    tx.commit().await?;
+    Ok(created)
 }
 
 pub async fn end_break(

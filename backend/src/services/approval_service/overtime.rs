@@ -243,7 +243,7 @@ pub async fn update_overtime_admin(
         ));
     }
 
-    let updated = overtime_applications::update_full(
+    let mut updated = overtime_applications::update_full(
         &mut *tx,
         ot_id,
         company_id,
@@ -262,6 +262,37 @@ pub async fn update_overtime_admin(
             "This overtime application changed state while it was being updated. Reload and try again.".into(),
         )
     })?;
+
+    let required_levels = crate::services::approval_routing_service::evaluate_required_levels(
+        &mut *tx,
+        company_id,
+        "overtime",
+        0,
+        updated.hours,
+    )
+    .await?;
+    let reset_level1 = updated.hours != current.hours
+        || updated.ot_date != current.ot_date
+        || updated.ot_type != current.ot_type
+        || updated.employee_id != current.employee_id
+        || updated.required_approval_levels != required_levels;
+    if updated.required_approval_levels != required_levels || reset_level1 {
+        overtime_applications::update_approval_levels_and_reset(
+            &mut *tx,
+            updated.id,
+            company_id,
+            required_levels,
+            reset_level1,
+        )
+        .await?;
+        updated.required_approval_levels = required_levels;
+        if reset_level1 && updated.status == "pending" {
+            updated.current_approval_level = 1;
+            updated.level1_reviewed_by = None;
+            updated.level1_reviewed_at = None;
+            updated.level1_review_notes = None;
+        }
+    }
     tx.commit().await?;
 
     let _ = crate::services::audit_service::log_action_with_metadata(

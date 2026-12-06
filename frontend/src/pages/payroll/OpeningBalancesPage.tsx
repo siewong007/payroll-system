@@ -24,9 +24,9 @@ import { OpeningBalanceDetailModal } from './OpeningBalanceDetailModal';
 import { OpeningBalanceImportModal } from './OpeningBalanceImportModal';
 
 const STATUS_BADGE: Record<string, string> = {
-  draft: 'bg-amber-50 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300',
-  reconciled: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300',
-  superseded: 'bg-gray-100 text-gray-600 dark:bg-slate-800 dark:text-slate-400',
+  draft: 'badge badge-warning',
+  reconciled: 'badge badge-success',
+  superseded: 'badge badge-neutral',
 };
 
 export function OpeningBalancesPage() {
@@ -170,11 +170,7 @@ export function OpeningBalancesPage() {
       header: t('common.status'),
       align: 'center',
       render: (b) => (
-        <span
-          className={`inline-flex px-2.5 py-0.5 rounded-full text-xs font-medium ${
-            STATUS_BADGE[b.status] ?? 'bg-gray-100 text-gray-700 dark:bg-slate-800 dark:text-slate-300'
-          }`}
-        >
+        <span className={STATUS_BADGE[b.status] ?? 'badge badge-neutral'}>
           {t(`payroll.openingBalances.statuses.${b.status}`, { defaultValue: b.status })}
         </span>
       ),
@@ -195,33 +191,39 @@ export function OpeningBalancesPage() {
           { label: t('payroll.openingBalances.title') },
         ]}
         actions={
-          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
-            <select
-              value={taxYear}
-              onChange={(e) => setTaxYear(Number(e.target.value))}
-              className="form-input w-full sm:w-auto min-h-11 sm:min-h-10"
-              aria-label={t('payroll.openingBalances.taxYear')}
-            >
-              {yearChoices.map((y) => (
-                <option key={y} value={y}>
-                  {y}
-                </option>
-              ))}
-            </select>
+          <>
             {canImport && (
               <button
                 type="button"
                 onClick={() => setShowImport(true)}
-                className="btn-primary w-full sm:w-auto min-h-11"
+                className="btn-primary w-full sm:w-auto"
               >
                 <Upload className="w-4 h-4" aria-hidden="true" />
                 {t('payroll.openingBalances.importButton')}
               </button>
             )}
             <HelpArticleLink slug="opening-balances" compact />
-          </div>
+          </>
         }
       />
+
+      <div className="filter-bar flex flex-wrap items-center gap-3">
+        <label className="flex items-center gap-2 text-sm text-[var(--muted-foreground)]">
+          <span className="font-medium text-[var(--foreground)]">{t('payroll.openingBalances.taxYear')}</span>
+          <select
+            value={taxYear}
+            onChange={(e) => setTaxYear(Number(e.target.value))}
+            className="form-input !w-auto"
+            aria-label={t('payroll.openingBalances.taxYear')}
+          >
+            {yearChoices.map((y) => (
+              <option key={y} value={y}>
+                {y}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
 
       {isError ? (
         <div className="card">
@@ -242,18 +244,19 @@ export function OpeningBalancesPage() {
           data={batches}
           perPage={15}
           isLoading={isLoading}
+          mobileActionsLayout="footer"
           emptyMessage={t('payroll.openingBalances.empty', { year: taxYear })}
-          emptyIcon={<FileSpreadsheet className="w-8 h-8 text-gray-300 dark:text-slate-600" aria-hidden="true" />}
+          emptyIcon={<FileSpreadsheet className="w-8 h-8 text-[var(--subtle-foreground)]" aria-hidden="true" />}
           rowKey={(b) => b.id}
           renderActions={(b) => {
             const isOwnDraft = Boolean(user?.id) && b.imported_by === user?.id;
             const selfBlocked = isOwnDraft;
             return (
-              <div className="flex items-center justify-end gap-2">
+              <div className="flex flex-wrap items-center justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setSelectedBatchId(b.id)}
-                  className="btn-secondary min-h-9 !py-1.5 !px-3 !text-xs"
+                  className="btn-secondary min-h-11 sm:min-h-8 sm:!py-1 sm:!px-2.5 sm:!text-xs"
                 >
                   <Eye className="w-3.5 h-3.5" aria-hidden="true" />
                   {t('common.view')}
@@ -263,7 +266,7 @@ export function OpeningBalancesPage() {
                     type="button"
                     disabled={discardMutation.isPending}
                     onClick={() => void handleDiscard(b)}
-                    className="btn-secondary min-h-9 !py-1.5 !px-3 !text-xs text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-500/10 disabled:opacity-50"
+                    className="btn-secondary min-h-11 sm:min-h-8 sm:!py-1 sm:!px-2.5 sm:!text-xs text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-500/10 disabled:opacity-50"
                   >
                     <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                     {t('payroll.openingBalances.discardAction')}
@@ -275,7 +278,7 @@ export function OpeningBalancesPage() {
                     disabled={selfBlocked || reconcileMutation.isPending}
                     title={selfBlocked ? t('payroll.openingBalances.selfReconcileBlocked') : undefined}
                     onClick={() => void handleReconcile(b)}
-                    className="btn-primary min-h-9 !py-1.5 !px-3 !text-xs disabled:opacity-50"
+                    className="btn-secondary min-h-11 sm:min-h-8 sm:!py-1 sm:!px-2.5 sm:!text-xs border-emerald-300 dark:border-emerald-700 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-500/10 disabled:opacity-50"
                   >
                     {reconcileMutation.isPending ? (
                       <CheckCircle2 className="w-3.5 h-3.5 animate-pulse" aria-hidden="true" />

@@ -87,6 +87,7 @@ pub async fn update_company(
         Some(&audit_meta),
     )
     .await?;
+    state.cache.invalidate_company(company_id);
     Ok(Json(company))
 }
 
@@ -108,6 +109,7 @@ pub async fn delete_company(
     )
     .await?;
     company_service::delete_company(&state.pool, company_id, auth.0.sub, Some(&meta)).await?;
+    state.cache.invalidate_company(company_id);
 
     if auth.0.company_id == Some(company_id) {
         let user = auth_service::get_user_by_id(&state.pool, auth.0.sub).await?;

@@ -199,12 +199,12 @@ pub async fn stage_leave_encashment(
     .await?
     .ok_or_else(|| AppError::NotFound("Employee not found".into()))?;
 
-    let resignation_date = emp.date_resigned.ok_or_else(|| {
-        AppError::Validation(
+    if emp.date_resigned.is_none() {
+        return Err(AppError::Validation(
             "Save a resignation date on the employee record before staging final settlement entries."
                 .into(),
-        )
-    })?;
+        ));
+    }
 
     crate::services::payroll_entry_service::ensure_not_self_payroll_entry(
         pool,
@@ -214,43 +214,30 @@ pub async fn stage_leave_encashment(
     )
     .await?;
 
-    let preview =
-        preview_final_settlement(pool, company_id, employee_id, None, hide_archived).await?;
-    if preview.checklist.encashment_already_staged {
-        return Err(AppError::Conflict(
-            "Leave encashment is already staged for this employee's final pay period.".into(),
-        ));
-    }
-    if preview.leave_encashment_sen <= 0 {
-        return Err(AppError::Validation(
-            "No unused annual leave balance is available to encash.".into(),
-        ));
-    }
-
-    let period_year = resignation_date.year();
-    let period_month = datetime::month_num(resignation_date) as i32;
-    if payroll_runs::has_committed_for_employee_period(
-        pool,
-        company_id,
-        employee_id,
-        emp.payroll_group_id,
-        period_year,
-        period_month,
-    )
-    .await?
-    {
-        return Err(AppError::Conflict(
-            "Cannot stage leave encashment: payroll for the employee's final pay period is already approved or paid."
-                .into(),
-        ));
-    }
-    let desc = format!(
-        "Annual leave encashment on cessation ({} day(s))",
-        preview.unused_annual_leave_days.normalize()
-    );
-
     let mut tx = pool.begin().await?;
     offboarding_reads::lock_employee_row(&mut *tx, company_id, employee_id).await?;
+    let emp = offboarding_reads::get_employee_offboarding_row(
+        &mut *tx,
+        company_id,
+        employee_id,
+        hide_archived,
+    )
+    .await?
+    .ok_or_else(|| AppError::NotFound("Employee not found".into()))?;
+    let resignation_date = emp.date_resigned.ok_or_else(|| {
+        AppError::Validation(
+            "Save a resignation date on the employee record before staging final settlement entries."
+                .into(),
+        )
+    })?;
+    if resignation_date < emp.date_joined {
+        return Err(AppError::Validation(
+            "Resignation date cannot be before date joined.".into(),
+        ));
+    }
+    let period_year = resignation_date.year();
+    let period_month = datetime::month_num(resignation_date) as i32;
+
     if payroll_runs::has_committed_for_employee_period(
         &mut *tx,
         company_id,
@@ -279,6 +266,41 @@ pub async fn stage_leave_encashment(
             "Leave encashment is already staged for this employee's final pay period.".into(),
         ));
     }
+
+    let (entitled_days, available_carried_forward, taken_days, pending_days) =
+        offboarding_reads::annual_leave_balance_snapshot(
+            &mut *tx,
+            company_id,
+            employee_id,
+            period_year,
+            resignation_date,
+        )
+        .await?;
+    let earned_annual_leave_days = prorate_annual_leave_s60e(
+        entitled_days,
+        emp.date_joined,
+        resignation_date,
+        period_year,
+    );
+    let unused_annual_leave_days =
+        (earned_annual_leave_days + available_carried_forward - taken_days - pending_days)
+            .max(Decimal::ZERO);
+    let daily_orp_sen = checked_round_sen(Decimal::from(emp.basic_salary) / Decimal::from(26))?;
+    let leave_encashment_sen = if unused_annual_leave_days > Decimal::ZERO {
+        checked_round_sen(unused_annual_leave_days * Decimal::from(daily_orp_sen))?
+    } else {
+        0
+    };
+    if leave_encashment_sen <= 0 {
+        return Err(AppError::Validation(
+            "No unused annual leave balance is available to encash.".into(),
+        ));
+    }
+    let desc = format!(
+        "Annual leave encashment on cessation ({} day(s))",
+        unused_annual_leave_days.normalize()
+    );
+
     let encashment_component =
         pay_components::get_by_code_for_company(&mut *tx, company_id, "LEAVE_ENCASHMENT").await?;
     let entry = payroll_entries::insert(
@@ -290,9 +312,9 @@ pub async fn stage_leave_encashment(
         "earning",
         "leave_encashment",
         &desc,
-        preview.leave_encashment_sen,
-        Some(preview.unused_annual_leave_days),
-        Some(preview.daily_orp_sen),
+        leave_encashment_sen,
+        Some(unused_annual_leave_days),
+        Some(daily_orp_sen),
         Some(true),
         encashment_component.map(|pc| pc.id),
         actor_id,
@@ -303,6 +325,7 @@ pub async fn stage_leave_encashment(
         company_id,
         employee_id,
         period_year,
+        unused_annual_leave_days,
     )
     .await?;
 
@@ -318,8 +341,8 @@ pub async fn stage_leave_encashment(
             "employee_id": employee_id,
             "period_year": period_year,
             "period_month": period_month,
-            "unused_days": preview.unused_annual_leave_days.to_string(),
-            "amount_sen": preview.leave_encashment_sen,
+            "unused_days": unused_annual_leave_days.to_string(),
+            "amount_sen": leave_encashment_sen,
         })),
         Some("Staged annual leave encashment for offboarding employee"),
         audit_meta,
@@ -329,8 +352,8 @@ pub async fn stage_leave_encashment(
 
     Ok(StageFinalSettlementResponse {
         entry_id: entry.id,
-        amount_sen: preview.leave_encashment_sen,
-        unused_annual_leave_days: preview.unused_annual_leave_days,
+        amount_sen: leave_encashment_sen,
+        unused_annual_leave_days,
         period_year,
         period_month,
     })

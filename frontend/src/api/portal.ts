@@ -2,10 +2,8 @@ import { triggerBlobDownload } from '@/lib/download';
 import {
   assertPdfWasmSupported,
   type EaFormRenderPayload,
-  type PayslipRenderPayload,
   type PdfRenderCallOptions,
   renderEaFormPdfInWorker,
-  renderPayslipPdfInWorker,
   sanitizePdfFilenameSegment,
 } from '@/wasm/pdfClient';
 import { runWithFallback } from '@/wasm/workerClient';
@@ -140,30 +138,16 @@ export async function getPortalWorkingDayConfig(): Promise<
   return data;
 }
 
-// Payslip PDF Download
+// Payslip PDF Download (Hybrid policy: server PDF directly for single/protected payslips)
 export async function downloadPayslipPdf(
   payslipId: string,
   opts?: PdfRenderCallOptions,
 ): Promise<void> {
-  await runWithFallback(
-    async () => {
-      assertPdfWasmSupported();
-      const { data } = await api.get<PayslipRenderPayload>(
-        `/portal/payslips/${payslipId}/render-data`,
-        opts?.signal ? { signal: opts.signal } : undefined,
-      );
-      const bytes = await renderPayslipPdfInWorker(data, opts);
-      triggerBlobDownload(bytes, `payslip_${payslipId}.pdf`, 'application/pdf');
-    },
-    async () => {
-      const res = await api.get(`/portal/payslips/${payslipId}/pdf`, {
-        responseType: 'blob',
-        ...(opts?.signal ? { signal: opts.signal } : {}),
-      });
-      triggerBlobDownload(res.data, `payslip_${payslipId}.pdf`, 'application/pdf');
-    },
-    { domain: 'pdf', op: 'portalPayslipPdf', signal: opts?.signal },
-  );
+  const res = await api.get(`/portal/payslips/${payslipId}/pdf`, {
+    responseType: 'blob',
+    ...(opts?.signal ? { signal: opts.signal } : {}),
+  });
+  triggerBlobDownload(res.data, `payslip_${payslipId}.pdf`, 'application/pdf');
 }
 
 // Self-Service EA Form
@@ -184,7 +168,7 @@ export async function downloadMyEaForm(
         ...(opts?.signal ? { signal: opts.signal } : {}),
       });
       const bytes = await renderEaFormPdfInWorker(data, opts);
-      const seg = sanitizePdfFilenameSegment(data.employee_no);
+      const seg = sanitizePdfFilenameSegment(data.employee_number);
       const filename = seg ? `EA_${year}_${seg}.pdf` : `EA_Form_${year}.pdf`;
       triggerBlobDownload(bytes, filename, 'application/pdf');
     },

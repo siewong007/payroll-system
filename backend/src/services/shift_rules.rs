@@ -353,3 +353,27 @@ mod tests {
         }
     }
 }
+
+#[cfg(kani)]
+mod kani_proofs {
+    use super::*;
+
+    #[kani::proof]
+    fn prove_shift_length_complementary_and_positive() {
+        let sh: u8 = kani::any();
+        let sm: u8 = kani::any();
+        let eh: u8 = kani::any();
+        let em: u8 = kani::any();
+        kani::assume(sh < 24 && sm < 60 && eh < 24 && em < 60);
+        let s = Time::from_hms(sh, sm, 0).unwrap();
+        let e = Time::from_hms(eh, em, 0).unwrap();
+        let d1 = shift_length_minutes(s, e);
+        let d2 = shift_length_minutes(e, s);
+        assert!(d1 >= 1 && d1 <= 1440);
+        if sh != eh || sm != em {
+            assert!(d1 + d2 == 1440);
+        } else {
+            assert!(d1 == 1440);
+        }
+    }
+}

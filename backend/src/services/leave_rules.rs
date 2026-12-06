@@ -253,16 +253,16 @@ pub async fn reserve_pending_allocations(
         .await?
         {
             None => {
+                let year = alloc.year;
                 return Err(AppError::BadRequest(format!(
-                    "Leave balance for {} has not been initialized for this leave type",
-                    alloc.year
+                    "Leave balance for {year} has not been initialized for this leave type"
                 )));
             }
             Some((entitled, taken, pending, carried)) => {
                 let remaining = entitled + carried - taken - pending;
+                let days = alloc.days;
                 return Err(AppError::BadRequest(format!(
-                    "Insufficient leave balance: {remaining} day(s) remaining, {} requested",
-                    alloc.days
+                    "Insufficient leave balance: {remaining} day(s) remaining, {days} requested"
                 )));
             }
         }

@@ -128,9 +128,26 @@ export function KioskCredentialsModal({ onClose }: { onClose: () => void }) {
   };
 
   return (
-    <Modal open onClose={() => void handleRequestClose()} title={t('attendance.kioskModal.title')} maxWidth="max-w-2xl">
+    <Modal
+      open
+      onClose={() => void handleRequestClose()}
+      title={t('attendance.kioskModal.title')}
+      maxWidth="max-w-2xl"
+      footer={
+        <div className="flex justify-end">
+          <button
+            type="button"
+            disabled={createMut.isPending || revokeMut.isPending}
+            onClick={() => void handleRequestClose()}
+            className="btn-secondary w-full sm:w-auto disabled:opacity-50"
+          >
+            {t('common.close')}
+          </button>
+        </div>
+      }
+    >
       <div>
-        <p className="text-sm text-gray-500 dark:text-slate-400">
+        <p className="text-sm text-[var(--muted-foreground)]">
           {t('attendance.kioskModal.body')}
         </p>
 
@@ -152,14 +169,14 @@ export function KioskCredentialsModal({ onClose }: { onClose: () => void }) {
                     value={created.public_url}
                     aria-label={t('attendance.kioskModal.copyNow')}
                     onFocus={(e) => e.currentTarget.select()}
-                    className="flex-1 min-w-0 px-3 py-2 bg-white dark:bg-slate-900 border border-emerald-300 dark:border-emerald-500/40 rounded-lg text-base sm:text-xs font-mono text-gray-800 dark:text-slate-100 outline-none truncate"
+                    className="form-input flex-1 min-w-0 font-mono text-base sm:text-xs"
                   />
                   <button
                     type="button"
                     onClick={() => void copyUrl(created.public_url)}
-                    className="min-h-11 sm:min-h-9 flex items-center justify-center gap-1.5 px-3 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-medium rounded-lg transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+                    className="btn-primary bg-emerald-600 hover:bg-emerald-700 text-white shrink-0"
                   >
-                    <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                    <Copy className="w-4 h-4" aria-hidden="true" />
                     {copied ? t('common.copied') : t('common.copy')}
                   </button>
                 </div>
@@ -233,7 +250,7 @@ export function KioskCredentialsModal({ onClose }: { onClose: () => void }) {
               <button
                 type="submit"
                 disabled={createMut.isPending}
-                className="btn-primary !py-2 min-h-11 sm:!min-h-10 shrink-0"
+                className="btn-primary shrink-0"
               >
                 {createMut.isPending ? (
                   <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
@@ -253,7 +270,7 @@ export function KioskCredentialsModal({ onClose }: { onClose: () => void }) {
 
         {/* List */}
         <div className="mt-6">
-          <h4 className="text-xs font-semibold text-gray-500 dark:text-slate-400 uppercase tracking-wider mb-2">
+          <h4 className="text-xs font-semibold text-[var(--muted-foreground)] uppercase tracking-wider mb-2">
             {t('attendance.kioskModal.existing')}
           </h4>
           {isLoading ? (
@@ -276,7 +293,7 @@ export function KioskCredentialsModal({ onClose }: { onClose: () => void }) {
               <button
                 type="button"
                 onClick={() => void refetch()}
-                className="btn-secondary min-h-11 sm:min-h-9 !py-1.5 !px-3 text-xs shrink-0"
+                className="btn-secondary shrink-0"
               >
                 {t('common.retry')}
               </button>
@@ -286,7 +303,7 @@ export function KioskCredentialsModal({ onClose }: { onClose: () => void }) {
           ) : (
             <>
               {/* Mobile cards */}
-              <div className="md:hidden border border-gray-200 dark:border-slate-800 rounded-xl divide-y divide-gray-100 dark:divide-slate-800 overflow-hidden">
+              <div className="md:hidden surface-panel divide-y divide-[var(--border)] overflow-hidden">
                 {credentials.map((c) => {
                   const revoked = c.revoked_at != null;
                   const isRevoking = revokingId === c.id && revokeMut.isPending;
@@ -296,27 +313,27 @@ export function KioskCredentialsModal({ onClose }: { onClose: () => void }) {
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
                           <div className="flex items-center gap-1.5">
-                            <p className="text-sm font-medium text-gray-900 dark:text-slate-100 truncate">{c.label}</p>
+                            <p className="text-sm font-medium text-[var(--foreground)] truncate">{c.label}</p>
                             {c.has_pin && (
                               <span
                                 title={t('attendance.kioskModal.pinProtected')}
-                                className="inline-flex items-center gap-0.5 rounded bg-gray-100 dark:bg-slate-800 px-1.5 py-0.5 text-[10px] font-medium text-gray-600 dark:text-slate-300"
+                                className="badge badge-neutral !rounded !px-1.5 !py-0.5 !text-[10px]"
                               >
                                 <Lock className="w-2.5 h-2.5" aria-hidden="true" />
                                 PIN
                               </span>
                             )}
                           </div>
-                          <p className="text-xs font-mono text-gray-500 dark:text-slate-400">{c.token_prefix}…</p>
+                          <p className="text-xs font-mono text-[var(--muted-foreground)]">{c.token_prefix}…</p>
                         </div>
                         <div className="flex items-center gap-1.5 shrink-0">
                           {revoked ? (
-                            <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-gray-100 dark:bg-slate-800 text-gray-600 dark:text-slate-400">
+                            <span className="badge badge-neutral">
                               {t('attendance.kioskModal.revoked')}
                             </span>
                           ) : (
                             <>
-                              <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300">
+                              <span className="badge badge-success">
                                 {t('common.active')}
                               </span>
                               <button
@@ -327,7 +344,7 @@ export function KioskCredentialsModal({ onClose }: { onClose: () => void }) {
                                   setPendingAction({ kind: 'revoke', id: c.id, label: c.label });
                                 }}
                                 disabled={isRevoking}
-                                className="min-h-11 min-w-11 flex items-center justify-center rounded-lg text-gray-500 dark:text-slate-400 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-500/10 transition-colors disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+                                className="min-h-11 min-w-11 flex items-center justify-center rounded-lg text-[var(--muted-foreground)] hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-500/10 transition-colors disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
                                 title={revokeLabel}
                                 aria-label={revokeLabel}
                               >
@@ -341,20 +358,20 @@ export function KioskCredentialsModal({ onClose }: { onClose: () => void }) {
                           )}
                         </div>
                       </div>
-                      <div className="grid grid-cols-2 gap-2 text-xs text-gray-500 dark:text-slate-400">
+                      <div className="grid grid-cols-2 gap-2 text-xs text-[var(--muted-foreground)]">
                         <div>
-                          <span className="block text-[10px] uppercase tracking-wider text-gray-500 dark:text-slate-400">
+                          <span className="block text-[10px] uppercase tracking-wider">
                             {t('attendance.kioskModal.cols.created')}
                           </span>
                           <span className="tabular-nums">{formatDateTime(c.created_at)}</span>
                         </div>
                         <div>
-                          <span className="block text-[10px] uppercase tracking-wider text-gray-500 dark:text-slate-400">
+                          <span className="block text-[10px] uppercase tracking-wider">
                             {t('attendance.kioskModal.cols.lastUsed')}
                           </span>
                           <span className="tabular-nums">{formatDateTime(c.last_used_at)}</span>
                           {c.last_used_ip && (
-                            <span className="block font-mono break-all text-gray-500 dark:text-slate-400">{c.last_used_ip}</span>
+                            <span className="block font-mono break-all">{c.last_used_ip}</span>
                           )}
                         </div>
                       </div>
@@ -364,44 +381,34 @@ export function KioskCredentialsModal({ onClose }: { onClose: () => void }) {
               </div>
 
               {/* Desktop table */}
-              <div className="hidden md:block border border-gray-200 dark:border-slate-800 rounded-xl overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead className="bg-gray-50 dark:bg-slate-800/60">
+              <div className="hidden md:block surface-panel overflow-x-auto">
+                <table className="data-table">
+                  <thead>
                     <tr>
-                      <th className="px-3 py-2 text-left text-xs font-semibold text-gray-500 dark:text-slate-400 uppercase tracking-wider whitespace-nowrap">
-                        {t('attendance.kioskModal.cols.label')}
-                      </th>
-                      <th className="px-3 py-2 text-left text-xs font-semibold text-gray-500 dark:text-slate-400 uppercase tracking-wider whitespace-nowrap">
-                        {t('attendance.kioskModal.cols.prefix')}
-                      </th>
-                      <th className="px-3 py-2 text-left text-xs font-semibold text-gray-500 dark:text-slate-400 uppercase tracking-wider whitespace-nowrap">
-                        {t('attendance.kioskModal.cols.created')}
-                      </th>
-                      <th className="px-3 py-2 text-left text-xs font-semibold text-gray-500 dark:text-slate-400 uppercase tracking-wider whitespace-nowrap">
-                        {t('attendance.kioskModal.cols.lastUsed')}
-                      </th>
-                      <th className="px-3 py-2 text-left text-xs font-semibold text-gray-500 dark:text-slate-400 uppercase tracking-wider whitespace-nowrap">
-                        {t('common.status')}
-                      </th>
-                      <th className="px-3 py-2 text-right text-xs font-semibold text-gray-500 dark:text-slate-400 uppercase tracking-wider whitespace-nowrap">
+                      <th>{t('attendance.kioskModal.cols.label')}</th>
+                      <th>{t('attendance.kioskModal.cols.prefix')}</th>
+                      <th>{t('attendance.kioskModal.cols.created')}</th>
+                      <th>{t('attendance.kioskModal.cols.lastUsed')}</th>
+                      <th>{t('common.status')}</th>
+                      <th className="text-right">
                         <span className="sr-only">{t('common.actions')}</span>
                       </th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-gray-100 dark:divide-slate-800">
+                  <tbody>
                     {credentials.map((c) => {
                       const revoked = c.revoked_at != null;
                       const isRevoking = revokingId === c.id && revokeMut.isPending;
                       const revokeLabel = `${t('attendance.kioskModal.revoke')} \u2014 ${c.label}`;
                       return (
                         <tr key={c.id} className={revoked ? 'opacity-75' : ''}>
-                          <td className="px-3 py-2.5 text-gray-900 dark:text-slate-100 font-medium">
+                          <td className="text-[var(--foreground)] font-medium">
                             <div className="flex items-center gap-1.5">
                               <span>{c.label}</span>
                               {c.has_pin && (
                                 <span
                                   title={t('attendance.kioskModal.pinProtected')}
-                                  className="inline-flex items-center gap-0.5 rounded bg-gray-100 dark:bg-slate-800 px-1.5 py-0.5 text-[10px] font-medium text-gray-600 dark:text-slate-300"
+                                  className="badge badge-neutral !rounded !px-1.5 !py-0.5 !text-[10px]"
                                 >
                                   <Lock className="w-2.5 h-2.5" aria-hidden="true" />
                                   PIN
@@ -409,30 +416,30 @@ export function KioskCredentialsModal({ onClose }: { onClose: () => void }) {
                               )}
                             </div>
                           </td>
-                          <td className="px-3 py-2.5 text-xs font-mono text-gray-500 dark:text-slate-400 whitespace-nowrap">
+                          <td className="text-xs font-mono text-[var(--muted-foreground)] whitespace-nowrap">
                             {c.token_prefix}…
                           </td>
-                          <td className="px-3 py-2.5 text-xs text-gray-500 dark:text-slate-400 whitespace-nowrap tabular-nums">
+                          <td className="text-xs text-[var(--muted-foreground)] whitespace-nowrap tabular-nums">
                             {formatDateTime(c.created_at)}
                           </td>
-                          <td className="px-3 py-2.5 text-xs text-gray-500 dark:text-slate-400 tabular-nums">
+                          <td className="text-xs text-[var(--muted-foreground)] tabular-nums">
                             <div>{formatDateTime(c.last_used_at)}</div>
                             {c.last_used_ip && (
-                              <div className="text-gray-500 dark:text-slate-400 font-mono">{c.last_used_ip}</div>
+                              <div className="font-mono">{c.last_used_ip}</div>
                             )}
                           </td>
-                          <td className="px-3 py-2.5">
+                          <td>
                             {revoked ? (
-                              <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-gray-100 dark:bg-slate-800 text-gray-500 dark:text-slate-400">
+                              <span className="badge badge-neutral">
                                 {t('attendance.kioskModal.revoked')}
                               </span>
                             ) : (
-                              <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300">
+                              <span className="badge badge-success">
                                 {t('common.active')}
                               </span>
                             )}
                           </td>
-                          <td className="px-3 py-2.5 text-right">
+                          <td className="text-right">
                             {!revoked && (
                               <button
                                 type="button"
@@ -442,7 +449,7 @@ export function KioskCredentialsModal({ onClose }: { onClose: () => void }) {
                                   setPendingAction({ kind: 'revoke', id: c.id, label: c.label });
                                 }}
                                 disabled={isRevoking}
-                                className="min-h-11 min-w-11 md:min-h-9 md:min-w-9 inline-flex items-center justify-center rounded-lg text-gray-500 dark:text-slate-400 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-500/10 transition-colors disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+                                className="min-h-11 min-w-11 md:min-h-9 md:min-w-9 inline-flex items-center justify-center rounded-lg text-[var(--muted-foreground)] hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-500/10 transition-colors disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
                                 title={revokeLabel}
                                 aria-label={revokeLabel}
                               >

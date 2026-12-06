@@ -84,7 +84,7 @@ export function EmployeeOffboardingCard({
           <button
             type="button"
             onClick={() => setExpanded(true)}
-            className="btn-secondary min-h-9 !py-1.5 !px-3 !text-xs"
+            className="btn-secondary min-h-11 sm:min-h-8 sm:!py-1 sm:!px-3 sm:!text-xs"
           >
             <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />
             {t('employees.offboarding.openWhatIf')}
@@ -96,10 +96,10 @@ export function EmployeeOffboardingCard({
 
   return (
     <section className="card space-y-4">
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 border-b border-gray-100 dark:border-slate-800 pb-4">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 border-b border-[var(--border)] pb-4">
         <div className="flex items-center gap-2">
           <Calculator className="w-5 h-5 text-[var(--accent-1)]" aria-hidden="true" />
-          <h2 className="font-semibold text-gray-900 dark:text-slate-100">
+          <h2 className="font-semibold text-[var(--foreground)]">
             {t('employees.offboarding.title')}
           </h2>
           {data?.is_what_if && (
@@ -127,7 +127,7 @@ export function EmployeeOffboardingCard({
             <button
               type="button"
               onClick={() => setExpanded(false)}
-              className="btn-secondary min-h-9 !py-1.5 !px-2.5 !text-xs"
+              className="btn-secondary min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 sm:!py-1 sm:!px-2.5 sm:!text-xs"
               aria-label={t('common.collapse')}
             >
               <ChevronUp className="w-3.5 h-3.5" aria-hidden="true" />

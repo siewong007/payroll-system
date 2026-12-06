@@ -8,6 +8,7 @@ import { getReportPeriods, getPayrollSummary, getPayrollByDepartment, getLeaveRe
 import { DataTable } from '@/components/ui/DataTable';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { PageHeader } from '@/components/ui/PageHeader';
+import { Skeleton } from '@/components/ui/Skeleton';
 import { downloadCsv, senToPlainRm } from '@/lib/csv';
 import { formatNumber } from '@/lib/format';
 import { useToast } from '@/lib/toast';
@@ -326,7 +327,7 @@ export function ReportsPage() {
             <select
               value={year}
               onChange={(e) => handleYearChange(Number(e.target.value))}
-              className="form-input w-full sm:!w-auto min-h-11 sm:min-h-10"
+              className="form-input w-full sm:!w-auto"
               aria-label={t('reports.filterYear')}
             >
               {yearOptions.map((optionYear) => (
@@ -337,7 +338,7 @@ export function ReportsPage() {
               <select
                 value={month}
                 onChange={(e) => handleMonthChange(Number(e.target.value))}
-                className="form-input w-full sm:!w-auto min-h-11 sm:min-h-10"
+                className="form-input w-full sm:!w-auto"
                 aria-label={t('reports.filterMonth')}
               >
                 {monthOptions.map((optionMonth) => (
@@ -355,7 +356,7 @@ export function ReportsPage() {
           role="alert"
         >
           <span>{getErrorMessage(periodsQuery.error, t('reports.periodsLoadFailed'))}</span>
-          <button type="button" onClick={() => void periodsQuery.refetch()} className="btn-secondary min-h-11 sm:min-h-9 !py-1.5 !px-3 text-xs">
+          <button type="button" onClick={() => void periodsQuery.refetch()} className="btn-secondary shrink-0">
             {t('common.retry')}
           </button>
         </div>
@@ -365,7 +366,7 @@ export function ReportsPage() {
       <div
         role="tablist"
         aria-label={t('reports.tabsLabel')}
-        className="no-print flex gap-1 border-b border-gray-200 dark:border-slate-800 overflow-x-auto"
+        className="no-print flex gap-1 border-b border-[var(--border)] overflow-x-auto scrollbar-thin"
       >
         {tabs.map((tabDef, idx) => {
           const isSelected = tab === tabDef.key;
@@ -385,8 +386,8 @@ export function ReportsPage() {
               onKeyDown={(e) => handleTabKeyDown(e, idx)}
               className={`min-h-11 px-4 py-2.5 text-sm font-medium border-b-2 whitespace-nowrap shrink-0 transition-all-fast focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] ${
                 isSelected
-                  ? 'border-[var(--accent-1)] text-gray-900 dark:text-slate-100'
-                  : 'border-transparent text-gray-500 dark:text-slate-400 hover:text-gray-700 dark:hover:text-slate-200'
+                  ? 'border-[var(--accent-1)] text-[var(--foreground)] font-semibold'
+                  : 'border-transparent text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
               }`}
             >
               {tabDef.label}
@@ -416,7 +417,7 @@ export function ReportsPage() {
               <>
                 {payrollQuery.data && payrollQuery.data.length > 0 && (
                   <div className="flex flex-wrap justify-between items-center gap-2">
-                    <h2 className="font-semibold text-gray-900 dark:text-slate-100">{t('reports.payrollSummaryTitle', { year })}</h2>
+                    <h2 className="section-title">{t('reports.payrollSummaryTitle', { year })}</h2>
                     <button
                       type="button"
                       onClick={() =>
@@ -433,9 +434,9 @@ export function ReportsPage() {
                           `payroll-summary-${year}.csv`
                         )
                       }
-                      className="no-print btn-secondary min-h-11 sm:min-h-9 !py-1.5 !px-3 !text-xs"
+                      className="no-print btn-secondary"
                     >
-                      <Download className="w-3.5 h-3.5" aria-hidden="true" /> {t('reports.exportCsv')}
+                      <Download className="w-4 h-4" aria-hidden="true" /> {t('reports.exportCsv')}
                     </button>
                   </div>
                 )}
@@ -445,7 +446,7 @@ export function ReportsPage() {
                   perPage={12}
                   isLoading={payrollQuery.isLoading}
                   emptyMessage={t('reports.noPayrollData', { year })}
-                  emptyIcon={<FileText className="w-8 h-8 text-gray-300 dark:text-slate-600" aria-hidden="true" />}
+                  emptyIcon={<FileText className="w-8 h-8 text-[var(--subtle-foreground)]" aria-hidden="true" />}
                   rowKey={(r, i) => `${r.period}-${i}`}
                   summaryTitle={(r) => t('reports.payrollForPeriod', { period: r.period })}
                   renderSummary={(r) => (
@@ -465,7 +466,7 @@ export function ReportsPage() {
                       {/* i18n-ok: Malaysian statutory deduction code */}
                       <SummaryField label="CP38" value={fmt(r.total_cp38 ?? 0)} />
                       <SummaryField label={t('reports.cols.zakat')} value={fmt(r.total_zakat)} />
-                      <div className="col-span-2 pt-2 border-t border-gray-100 dark:border-slate-800">
+                      <div className="col-span-2 pt-2 border-t border-[var(--border)]">
                         <SummaryField label={t('reports.cols.totalEmployerCost')} value={fmt(r.total_employer_cost)} />
                       </div>
                     </div>
@@ -495,7 +496,7 @@ export function ReportsPage() {
             ) : (
               <>
                 <div className="flex flex-wrap justify-between items-center gap-2">
-                  <h2 className="font-semibold text-gray-900 dark:text-slate-100">
+                  <h2 className="section-title">
                     {t('reports.deptTitle', { month: monthShort(month), year })}
                   </h2>
                   {deptQuery.data && deptQuery.data.length > 0 && (
@@ -515,9 +516,9 @@ export function ReportsPage() {
                           `department-payroll-${year}-${String(month).padStart(2, '0')}.csv`
                         )
                       }
-                      className="no-print btn-secondary min-h-11 sm:min-h-9 !py-1.5 !px-3 !text-xs"
+                      className="no-print btn-secondary"
                     >
-                      <Download className="w-3.5 h-3.5" aria-hidden="true" /> {t('reports.exportCsv')}
+                      <Download className="w-4 h-4" aria-hidden="true" /> {t('reports.exportCsv')}
                     </button>
                   )}
                 </div>
@@ -535,7 +536,7 @@ export function ReportsPage() {
                       <SummaryField label={t('reports.cols.employees')} value={formatNumber(r.employee_count)} />
                       <SummaryField label={t('reports.cols.totalGross')} value={fmt(r.total_gross)} />
                       <SummaryField label={t('reports.cols.totalNet')} value={fmt(r.total_net)} />
-                      <div className="col-span-2 pt-2 border-t border-gray-100 dark:border-slate-800">
+                      <div className="col-span-2 pt-2 border-t border-[var(--border)]">
                         <SummaryField label={t('reports.cols.employerCost')} value={fmt(r.total_employer_cost)} />
                       </div>
                     </div>
@@ -558,7 +559,7 @@ export function ReportsPage() {
                 }`}
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 text-sm font-medium text-gray-900 dark:text-slate-100">
+                  <div className="flex items-center gap-2 text-sm font-medium text-[var(--foreground)]">
                     {preflightQuery.data.ready ? (
                       <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
                     ) : (
@@ -577,7 +578,7 @@ export function ReportsPage() {
                     <button
                       type="button"
                       onClick={() => setShowPreflightIssues((prev) => !prev)}
-                      className="btn-secondary min-h-8 !py-1 !px-2.5 !text-xs"
+                      className="btn-secondary min-h-11 sm:min-h-8 sm:!py-1 sm:!px-2.5 sm:!text-xs"
                     >
                       {showPreflightIssues
                         ? t('reports.preflight.hideDetails')
@@ -586,25 +587,23 @@ export function ReportsPage() {
                   )}
                 </div>
                 {showPreflightIssues && preflightQuery.data.issues.length > 0 && (
-                  <ul className="divide-y divide-amber-200/60 dark:divide-slate-700/60 text-xs max-h-56 overflow-y-auto">
+                  <ul className="divide-y divide-[var(--border)] text-xs max-h-56 overflow-y-auto">
                     {preflightQuery.data.issues.map((issue, idx) => (
                       <li key={idx} className="py-1.5 flex flex-wrap items-center gap-2">
                         <span
-                          className={`px-1.5 py-0.5 rounded font-semibold uppercase text-[10px] ${
-                            issue.severity === 'error'
-                              ? 'bg-red-100 text-red-700 dark:bg-red-500/20 dark:text-red-300'
-                              : 'bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300'
+                          className={`badge !rounded !px-1.5 !py-0.5 !text-[10px] uppercase ${
+                            issue.severity === 'error' ? 'badge-danger' : 'badge-warning'
                           }`}
                         >
                           {issue.agency}
                         </span>
                         {issue.employee_name && (
-                          <span className="font-medium text-gray-800 dark:text-slate-200">
+                          <span className="font-medium text-[var(--foreground)]">
                             {issue.employee_name}
                             {issue.employee_number ? ` (${issue.employee_number})` : ''}
                           </span>
                         )}
-                        <span className="text-gray-600 dark:text-slate-300">{issue.message}</span>
+                        <span className="text-[var(--muted-foreground)]">{issue.message}</span>
                       </li>
                     ))}
                   </ul>
@@ -612,8 +611,8 @@ export function ReportsPage() {
               </div>
             )}
             {/* Statutory Export Buttons */}
-            <div className="no-print bg-white dark:bg-slate-900 rounded-xl border border-gray-200 dark:border-slate-800 p-4">
-              <h3 className="text-sm font-medium text-gray-700 dark:text-slate-200 mb-3">
+            <div className="no-print card !p-4">
+              <h3 className="text-sm font-medium text-[var(--foreground)] mb-3">
                 {t('reports.downloadSubmission', { month: monthShort(month), year })}
               </h3>
               <div className="grid grid-cols-1 sm:flex sm:flex-wrap gap-2">
@@ -622,7 +621,7 @@ export function ReportsPage() {
                     exportType === 'hrdf' && hrdfQuery.data?.hrdf_enabled === false;
                   const formatOpts = STATUTORY_FORMAT_OPTIONS[exportType];
                   return (
-                    <div key={exportType} className="inline-flex items-center gap-1">
+                    <div key={exportType} className="inline-flex items-center gap-1.5">
                       {formatOpts && (
                         <select
                           value={statutoryFormats[exportType] ?? formatOpts[0]}
@@ -635,7 +634,7 @@ export function ReportsPage() {
                           aria-label={t('reports.formatFor', {
                             file: t(`reports.statutoryFiles.${exportType}`),
                           })}
-                          className="form-input !w-auto min-h-11 sm:min-h-9 !py-1 text-xs"
+                          className="form-input !w-auto sm:!text-xs"
                         >
                           {formatOpts.map((fmtOpt) => (
                             <option key={fmtOpt} value={fmtOpt}>
@@ -649,12 +648,12 @@ export function ReportsPage() {
                         onClick={() => handleStatutoryExport(exportType)}
                         disabled={downloadingExport !== null || hrdfBlocked}
                         title={hrdfBlocked ? t('reports.hrdfDisabled') : undefined}
-                        className="btn-secondary min-h-11 sm:min-h-9 !py-1.5 !px-3 !text-xs w-full sm:w-auto disabled:opacity-50"
+                        className="btn-secondary w-full sm:w-auto disabled:opacity-50"
                       >
                         {downloadingExport === exportType ? (
-                          <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                          <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
                         ) : (
-                          <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                          <Download className="w-4 h-4" aria-hidden="true" />
                         )}
                         {downloadingExport === exportType
                           ? t('common.downloading')
@@ -667,17 +666,17 @@ export function ReportsPage() {
             </div>
 
             {hrdfQuery.data && (
-              <div className="bg-white dark:bg-slate-900 rounded-xl border border-gray-200 dark:border-slate-800 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="card !p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    <h3 className="text-sm font-medium text-gray-900 dark:text-slate-100">
+                    <h3 className="text-sm font-medium text-[var(--foreground)]">
                       {t('reports.hrdfBannerTitle', { month: monthShort(month), year })}
                     </h3>
-                    <span className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${hrdfQuery.data.hrdf_enabled ? 'bg-green-50 text-green-700 dark:bg-emerald-500/15 dark:text-emerald-300' : 'bg-gray-100 text-gray-600 dark:bg-slate-800 dark:text-slate-300'}`}>
+                    <span className={`badge ${hrdfQuery.data.hrdf_enabled ? 'badge-success' : 'badge-neutral'}`}>
                       {hrdfQuery.data.hrdf_enabled ? t('reports.hrdfEnabled') : t('reports.hrdfDisabled')}
                     </span>
                   </div>
-                  <p className="text-xs text-gray-500 dark:text-slate-400 tabular-nums">
+                  <p className="text-xs text-[var(--muted-foreground)] tabular-nums">
                     {[
                       hrdfQuery.data.hrdf_number
                         ? t('reports.hrdfNumber', { number: hrdfQuery.data.hrdf_number })
@@ -691,12 +690,12 @@ export function ReportsPage() {
                 </div>
                 <div className="flex items-center gap-6 text-sm tabular-nums shrink-0">
                   <div>
-                    <p className="text-xs text-gray-500 dark:text-slate-400">{t('reports.hrdfLiableWages')}</p>
-                    <p className="font-semibold text-gray-900 dark:text-slate-100">{fmt(hrdfQuery.data.total_liable_wages)}</p>
+                    <p className="text-xs text-[var(--muted-foreground)]">{t('reports.hrdfLiableWages')}</p>
+                    <p className="font-semibold text-[var(--foreground)]">{fmt(hrdfQuery.data.total_liable_wages)}</p>
                   </div>
                   <div>
-                    <p className="text-xs text-gray-500 dark:text-slate-400">{t('reports.hrdfTotalLevy')}</p>
-                    <p className="font-semibold text-gray-900 dark:text-slate-100">{fmt(hrdfQuery.data.total_levy)}</p>
+                    <p className="text-xs text-[var(--muted-foreground)]">{t('reports.hrdfTotalLevy')}</p>
+                    <p className="font-semibold text-[var(--foreground)]">{fmt(hrdfQuery.data.total_levy)}</p>
                   </div>
                 </div>
               </div>
@@ -718,7 +717,7 @@ export function ReportsPage() {
             ) : (
               <>
                 <div className="flex flex-wrap justify-between items-center gap-2">
-                  <h2 className="font-semibold text-gray-900 dark:text-slate-100">
+                  <h2 className="section-title">
                     {t('reports.statutoryTitle', { month: monthShort(month), year })}
                   </h2>
                   {statutoryQuery.data && statutoryQuery.data.length > 0 && (
@@ -738,9 +737,9 @@ export function ReportsPage() {
                           `statutory-${year}-${String(month).padStart(2, '0')}.csv`
                         )
                       }
-                      className="no-print btn-secondary min-h-11 sm:min-h-9 !py-1.5 !px-3 !text-xs"
+                      className="no-print btn-secondary"
                     >
-                      <Download className="w-3.5 h-3.5" aria-hidden="true" /> {t('reports.exportCsv')}
+                      <Download className="w-4 h-4" aria-hidden="true" /> {t('reports.exportCsv')}
                     </button>
                   )}
                 </div>
@@ -780,7 +779,7 @@ export function ReportsPage() {
 
         {/* Leave Entitlement Report */}
         {tab === 'leave' && (
-          <Suspense fallback={null}>
+          <Suspense fallback={<Skeleton className="h-64 w-full rounded-xl" />}>
             <LeaveEntitlementReport
               data={leaveQuery.data}
               isLoading={leaveQuery.isLoading}
@@ -811,7 +810,7 @@ export function ReportsPage() {
 
         {/* EA Form */}
         {tab === 'ea_form' && canViewStatutory && (
-          <Suspense fallback={null}>
+          <Suspense fallback={<Skeleton className="h-64 w-full rounded-xl" />}>
             <EaFormTab
               data={eaQuery.data}
               isLoading={eaQuery.isLoading}
@@ -825,7 +824,7 @@ export function ReportsPage() {
 
         {/* Form E / CP8D */}
         {tab === 'form_e' && canViewStatutory && (
-          <Suspense fallback={null}>
+          <Suspense fallback={<Skeleton className="h-64 w-full rounded-xl" />}>
             <FormETab
               data={formEQuery.data}
               isLoading={formEQuery.isLoading}
@@ -839,7 +838,7 @@ export function ReportsPage() {
 
         {/* CP22 / CP22A Filing Queue */}
         {tab === 'cp22' && canViewStatutory && (
-          <Suspense fallback={null}>
+          <Suspense fallback={<Skeleton className="h-64 w-full rounded-xl" />}>
             <Cp22QueueTab
               data={cp22QueueQuery.data}
               isLoading={cp22QueueQuery.isLoading}
@@ -853,7 +852,7 @@ export function ReportsPage() {
 
         {/* Claims Report */}
         {tab === 'claims' && (
-          <Suspense fallback={null}>
+          <Suspense fallback={<Skeleton className="h-64 w-full rounded-xl" />}>
             <ClaimsSummaryReport
               data={claimsQuery.data}
               isLoading={claimsQuery.isLoading}

@@ -31,7 +31,9 @@ services:
       - -c
       - shared_buffers=32MB
       - -c
-      - work_mem=1MB
+      - work_mem=2MB
+      - -c
+      - temp_file_limit=64MB
       - -c
       - maintenance_work_mem=16MB
       - -c

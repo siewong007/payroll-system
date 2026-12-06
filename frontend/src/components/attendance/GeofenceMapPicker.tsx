@@ -92,41 +92,41 @@ export function GeofenceMapPicker({
           {t('attendance.geofence.mapTitle')}
         </span>
         <div className="flex items-center gap-1">
-          <button
-            type="button"
-            aria-label={t('attendance.geofence.mapZoomIn')}
-            onClick={() => setMetersPerPx((m) => Math.max(0.5, m / 1.5))}
-            className="p-1.5 rounded-md border border-[var(--border)] hover:bg-[var(--surface-subtle)]"
-          >
-            <ZoomIn className="w-3.5 h-3.5" aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            aria-label={t('attendance.geofence.mapZoomOut')}
-            onClick={() => setMetersPerPx((m) => Math.min(200, m * 1.5))}
-            className="p-1.5 rounded-md border border-[var(--border)] hover:bg-[var(--surface-subtle)]"
-          >
-            <ZoomOut className="w-3.5 h-3.5" aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            aria-label={t('attendance.geofence.mapFit')}
-            onClick={() => {
-              setViewCenter({ lat: safeLat, lng: safeLng });
-              setMetersPerPx(Math.max(1, (safeRadius * 4) / WIDTH));
-            }}
-            className="p-1.5 rounded-md border border-[var(--border)] hover:bg-[var(--surface-subtle)]"
-          >
-            <Maximize2 className="w-3.5 h-3.5" aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            aria-label={t('attendance.geofence.mapRecenter')}
-            onClick={() => setViewCenter({ lat: safeLat, lng: safeLng })}
-            className="p-1.5 rounded-md border border-[var(--border)] hover:bg-[var(--surface-subtle)]"
-          >
-            <Crosshair className="w-3.5 h-3.5" aria-hidden="true" />
-          </button>
+            <button
+              type="button"
+              aria-label={t('attendance.geofence.mapZoomIn')}
+              onClick={() => setMetersPerPx((m) => Math.max(0.5, m / 1.5))}
+              className="min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 flex items-center justify-center rounded-md border border-[var(--border)] text-[var(--foreground)] hover:bg-[var(--surface-subtle)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+            >
+              <ZoomIn className="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              aria-label={t('attendance.geofence.mapZoomOut')}
+              onClick={() => setMetersPerPx((m) => Math.min(200, m * 1.5))}
+              className="min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 flex items-center justify-center rounded-md border border-[var(--border)] text-[var(--foreground)] hover:bg-[var(--surface-subtle)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+            >
+              <ZoomOut className="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              aria-label={t('attendance.geofence.mapFit')}
+              onClick={() => {
+                setViewCenter({ lat: safeLat, lng: safeLng });
+                setMetersPerPx(Math.max(1, (safeRadius * 4) / WIDTH));
+              }}
+              className="min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 flex items-center justify-center rounded-md border border-[var(--border)] text-[var(--foreground)] hover:bg-[var(--surface-subtle)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+            >
+              <Maximize2 className="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              aria-label={t('attendance.geofence.mapRecenter')}
+              onClick={() => setViewCenter({ lat: safeLat, lng: safeLng })}
+              className="min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 flex items-center justify-center rounded-md border border-[var(--border)] text-[var(--foreground)] hover:bg-[var(--surface-subtle)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+            >
+              <Crosshair className="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
         </div>
       </div>
 
@@ -164,7 +164,7 @@ export function GeofenceMapPicker({
         }}
         onPointerUp={() => setDragging(false)}
         onPointerLeave={() => setDragging(false)}
-        className="w-full h-56 rounded-lg border border-[var(--border)] bg-slate-50 dark:bg-slate-900/90 cursor-crosshair select-none touch-none"
+        className="w-full h-56 rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] cursor-crosshair select-none touch-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
       >
         <defs>
           <pattern id="gf-grid" width="40" height="40" patternUnits="userSpaceOnUse">
@@ -177,7 +177,7 @@ export function GeofenceMapPicker({
             />
           </pattern>
         </defs>
-        <rect width={WIDTH} height={HEIGHT} fill="url(#gf-grid)" className="text-slate-500" />
+        <rect width={WIDTH} height={HEIGHT} fill="url(#gf-grid)" className="text-[var(--muted-foreground)]" />
 
         {/* Existing company geofence overlays */}
         {existingLocations
@@ -214,7 +214,7 @@ export function GeofenceMapPicker({
         <circle cx={centerPin.x} cy={centerPin.y} r="6" fill="#0284c7" stroke="#ffffff" strokeWidth="2" />
 
         {/* Scale bar + North marker */}
-        <g transform="translate(12, 236)" className="text-slate-600 dark:text-slate-300">
+        <g transform="translate(12, 236)" className="text-[var(--foreground)]">
           <line x1="0" y1="0" x2="80" y2="0" stroke="currentColor" strokeWidth="2" />
           <line x1="0" y1="-4" x2="0" y2="4" stroke="currentColor" strokeWidth="1.5" />
           <line x1="80" y1="-4" x2="80" y2="4" stroke="currentColor" strokeWidth="1.5" />
@@ -222,7 +222,7 @@ export function GeofenceMapPicker({
             {scaleMeters >= 1000 ? `${(scaleMeters / 1000).toFixed(1)} km` : `${scaleMeters} m`}
           </text>
         </g>
-        <g transform={`translate(${WIDTH - 24}, 22)`} className="text-slate-500 dark:text-slate-300">
+        <g transform={`translate(${WIDTH - 24}, 22)`} className="text-[var(--muted-foreground)]">
           <text x="0" y="0" textAnchor="middle" fontSize="11" fontWeight="700" fill="currentColor">
             N
           </text>

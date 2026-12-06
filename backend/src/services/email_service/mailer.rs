@@ -1,5 +1,5 @@
-use std::collections::HashMap;
-use std::sync::{LazyLock, Mutex};
+use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
 use lettre::address::AddressError;
@@ -20,13 +20,14 @@ use crate::repositories::email_logs;
 use crate::services::upload_service;
 
 const MAX_LETTER_ATTACHMENT_BYTES: usize = 5 * 1024 * 1024;
+const MAX_OUTBOX_CACHE_BYTES: usize = 16 * 1024 * 1024;
 const OUTBOX_ATTACHMENT_TTL: Duration = Duration::from_secs(600);
 
 #[derive(Clone)]
 pub struct EmailAttachment {
     pub filename: String,
     pub content_type: String,
-    pub bytes: Vec<u8>,
+    pub bytes: Arc<[u8]>,
 }
 
 #[derive(Default, Clone)]
@@ -49,6 +50,25 @@ pub(super) fn store_outbox_attachment(log_id: Uuid, attachment: EmailAttachment)
     let now = Instant::now();
     if let Ok(mut guard) = OUTBOX_ATTACHMENTS.lock() {
         guard.retain(|_, v| v.expires_at > now);
+        // Count unique backing buffers (`Arc::as_ptr` as usize) so 100 bulk
+        // recipients sharing one `Arc<[u8]>` count once toward the 16 MiB cap.
+        let mut seen_ptrs = HashSet::new();
+        let mut total_bytes = 0usize;
+        for cached in guard.values() {
+            let ptr = cached.attachment.bytes.as_ptr() as usize;
+            if seen_ptrs.insert(ptr) {
+                total_bytes = total_bytes.saturating_add(cached.attachment.bytes.len());
+            }
+        }
+        let incoming_ptr = attachment.bytes.as_ptr() as usize;
+        let projected = if seen_ptrs.contains(&incoming_ptr) {
+            total_bytes
+        } else {
+            total_bytes.saturating_add(attachment.bytes.len())
+        };
+        if projected > MAX_OUTBOX_CACHE_BYTES {
+            return;
+        }
         guard.insert(
             log_id,
             CachedOutboxAttachment {
@@ -59,11 +79,22 @@ pub(super) fn store_outbox_attachment(log_id: Uuid, attachment: EmailAttachment)
     }
 }
 
-pub(super) fn take_outbox_attachment(log_id: Uuid) -> Option<EmailAttachment> {
+pub(super) fn get_outbox_attachment(log_id: Uuid) -> Option<EmailAttachment> {
     let now = Instant::now();
     let mut guard = OUTBOX_ATTACHMENTS.lock().ok()?;
     guard.retain(|_, v| v.expires_at > now);
-    guard.remove(&log_id).map(|v| v.attachment)
+    guard.get(&log_id).map(|v| v.attachment.clone())
+}
+
+pub(super) fn remove_outbox_attachment(log_id: Uuid) {
+    let now = Instant::now();
+    if let Ok(mut guard) = OUTBOX_ATTACHMENTS.lock() {
+        guard.retain(|_, v| v.expires_at > now);
+        guard.remove(&log_id);
+        if guard.is_empty() && guard.capacity() > 64 {
+            guard.shrink_to_fit();
+        }
+    }
 }
 
 pub fn html_to_plain_text(html: &str) -> String {
@@ -250,7 +281,7 @@ pub async fn load_company_attachment(
     Ok(Some(EmailAttachment {
         filename,
         content_type,
-        bytes,
+        bytes: Arc::from(bytes),
     }))
 }
 
@@ -441,7 +472,7 @@ impl SharedMailer {
         let email = if let Some(ref att) = options.attachment {
             let ct = ContentType::parse(&att.content_type)
                 .unwrap_or_else(|_| ContentType::parse("application/octet-stream").unwrap());
-            let attachment = Attachment::new(att.filename.clone()).body(att.bytes.clone(), ct);
+            let attachment = Attachment::new(att.filename.clone()).body(att.bytes.to_vec(), ct);
             let mixed = MultiPart::mixed().multipart(alt).singlepart(attachment);
             msg_builder
                 .multipart(mixed)
@@ -480,7 +511,7 @@ impl SharedMailer {
             attachment: Some(EmailAttachment {
                 filename: attachment_filename.to_string(),
                 content_type: attachment_content_type.to_string(),
-                bytes: attachment_bytes,
+                bytes: attachment_bytes.into(),
             }),
             ..Default::default()
         };
@@ -572,6 +603,7 @@ pub async fn send_letter_email(
             bcc_norm.as_deref(),
             reply_to_norm.as_deref(),
             attachment_filename.as_deref(),
+            None,
             created_by,
         )
         .await?;
@@ -598,6 +630,7 @@ pub async fn send_letter_email(
         bcc_norm.as_deref(),
         reply_to_norm.as_deref(),
         attachment_filename.as_deref(),
+        None,
         created_by,
     )
     .await?;

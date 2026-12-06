@@ -7,6 +7,7 @@ import { HelpArticleLink } from '@/pages/help/HelpArticleLink';
 import { FormField } from '@/components/ui/FormField';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Modal } from '@/components/ui/Modal';
+import { Skeleton } from '@/components/ui/Skeleton';
 import { useCodeItems } from '@/hooks/useCodeItems';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { usePermissions } from '@/hooks/usePermissions';
@@ -78,6 +79,7 @@ export function MeritPage() {
   const confirmDialog = useConfirm();
   const queryClient = useQueryClient();
   const departmentListId = useId();
+  const editFormId = useId();
   const { getGroup } = useCodeItems(['DEPARTMENT']);
   const { can } = usePermissions();
   const canManageMerit = can('manage_merit');
@@ -95,6 +97,7 @@ export function MeritPage() {
   const [editDepartment, setEditDepartment] = useState('');
   const [editGuidance, setEditGuidance] = useState('');
   const [editPoints, setEditPoints] = useState('');
+  const [editError, setEditError] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [itemId, setItemId] = useState('');
   const [occurredOn, setOccurredOn] = useState(() => localDate(currentMonth()));
@@ -331,24 +334,81 @@ export function MeritPage() {
       <PageHeader
         title={t('merit.title')}
         subtitle={t('merit.subtitle')}
-        actions={<HelpArticleLink slug="merit-late-assist" compact />}
+        actions={
+          <>
+            {view === 'scores' && (
+              <>
+                {canManageMerit && (
+                  <button
+                    type="button"
+                    onClick={() => setLateAssistOpen(true)}
+                    className="btn-secondary w-full sm:w-auto"
+                  >
+                    <Clock className="w-4 h-4" aria-hidden="true" />
+                    {t('merit.lateAssistButton')}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={exportingCsv}
+                  onClick={async () => {
+                    setExportingCsv(true);
+                    try {
+                      await exportMeritCsv(month, department || undefined);
+                    } catch (err) {
+                      toast.error(getErrorMessage(err, t('merit.exportFailed')));
+                    } finally {
+                      setExportingCsv(false);
+                    }
+                  }}
+                  className="btn-secondary w-full sm:w-auto disabled:opacity-50"
+                >
+                  {exportingCsv ? (
+                    <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <Download className="w-4 h-4" aria-hidden="true" />
+                  )}
+                  {t('merit.exportCsv')}
+                </button>
+              </>
+            )}
+            <HelpArticleLink slug="merit-late-assist" compact />
+          </>
+        }
       />
 
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div className="flex flex-wrap items-end gap-3 w-full sm:w-auto">
-          {view === 'scores' && (
-            <FormField label={t('merit.month')}>
-              {(aria) => (
-                <input
-                  {...aria}
-                  type="month"
-                  className="form-input min-w-0 max-w-full"
-                  value={month}
-                  onChange={(event) => onMonth(event.target.value)}
-                />
-              )}
-            </FormField>
-          )}
+      <div
+        role="tablist"
+        aria-label={t('merit.title')}
+        className="tab-group w-full sm:w-auto"
+      >
+        {(['scores', 'catalog'] as const).map((key) => (
+          <button
+            key={key}
+            type="button"
+            role="tab"
+            aria-selected={view === key}
+            className={`tab-item ${view === key ? 'tab-item-active' : ''}`}
+            onClick={() => setView(key)}
+          >
+            {t(key === 'scores' ? 'merit.scores' : 'merit.catalog')}
+          </button>
+        ))}
+      </div>
+
+      {view === 'scores' && (
+        <div className="filter-bar grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+          <FormField label={t('merit.month')}>
+            {(aria) => (
+              <input
+                {...aria}
+                type="month"
+                className="form-input min-w-0 max-w-full tabular-nums"
+                value={month}
+                onChange={(event) => onMonth(event.target.value)}
+              />
+            )}
+          </FormField>
           <FormField label={t('merit.department')}>
             {(aria) => (
               <select
@@ -366,78 +426,20 @@ export function MeritPage() {
               </select>
             )}
           </FormField>
-          {view === 'scores' && (
-            <FormField label={t('common.search')}>
-              {(aria) => (
-                <input
-                  {...aria}
-                  type="text"
-                  value={employeeSearch}
-                  onChange={(e) => setEmployeeSearch(e.target.value)}
-                  placeholder={t('employees.searchPlaceholder')}
-                  className="form-input"
-                />
-              )}
-            </FormField>
-          )}
+          <FormField label={t('common.search')}>
+            {(aria) => (
+              <input
+                {...aria}
+                type="text"
+                value={employeeSearch}
+                onChange={(e) => setEmployeeSearch(e.target.value)}
+                placeholder={t('employees.searchPlaceholder')}
+                className="form-input"
+              />
+            )}
+          </FormField>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {view === 'scores' && (
-            <>
-              {canManageMerit && (
-                <button
-                  type="button"
-                  onClick={() => setLateAssistOpen(true)}
-                  className="btn-secondary min-h-10 text-xs"
-                >
-                  <Clock className="w-4 h-4" aria-hidden="true" />
-                  {t('merit.lateAssistButton')}
-                </button>
-              )}
-              <button
-                type="button"
-                disabled={exportingCsv}
-                onClick={async () => {
-                  setExportingCsv(true);
-                  try {
-                    await exportMeritCsv(month, department || undefined);
-                  } catch (err) {
-                    toast.error(getErrorMessage(err, t('merit.exportFailed')));
-                  } finally {
-                    setExportingCsv(false);
-                  }
-                }}
-                className="btn-secondary min-h-10 text-xs disabled:opacity-50"
-              >
-                {exportingCsv ? (
-                  <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
-                ) : (
-                  <Download className="w-4 h-4" aria-hidden="true" />
-                )}
-                {t('merit.exportCsv')}
-              </button>
-            </>
-          )}
-          <div
-            role="tablist"
-            aria-label={t('merit.title')}
-            className="flex gap-1 border-b border-[var(--border)]"
-          >
-            {(['scores', 'catalog'] as const).map((key) => (
-              <button
-                key={key}
-                type="button"
-                role="tab"
-                aria-selected={view === key}
-                className={`min-h-11 border-b-2 px-3 text-sm -mb-px ${view === key ? 'border-[var(--foreground)] font-medium' : 'border-transparent text-[var(--muted-foreground)]'}`}
-                onClick={() => setView(key)}
-              >
-                {t(key === 'scores' ? 'merit.scores' : 'merit.catalog')}
-              </button>
-            ))}
-          </div>
-        </div>
-      </div>
+      )}
 
       {view === 'scores' ? (
         <ScoresView
@@ -636,12 +638,12 @@ export function MeritPage() {
                         {t('merit.noItemMatches')}
                       </p>
                     ) : (
-                      <ul className="divide-y divide-[var(--border)]">
+                      <ul className="surface-panel divide-y divide-[var(--border)] overflow-hidden">
                         {matches.slice(0, showAllMatches ? undefined : VISIBLE_ITEMS).map((item) => (
                           <li key={item.id}>
                             <button
                               type="button"
-                              className="flex min-h-11 w-full items-center justify-between gap-3 py-2 text-left text-sm"
+                              className="flex min-h-11 w-full items-center justify-between gap-3 px-3 py-2 text-left text-sm hover:bg-[var(--surface-subtle)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--ring)]"
                               onClick={() => setItemId(item.id)}
                             >
                               <span>{itemLabel(item)}</span>
@@ -803,17 +805,20 @@ export function MeritPage() {
                   />
                 )}
               </FormField>
-              <button
-                type="button"
-                className="btn-primary"
-                onClick={submitItem}
-                disabled={saveItem.isPending}
-              >
-                {t('common.save')}
-              </button>
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  className="btn-primary"
+                  onClick={submitItem}
+                  disabled={saveItem.isPending}
+                >
+                  {saveItem.isPending && <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />}
+                  {t('common.save')}
+                </button>
+              </div>
             </div>
           )}
-          <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="filter-bar flex flex-wrap items-center justify-between gap-3">
             <div className="relative flex-1 min-w-[200px] sm:max-w-xs">
               <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-[var(--muted-foreground)]" aria-hidden="true" />
               <input
@@ -829,12 +834,25 @@ export function MeritPage() {
                   type="button"
                   onClick={() => setCatalogQuery('')}
                   aria-label={t('common.clear')}
-                  className="absolute right-0.5 top-1/2 -translate-y-1/2 min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 inline-flex items-center justify-center rounded-md text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+                  className="absolute right-0.5 top-1/2 -translate-y-1/2 min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 inline-flex items-center justify-center rounded-md text-[var(--muted-foreground)] hover:text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
                 >
                   <X className="h-4 w-4" aria-hidden="true" />
                 </button>
               )}
             </div>
+            <select
+              className="form-input sm:!w-auto"
+              aria-label={t('merit.department')}
+              value={department}
+              onChange={(event) => setDepartment(event.target.value)}
+            >
+              <option value="">{t('merit.allDepartments')}</option>
+              {departmentOptions.map((name) => (
+                <option key={name} value={name}>
+                  {name}
+                </option>
+              ))}
+            </select>
             <label className="min-h-11 sm:min-h-9 inline-flex items-center gap-2 text-sm cursor-pointer">
               <input
                 type="checkbox"
@@ -846,11 +864,13 @@ export function MeritPage() {
             </label>
           </div>
           {visibleCatalog.length === 0 ? (
-            <EmptyState
-              icon={Award}
-              title={t('merit.emptyCatalog')}
-              description={items.length === 0 ? t('merit.loadSheetHint') : undefined}
-            />
+            <div className="card">
+              <EmptyState
+                icon={Award}
+                title={t('merit.emptyCatalog')}
+                description={items.length === 0 ? t('merit.loadSheetHint') : undefined}
+              />
+            </div>
           ) : (
             <CatalogList
               items={visibleCatalog}
@@ -864,6 +884,7 @@ export function MeritPage() {
                 setEditDepartment(item.department);
                 setEditGuidance(item.guidance ?? '');
                 setEditPoints(String(Math.abs(item.points)));
+                setEditError('');
               }}
               onToggle={async (item) => {
                 if (item.is_active) {
@@ -881,18 +902,54 @@ export function MeritPage() {
           {editingItem && (
             <Modal
               open
-              onClose={() => setEditingItem(null)}
+              onClose={() => {
+                if (!changeItem.isPending) {
+                  setEditingItem(null);
+                  setEditError('');
+                }
+              }}
               title={t('common.edit')}
               maxWidth="max-w-md"
+              footer={
+                <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
+                  <button
+                    type="button"
+                    disabled={changeItem.isPending}
+                    onClick={() => {
+                      setEditingItem(null);
+                      setEditError('');
+                    }}
+                    className="btn-secondary w-full sm:w-auto disabled:opacity-50"
+                  >
+                    {t('common.cancel')}
+                  </button>
+                  <button
+                    type="submit"
+                    form={editFormId}
+                    disabled={changeItem.isPending}
+                    className="btn-primary w-full sm:w-auto disabled:opacity-50"
+                  >
+                    {changeItem.isPending && <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />}
+                    {t('common.save')}
+                  </button>
+                </div>
+              }
             >
               <form
+                id={editFormId}
                 onSubmit={(e) => {
                   e.preventDefault();
                   const mag = Number(editPoints);
                   const max = editingItem.score_mode === 'per_minute' ? 60 : 50;
-                  if (!editName.trim() || !editDepartment.trim() || !Number.isInteger(mag) || mag < 1 || mag > max) {
+                  if (!editName.trim() || !editDepartment.trim()) {
+                    setEditError(t('merit.itemRequired'));
                     return;
                   }
+                  if (!Number.isInteger(mag) || mag < 1 || mag > max) {
+                    setEditError(t('merit.pointsInvalid'));
+                    return;
+                  }
+                  setEditError('');
                   changeItem.mutate(
                     {
                       id: editingItem.id,
@@ -906,18 +963,34 @@ export function MeritPage() {
                         guidance: editGuidance.trim() || null,
                       },
                     },
-                    { onSuccess: () => setEditingItem(null) },
+                    {
+                      onSuccess: () => {
+                        setEditingItem(null);
+                        setEditError('');
+                      },
+                    },
                   );
                 }}
                 className="space-y-3"
               >
+                {editError && (
+                  <div
+                    role="alert"
+                    className="rounded-lg border border-red-200 dark:border-red-900/50 bg-red-50 dark:bg-red-950/30 px-3 py-2 text-xs text-red-700 dark:text-red-300"
+                  >
+                    {editError}
+                  </div>
+                )}
                 <FormField label={t('merit.department')} required>
                   {(aria) => (
                     <input
                       {...aria}
                       className="form-input"
                       value={editDepartment}
-                      onChange={(e) => setEditDepartment(e.target.value)}
+                      onChange={(e) => {
+                        setEditDepartment(e.target.value);
+                        setEditError('');
+                      }}
                       required
                     />
                   )}
@@ -928,7 +1001,10 @@ export function MeritPage() {
                       {...aria}
                       className="form-input"
                       value={editName}
-                      onChange={(e) => setEditName(e.target.value)}
+                      onChange={(e) => {
+                        setEditName(e.target.value);
+                        setEditError('');
+                      }}
                       required
                     />
                   )}
@@ -940,7 +1016,10 @@ export function MeritPage() {
                       inputMode="numeric"
                       className="form-input tabular-nums"
                       value={editPoints}
-                      onChange={(e) => setEditPoints(e.target.value)}
+                      onChange={(e) => {
+                        setEditPoints(e.target.value);
+                        setEditError('');
+                      }}
                       required
                     />
                   )}
@@ -956,14 +1035,6 @@ export function MeritPage() {
                     />
                   )}
                 </FormField>
-                <div className="flex justify-end gap-2 pt-2">
-                  <button type="button" onClick={() => setEditingItem(null)} className="btn-secondary">
-                    {t('common.cancel')}
-                  </button>
-                  <button type="submit" disabled={changeItem.isPending} className="btn-primary">
-                    {t('common.save')}
-                  </button>
-                </div>
               </form>
             </Modal>
           )}
@@ -1036,16 +1107,34 @@ function ScoresView({
   panel: ReactNode;
 }) {
   const { t } = useTranslation();
-  if (error) return <EmptyState icon={Award} title={t('merit.loadFailed')} description={error} />;
-  if (loading)
-    return <p className="text-sm text-[var(--muted-foreground)]">{t('common.loading')}</p>;
-  if (rows.length === 0) return <EmptyState icon={Award} title={t('merit.noScores')} />;
+  if (error) {
+    return (
+      <div className="card">
+        <EmptyState icon={Award} title={t('merit.loadFailed')} description={error} />
+      </div>
+    );
+  }
+  if (loading) {
+    return (
+      <div role="status" aria-label={t('common.loading')} className="grid grid-cols-1 gap-6 lg:grid-cols-5">
+        <Skeleton className="h-64 w-full rounded-xl lg:col-span-2" />
+        <Skeleton className="h-64 w-full rounded-xl lg:col-span-3" />
+      </div>
+    );
+  }
+  if (rows.length === 0) {
+    return (
+      <div className="card">
+        <EmptyState icon={Award} title={t('merit.noScores')} />
+      </div>
+    );
+  }
   const showList = isLargeScreen || !selectedId;
   const showPanel = isLargeScreen || Boolean(selectedId);
   return (
     <div className="grid grid-cols-1 gap-6 lg:grid-cols-5">
       {showList && (
-        <div className="card !p-0 overflow-hidden lg:col-span-2">
+        <div className="surface-panel card !p-0 overflow-hidden lg:col-span-2">
           <ul>
             {rows.map((row) => {
               const selected = selectedId === row.employee_id;
@@ -1057,18 +1146,22 @@ function ScoresView({
                   <button
                     type="button"
                     aria-pressed={selected}
-                    className={`flex min-h-11 w-full items-center justify-between gap-3 px-4 py-3 text-left ${selected ? 'bg-black/[0.04] dark:bg-white/[0.06]' : ''}`}
+                    className={`flex min-h-11 w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--ring)] ${
+                      selected
+                        ? 'bg-[var(--accent-soft)]'
+                        : 'hover:bg-[var(--surface-subtle)]'
+                    }`}
                     onClick={() => onSelect(row)}
                   >
                     <span>
-                      <span className="block text-sm font-medium">{row.full_name}</span>
-                      <span className="block text-xs text-[var(--muted-foreground)]">
+                      <span className="block text-sm font-medium text-[var(--foreground)]">{row.full_name}</span>
+                      <span className="block text-xs text-[var(--muted-foreground)] tabular-nums">
                         {row.employee_number}
                         {row.department ? ` · ${row.department}` : ''}
                       </span>
                     </span>
                     <span className="text-right">
-                      <span className="block text-sm font-medium tabular-nums">{row.score}</span>
+                      <span className="block text-sm font-medium tabular-nums text-[var(--foreground)]">{row.score}</span>
                       <span className="block text-xs text-[var(--muted-foreground)]">
                         {t(`merit.bands.${row.band}`)}
                       </span>
@@ -1086,7 +1179,7 @@ function ScoresView({
             <button
               type="button"
               onClick={onBack}
-              className="btn-secondary min-h-11 w-full justify-start"
+              className="btn-secondary w-full justify-start"
             >
               <ArrowLeft className="w-4 h-4" aria-hidden="true" />
               {t('common.goBack')}
@@ -1122,24 +1215,32 @@ function EntryList({
     <div className="space-y-2 border-t border-[var(--border)] pt-3">
       <h3 className="text-sm font-medium">{t('merit.entries')}</h3>
       {loading ? (
-        <p className="text-sm text-[var(--muted-foreground)]">{t('common.loading')}</p>
+        <div role="status" aria-label={t('common.loading')} className="space-y-2 py-1">
+          <Skeleton className="h-12 w-full rounded-lg" />
+          <Skeleton className="h-12 w-full rounded-lg" />
+        </div>
       ) : entries.length === 0 ? (
         <p className="text-sm text-[var(--muted-foreground)]">{t('merit.noEntries')}</p>
       ) : (
         <ul className="divide-y divide-[var(--border)]">
           {entries.map((entry) => (
-            <li key={entry.id} className="flex items-baseline justify-between gap-3 py-2 text-sm">
+            <li key={entry.id} className="flex items-center justify-between gap-3 py-2 text-sm">
               <span>
-                <span className="block">{itemLabel(entry)}</span>
-                <span className="block text-xs text-[var(--muted-foreground)]">
+                <span className="block text-[var(--foreground)]">{itemLabel(entry)}</span>
+                <span className="block text-xs text-[var(--muted-foreground)] tabular-nums">
                   {entry.occurred_on}
                   {entry.note ? ` · ${entry.note}` : ''}
                 </span>
               </span>
-              <span className="flex items-center gap-2">
-                <span className="tabular-nums">{formatSigned(entry.points_applied)}</span>
+              <span className="flex items-center gap-2 shrink-0">
+                <span className="tabular-nums font-medium">{formatSigned(entry.points_applied)}</span>
                 {onRemove && (
-                  <button type="button" className="btn-ghost" onClick={() => onRemove(entry.id)}>
+                  <button
+                    type="button"
+                    className="btn-ghost text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-500/10"
+                    title={itemLabel(entry)}
+                    onClick={() => onRemove(entry.id)}
+                  >
                     {t('common.delete')}
                   </button>
                 )}
@@ -1181,9 +1282,11 @@ function CatalogList({
     <div className="space-y-4">
       {[...groups.entries()].map(([department, group]) => (
         <section key={department} className="card !p-0 overflow-hidden">
-          <h2 className="px-4 py-2 text-xs font-medium text-[var(--muted-foreground)]">
-            {department}
-          </h2>
+          <div className="section-header">
+            <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">
+              {department}
+            </h2>
+          </div>
           <ul className="divide-y divide-[var(--border)]">
             {group.map((item) => (
               <li
@@ -1206,54 +1309,56 @@ function CatalogList({
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   {item.score_mode === 'per_minute' ? (
-                    <>
-                      <label className="sr-only" htmlFor={`rate-${item.id}`}>
-                        {t('merit.perMinuteRate')}
-                      </label>
-                      <input
-                        id={`rate-${item.id}`}
-                        inputMode="numeric"
-                        className="form-input w-20"
-                        aria-invalid={rateErrorId === item.id || undefined}
-                        aria-describedby={
-                          rateErrorId === item.id ? `rate-error-${item.id}` : undefined
-                        }
-                        value={rates[item.id] ?? String(Math.abs(item.points))}
-                        onChange={(event) => {
-                          setRates((current) => ({ ...current, [item.id]: event.target.value }));
-                          setRateErrorId((current) => (current === item.id ? null : current));
-                        }}
-                      />
-                      {canManage && (
-                        <>
-                          <button
-                            type="button"
-                            className="btn-ghost"
-                            aria-label={t('merit.saveRate', { name: labelOf(item) })}
-                            onClick={() => {
-                              const raw = Number(rates[item.id] ?? Math.abs(item.points));
-                              if (!Number.isInteger(raw) || raw < 1 || raw > 60) {
-                                setRateErrorId(item.id);
-                                return;
-                              }
-                              setRateErrorId(null);
-                              onRate(item, -raw);
-                            }}
-                          >
-                            {t('common.save')}
-                          </button>
-                        </>
-                      )}
-                      {rateErrorId === item.id && (
-                        <p
-                          id={`rate-error-${item.id}`}
-                          role="alert"
-                          className="w-full text-xs text-red-600 dark:text-red-400"
+                    canManage ? (
+                      <>
+                        <label className="sr-only" htmlFor={`rate-${item.id}`}>
+                          {t('merit.perMinuteRate')}
+                        </label>
+                        <input
+                          id={`rate-${item.id}`}
+                          inputMode="numeric"
+                          className="form-input w-20 tabular-nums"
+                          aria-invalid={rateErrorId === item.id || undefined}
+                          aria-describedby={
+                            rateErrorId === item.id ? `rate-error-${item.id}` : undefined
+                          }
+                          value={rates[item.id] ?? String(Math.abs(item.points))}
+                          onChange={(event) => {
+                            setRates((current) => ({ ...current, [item.id]: event.target.value }));
+                            setRateErrorId((current) => (current === item.id ? null : current));
+                          }}
+                        />
+                        <button
+                          type="button"
+                          className="btn-ghost"
+                          aria-label={t('merit.saveRate', { name: labelOf(item) })}
+                          onClick={() => {
+                            const raw = Number(rates[item.id] ?? Math.abs(item.points));
+                            if (!Number.isInteger(raw) || raw < 1 || raw > 60) {
+                              setRateErrorId(item.id);
+                              return;
+                            }
+                            setRateErrorId(null);
+                            onRate(item, -raw);
+                          }}
                         >
-                          {t('merit.quantityInvalid', { max: 60 })}
-                        </p>
-                      )}
-                    </>
+                          {t('common.save')}
+                        </button>
+                        {rateErrorId === item.id && (
+                          <p
+                            id={`rate-error-${item.id}`}
+                            role="alert"
+                            className="w-full text-xs text-red-600 dark:text-red-400"
+                          >
+                            {t('merit.quantityInvalid', { max: 60 })}
+                          </p>
+                        )}
+                      </>
+                    ) : (
+                      <span className="tabular-nums text-[var(--foreground)]">
+                        {formatSigned(item.points)}/min
+                      </span>
+                    )
                   ) : (
                     <span className="tabular-nums">{formatSigned(item.points)}</span>
                   )}
@@ -1262,7 +1367,8 @@ function CatalogList({
                       <button
                         type="button"
                         className="btn-ghost"
-                        aria-label={t('common.edit')}
+                        title={t('common.edit')}
+                        aria-label={`${t('common.edit')} \u2014 ${labelOf(item)}`}
                         onClick={() => onEdit(item)}
                       >
                         <Pencil className="h-3.5 w-3.5" aria-hidden="true" />

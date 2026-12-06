@@ -395,6 +395,7 @@ pub(crate) struct SameMonthPriorTotals {
     pub(crate) lindung_24h_employee: i64,
     pub(crate) hrdf_wage: i64,
     pub(crate) hrdf_levy: i64,
+    pub(crate) has_prior_regular_run: bool,
 }
 
 pub(crate) struct BulkPayrollData {
@@ -440,7 +441,7 @@ pub(crate) struct BulkPayrollData {
     pub(crate) socso_additional: HashMap<Uuid, i64>,
     pub(crate) eis_additional: HashMap<Uuid, i64>,
     pub(crate) staged_entry_ids: HashMap<Uuid, Vec<Uuid>>,
-    pub(crate) ytd_component_earnings: HashMap<(Uuid, Uuid), i64>,
+    pub(crate) ytd_component_earnings: HashMap<Uuid, HashMap<Uuid, i64>>,
     pub(crate) same_month_prior: HashMap<Uuid, SameMonthPriorTotals>,
     pub(crate) hrdf_enabled: bool,
     pub(crate) hrdf_rate_percent: Decimal,

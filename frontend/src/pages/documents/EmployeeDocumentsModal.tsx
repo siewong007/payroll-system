@@ -136,7 +136,7 @@ export function EmployeeDocumentsModal({
                 <button
                   type="button"
                   onClick={() => setShowCreate(true)}
-                  className="btn-primary w-full sm:w-auto min-h-11 sm:!min-h-9 !py-2"
+                  className="btn-primary w-full sm:w-auto"
                 >
                   <Plus className="w-3.5 h-3.5" aria-hidden="true" />
                   {t('documents.add')}
@@ -296,54 +296,54 @@ export function EmployeeDocumentsModal({
                 ))}
               </div>
               <div className="hidden md:block overflow-x-auto -mx-6">
-                <table className="w-full">
-                  <thead className="bg-gray-50 dark:bg-slate-800/70 border-b border-gray-200 dark:border-slate-800">
+                <table className="data-table w-full">
+                  <thead>
                     <tr>
-                      <th className="text-left px-6 py-3 text-xs font-medium text-gray-500 dark:text-slate-400 uppercase">{t('documents.cols.title')}</th>
-                      <th className="text-left px-6 py-3 text-xs font-medium text-gray-500 dark:text-slate-400 uppercase">{t('documents.cols.category')}</th>
-                      <th className="text-left px-6 py-3 text-xs font-medium text-gray-500 dark:text-slate-400 uppercase">{t('documents.cols.file')}</th>
-                      <th className="text-left px-6 py-3 text-xs font-medium text-gray-500 dark:text-slate-400 uppercase whitespace-nowrap">{t('documents.cols.issueDate')}</th>
-                      <th className="text-left px-6 py-3 text-xs font-medium text-gray-500 dark:text-slate-400 uppercase whitespace-nowrap">{t('documents.cols.expiry')}</th>
-                      <th className="text-center px-6 py-3 text-xs font-medium text-gray-500 dark:text-slate-400 uppercase">{t('common.status')}</th>
+                      <th className="text-left">{t('documents.cols.title')}</th>
+                      <th className="text-left">{t('documents.cols.category')}</th>
+                      <th className="text-left">{t('documents.cols.file')}</th>
+                      <th className="text-left whitespace-nowrap">{t('documents.cols.issueDate')}</th>
+                      <th className="text-left whitespace-nowrap">{t('documents.cols.expiry')}</th>
+                      <th className="text-center">{t('common.status')}</th>
                       {canManageDocs && (
-                        <th className="text-center px-6 py-3 text-xs font-medium text-gray-500 dark:text-slate-400 uppercase w-16">
+                        <th className="text-center w-16">
                           <span className="sr-only">{t('common.actions')}</span>
                         </th>
                       )}
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-gray-100 dark:divide-slate-800">
+                  <tbody>
                     {rows.map((doc) => (
-                      <tr key={doc.id} className="hover:bg-gray-50 dark:hover:bg-slate-800/50 transition-colors">
-                        <td className="px-6 py-3">
+                      <tr key={doc.id}>
+                        <td>
                           <div className="flex items-center gap-2">
-                            <span className="font-medium text-sm text-gray-900 dark:text-slate-100">{doc.title}</span>
+                            <span className="font-medium text-sm text-[var(--foreground)]">{doc.title}</span>
                             {doc.is_confidential && (
                               <Lock className="w-3.5 h-3.5 text-amber-500 shrink-0" aria-label={t('documents.confidential')} />
                             )}
                           </div>
                           {doc.description && (
-                            <div className="text-xs text-gray-500 dark:text-slate-400 mt-0.5 truncate max-w-xs">{doc.description}</div>
+                            <div className="text-xs text-[var(--muted-foreground)] mt-0.5 truncate max-w-xs">{doc.description}</div>
                           )}
                         </td>
-                        <td className="px-6 py-3 text-sm text-gray-600 dark:text-slate-300">
+                        <td className="text-sm text-[var(--muted-foreground)]">
                           {doc.category_id ? categoryMap.get(doc.category_id) ?? '\u2014' : '\u2014'}
                         </td>
-                        <td className="px-6 py-3">
+                        <td>
                           <AttachmentLink
                             url={doc.file_url}
-                            className="text-sm text-gray-900 dark:text-slate-100 hover:text-black dark:hover:text-white hover:underline"
+                            className="text-sm text-[var(--foreground)] hover:underline"
                           >
                             {doc.file_name}
                           </AttachmentLink>
                           {doc.file_size && (
-                            <div className="text-xs text-gray-500 dark:text-slate-400 tabular-nums">{(doc.file_size / 1024).toFixed(0)} KB</div>
+                            <div className="text-xs text-[var(--muted-foreground)] tabular-nums">{(doc.file_size / 1024).toFixed(0)} KB</div>
                           )}
                         </td>
-                        <td className="px-6 py-3 text-sm text-gray-600 dark:text-slate-300 whitespace-nowrap tabular-nums">
+                        <td className="text-sm text-[var(--muted-foreground)] whitespace-nowrap tabular-nums">
                           {doc.issue_date ? formatDate(doc.issue_date) : '\u2014'}
                         </td>
-                        <td className="px-6 py-3 text-sm text-gray-600 dark:text-slate-300 whitespace-nowrap tabular-nums">
+                        <td className="text-sm text-[var(--muted-foreground)] whitespace-nowrap tabular-nums">
                           {doc.expiry_date ? (
                             <span className="inline-flex items-center gap-1">
                               {doc.expiry_date < today && <AlertTriangle className="w-3.5 h-3.5 text-red-500 dark:text-red-400 shrink-0" aria-hidden="true" />}

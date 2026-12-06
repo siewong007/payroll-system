@@ -536,6 +536,29 @@ pub(super) async fn clear_absence_for_rest_day(
     Ok(())
 }
 
+pub(super) async fn clear_absences_for_rest_days(
+    conn: &mut sqlx::PgConnection,
+    employee_ids: &[Uuid],
+    today: Date,
+    tz: &str,
+) -> AppResult<()> {
+    if employee_ids.is_empty() {
+        return Ok(());
+    }
+    let pairs: Vec<(Uuid, Date)> = employee_ids.iter().map(|id| (*id, today)).collect();
+    let rows =
+        employee_work_schedules::find_effective_for_employee_dates(&mut *conn, &pairs).await?;
+    let clear_ids: Vec<Uuid> = rows
+        .into_iter()
+        .filter(|(_, r)| r.is_active && (r.is_open || r.is_day_off))
+        .map(|(emp_id, _)| emp_id)
+        .collect();
+    if !clear_ids.is_empty() {
+        attendance_records::delete_auto_absent_today_many(conn, &clear_ids, tz).await?;
+    }
+    Ok(())
+}
+
 pub async fn save_employee_shifts(
     pool: &PgPool,
     company_id: Uuid,

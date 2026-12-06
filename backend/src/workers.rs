@@ -96,6 +96,9 @@ fn spawn_retention_cleanup(
 ) -> JoinHandle<()> {
     tokio::spawn(async move {
         const CLEANUP_LOCK_KEY: i64 = 7_492_026_101;
+        if !stagger_wait(&mut cleanup_shutdown, 15).await {
+            return;
+        }
         let mut interval = tokio::time::interval(std::time::Duration::from_secs(24 * 60 * 60));
         // After an OS sleep/wake gap, fire one delayed tick instead of a
         // catch-up burst of every tick missed while suspended.
@@ -542,6 +545,9 @@ fn spawn_email_outbox(
     mut outbox_shutdown: watch::Receiver<bool>,
 ) -> JoinHandle<()> {
     tokio::spawn(async move {
+        if !stagger_wait(&mut outbox_shutdown, 3).await {
+            return;
+        }
         let mut interval = tokio::time::interval(std::time::Duration::from_secs(15));
         interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let mut last_heartbeat: Option<std::time::Instant> = None;
@@ -599,6 +605,9 @@ fn spawn_push_outbox(
     mut push_shutdown: watch::Receiver<bool>,
 ) -> JoinHandle<()> {
     tokio::spawn(async move {
+        if !stagger_wait(&mut push_shutdown, 5).await {
+            return;
+        }
         let mut interval = tokio::time::interval(std::time::Duration::from_secs(5));
         interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let mut last_heartbeat: Option<std::time::Instant> = None;
@@ -656,6 +665,9 @@ fn spawn_orphan_upload_sweep(
 ) -> JoinHandle<()> {
     tokio::spawn(async move {
         const ORPHAN_UPLOAD_LOCK_KEY: i64 = 7_492_026_103;
+        if !stagger_wait(&mut orphan_upload_shutdown, 45).await {
+            return;
+        }
         let mut interval = tokio::time::interval(std::time::Duration::from_secs(4 * 60 * 60));
         interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         // Consume the initial immediate tick so the 4-hour sweep runs periodically
@@ -772,6 +784,9 @@ fn spawn_job_lease_reaper(
 ) -> JoinHandle<()> {
     tokio::spawn(async move {
         const REAPER_LOCK_KEY: i64 = 7_492_026_105;
+        if !stagger_wait(&mut reaper_shutdown, 10).await {
+            return;
+        }
         let mut interval = tokio::time::interval(std::time::Duration::from_secs(60));
         interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
@@ -837,6 +852,16 @@ impl Drop for AdvisoryLockGuard {
                 std::mem::drop(conn.detach());
             }
         }
+    }
+}
+
+async fn stagger_wait(shutdown: &mut watch::Receiver<bool>, secs: u64) -> bool {
+    if *shutdown.borrow() {
+        return false;
+    }
+    tokio::select! {
+        _ = shutdown.changed() => false,
+        _ = tokio::time::sleep(std::time::Duration::from_secs(secs)) => !*shutdown.borrow(),
     }
 }
 

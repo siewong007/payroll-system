@@ -117,6 +117,8 @@ async fn verify_user_password_with_action(
                     crate::repositories::push_subscriptions::revoke_all_for_user(&mut *tx, user_id)
                         .await;
                 let _ = tx.commit().await;
+                crate::core::notification_hub::NotificationHub::global()
+                    .publish_revoke_user(user_id);
             }
         } else if attempts >= MAX_STEP_UP_PASSWORD_ATTEMPTS
             && let Some(sid) = session_id
@@ -267,5 +269,6 @@ pub async fn change_password_for_session(
     )
     .await?;
     tx.commit().await?;
+    crate::core::notification_hub::NotificationHub::global().publish_revoke_user(user_id);
     Ok(())
 }

@@ -389,6 +389,31 @@ pub async fn set_required_levels(
     Ok(())
 }
 
+pub async fn update_approval_levels_and_reset(
+    executor: impl Executor<'_, Database = Postgres>,
+    ot_id: Uuid,
+    company_id: Uuid,
+    required_levels: i32,
+    reset_level1: bool,
+) -> AppResult<()> {
+    sqlx::query!(
+        r#"UPDATE overtime_applications
+        SET required_approval_levels = $3,
+            current_approval_level = CASE WHEN $4 AND status = 'pending' THEN 1 ELSE current_approval_level END,
+            level1_reviewed_by = CASE WHEN $4 AND status = 'pending' THEN NULL ELSE level1_reviewed_by END,
+            level1_reviewed_at = CASE WHEN $4 AND status = 'pending' THEN NULL ELSE level1_reviewed_at END,
+            level1_review_notes = CASE WHEN $4 AND status = 'pending' THEN NULL ELSE level1_review_notes END
+        WHERE id = $1 AND company_id = $2"#,
+        ot_id,
+        company_id,
+        required_levels,
+        reset_level1,
+    )
+    .execute(executor)
+    .await?;
+    Ok(())
+}
+
 /// Advance a 2-level pending overtime application from level 1 to level 2.
 pub async fn advance_level1(
     executor: impl Executor<'_, Database = Postgres>,

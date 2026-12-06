@@ -504,6 +504,14 @@ else
   exit 1
 fi
 
+# --------------------------------------- Payroll SPA Caddy header hardening
+if site_caddy_harden_out=$("$HOST_OPS_DIR/bin/harden-payroll-site-caddy.sh" 2>&1); then
+  while IFS= read -r line; do [[ -n "$line" ]] && say "$line"; done <<<"$site_caddy_harden_out"
+else
+  while IFS= read -r line; do [[ -n "$line" ]] && say "$line"; done <<<"$site_caddy_harden_out"
+  exit 1
+fi
+
 # ------------------------------------------------ Grafana Alloy (free tier)
 # Two install paths: Grafana's signed apt repo, else the official release
 # binary (checksum-verified) under our own systemd unit. Either way Alloy is

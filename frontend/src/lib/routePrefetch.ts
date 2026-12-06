@@ -1,4 +1,9 @@
+import type { QueryClient } from '@tanstack/react-query';
+import type { User } from '@/types';
+import { userCan } from '@/hooks/usePermissions';
+
 const prefetched = new Set<string>();
+const prefetchedDataAt = new Map<string, number>();
 
 function loadOnce(key: string, loader: () => Promise<unknown>) {
   if (prefetched.has(key)) return;
@@ -69,6 +74,44 @@ export function prefetchRoute(href: string) {
       loadOnce(entry.prefix, entry.load);
       return;
     }
+  }
+}
+
+export function prefetchRouteData(queryClient: QueryClient, href: string, user: User | null): void {
+  if (!user?.company_id || user.must_change_password) return;
+  const path = href.split('?')[0].split('#')[0];
+  const now = Date.now();
+  const last = prefetchedDataAt.get(path);
+  if (last !== undefined && now - last < 30_000) return;
+
+  if (path === '/dashboard' && userCan(user, 'view_employees')) {
+    prefetchedDataAt.set(path, now);
+    void queryClient.prefetchQuery({
+      queryKey: ['dashboard-summary', 7],
+      queryFn: () => import('@/api/dashboard').then((m) => m.getDashboardSummary(7)),
+      staleTime: 30_000,
+    });
+  } else if (path === '/employees' && userCan(user, 'view_employees')) {
+    prefetchedDataAt.set(path, now);
+    void queryClient.prefetchQuery({
+      queryKey: ['employees', { search: '', department: '', statusFilter: 'all', page: 1, perPage: 20 }],
+      queryFn: () => import('@/api/employees').then((m) => m.getEmployees({ page: 1, per_page: 20 })),
+      staleTime: 30_000,
+    });
+  } else if (path === '/payroll' && userCan(user, 'view_payroll')) {
+    prefetchedDataAt.set(path, now);
+    void queryClient.prefetchQuery({
+      queryKey: ['payrollOverview'],
+      queryFn: () => import('@/api/payroll').then((m) => m.getPayrollOverview()),
+      staleTime: 30_000,
+    });
+  } else if (path === '/audit-trail' && userCan(user, 'view_audit_log')) {
+    prefetchedDataAt.set(path, now);
+    void queryClient.prefetchQuery({
+      queryKey: ['audit-logs', 'filters', 'company'],
+      queryFn: () => import('@/api/audit').then((m) => m.getAuditFilterOptions(undefined)),
+      staleTime: 30_000,
+    });
   }
 }
 

@@ -67,7 +67,7 @@ export function useQrCameraScanner(
     onDecoded,
     onError,
     onReady,
-    fps = 10,
+    fps = 5,
   } = options;
 
   const [phase, setPhase] = useState<QrScannerPhase>(enabled ? 'starting' : 'idle');
@@ -241,7 +241,14 @@ export function useQrCameraScanner(
 
         const intervalMs = Math.max(40, Math.round(1000 / Math.max(1, fps)));
         intervalId = setInterval(() => {
-          if (cancelled || decoding || pausedRef.current) return;
+          if (
+            cancelled ||
+            decoding ||
+            pausedRef.current ||
+            (typeof document !== 'undefined' && document.visibilityState === 'hidden')
+          ) {
+            return;
+          }
           const activeVideo = videoRef.current;
           if (!activeVideo || activeVideo.videoWidth <= 0 || activeVideo.videoHeight <= 0) {
             return;
@@ -291,7 +298,7 @@ export function useQrCameraScanner(
           const cropEdge = Math.min(minDim, Math.max(160, Math.round(minDim * 0.72)));
           const sx = Math.max(0, Math.floor((vw - cropEdge) / 2));
           const sy = Math.max(0, Math.floor((vh - cropEdge) / 2));
-          const targetEdge = Math.min(512, cropEdge);
+          const targetEdge = Math.min(384, cropEdge);
           if (targetEdge <= 0) return;
 
           const runWasmDecode = (): Promise<string | null> => {
@@ -302,7 +309,20 @@ export function useQrCameraScanner(
               return createImageBitmap(activeVideo, sx, sy, cropEdge, cropEdge, {
                 resizeWidth: targetEdge,
                 resizeHeight: targetEdge,
-              }).then((bitmap) => decodeQrBitmap(bitmap, abortController.signal));
+              }).then((bitmap) => {
+                if (cancelled || abortController.signal.aborted) {
+                  bitmap.close();
+                  return null;
+                }
+                return decodeQrBitmap(bitmap, abortController.signal).catch((err) => {
+                  try {
+                    bitmap.close();
+                  } catch {
+                    /* ignore if already transferred */
+                  }
+                  throw err;
+                });
+              });
             }
 
             if (!canvas) {

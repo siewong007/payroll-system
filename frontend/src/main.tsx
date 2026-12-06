@@ -5,6 +5,7 @@ import i18n, { i18nReady } from '@/i18n'
 import App from './App'
 import { ErrorBoundary } from './components/ui/ErrorBoundary'
 import { initPwaListeners } from '@/lib/pwa'
+import { primeSessionRestore } from '@/api/client'
 import { prefetchInitialRoute } from '@/lib/routePrefetch'
 import { preloadServerErrorMap } from '@/lib/serverErrorTranslator'
 import {
@@ -41,6 +42,7 @@ try {
 
 initPwaListeners()
 prefetchInitialRoute()
+primeSessionRestore()
 
 // Wait for the single detected locale chunk before initial mount so the first
 // paint shows localized copy without preloading all four language bundles.

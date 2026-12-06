@@ -72,7 +72,7 @@ Reviewed direct and transitive graphs for `sqlx` (`0.9.1`), `webauthn-rs` (`0.6.
   - Removed all CVE ignores from `.github/workflows/ci.yml`, `backend/deny.toml`, and `.github/audit-ignores.json`.
 - **Non-extending advisory governance (`.github/audit-ignores.json` + `scripts/check-audit-ignores.mjs`):**
   - `chrono` (`RUSTSEC-2026-0543`, `unmaintained`, no known CVE) and `chrono-tz` (`RUSTSEC-2026-0555`, `unmaintained`, no known CVE) carry mandatory review date **`2026-12-28`** and hard deadline **`2026-12-31`** with `auto_extend: false`.
-  - CI script `node scripts/check-audit-ignores.mjs` fails automatically if any ignore/review deadline expires or sets `auto_extend: true`.
+  - CI script `bun scripts/check-audit-ignores.mjs` fails automatically if any ignore/review deadline expires or sets `auto_extend: true`.
 
 ---
 

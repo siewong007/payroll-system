@@ -59,7 +59,7 @@ export function UnsavedChangesBar({
             type="button"
             onClick={onDiscard}
             disabled={isSaving}
-            className="btn-secondary min-h-11 sm:min-h-8 !py-1.5 text-sm sm:text-xs flex-1 sm:flex-initial"
+            className="btn-secondary min-h-11 sm:min-h-8 sm:!py-1.5 text-sm sm:text-xs flex-1 sm:flex-initial"
           >
             {t('common.discard')}
           </button>
@@ -70,7 +70,7 @@ export function UnsavedChangesBar({
             onClick={onSave}
             disabled={isSaving}
             aria-label={isSaving ? t('common.saving') : resolvedSaveLabel}
-            className="btn-primary min-h-11 sm:min-h-8 !py-1.5 text-sm sm:text-xs flex-1 sm:flex-initial"
+            className="btn-primary min-h-11 sm:min-h-8 sm:!py-1.5 text-sm sm:text-xs flex-1 sm:flex-initial"
           >
             <span>{isSaving ? t('common.saving') : resolvedSaveLabel}</span>
             <kbd

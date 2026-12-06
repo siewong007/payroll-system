@@ -551,77 +551,156 @@ pub async fn shared_device_events(
 }
 
 pub async fn paired_checkins(
-    executor: impl Executor<'_, Database = Postgres>,
+    pool: &PgPool,
     company_id: Uuid,
     tz: &str,
     date_from: Date,
     date_to: Date,
 ) -> AppResult<Vec<PairedCheckInCluster>> {
-    let rows = sqlx::query_as!(
-        PairedCheckInCluster,
-        r#"WITH daily AS (
-               SELECT ar.employee_id,
-                      (ar.check_in_at AT TIME ZONE $4)::date AS local_date,
-                      MIN(ar.check_in_at) AS check_in_at,
-                      MAX(ar.check_out_at) AS check_out_at,
-                      (ARRAY_AGG(ar.latitude ORDER BY ar.check_in_at) FILTER (WHERE ar.latitude IS NOT NULL))[1] AS lat,
-                      (ARRAY_AGG(ar.longitude ORDER BY ar.check_in_at) FILTER (WHERE ar.longitude IS NOT NULL))[1] AS lng
-               FROM attendance_records ar
-               WHERE ar.company_id = $1
-                 AND ar.status <> 'absent'
-                 AND ar.method <> 'manual'
-                 AND ar.check_in_at >= ($2::date)::timestamp AT TIME ZONE $4
-                 AND ar.check_in_at < ($3::date + 1)::timestamp AT TIME ZONE $4
-               GROUP BY ar.employee_id, (ar.check_in_at AT TIME ZONE $4)::date
-           )
-           SELECT a.employee_id AS "employee_a_id!",
-                  ea.employee_number AS "employee_a_number!",
-                  ea.full_name AS "employee_a_name!",
-                  b.employee_id AS "employee_b_id!",
-                  eb.employee_number AS "employee_b_number!",
-                  eb.full_name AS "employee_b_name!",
-                  COUNT(*)::bigint AS "paired_days!",
-                  COUNT(*) FILTER (
-                      WHERE a.check_out_at IS NOT NULL
-                        AND b.check_out_at IS NOT NULL
-                        AND ABS(EXTRACT(EPOCH FROM (a.check_out_at - b.check_out_at))) <= 60
-                  )::bigint AS "paired_checkout_days!",
-                  COUNT(*) FILTER (
-                      WHERE a.lat IS NOT NULL AND a.lng IS NOT NULL
-                        AND b.lat IS NOT NULL AND b.lng IS NOT NULL
-                        AND ABS(a.lat - b.lat) <= 0.00015
-                        AND ABS(a.lng - b.lng) <= 0.00015
-                  )::bigint AS "co_located_days!",
-                  ROUND(AVG(ABS(EXTRACT(EPOCH FROM (a.check_in_at - b.check_in_at)))))::bigint AS "avg_gap_seconds!",
-                  MAX(a.local_date) AS "last_paired_date!"
-           FROM daily a
-           JOIN daily b
-             ON a.local_date = b.local_date
-            AND a.employee_id < b.employee_id
-            AND ABS(EXTRACT(EPOCH FROM (a.check_in_at - b.check_in_at))) <= 60
-           JOIN employees ea ON ea.id = a.employee_id AND ea.company_id = $1 AND ea.archived_at IS NULL
-           JOIN employees eb ON eb.id = b.employee_id AND eb.company_id = $1 AND eb.archived_at IS NULL
-           WHERE NOT EXISTS (
-               SELECT 1
-               FROM attendance_anomaly_dismissals d
-               WHERE d.company_id = $1
-                 AND d.employee_a_id = a.employee_id
-                 AND d.employee_b_id = b.employee_id
-                 AND d.expires_at > NOW()
-           )
-           GROUP BY a.employee_id, ea.employee_number, ea.full_name,
-                    b.employee_id, eb.employee_number, eb.full_name
-           HAVING COUNT(*) >= 3
-           ORDER BY COUNT(*) DESC, MAX(a.local_date) DESC
-           LIMIT 100"#,
+    use std::cmp::Reverse;
+    use std::collections::{HashMap, HashSet};
+
+    struct DailyCheckinRow {
+        employee_id: Uuid,
+        employee_number: String,
+        full_name: String,
+        local_date: Date,
+        check_in_at: time::OffsetDateTime,
+        check_out_at: Option<time::OffsetDateTime>,
+        lat: Option<f64>,
+        lng: Option<f64>,
+    }
+
+    let daily_fut = sqlx::query_as!(
+        DailyCheckinRow,
+        r#"SELECT ar.employee_id AS "employee_id!",
+                  e.employee_number AS "employee_number!",
+                  e.full_name AS "full_name!",
+                  (ar.check_in_at AT TIME ZONE $4)::date AS "local_date!",
+                  MIN(ar.check_in_at) AS "check_in_at!",
+                  MAX(ar.check_out_at) AS check_out_at,
+                  (ARRAY_AGG(ar.latitude ORDER BY ar.check_in_at) FILTER (WHERE ar.latitude IS NOT NULL))[1] AS lat,
+                  (ARRAY_AGG(ar.longitude ORDER BY ar.check_in_at) FILTER (WHERE ar.longitude IS NOT NULL))[1] AS lng
+           FROM attendance_records ar
+           JOIN employees e ON e.id = ar.employee_id
+           WHERE ar.company_id = $1
+             AND e.company_id = $1
+             AND e.archived_at IS NULL
+             AND ar.status <> 'absent'
+             AND ar.method <> 'manual'
+             AND ar.check_in_at >= ($2::date)::timestamp AT TIME ZONE $4
+             AND ar.check_in_at < ($3::date + 1)::timestamp AT TIME ZONE $4
+           GROUP BY ar.employee_id, e.employee_number, e.full_name, (ar.check_in_at AT TIME ZONE $4)::date
+           ORDER BY (ar.check_in_at AT TIME ZONE $4)::date ASC, MIN(ar.check_in_at) ASC, ar.employee_id ASC"#,
         company_id,
         date_from,
         date_to,
         tz,
     )
-    .fetch_all(executor)
-    .await?;
-    Ok(rows)
+    .fetch_all(pool);
+
+    let dismissed_fut = sqlx::query!(
+        r#"SELECT employee_a_id, employee_b_id
+           FROM attendance_anomaly_dismissals
+           WHERE company_id = $1 AND expires_at > NOW()"#,
+        company_id,
+    )
+    .fetch_all(pool);
+
+    let (daily, dismissed_rows) = tokio::try_join!(daily_fut, dismissed_fut)?;
+    let dismissed: HashSet<(Uuid, Uuid)> = dismissed_rows
+        .into_iter()
+        .map(|r| (r.employee_a_id, r.employee_b_id))
+        .collect();
+
+    struct PairAccum<'a> {
+        employee_a_number: &'a str,
+        employee_a_name: &'a str,
+        employee_b_number: &'a str,
+        employee_b_name: &'a str,
+        paired_days: i64,
+        paired_checkout_days: i64,
+        co_located_days: i64,
+        gap_sum_secs: f64,
+        last_paired_date: Date,
+    }
+
+    let mut pairs: HashMap<(Uuid, Uuid), PairAccum<'_>> = HashMap::new();
+    for i in 0..daily.len() {
+        let r1 = &daily[i];
+        let mut j = i + 1;
+        while j < daily.len() {
+            let r2 = &daily[j];
+            if r2.local_date != r1.local_date {
+                break;
+            }
+            let gap_secs = (r2.check_in_at - r1.check_in_at).as_seconds_f64();
+            if gap_secs > 60.0 {
+                break;
+            }
+            let (a, b) = if r1.employee_id < r2.employee_id {
+                (r1, r2)
+            } else {
+                (r2, r1)
+            };
+            let key = (a.employee_id, b.employee_id);
+            if a.employee_id != b.employee_id && !dismissed.contains(&key) {
+                let acc = pairs.entry(key).or_insert_with(|| PairAccum {
+                    employee_a_number: &a.employee_number,
+                    employee_a_name: &a.full_name,
+                    employee_b_number: &b.employee_number,
+                    employee_b_name: &b.full_name,
+                    paired_days: 0,
+                    paired_checkout_days: 0,
+                    co_located_days: 0,
+                    gap_sum_secs: 0.0,
+                    last_paired_date: a.local_date,
+                });
+                acc.paired_days += 1;
+                if let (Some(out_a), Some(out_b)) = (a.check_out_at, b.check_out_at)
+                    && (out_a - out_b).as_seconds_f64().abs() <= 60.0
+                {
+                    acc.paired_checkout_days += 1;
+                }
+                if let (Some(lat_a), Some(lng_a), Some(lat_b), Some(lng_b)) =
+                    (a.lat, a.lng, b.lat, b.lng)
+                    && (lat_a - lat_b).abs() <= 0.00015
+                    && (lng_a - lng_b).abs() <= 0.00015
+                {
+                    acc.co_located_days += 1;
+                }
+                acc.gap_sum_secs += gap_secs;
+                if a.local_date > acc.last_paired_date {
+                    acc.last_paired_date = a.local_date;
+                }
+            }
+            j += 1;
+        }
+    }
+
+    let mut result: Vec<PairedCheckInCluster> = pairs
+        .into_iter()
+        .filter(|(_, acc)| acc.paired_days >= 3)
+        .map(
+            |((employee_a_id, employee_b_id), acc)| PairedCheckInCluster {
+                employee_a_id,
+                employee_a_number: acc.employee_a_number.to_owned(),
+                employee_a_name: acc.employee_a_name.to_owned(),
+                employee_b_id,
+                employee_b_number: acc.employee_b_number.to_owned(),
+                employee_b_name: acc.employee_b_name.to_owned(),
+                paired_days: acc.paired_days,
+                paired_checkout_days: acc.paired_checkout_days,
+                co_located_days: acc.co_located_days,
+                avg_gap_seconds: (acc.gap_sum_secs / acc.paired_days as f64).round() as i64,
+                last_paired_date: acc.last_paired_date,
+            },
+        )
+        .collect();
+
+    result.sort_by_key(|c| (Reverse(c.paired_days), Reverse(c.last_paired_date)));
+    result.truncate(100);
+    Ok(result)
 }
 
 #[derive(Debug, sqlx::FromRow)]

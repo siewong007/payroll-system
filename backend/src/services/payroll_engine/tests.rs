@@ -781,7 +781,9 @@ mod payslip_golden_tests {
         bulk.hrdf_enabled = true;
         bulk.hrdf_rate_percent = Decimal::ONE;
         bulk.ytd_component_earnings
-            .insert((emp.id, comp_id), 570_000);
+            .entry(emp.id)
+            .or_default()
+            .insert(comp_id, 570_000);
         bulk.recurring_lines.insert(
             emp.id,
             vec![PayslipSourceLine {
@@ -960,6 +962,140 @@ mod payslip_golden_tests {
                 a.net,
                 b.net
             );
+        }
+    }
+
+    proptest::proptest! {
+        #[test]
+        fn ot_increases_gross_socso_eis_pcb_with_zero_epf_delta(
+            basic in 120_000i64..600_000,
+            ot_tenths in 1u32..=40,
+        ) {
+            let emp = employee(basic, crate::core::datetime::ymd(2020, 1, 1).unwrap(), None);
+            let p = period(2025, 6);
+
+            let base = compute(&emp, &p, &empty_bulk()).expect("baseline compute");
+
+            let mut ot_bulk = empty_bulk();
+            ot_bulk.attendance_ot_hours.insert(
+                emp.id,
+                vec![("normal".to_string(), Decimal::new(i64::from(ot_tenths), 1))],
+            );
+            let with_ot = compute(&emp, &p, &ot_bulk).expect("ot compute");
+
+            prop_assert!(with_ot.total_overtime > 0);
+            prop_assert_eq!(with_ot.gross, base.gross + with_ot.total_overtime);
+            // EPF Act 1991 s.2 excludes overtime from wages: zero EPF delta.
+            prop_assert_eq!(with_ot.epf.employee, base.epf.employee);
+            prop_assert_eq!(with_ot.epf.employer, base.epf.employer);
+            // SOCSO, EIS, and PCB remain monotonic under non-negative OT.
+            prop_assert!(with_ot.socso.employee >= base.socso.employee);
+            prop_assert!(with_ot.socso.employer >= base.socso.employer);
+            prop_assert!(with_ot.eis.employee >= base.eis.employee);
+            prop_assert!(with_ot.eis.employer >= base.eis.employer);
+            prop_assert!(with_ot.pcb >= base.pcb);
+        }
+
+        #[test]
+        fn unpaid_leave_deduction_statutory_equivalence(
+            reduced_basic in 100_000i64..600_000,
+            unpaid in 1_000i64..150_000,
+        ) {
+            let full_basic = reduced_basic + unpaid;
+            let joined = crate::core::datetime::ymd(2020, 1, 1).unwrap();
+            let p = period(2025, 6);
+
+            let emp_a = employee(full_basic, joined, None);
+            let mut bulk_a = empty_bulk();
+            bulk_a.variable_deductions.insert(emp_a.id, unpaid);
+            bulk_a.unpaid_leave.insert(emp_a.id, (unpaid, Decimal::ONE));
+            bulk_a.entry_lines.insert(
+                emp_a.id,
+                vec![deduction_line(emp_a.id, "unpaid_leave", unpaid)],
+            );
+            let a = compute(&emp_a, &p, &bulk_a).expect("unpaid leave run");
+
+            let emp_b = employee(reduced_basic, joined, None);
+            let b = compute(&emp_b, &p, &empty_bulk()).expect("reduced basic run");
+
+            prop_assert_eq!(a.gross, full_basic);
+            prop_assert_eq!(b.gross, reduced_basic);
+            prop_assert_eq!(a.epf.employee, b.epf.employee);
+            prop_assert_eq!(a.epf.employer, b.epf.employer);
+            prop_assert_eq!(a.socso.employee, b.socso.employee);
+            prop_assert_eq!(a.socso.employer, b.socso.employer);
+            prop_assert_eq!(a.eis.employee, b.eis.employee);
+            prop_assert_eq!(a.eis.employer, b.eis.employer);
+            prop_assert_eq!(a.pcb, b.pcb);
+            prop_assert_eq!(a.net, b.net);
+        }
+
+        #[test]
+        fn tax_exempt_annual_cap_conserved_over_12_months(
+            basic in 200_000i64..500_000,
+            monthly_allowance in 10_000i64..100_000,
+            annual_cap in 0i64..800_000,
+        ) {
+            let emp = employee(basic, crate::core::datetime::ymd(2020, 1, 1).unwrap(), None);
+            let comp_id = Uuid::now_v7();
+            let mut prior_ytd_comp = 0i64;
+            let mut total_exempt_observed = 0i64;
+            let mut ytd = (0i64, 0i64, 0i64, 0i64, 0i64, 0i64, 0i64, 0i64, 0i64);
+
+            for month in 1..=12 {
+                let p = period(2025, month);
+                let mut bulk = empty_bulk();
+                bulk.ytd.insert(emp.id, ytd);
+                if prior_ytd_comp > 0 {
+                    bulk.ytd_component_earnings
+                        .entry(emp.id)
+                        .or_default()
+                        .insert(comp_id, prior_ytd_comp);
+                }
+                bulk.recurring_lines.insert(
+                    emp.id,
+                    vec![PayslipSourceLine {
+                        id: None,
+                        pay_component_id: Some(comp_id),
+                        employee_id: emp.id,
+                        category: "earning".into(),
+                        item_type: "monthly_allowance".into(),
+                        description: "Tax-exempt Capped Allowance".into(),
+                        amount: monthly_allowance,
+                        is_taxable: true,
+                        subject_to_epf: true,
+                        subject_to_socso: true,
+                        subject_to_eis: true,
+                        subject_to_hrdf: false,
+                        tax_exempt_cap_sen: Some(annual_cap),
+                        proration_mode: "none".into(),
+                        effective_from: None,
+                        effective_to: None,
+                    }],
+                );
+
+                let c = compute(&emp, &p, &bulk).expect("monthly compute");
+                let taxable_allowance = c.taxable_gross - c.basic;
+                let exempt_this_month = monthly_allowance - taxable_allowance;
+                prop_assert!(exempt_this_month >= 0 && exempt_this_month <= monthly_allowance);
+
+                total_exempt_observed += exempt_this_month;
+                prior_ytd_comp += monthly_allowance;
+                ytd = (
+                    c.new_ytd_gross,
+                    c.new_ytd_pcb,
+                    c.new_ytd_epf,
+                    c.new_ytd_socso,
+                    c.new_ytd_eis,
+                    c.new_ytd_zakat,
+                    c.new_ytd_net,
+                    c.new_ytd_lindung_24h,
+                    c.new_ytd_cp38,
+                );
+            }
+
+            let expected_total_exempt = std::cmp::min(monthly_allowance * 12, annual_cap);
+            prop_assert_eq!(total_exempt_observed, expected_total_exempt);
         }
     }
 

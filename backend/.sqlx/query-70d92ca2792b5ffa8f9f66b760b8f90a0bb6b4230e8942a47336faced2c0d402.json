@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM employee_shift_off_days o\n           USING UNNEST($2::uuid[], $3::date[]) AS p(emp_id, work_date)\n           WHERE o.company_id = $1\n             AND o.employee_id = p.emp_id\n             AND o.work_date = p.work_date",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "UuidArray",
+        "DateArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "70d92ca2792b5ffa8f9f66b760b8f90a0bb6b4230e8942a47336faced2c0d402"
+}

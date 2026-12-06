@@ -81,6 +81,11 @@ fn request(method: &str, uri: &str, token: &str, body: &str) -> Request<Body> {
 }
 
 pub(crate) async fn app_for(pool: sqlx::PgPool) -> axum::Router {
+    static TEST_SHUTDOWN_TX: std::sync::OnceLock<tokio::sync::watch::Sender<bool>> =
+        std::sync::OnceLock::new();
+    let shutdown_rx = TEST_SHUTDOWN_TX
+        .get_or_init(|| tokio::sync::watch::channel(false).0)
+        .subscribe();
     let database_url =
         std::env::var("DATABASE_URL").unwrap_or_else(|_| "postgres://test".to_string());
     let config = test_config(database_url);
@@ -91,6 +96,8 @@ pub(crate) async fn app_for(pool: sqlx::PgPool) -> axum::Router {
         mailer: crate::services::email_service::SharedMailer::disabled(),
         push: crate::services::push_service::SharedPushClient::disabled(),
         notification_hub: crate::core::notification_hub::NotificationHub::global(),
+        cache: crate::core::cache::ResponseCache::new(),
+        shutdown_rx,
     };
 
     routes::create_router(state).layer(Extension(JwtSecret(config.jwt_secret)))
@@ -1867,4 +1874,208 @@ async fn auth_me_emits_no_store_and_skips_gzip_compression() {
             .and_then(|v| v.to_str().ok()),
         Some("gzip")
     );
+}
+
+#[tokio::test]
+async fn response_cache_etag_304_invalidation_and_8mb_bound() {
+    use std::time::Duration;
+
+    use crate::core::cache::{MAX_CACHE_BYTES, MAX_SINGLE_ENTRY_BYTES, ResponseCache};
+
+    // 1. Unit check: ResponseCache enforces 8 MiB ceiling and skips > 512 KiB items.
+    let cache = ResponseCache::new();
+    let oversized = vec![b'x'; MAX_SINGLE_ENTRY_BYTES + 64];
+    cache
+        .put_json(
+            "too-big".into(),
+            None,
+            "unit",
+            &oversized,
+            Duration::from_secs(60),
+        )
+        .expect("oversized skip");
+    assert!(cache.get("too-big").is_none());
+    assert_eq!(cache.stats(), (0, 0));
+
+    let chunk = "a".repeat(256 * 1024);
+    for i in 0..40 {
+        cache
+            .put_json(
+                format!("k-{i}"),
+                None,
+                "unit",
+                &chunk,
+                Duration::from_secs(60 + i as u64),
+            )
+            .expect("insert bounded");
+    }
+    let (count, bytes) = cache.stats();
+    assert!(count > 0 && bytes <= MAX_CACHE_BYTES, "bytes={bytes}");
+
+    // 2. Route integration: ETag, 304 Not Modified, and write invalidation.
+    let Some(pool) = skip_if_no_db().await else {
+        return;
+    };
+    let company_id = seed_company(&pool).await;
+    let token = token_for(&pool, company_id, "admin").await;
+    let app = app_for(pool).await;
+
+    // 2a. Static permission matrix returns ETag + Cache-Control: private, no-cache and 304 on If-None-Match
+    let m1 = app
+        .clone()
+        .oneshot(request("GET", "/api/auth/permissions/matrix", &token, ""))
+        .await
+        .expect("matrix 1");
+    assert_eq!(m1.status(), StatusCode::OK);
+    let m1_etag = m1
+        .headers()
+        .get(header::ETAG)
+        .and_then(|v| v.to_str().ok())
+        .expect("matrix ETag header")
+        .to_string();
+    assert_eq!(
+        m1.headers()
+            .get(header::CACHE_CONTROL)
+            .and_then(|v| v.to_str().ok()),
+        Some("private, no-cache")
+    );
+
+    let mut m2_req = request("GET", "/api/auth/permissions/matrix", &token, "");
+    m2_req.headers_mut().insert(
+        header::IF_NONE_MATCH,
+        header::HeaderValue::from_str(&m1_etag).unwrap(),
+    );
+    let m2 = app.clone().oneshot(m2_req).await.expect("matrix 304");
+    assert_eq!(m2.status(), StatusCode::NOT_MODIFIED);
+    let m2_body = axum::body::to_bytes(m2.into_body(), 1024)
+        .await
+        .expect("304 body");
+    assert!(m2_body.is_empty());
+
+    // 2b. Leave types: 200 -> 304 -> POST invalidates -> next GET with stale ETag returns 200 with new data
+    let l1 = app
+        .clone()
+        .oneshot(request("GET", "/api/leave-types", &token, ""))
+        .await
+        .expect("leave-types 1");
+    assert_eq!(l1.status(), StatusCode::OK);
+    let l1_etag = l1
+        .headers()
+        .get(header::ETAG)
+        .and_then(|v| v.to_str().ok())
+        .expect("leave-types ETag")
+        .to_string();
+
+    let mut l2_req = request("GET", "/api/leave-types", &token, "");
+    l2_req.headers_mut().insert(
+        header::IF_NONE_MATCH,
+        header::HeaderValue::from_str(&l1_etag).unwrap(),
+    );
+    let l2 = app.clone().oneshot(l2_req).await.expect("leave-types 304");
+    assert_eq!(l2.status(), StatusCode::NOT_MODIFIED);
+
+    let create_body = serde_json::json!({
+        "name": "Study Leave",
+        "description": "Exam prep",
+        "default_days": 5,
+        "is_paid": true,
+    })
+    .to_string();
+    let created = app
+        .clone()
+        .oneshot(request("POST", "/api/leave-types", &token, &create_body))
+        .await
+        .expect("create leave type");
+    assert_eq!(created.status(), StatusCode::OK);
+
+    let mut l3_req = request("GET", "/api/leave-types", &token, "");
+    l3_req.headers_mut().insert(
+        header::IF_NONE_MATCH,
+        header::HeaderValue::from_str(&l1_etag).unwrap(),
+    );
+    let l3 = app.oneshot(l3_req).await.expect("leave-types after write");
+    assert_eq!(l3.status(), StatusCode::OK);
+    let l3_etag = l3
+        .headers()
+        .get(header::ETAG)
+        .and_then(|v| v.to_str().ok())
+        .expect("new ETag")
+        .to_string();
+    assert_ne!(l3_etag, l1_etag);
+    let l3_bytes = axum::body::to_bytes(l3.into_body(), 1024 * 64)
+        .await
+        .expect("read leave types");
+    let l3_json: serde_json::Value = serde_json::from_slice(&l3_bytes).expect("json");
+    assert!(
+        l3_json
+            .as_array()
+            .is_some_and(|arr| arr.iter().any(|item| item["name"] == "Study Leave")),
+        "invalidated list must include Study Leave"
+    );
+}
+
+#[tokio::test]
+async fn session_invalid_emits_structured_error_code() {
+    let Some(pool) = skip_if_no_db().await else {
+        return;
+    };
+    let company_id = seed_company(&pool).await;
+    let emp_token = token_for(&pool, company_id, "employee").await;
+    let app = app_for(pool).await;
+
+    // 1. Missing/invalid bearer -> 401 with code: "session_invalid"
+    let no_auth_req = Request::builder()
+        .method("GET")
+        .uri("/api/auth/me")
+        .header("x-forwarded-for", "203.0.113.10")
+        .body(Body::empty())
+        .expect("build request");
+    let no_auth_res = app
+        .clone()
+        .oneshot(no_auth_req)
+        .await
+        .expect("missing auth");
+    assert_eq!(no_auth_res.status(), StatusCode::UNAUTHORIZED);
+    let no_auth_body: serde_json::Value = serde_json::from_slice(
+        &axum::body::to_bytes(no_auth_res.into_body(), 1024 * 16)
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(no_auth_body["code"], "session_invalid");
+    assert_eq!(no_auth_body["status"], 401);
+
+    let bad_tok_res = app
+        .clone()
+        .oneshot(request("GET", "/api/auth/me", "not-a-valid-jwt", ""))
+        .await
+        .expect("bad jwt");
+    assert_eq!(bad_tok_res.status(), StatusCode::UNAUTHORIZED);
+    let bad_tok_body: serde_json::Value = serde_json::from_slice(
+        &axum::body::to_bytes(bad_tok_res.into_body(), 1024 * 16)
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(bad_tok_body["code"], "session_invalid");
+
+    // 2. Permission denial -> 403 with code: "forbidden"
+    let forbidden_res = app
+        .oneshot(request(
+            "GET",
+            "/api/auth/permissions/matrix",
+            &emp_token,
+            "",
+        ))
+        .await
+        .expect("forbidden matrix");
+    assert_eq!(forbidden_res.status(), StatusCode::FORBIDDEN);
+    let forbidden_body: serde_json::Value = serde_json::from_slice(
+        &axum::body::to_bytes(forbidden_res.into_body(), 1024 * 16)
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(forbidden_body["code"], "forbidden");
+    assert_eq!(forbidden_body["status"], 403);
 }

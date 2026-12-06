@@ -12,6 +12,8 @@ import {
 import { useConfirm } from '@/lib/confirm';
 import { getErrorMessage } from '@/lib/utils';
 import type { TFunction } from 'i18next';
+import { Skeleton } from '@/components/ui/Skeleton';
+import { EmptyState } from '@/components/ui/EmptyState';
 import { GeofenceMapPicker } from './GeofenceMapPicker';
 
 const MODE_VALUES = ['none', 'warn', 'enforce'] as const;
@@ -114,14 +116,14 @@ function AddLocationForm({
   };
 
   return (
-    <div className="border border-gray-200 dark:border-slate-700 rounded-xl p-4 space-y-3 bg-gray-50 dark:bg-slate-800/60">
+    <div className="surface-panel p-4 space-y-3">
       <div className="flex justify-between items-center">
-        <p className="text-sm font-semibold text-gray-700 dark:text-slate-200">{t('attendance.geofence.addTitle')}</p>
+        <p className="text-sm font-semibold text-[var(--foreground)]">{t('attendance.geofence.addTitle')}</p>
         <button
           type="button"
           onClick={onClose}
           aria-label={t('common.close')}
-          className="min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 flex items-center justify-center text-gray-400 dark:text-slate-400 hover:text-gray-600 dark:hover:text-slate-200 text-lg leading-none rounded-lg"
+          className="min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 flex items-center justify-center text-[var(--muted-foreground)] hover:text-[var(--foreground)] text-lg leading-none rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
         >
           &times;
         </button>
@@ -155,12 +157,12 @@ function AddLocationForm({
         type="button"
         onClick={handleUseCurrentLocation}
         disabled={locating}
-        className="min-h-11 sm:min-h-8 inline-flex items-center text-xs text-sky-600 dark:text-sky-400 hover:text-sky-700 dark:hover:text-sky-300 font-medium disabled:opacity-50"
+        className="min-h-11 sm:min-h-8 inline-flex items-center text-xs text-[var(--accent-1)] hover:underline font-medium disabled:opacity-50 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
       >
         {locating ? t('attendance.geofence.locating') : t('attendance.geofence.useCurrent')}
       </button>
       <div>
-        <label className="block text-xs text-gray-500 dark:text-slate-400 mb-1">{t('attendance.geofence.radius')}</label>
+        <label className="block text-xs text-[var(--muted-foreground)] mb-1">{t('attendance.geofence.radius')}</label>
         <input
           type="number"
           inputMode="numeric"
@@ -187,14 +189,14 @@ function AddLocationForm({
         </p>
       )}
       <div className="flex gap-2">
-        <button type="button" onClick={onClose} className="btn-secondary flex-1 !py-2">
+        <button type="button" onClick={onClose} className="btn-secondary flex-1">
           {t('common.cancel')}
         </button>
         <button
           type="button"
           onClick={handleAdd}
           disabled={!form.name.trim() || !form.latitude.trim() || !form.longitude.trim() || mutation.isPending}
-          className="btn-primary flex-1 !py-2"
+          className="btn-primary flex-1"
         >
           {mutation.isPending ? t('common.adding') : t('common.add')}
         </button>
@@ -321,7 +323,7 @@ function LocationRow({
                 radius_meters: String(loc.radius_meters),
               });
             }}
-            className="btn-secondary flex-1 sm:flex-none !py-1.5 min-h-11 sm:!min-h-9"
+            className="btn-secondary flex-1 sm:flex-none min-h-11 sm:min-h-8 sm:!py-1 sm:!px-2.5 sm:!text-xs"
           >
             {t('common.cancel')}
           </button>
@@ -329,7 +331,7 @@ function LocationRow({
             type="button"
             onClick={handleSave}
             disabled={!form.name.trim() || !form.latitude.trim() || !form.longitude.trim() || updateMut.isPending}
-            className="btn-primary flex-1 sm:flex-none !py-1.5 min-h-11 sm:!min-h-9"
+            className="btn-primary flex-1 sm:flex-none min-h-11 sm:min-h-8 sm:!py-1 sm:!px-2.5 sm:!text-xs"
           >
             {updateMut.isPending ? t('common.saving') : t('common.save')}
           </button>
@@ -341,17 +343,17 @@ function LocationRow({
   return (
     <div className="py-2.5 px-1 space-y-1">
       <div className="flex items-center gap-3">
-        <MapPin className={`w-4 h-4 shrink-0 ${loc.is_active ? 'text-sky-500' : 'text-gray-300 dark:text-slate-600'}`} />
+        <MapPin className={`w-4 h-4 shrink-0 ${loc.is_active ? 'text-sky-500' : 'text-[var(--subtle-foreground)]'}`} />
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2">
-            <p className="text-sm font-medium text-gray-900 dark:text-slate-100 truncate">{loc.name}</p>
+            <p className="text-sm font-medium text-[var(--foreground)] truncate">{loc.name}</p>
             {!loc.is_active && (
-              <span className="rounded-full bg-gray-100 dark:bg-slate-800 px-2 py-0.5 text-[10px] font-medium text-gray-500 dark:text-slate-400">
+              <span className="badge-neutral">
                 {t('common.inactive')}
               </span>
             )}
           </div>
-          <p className="text-xs text-gray-500 dark:text-slate-400">
+          <p className="text-xs text-[var(--muted-foreground)]">
             {t('attendance.geofence.coords', { lat: loc.latitude.toFixed(4), lng: loc.longitude.toFixed(4), radius: loc.radius_meters })}
           </p>
         </div>
@@ -361,10 +363,10 @@ function LocationRow({
           aria-checked={loc.is_active}
           disabled={updateMut.isPending}
           onClick={() => updateMut.mutate({ is_active: !loc.is_active })}
-          className={`min-h-8 px-2.5 rounded-lg text-xs font-medium border transition-colors ${
+          className={`min-h-11 sm:min-h-8 px-2.5 rounded-lg text-xs font-medium border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] ${
             loc.is_active
               ? 'border-emerald-200 dark:border-emerald-500/30 bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-              : 'border-gray-200 dark:border-slate-700 bg-gray-100 dark:bg-slate-800 text-gray-600 dark:text-slate-400'
+              : 'border-[var(--border)] bg-[var(--surface-subtle)] text-[var(--muted-foreground)]'
           }`}
         >
           {loc.is_active ? t('common.active') : t('common.inactive')}
@@ -381,7 +383,7 @@ function LocationRow({
             setError('');
             setEditing(true);
           }}
-          className="min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 flex items-center justify-center text-gray-400 dark:text-slate-500 hover:text-gray-700 dark:hover:text-slate-200 rounded-lg transition-colors"
+          className="min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 flex items-center justify-center text-[var(--muted-foreground)] hover:text-[var(--foreground)] rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
           title={t('attendance.geofence.editLocation')}
           aria-label={t('attendance.geofence.editLocation')}
         >
@@ -399,7 +401,7 @@ function LocationRow({
             }
           }}
           disabled={deleteMut.isPending}
-          className="min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 flex items-center justify-center text-gray-400 dark:text-slate-500 hover:text-red-500 dark:hover:text-red-400 rounded-lg transition-colors disabled:opacity-50"
+          className="min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 flex items-center justify-center text-[var(--muted-foreground)] hover:text-red-600 dark:hover:text-red-400 rounded-lg transition-colors disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
           title={t('attendance.geofence.remove')}
           aria-label={t('attendance.geofence.remove')}
         >
@@ -451,19 +453,19 @@ export function GeofenceCard() {
 
   return (
     <div className="card !p-0 overflow-hidden">
-      <div className="p-5 sm:p-6 border-b border-gray-100 dark:border-slate-800">
+      <div className="p-5 sm:p-6 border-b border-[var(--border)]">
         <div className="flex items-center gap-2 mb-1">
           <Shield className="w-5 h-5 text-[var(--accent-1)]" />
-          <h2 className="font-semibold text-gray-900 dark:text-slate-100">{t('attendance.geofence.title')}</h2>
+          <h2 className="font-semibold text-[var(--foreground)]">{t('attendance.geofence.title')}</h2>
         </div>
-        <p className="text-sm text-gray-500 dark:text-slate-400">
+        <p className="text-sm text-[var(--muted-foreground)]">
           {t('attendance.geofence.body')}
         </p>
       </div>
 
       <div className="p-5 sm:p-6 space-y-5">
         <div>
-          <p className="block text-sm font-medium text-gray-700 dark:text-slate-300 mb-2">{t('attendance.geofence.modeLabel')}</p>
+          <p className="block text-sm font-medium text-[var(--foreground)] mb-2">{t('attendance.geofence.modeLabel')}</p>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
             {MODE_VALUES.map(mode => (
               <button
@@ -471,14 +473,14 @@ export function GeofenceCard() {
                 type="button"
                 aria-pressed={currentMode === mode}
                 onClick={() => modeMut.mutate(mode)}
-                className={`relative p-3 rounded-xl border-2 text-left transition-all ${
+                className={`relative p-3 rounded-xl border-2 text-left transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] ${
                   currentMode === mode
                     ? 'border-[var(--accent-1)] bg-[var(--accent-soft)]'
-                    : 'border-gray-200 dark:border-slate-800 hover:border-gray-300 dark:hover:border-slate-700'
+                    : 'border-[var(--border)] hover:border-[var(--border-strong)]'
                 }`}
               >
-                <p className="text-sm font-semibold text-gray-900 dark:text-slate-100 pr-5">{modeLabel(mode, t)}</p>
-                <p className="text-xs text-gray-500 dark:text-slate-400 mt-0.5">{modeDesc(mode, t)}</p>
+                <p className="text-sm font-semibold text-[var(--foreground)] pr-5">{modeLabel(mode, t)}</p>
+                <p className="text-xs text-[var(--muted-foreground)] mt-0.5">{modeDesc(mode, t)}</p>
                 {currentMode === mode && (
                   <CheckCircle2 className="w-3.5 h-3.5 text-[var(--accent-1)] absolute top-3 right-3 sm:static sm:mt-1.5" />
                 )}
@@ -495,11 +497,11 @@ export function GeofenceCard() {
         {/* Locations */}
         <div>
           <div className="flex items-center justify-between mb-2">
-            <span className="text-sm font-medium text-gray-700 dark:text-slate-300">{t('attendance.geofence.locationsLabel')}</span>
+            <span className="text-sm font-medium text-[var(--foreground)]">{t('attendance.geofence.locationsLabel')}</span>
             <button
               type="button"
               onClick={() => setShowAdd(true)}
-              className="btn-secondary !py-1.5 !px-3 min-h-11 sm:!min-h-8 sm:text-xs"
+              className="btn-secondary min-h-11 sm:min-h-8 sm:!py-1 sm:!px-2.5 sm:!text-xs"
             >
               <Plus className="w-3.5 h-3.5" /> {t('common.add')}
             </button>
@@ -510,28 +512,31 @@ export function GeofenceCard() {
           )}
 
           {locationsLoading ? (
-            <div className="flex items-center justify-center py-6">
-              <div className="spinner" />
+            <div className="space-y-2 py-2">
+              <Skeleton className="h-12 w-full rounded-lg" />
+              <Skeleton className="h-12 w-full rounded-lg" />
             </div>
           ) : locationsError || modeLoadError ? (
-            <div className="py-4 text-center space-y-2">
-              <p className="text-xs text-red-600 dark:text-red-400">
-                {getErrorMessage(locationsErrObj, t('attendance.geofence.loadFailed'))}
-              </p>
-              <button
-                type="button"
-                onClick={() => { void refetchLocations(); void refetchMode(); }}
-                className="min-h-11 sm:min-h-0 inline-flex items-center gap-1 text-xs font-medium text-gray-700 dark:text-slate-300 hover:underline"
-              >
-                <RefreshCw className="w-3 h-3" /> {t('common.retry')}
-              </button>
-            </div>
+            <EmptyState
+              compact
+              icon={AlertCircle}
+              title={getErrorMessage(locationsErrObj, t('attendance.geofence.loadFailed'))}
+              action={
+                <button
+                  type="button"
+                  onClick={() => { void refetchLocations(); void refetchMode(); }}
+                  className="btn-secondary"
+                >
+                  <RefreshCw className="w-3 h-3" /> {t('common.retry')}
+                </button>
+              }
+            />
           ) : locations.length === 0 && !showAdd ? (
-            <p className="text-xs text-gray-400 dark:text-slate-500 py-4 text-center">
+            <p className="text-xs text-[var(--muted-foreground)] py-4 text-center">
               {t('attendance.geofence.empty')}{currentMode !== 'none' && ` ${t('attendance.geofence.emptyHint')}`}
             </p>
           ) : (
-            <div className="divide-y divide-gray-100 dark:divide-slate-800">
+            <div className="divide-y divide-[var(--border)]">
               {locations.map(loc => (
                 <LocationRow key={loc.id} loc={loc} existingLocations={locations} />
               ))}

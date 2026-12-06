@@ -263,24 +263,24 @@ export function RosterImportModal({
               <p>{t('attendance.shifts.bulk.noChanges')}</p>
             )}
             {changed.length > 0 && (
-              <div className="hidden overflow-x-auto md:block">
-                <table className="w-full min-w-[44rem] border-collapse text-sm">
+              <div className="hidden overflow-x-auto md:block rounded-xl border border-[var(--border)]">
+                <table className="data-table min-w-[44rem]">
                   <caption className="sr-only">
                     {t('attendance.shifts.rosterImport.review')}
                   </caption>
                   <thead>
                     <tr>
-                      <th scope="col" className="p-2 text-start">
+                      <th scope="col" className="text-start">
                         {t('attendance.shifts.employee')}
                       </th>
                       {week.map((day) => (
-                        <th key={day} scope="col" className="p-2 text-start">
+                        <th key={day} scope="col" className="text-start">
                           {dayHeading(day)}
                         </th>
                       ))}
                     </tr>
                   </thead>
-                  <tbody className="divide-y dark:divide-slate-800">
+                  <tbody>
                     {changed.map((person) => (
                       <tr
                         key={person.employee_id}
@@ -290,9 +290,9 @@ export function RosterImportModal({
                             : 'align-top'
                         }
                       >
-                        <th scope="row" className="p-2 text-start">
+                        <th scope="row" className="text-start font-medium">
                           {names.get(person.employee_id)?.full_name}
-                          <small className="block font-normal">
+                          <small className="block font-normal text-[var(--muted-foreground)]">
                             {names.get(person.employee_id)?.employee_number}
                           </small>
                         </th>
@@ -301,10 +301,10 @@ export function RosterImportModal({
                             ({ after }) => after.day_of_week === day,
                           );
                           return (
-                            <td key={day} className="p-2">
+                            <td key={day}>
                               {change ? (
                                 <>
-                                  <span className="block text-gray-600 dark:text-slate-300">
+                                  <span className="block text-[var(--muted-foreground)]">
                                     {label(change.before)} →
                                   </span>
                                   <strong>{label(change.after)}</strong>
@@ -321,7 +321,7 @@ export function RosterImportModal({
                 </table>
               </div>
             )}
-            <div className="divide-y dark:divide-slate-800">
+            <div className="divide-y divide-[var(--border)]">
               {changed.map((person) => {
                 const name = names.get(person.employee_id)?.full_name;
                 const groups = new Map<string, string[]>();

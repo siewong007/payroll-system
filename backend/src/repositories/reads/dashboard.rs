@@ -12,53 +12,69 @@ use crate::models::dashboard::{
     ExpiringDocumentAlertRow, LastPayrollRow, PendingApprovalCounts, YtdEmployerTotals,
 };
 
-/// The most recent committed (`approved`/`paid`) period aggregated across all
-/// payroll groups for the company, if any.
-pub async fn last_payroll(
-    executor: impl Executor<'_, Database = Postgres>,
-    company_id: Uuid,
-) -> AppResult<Option<LastPayrollRow>> {
-    let row = sqlx::query_as!(
-        LastPayrollRow,
-        r#"SELECT
-            period_year::text || '-' || LPAD(period_month::text, 2, '0') AS "period!",
-            COALESCE(SUM(total_net), 0)::BIGINT AS "total_net!",
-            COALESCE(SUM(total_gross), 0)::BIGINT AS "total_gross!",
-            COALESCE(SUM(employee_count), 0)::INT4 AS "employee_count!"
-        FROM payroll_runs
-        WHERE company_id = $1 AND status IN ('approved', 'paid')
-        GROUP BY period_year, period_month
-        ORDER BY period_year DESC, period_month DESC
-        LIMIT 1"#,
-        company_id,
-    )
-    .fetch_optional(executor)
-    .await?;
-    Ok(row)
-}
-
-/// Year-to-date employer-cost totals across committed (`approved`/`paid`) runs.
-pub async fn ytd_employer_totals(
+/// Combined last committed payroll run + YTD employer-cost totals in one table scan.
+pub async fn payroll_summary_for_dashboard(
     executor: impl Executor<'_, Database = Postgres>,
     company_id: Uuid,
     year: i32,
-) -> AppResult<YtdEmployerTotals> {
-    let totals = sqlx::query_as!(
-        YtdEmployerTotals,
-        r#"SELECT
-            COALESCE(SUM(total_gross), 0)::BIGINT AS "total_gross!",
-            COALESCE(SUM(total_epf_employer), 0)::BIGINT AS "total_epf_employer!",
-            COALESCE(SUM(total_socso_employer), 0)::BIGINT AS "total_socso_employer!",
-            COALESCE(SUM(total_eis_employer), 0)::BIGINT AS "total_eis_employer!"
-        FROM payroll_runs
-        WHERE company_id = $1 AND period_year = $2
-        AND status IN ('approved', 'paid')"#,
+) -> AppResult<(Option<LastPayrollRow>, YtdEmployerTotals)> {
+    let row = sqlx::query!(
+        r#"WITH runs AS (
+               SELECT period_year, period_month, total_net, total_gross,
+                      total_epf_employer, total_socso_employer, total_eis_employer,
+                      employee_count
+               FROM payroll_runs
+               WHERE company_id = $1 AND status IN ('approved', 'paid')
+           ),
+           latest AS (
+               SELECT
+                   period_year::text || '-' || LPAD(period_month::text, 2, '0') AS period,
+                   COALESCE(SUM(total_net), 0)::BIGINT AS total_net,
+                   COALESCE(SUM(total_gross), 0)::BIGINT AS total_gross,
+                   COALESCE(SUM(employee_count), 0)::INT4 AS employee_count
+               FROM runs
+               GROUP BY period_year, period_month
+               ORDER BY period_year DESC, period_month DESC
+               LIMIT 1
+           ),
+           ytd AS (
+               SELECT
+                   COALESCE(SUM(total_gross), 0)::BIGINT AS ytd_total_gross,
+                   COALESCE(SUM(total_epf_employer), 0)::BIGINT AS ytd_total_epf_employer,
+                   COALESCE(SUM(total_socso_employer), 0)::BIGINT AS ytd_total_socso_employer,
+                   COALESCE(SUM(total_eis_employer), 0)::BIGINT AS ytd_total_eis_employer
+               FROM runs
+               WHERE period_year = $2
+           )
+           SELECT l.period AS "period?",
+                  l.total_net AS "last_total_net?",
+                  l.total_gross AS "last_total_gross?",
+                  l.employee_count AS "last_employee_count?",
+                  y.ytd_total_gross AS "ytd_total_gross!",
+                  y.ytd_total_epf_employer AS "ytd_total_epf_employer!",
+                  y.ytd_total_socso_employer AS "ytd_total_socso_employer!",
+                  y.ytd_total_eis_employer AS "ytd_total_eis_employer!"
+           FROM ytd y
+           LEFT JOIN latest l ON TRUE"#,
         company_id,
         year,
     )
     .fetch_one(executor)
     .await?;
-    Ok(totals)
+
+    let last = row.period.map(|period| LastPayrollRow {
+        period,
+        total_net: row.last_total_net.unwrap_or(0),
+        total_gross: row.last_total_gross.unwrap_or(0),
+        employee_count: row.last_employee_count.unwrap_or(0),
+    });
+    let ytd = YtdEmployerTotals {
+        total_gross: row.ytd_total_gross,
+        total_epf_employer: row.ytd_total_epf_employer,
+        total_socso_employer: row.ytd_total_socso_employer,
+        total_eis_employer: row.ytd_total_eis_employer,
+    };
+    Ok((last, ytd))
 }
 
 /// Attendance exceptions for one company over a local-date window, as a single

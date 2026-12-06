@@ -1,18 +1,19 @@
 import { useTranslation } from 'react-i18next';
 import { useQuery } from '@tanstack/react-query';
-import { AlertTriangle, CheckCircle2, Loader2 } from 'lucide-react';
+import { AlertTriangle, CheckCircle2 } from 'lucide-react';
 import { parallelValidatePayrollRun } from '@/api/payroll';
 import { formatMYR, getErrorMessage, translateServerMessage } from '@/lib/utils';
 import { formatNumber } from '@/lib/format';
 import { Modal } from '@/components/ui/Modal';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { Skeleton } from '@/components/ui/Skeleton';
 
 function DiffCell({ stored, preview }: { stored: number; preview: number }) {
   const diff = stored - preview;
   return (
     <div className="text-right tabular-nums whitespace-nowrap">
-      <div className="text-gray-900 dark:text-slate-100">{formatMYR(stored)}</div>
-      <div className="text-[11px] text-gray-500 dark:text-slate-400">
+      <div className="text-[var(--foreground)]">{formatMYR(stored)}</div>
+      <div className="text-[11px] text-[var(--muted-foreground)]">
         {formatMYR(preview)}
         {diff !== 0 && (
           <span className="ml-1 text-amber-600 dark:text-amber-300 font-semibold">
@@ -48,11 +49,18 @@ export function ParallelValidateModal({
       onClose={onClose}
       title={t('payroll.parallelValidate.title')}
       maxWidth="max-w-5xl"
+      footer={
+        <div className="flex justify-end">
+          <button type="button" onClick={onClose} className="btn-secondary w-full sm:w-auto">
+            {t('common.close')}
+          </button>
+        </div>
+      }
     >
       {isLoading ? (
-        <div className="flex items-center justify-center py-12 text-sm text-gray-500 dark:text-slate-400 gap-2">
-          <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
-          <span>{t('payroll.parallelValidate.running')}</span>
+        <div className="space-y-3 py-4" role="status" aria-label={t('payroll.parallelValidate.running')}>
+          <Skeleton className="h-16 w-full rounded-xl" />
+          <Skeleton className="h-44 w-full rounded-xl" />
         </div>
       ) : isError ? (
         <EmptyState
@@ -68,41 +76,41 @@ export function ParallelValidateModal({
       ) : data ? (
         <div className="space-y-4">
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <div className="rounded-xl border border-gray-100 dark:border-slate-800 p-3">
-              <span className="text-xs text-gray-500 dark:text-slate-400 block">
+            <div className="kpi-card !p-3">
+              <span className="text-xs text-[var(--muted-foreground)] block">
                 {t('payroll.parallelValidate.matched')}
               </span>
               <span className="text-lg font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
                 {formatNumber(data.matched_employees)}
               </span>
             </div>
-            <div className="rounded-xl border border-gray-100 dark:border-slate-800 p-3">
-              <span className="text-xs text-gray-500 dark:text-slate-400 block">
+            <div className="kpi-card !p-3">
+              <span className="text-xs text-[var(--muted-foreground)] block">
                 {t('payroll.parallelValidate.mismatched')}
               </span>
               <span
                 className={`text-lg font-bold tabular-nums ${
                   data.mismatched_employees > 0
                     ? 'text-amber-600 dark:text-amber-400'
-                    : 'text-gray-900 dark:text-slate-100'
+                    : 'text-[var(--foreground)]'
                 }`}
               >
                 {formatNumber(data.mismatched_employees)}
               </span>
             </div>
-            <div className="rounded-xl border border-gray-100 dark:border-slate-800 p-3">
-              <span className="text-xs text-gray-500 dark:text-slate-400 block">
+            <div className="kpi-card !p-3">
+              <span className="text-xs text-[var(--muted-foreground)] block">
                 {t('payroll.parallelValidate.netVariance')}
               </span>
-              <span className="text-lg font-bold tabular-nums text-gray-900 dark:text-slate-100">
+              <span className="text-lg font-bold tabular-nums text-[var(--foreground)]">
                 {formatMYR(data.total_net_diff_sen)}
               </span>
             </div>
-            <div className="rounded-xl border border-gray-100 dark:border-slate-800 p-3">
-              <span className="text-xs text-gray-500 dark:text-slate-400 block">
+            <div className="kpi-card !p-3">
+              <span className="text-xs text-[var(--muted-foreground)] block">
                 {t('payroll.parallelValidate.pcbVariance')}
               </span>
-              <span className="text-lg font-bold tabular-nums text-gray-900 dark:text-slate-100">
+              <span className="text-lg font-bold tabular-nums text-[var(--foreground)]">
                 {formatMYR(data.total_pcb_diff_sen)}
               </span>
             </div>
@@ -144,37 +152,38 @@ export function ParallelValidateModal({
           )}
 
           {data.diffs.length === 0 ? (
-            <div className="flex items-center gap-2 text-sm text-emerald-700 dark:text-emerald-300 py-4">
-              <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
-              <span>{t('payroll.parallelValidate.noRows')}</span>
-            </div>
+            <EmptyState
+              compact
+              icon={CheckCircle2}
+              title={t('payroll.parallelValidate.noRows')}
+            />
           ) : (
-            <div className="overflow-x-auto rounded-xl border border-gray-100 dark:border-slate-800">
-              <table className="w-full text-xs">
-                <thead className="bg-gray-50 dark:bg-slate-800/70 text-gray-500 dark:text-slate-400 uppercase">
+            <div className="surface-panel overflow-x-auto">
+              <table className="data-table text-xs">
+                <thead>
                   <tr>
-                    <th className="text-left px-3 py-2.5">{t('common.employee')}</th>
-                    <th className="text-right px-3 py-2.5">{t('payroll.cols.gross')}</th>
-                    <th className="text-right px-3 py-2.5">{t('reports.cols.epfEe')}</th>
-                    <th className="text-right px-3 py-2.5">{t('reports.cols.socsoEe')}</th>
-                    <th className="text-right px-3 py-2.5">{t('reports.cols.eis')}</th>
-                    <th className="text-right px-3 py-2.5">{t('reports.cols.lindung24h')}</th>
-                    <th className="text-right px-3 py-2.5">{t('reports.cols.pcb')}</th>
-                    <th className="text-right px-3 py-2.5">{t('reports.cols.cp38')}</th>
-                    <th className="text-right px-3 py-2.5">{t('payroll.cols.net')}</th>
+                    <th>{t('common.employee')}</th>
+                    <th className="text-right">{t('payroll.cols.gross')}</th>
+                    <th className="text-right">{t('reports.cols.epfEe')}</th>
+                    <th className="text-right">{t('reports.cols.socsoEe')}</th>
+                    <th className="text-right">{t('reports.cols.eis')}</th>
+                    <th className="text-right">{t('reports.cols.lindung24h')}</th>
+                    <th className="text-right">{t('reports.cols.pcb')}</th>
+                    <th className="text-right">{t('reports.cols.cp38')}</th>
+                    <th className="text-right">{t('payroll.cols.net')}</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-gray-100 dark:divide-slate-800">
+                <tbody>
                   {data.diffs.map((row) => (
                     <tr
                       key={row.employee_id}
                       className={row.max_abs_diff_sen > 0 ? 'bg-amber-50/40 dark:bg-amber-950/15' : undefined}
                     >
-                      <td className="px-3 py-2.5">
-                        <div className="font-semibold text-gray-900 dark:text-slate-100">
+                      <td>
+                        <div className="font-semibold text-[var(--foreground)]">
                           {row.employee_name}
                         </div>
-                        <div className="text-[11px] text-gray-500 dark:text-slate-400">
+                        <div className="text-[11px] text-[var(--muted-foreground)]">
                           {row.employee_number}
                         </div>
                         {row.note && (

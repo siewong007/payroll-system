@@ -13,6 +13,7 @@ import { formatDateTime, formatNumber } from '@/lib/format';
 import { useAuth } from '@/context/AuthContext';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { hasAnyRole } from '@/lib/roles';
+import { extractBackupMetadataPreview, type RawBackupMetadata } from './backupPreview';
 import type { BackgroundJob, ImportResult, StepUpCredentials } from '@/types';
 
 const BACKUP_FILE_MAX_BYTES = 100 * 1024 * 1024;
@@ -128,18 +129,26 @@ export function BackupPage() {
       return;
     }
     try {
-      const text = typeof file.text === 'function' ? await file.text() : await new Response(file).text();
-      if (fileReadSeqRef.current !== seq) return;
-      const parsed = JSON.parse(text) as {
-        metadata?: {
-          format_version?: unknown;
-          exported_at?: unknown;
-          source_company_name?: unknown;
-          record_counts?: Record<string, unknown>;
-          export_warnings?: unknown;
-        };
-      };
-      const meta = parsed?.metadata;
+      const readBlobText = (blob: Blob) =>
+        typeof blob.text === 'function' ? blob.text() : new Response(blob).text();
+
+      let meta: RawBackupMetadata | undefined;
+      if (typeof file.slice === 'function') {
+        const head16 = await readBlobText(file.slice(0, 16 * 1024));
+        if (fileReadSeqRef.current !== seq) return;
+        meta = extractBackupMetadataPreview(head16);
+        if (!meta && file.size > 16 * 1024) {
+          const head64 = await readBlobText(file.slice(0, 64 * 1024));
+          if (fileReadSeqRef.current !== seq) return;
+          meta = extractBackupMetadataPreview(head64);
+        }
+      }
+      if (!meta) {
+        const text = await readBlobText(file);
+        if (fileReadSeqRef.current !== seq) return;
+        const parsed = JSON.parse(text) as { metadata?: RawBackupMetadata };
+        meta = parsed?.metadata;
+      }
       if (
         !meta ||
         typeof meta.source_company_name !== 'string' ||
@@ -262,7 +271,7 @@ export function BackupPage() {
         <div
           role="tablist"
           aria-label={t('backup.title')}
-          className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-gray-100 dark:bg-slate-800/80"
+          className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[var(--surface-subtle)] border border-[var(--border)]"
         >
           {(
             [
@@ -281,7 +290,7 @@ export function BackupPage() {
                 className={`min-h-11 px-3 py-2 rounded-lg text-xs font-medium transition-colors truncate focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] ${
                   active
                     ? 'bg-[var(--accent-1)] text-[var(--accent-fg)] shadow-sm'
-                    : 'text-gray-600 dark:text-slate-300 hover:text-gray-900 dark:hover:text-white'
+                    : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
                 }`}
               >
                 {label}
@@ -599,21 +608,21 @@ export function BackupPage() {
                   </div>
                 )}
 
-                <div className="border border-gray-200 dark:border-slate-800 rounded-xl overflow-x-auto">
-                  <table className="w-full text-sm">
+                <div className="border border-[var(--border)] rounded-xl overflow-x-auto">
+                  <table className="data-table w-full">
                     <thead>
-                      <tr className="bg-gray-50 dark:bg-slate-800/60 border-b border-gray-200 dark:border-slate-800">
-                        <th className="text-left px-4 py-2.5 font-medium text-gray-700 dark:text-slate-300">{t('backup.table')}</th>
-                        <th className="text-right px-4 py-2.5 font-medium text-gray-700 dark:text-slate-300">{t('backup.records')}</th>
+                      <tr>
+                        <th className="text-left">{t('backup.table')}</th>
+                        <th className="text-right">{t('backup.records')}</th>
                       </tr>
                     </thead>
                     <tbody>
                       {Object.entries(importResult.records_imported)
                         .sort(([, a], [, b]) => b - a)
                         .map(([table, count]) => (
-                          <tr key={table} className="border-b border-gray-100 dark:border-slate-800 last:border-0">
-                            <td className="px-4 py-2 text-gray-700 dark:text-slate-300">{table.replace(/_/g, ' ')}</td>
-                            <td className="px-4 py-2 text-right text-gray-900 dark:text-slate-100 font-medium tabular-nums">
+                          <tr key={table}>
+                            <td className="text-[var(--foreground)]">{table.replace(/_/g, ' ')}</td>
+                            <td className="text-right text-[var(--foreground)] font-medium tabular-nums">
                               {formatNumber(count)}
                             </td>
                           </tr>

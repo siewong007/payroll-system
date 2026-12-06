@@ -8,7 +8,6 @@ import { formatMYR, getErrorMessage, parseRmToSen } from '@/lib/utils';
 import { formatDate, formatPeriod } from '@/lib/format';
 import { PAYROLL_STATUS_STYLES, payrollStatusLabel } from './statusMeta';
 import { useAuth } from '@/context/AuthContext';
-import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { SUPER_ADMIN_ROLES, hasAnyRole } from '@/lib/roles';
 import { usePermissions } from '@/hooks/usePermissions';
 import { EmptyState } from '@/components/ui/EmptyState';
@@ -66,8 +65,26 @@ export function PayrollDetail() {
   const [exportingGl, setExportingGl] = useState(false);
   const [showMoreActions, setShowMoreActions] = useState(false);
   const [showParallelValidate, setShowParallelValidate] = useState(false);
-  const isDesktop = useMediaQuery('(min-width: 768px)', true);
+  const moreActionsRef = useRef<HTMLDivElement>(null);
   const pcbInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!showMoreActions) return;
+    const onMouseDown = (e: MouseEvent) => {
+      if (moreActionsRef.current && !moreActionsRef.current.contains(e.target as Node)) {
+        setShowMoreActions(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowMoreActions(false);
+    };
+    document.addEventListener('mousedown', onMouseDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onMouseDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [showMoreActions]);
 
   useEffect(() => {
     if (editingPcbEmployeeId) {
@@ -236,13 +253,13 @@ export function PayrollDetail() {
           breadcrumbs={baseBreadcrumbs}
         />
         <div role="status" aria-busy="true" aria-label={t('common.loading')} className="space-y-6">
-          <Skeleton className="h-16 w-full rounded-xl" />
+          <Skeleton className="h-16 w-full rounded-lg" />
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
             {[0, 1, 2, 3].map((i) => (
-              <Skeleton key={i} className="h-20 w-full rounded-xl" />
+              <Skeleton key={i} className="h-20 w-full rounded-lg" />
             ))}
           </div>
-          <Skeleton className="h-72 w-full rounded-xl" />
+          <Skeleton className="h-72 w-full rounded-lg" />
         </div>
       </div>
     );
@@ -414,14 +431,18 @@ export function PayrollDetail() {
   };
 
   return (
-    <div>
+    <div className="space-y-6">
       <PageHeader
+        className="mb-0"
         title={t('payroll.detail.title', { period: periodLabel })}
         subtitle={
           <span className="inline-flex flex-wrap items-center gap-2">
-            <span>{t('payroll.detail.employeesProcessed', { count: run.employee_count })}</span>
+            <span className={`badge ${PAYROLL_STATUS_STYLES[run.status] ?? 'badge-draft'}`}>
+              {payrollStatusLabel(run.status)}
+            </span>
+            <span className="tabular-nums">{t('payroll.detail.employeesProcessed', { count: run.employee_count })}</span>
             {run.run_type && run.run_type !== 'regular' && (
-              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-indigo-50 text-indigo-700 border border-indigo-200 dark:bg-indigo-500/15 dark:text-indigo-300 dark:border-indigo-500/30">
+              <span className="badge badge-processed">
                 {t(`payroll.runTypes.${run.run_type}`, { defaultValue: run.run_type })}
                 {(run.run_sequence ?? 1) > 1 ? ` #${run.run_sequence}` : ''}
               </span>
@@ -434,84 +455,7 @@ export function PayrollDetail() {
           { label: periodLabel },
         ]}
         actions={
-          isDesktop ? (
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setShowParallelValidate(true)}
-              className="no-print btn-secondary min-h-11"
-            >
-              <GitCompare className="w-4 h-4" aria-hidden="true" />
-              {t('payroll.parallelValidate.button')}
-            </button>
-            {canDownloadPayslips(run.status) && (
-              <>
-                <button
-                  type="button"
-                  onClick={handleDownloadPayslips}
-                  disabled={downloadingPayslips}
-                  className="no-print btn-secondary min-h-11 disabled:opacity-50"
-                >
-                  {downloadingPayslips ? (
-                    <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
-                  ) : (
-                    <Download className="w-4 h-4" aria-hidden="true" />
-                  )}
-                  {downloadingPayslips
-                    ? payslipsProgress
-                      ? t('common.generatingProgress', payslipsProgress)
-                      : t('common.downloading')
-                    : t('payroll.detail.downloadPayslips')}
-                </button>
-                {downloadingPayslips && (
-                  <button
-                    type="button"
-                    onClick={() => payslipsAbortRef.current?.abort()}
-                    className="no-print btn-secondary min-h-11"
-                  >
-                    {t('common.cancel')}
-                  </button>
-                )}
-                {canPay && (
-                  <button
-                    type="button"
-                    onClick={() => void handleEmailPayslips()}
-                    disabled={emailingPayslips}
-                    className="no-print btn-secondary min-h-11 disabled:opacity-50"
-                  >
-                    {emailingPayslips ? (
-                      <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
-                    ) : (
-                      <Mail className="w-4 h-4" aria-hidden="true" />
-                    )}
-                    {emailingPayslips ? t('payroll.detail.emailingPayslips') : t('payroll.detail.emailPayslips')}
-                  </button>
-                )}
-              </>
-            )}
-            {canManageDraft && canDeletePayrollRun(run) && (
-              <button
-                type="button"
-                onClick={async () => {
-                  const ok = await confirmDialog({
-                    description: t('payroll.deleteConfirm', { period: periodLabel }),
-                    variant: 'danger',
-                  });
-                  if (ok) {
-                    deleteMutation.mutate();
-                  }
-                }}
-                disabled={deleteMutation.isPending}
-                className="no-print flex items-center gap-2 bg-white dark:bg-slate-900 border border-red-200 dark:border-red-500/30 text-red-600 dark:text-red-400 px-4 py-2 min-h-[44px] rounded-xl hover:bg-red-50 dark:hover:bg-red-500/10 disabled:opacity-50 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
-              >
-                {deleteMutation.isPending ? (
-                  <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
-                ) : (
-                  <Trash2 className="w-4 h-4" aria-hidden="true" />
-                )}
-                {deleteMutation.isPending ? t('common.deleting') : t('common.delete')}
-              </button>
-            )}
+          <div className="no-print flex flex-wrap items-center gap-2 w-full sm:w-auto">
             {canSubmit && run.status === 'processed' && (
               <button
                 type="button"
@@ -525,7 +469,7 @@ export function PayrollDetail() {
                   if (ok) submitMutation.mutate();
                 }}
                 disabled={submitMutation.isPending}
-                className="no-print btn-primary min-h-11"
+                className="btn-primary flex-1 sm:flex-initial"
               >
                 {submitMutation.isPending ? (
                   <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
@@ -536,54 +480,31 @@ export function PayrollDetail() {
               </button>
             )}
             {canApprove && run.status === 'pending_approval' && (
-              <>
-                <button
-                  type="button"
-                  onClick={async () => {
-                    const reason = await promptDialog({
-                      title: t('payroll.detail.return'),
-                      description: t('payroll.detail.returnPrompt'),
-                      confirmLabel: t('payroll.detail.return'),
-                      variant: 'warning',
-                    });
-                    if (reason !== null) returnMutation.mutate(reason || undefined);
-                  }}
-                  disabled={returnMutation.isPending}
-                  className="no-print btn-secondary min-h-11"
-                >
-                  {returnMutation.isPending ? (
-                    <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
-                  ) : (
-                    <RotateCcw className="w-4 h-4" aria-hidden="true" />
-                  )}
-                  {returnMutation.isPending ? t('payroll.detail.returning') : t('payroll.detail.return')}
-                </button>
-                <button
-                  type="button"
-                  onClick={async () => {
-                    if (selfApprovalBlocked) return;
-                    const ok = await confirmDialog({
-                      title: t('payroll.detail.approve'),
-                      description: selfApprovalOverride
-                        ? t('payroll.detail.approveOverrideConfirm', { period: periodLabel })
-                        : t('payroll.detail.approveConfirm', { period: periodLabel }),
-                      confirmLabel: t('payroll.detail.approve'),
-                      variant: selfApprovalOverride ? 'warning' : 'primary',
-                    });
-                    if (ok) approveMutation.mutate();
-                  }}
-                  disabled={approveMutation.isPending || selfApprovalBlocked}
-                  title={selfApprovalBlocked ? t('payroll.detail.selfApprovalBlocked') : undefined}
-                  className="no-print flex items-center gap-2 bg-emerald-600 text-white px-4 py-2 min-h-[44px] rounded-xl hover:bg-emerald-700 disabled:opacity-50 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
-                >
-                  {approveMutation.isPending ? (
-                    <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
-                  ) : (
-                    <CheckCircle className="w-4 h-4" aria-hidden="true" />
-                  )}
-                  {approveMutation.isPending ? t('payroll.detail.approving') : t('payroll.detail.approve')}
-                </button>
-              </>
+              <button
+                type="button"
+                onClick={async () => {
+                  if (selfApprovalBlocked) return;
+                  const ok = await confirmDialog({
+                    title: t('payroll.detail.approve'),
+                    description: selfApprovalOverride
+                      ? t('payroll.detail.approveOverrideConfirm', { period: periodLabel })
+                      : t('payroll.detail.approveConfirm', { period: periodLabel }),
+                    confirmLabel: t('payroll.detail.approve'),
+                    variant: selfApprovalOverride ? 'warning' : 'primary',
+                  });
+                  if (ok) approveMutation.mutate();
+                }}
+                disabled={approveMutation.isPending || selfApprovalBlocked}
+                title={selfApprovalBlocked ? t('payroll.detail.selfApprovalBlocked') : undefined}
+                className="btn-primary bg-emerald-600 hover:bg-emerald-700 text-white flex-1 sm:flex-initial"
+              >
+                {approveMutation.isPending ? (
+                  <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                ) : (
+                  <CheckCircle className="w-4 h-4" aria-hidden="true" />
+                )}
+                {approveMutation.isPending ? t('payroll.detail.approving') : t('payroll.detail.approve')}
+              </button>
             )}
             {canPay && run.status === 'approved' && (
               <button
@@ -598,7 +519,7 @@ export function PayrollDetail() {
                   if (ok) lockMutation.mutate();
                 }}
                 disabled={lockMutation.isPending}
-                className="no-print btn-primary min-h-11"
+                className="btn-primary flex-1 sm:flex-initial"
               >
                 {lockMutation.isPending ? (
                   <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
@@ -608,373 +529,178 @@ export function PayrollDetail() {
                 {lockMutation.isPending ? t('payroll.detail.locking') : t('payroll.detail.lockMarkPaid')}
               </button>
             )}
-            {canPay && canDownloadPayslips(run.status) && (
-              <>
-                <div className="no-print inline-flex items-center gap-1.5">
-                  <select
-                    value={paymentFormat}
-                    onChange={(e) => setPaymentFormat(e.target.value as PaymentFileFormat)}
-                    aria-label={t('payroll.detail.paymentFormatLabel')}
-                    className="form-input !w-auto min-h-11 text-sm"
-                  >
-                    <option value="csv">{t('payroll.detail.paymentFormats.csv')}</option>
-                    <option value="maybank_m2e">{t('payroll.detail.paymentFormats.maybank_m2e')}</option>
-                    <option value="cimb_bizchannel">{t('payroll.detail.paymentFormats.cimb_bizchannel')}</option>
-                    <option value="public_bank">{t('payroll.detail.paymentFormats.public_bank')}</option>
-                    <option value="rhb_reflex">{t('payroll.detail.paymentFormats.rhb_reflex')}</option>
-                    <option value="duitnow_bulk">{t('payroll.detail.paymentFormats.duitnow_bulk')}</option>
-                  </select>
-                  <input
-                    type="date"
-                    value={paymentValueDate}
-                    onChange={(e) => setPaymentValueDate(e.target.value)}
-                    aria-label={t('payroll.detail.paymentValueDateLabel')}
-                    title={t('payroll.detail.paymentValueDateLabel')}
-                    className="form-input !w-auto min-h-11 text-sm"
-                  />
+
+            <div ref={moreActionsRef} className="relative ml-auto sm:ml-0">
+              <button
+                type="button"
+                aria-expanded={showMoreActions}
+                aria-haspopup="menu"
+                onClick={() => setShowMoreActions((prev) => !prev)}
+                className="btn-secondary"
+              >
+                <span>{t('common.actions')}</span>
+                <ChevronDown className={`w-4 h-4 transition-transform ${showMoreActions ? 'rotate-180' : ''}`} aria-hidden="true" />
+              </button>
+              {showMoreActions && (
+                <div
+                  role="menu"
+                  className="animate-drop-in absolute right-0 mt-1.5 w-56 rounded-lg border border-[var(--border)] bg-[var(--card)] shadow-md z-30 py-1 overflow-hidden"
+                >
                   <button
                     type="button"
-                    onClick={handleDownloadPaymentFile}
-                    disabled={downloadingPayment}
-                    className="btn-secondary min-h-11 disabled:opacity-50"
+                    role="menuitem"
+                    onClick={() => {
+                      setShowMoreActions(false);
+                      setShowParallelValidate(true);
+                    }}
+                    className="flex items-center gap-2.5 w-full min-h-11 sm:min-h-9 px-3.5 py-2 text-[13px] text-[var(--foreground)] hover:bg-[var(--surface-subtle)] transition-colors text-left"
                   >
-                    {downloadingPayment ? (
-                      <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
-                    ) : (
-                      <Download className="w-4 h-4" aria-hidden="true" />
-                    )}
-                    {downloadingPayment ? t('common.downloading') : t('payroll.detail.paymentFile')}
+                    <GitCompare className="w-4 h-4 shrink-0 text-[var(--muted-foreground)]" aria-hidden="true" />
+                    <span className="truncate">{t('payroll.parallelValidate.button')}</span>
                   </button>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => journalMutation.mutate()}
-                  disabled={journalMutation.isPending}
-                  className="no-print btn-secondary min-h-11"
-                >
-                  {journalMutation.isPending ? (
-                    <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
-                  ) : (
-                    <FileText className="w-4 h-4" aria-hidden="true" />
-                  )}
-                  {journalMutation.isPending ? t('common.loading') : t('payroll.detail.journalPreview')}
-                </button>
-              </>
-            )}
-            {showCancel && (
-              <button
-                type="button"
-                onClick={async () => {
-                  const reason = await promptDialog({
-                    title: t('payroll.detail.cancelRun'),
-                    description: t('payroll.detail.cancelPrompt'),
-                    confirmLabel: t('payroll.detail.cancelRun'),
-                    required: true,
-                    variant: 'danger',
-                  });
-                  if (reason) cancelMutation.mutate(reason);
-                }}
-                disabled={cancelMutation.isPending}
-                className="no-print flex items-center gap-2 bg-white dark:bg-slate-900 border border-red-200 dark:border-red-500/30 text-red-600 dark:text-red-400 px-4 py-2 min-h-[44px] rounded-xl hover:bg-red-50 dark:hover:bg-red-500/10 disabled:opacity-50 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
-              >
-                {cancelMutation.isPending ? (
-                  <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
-                ) : (
-                  <Ban className="w-4 h-4" aria-hidden="true" />
-                )}
-                {cancelMutation.isPending ? t('payroll.detail.cancelling') : t('payroll.detail.cancelRun')}
-              </button>
-            )}
-            {canPay && run.status === 'paid' && (
-              <button
-                type="button"
-                onClick={async () => {
-                  const reason = await promptDialog({
-                    title: t('payroll.detail.reverseRun'),
-                    description: t('payroll.detail.reversePrompt'),
-                    confirmLabel: t('payroll.detail.reverseRun'),
-                    required: true,
-                    variant: 'danger',
-                  });
-                  if (reason) reverseMutation.mutate(reason);
-                }}
-                disabled={reverseMutation.isPending}
-                className="no-print flex items-center gap-2 bg-white dark:bg-slate-900 border border-red-200 dark:border-red-500/30 text-red-600 dark:text-red-400 px-4 py-2 min-h-[44px] rounded-xl hover:bg-red-50 dark:hover:bg-red-500/10 disabled:opacity-50 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
-              >
-                {reverseMutation.isPending ? (
-                  <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
-                ) : (
-                  <RotateCcw className="w-4 h-4" aria-hidden="true" />
-                )}
-                {reverseMutation.isPending ? t('payroll.detail.reversing') : t('payroll.detail.reverseRun')}
-              </button>
-            )}
-            <span className={`px-3 py-1 rounded-full text-sm font-medium ${PAYROLL_STATUS_STYLES[run.status] ?? 'bg-gray-100 text-gray-900 dark:bg-slate-800 dark:text-slate-200'}`}>
-              {payrollStatusLabel(run.status)}
-            </span>
-          </div>
-          ) : (() => {
-            const hasSecondary = true;
-            return (
-              <div className="no-print w-full space-y-2">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className={`px-3 py-1 rounded-full text-xs font-medium ${PAYROLL_STATUS_STYLES[run.status] ?? 'bg-gray-100 text-gray-900 dark:bg-slate-800 dark:text-slate-200'}`}>
-                    {payrollStatusLabel(run.status)}
-                  </span>
-                  {canSubmit && run.status === 'processed' && (
+                  {canPay && canDownloadPayslips(run.status) && (
                     <button
                       type="button"
-                      onClick={async () => {
-                        const ok = await confirmDialog({
-                          title: t('payroll.detail.submitForApproval'),
-                          description: t('payroll.detail.submitConfirm', { period: periodLabel }),
-                          confirmLabel: t('payroll.detail.submitForApproval'),
-                          variant: 'primary',
-                        });
-                        if (ok) submitMutation.mutate();
+                      role="menuitem"
+                      onClick={() => {
+                        setShowMoreActions(false);
+                        journalMutation.mutate();
                       }}
-                      disabled={submitMutation.isPending}
-                      className="btn-primary flex-1 min-h-11"
+                      disabled={journalMutation.isPending}
+                      className="flex items-center gap-2.5 w-full min-h-11 sm:min-h-9 px-3.5 py-2 text-[13px] text-[var(--foreground)] hover:bg-[var(--surface-subtle)] disabled:opacity-50 transition-colors text-left"
                     >
-                      {submitMutation.isPending ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" /> : <Send className="w-4 h-4" aria-hidden="true" />}
-                      {submitMutation.isPending ? t('payroll.detail.submitting') : t('payroll.detail.submitForApproval')}
+                      {journalMutation.isPending ? (
+                        <Loader2 className="w-4 h-4 shrink-0 animate-spin" aria-hidden="true" />
+                      ) : (
+                        <FileText className="w-4 h-4 shrink-0 text-[var(--muted-foreground)]" aria-hidden="true" />
+                      )}
+                      <span className="truncate">
+                        {journalMutation.isPending ? t('common.loading') : t('payroll.detail.journalPreview')}
+                      </span>
                     </button>
                   )}
                   {canApprove && run.status === 'pending_approval' && (
                     <button
                       type="button"
+                      role="menuitem"
                       onClick={async () => {
-                        if (selfApprovalBlocked) return;
-                        const ok = await confirmDialog({
-                          title: t('payroll.detail.approve'),
-                          description: selfApprovalOverride
-                            ? t('payroll.detail.approveOverrideConfirm', { period: periodLabel })
-                            : t('payroll.detail.approveConfirm', { period: periodLabel }),
-                          confirmLabel: t('payroll.detail.approve'),
-                          variant: selfApprovalOverride ? 'warning' : 'primary',
+                        setShowMoreActions(false);
+                        const reason = await promptDialog({
+                          title: t('payroll.detail.return'),
+                          description: t('payroll.detail.returnPrompt'),
+                          confirmLabel: t('payroll.detail.return'),
+                          variant: 'warning',
                         });
-                        if (ok) approveMutation.mutate();
+                        if (reason !== null) returnMutation.mutate(reason || undefined);
                       }}
-                      disabled={approveMutation.isPending || selfApprovalBlocked}
-                      className="flex-1 min-h-11 flex items-center justify-center gap-2 bg-emerald-600 text-white px-4 py-2 rounded-xl hover:bg-emerald-700 disabled:opacity-50 text-sm font-semibold"
+                      disabled={returnMutation.isPending}
+                      className="flex items-center gap-2.5 w-full min-h-11 sm:min-h-9 px-3.5 py-2 text-[13px] text-[var(--foreground)] hover:bg-[var(--surface-subtle)] disabled:opacity-50 transition-colors text-left"
                     >
-                      {approveMutation.isPending ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" /> : <CheckCircle className="w-4 h-4" aria-hidden="true" />}
-                      {approveMutation.isPending ? t('payroll.detail.approving') : t('payroll.detail.approve')}
+                      {returnMutation.isPending ? (
+                        <Loader2 className="w-4 h-4 shrink-0 animate-spin" aria-hidden="true" />
+                      ) : (
+                        <RotateCcw className="w-4 h-4 shrink-0 text-[var(--muted-foreground)]" aria-hidden="true" />
+                      )}
+                      <span className="truncate">
+                        {returnMutation.isPending ? t('payroll.detail.returning') : t('payroll.detail.return')}
+                      </span>
                     </button>
                   )}
-                  {canPay && run.status === 'approved' && (
+                  {(showCancel || (canManageDraft && canDeletePayrollRun(run)) || (canPay && run.status === 'paid')) && (
+                    <div className="my-1 border-t border-[var(--border)]" />
+                  )}
+                  {showCancel && (
                     <button
                       type="button"
+                      role="menuitem"
                       onClick={async () => {
-                        const ok = await confirmDialog({
-                          title: t('payroll.detail.lockMarkPaid'),
-                          description: t('payroll.detail.lockConfirm', { period: periodLabel }),
-                          confirmLabel: t('payroll.detail.lockMarkPaid'),
-                          variant: 'primary',
+                        setShowMoreActions(false);
+                        const reason = await promptDialog({
+                          title: t('payroll.detail.cancelRun'),
+                          description: t('payroll.detail.cancelPrompt'),
+                          confirmLabel: t('payroll.detail.cancelRun'),
+                          required: true,
+                          variant: 'danger',
                         });
-                        if (ok) lockMutation.mutate();
+                        if (reason) cancelMutation.mutate(reason);
                       }}
-                      disabled={lockMutation.isPending}
-                      className="btn-primary flex-1 min-h-11"
+                      disabled={cancelMutation.isPending}
+                      className="flex items-center gap-2.5 w-full min-h-11 sm:min-h-9 px-3.5 py-2 text-[13px] text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-500/10 disabled:opacity-50 transition-colors text-left"
                     >
-                      {lockMutation.isPending ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" /> : <Lock className="w-4 h-4" aria-hidden="true" />}
-                      {lockMutation.isPending ? t('payroll.detail.locking') : t('payroll.detail.lockMarkPaid')}
+                      {cancelMutation.isPending ? (
+                        <Loader2 className="w-4 h-4 shrink-0 animate-spin" aria-hidden="true" />
+                      ) : (
+                        <Ban className="w-4 h-4 shrink-0" aria-hidden="true" />
+                      )}
+                      <span className="truncate">
+                        {cancelMutation.isPending ? t('payroll.detail.cancelling') : t('payroll.detail.cancelRun')}
+                      </span>
                     </button>
                   )}
-                  {hasSecondary && (
+                  {canManageDraft && canDeletePayrollRun(run) && (
                     <button
                       type="button"
-                      aria-expanded={showMoreActions}
-                      onClick={() => setShowMoreActions((prev) => !prev)}
-                      className="btn-secondary min-h-11 ml-auto"
+                      role="menuitem"
+                      onClick={async () => {
+                        setShowMoreActions(false);
+                        const ok = await confirmDialog({
+                          description: t('payroll.deleteConfirm', { period: periodLabel }),
+                          variant: 'danger',
+                        });
+                        if (ok) deleteMutation.mutate();
+                      }}
+                      disabled={deleteMutation.isPending}
+                      className="flex items-center gap-2.5 w-full min-h-11 sm:min-h-9 px-3.5 py-2 text-[13px] text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-500/10 disabled:opacity-50 transition-colors text-left"
                     >
-                      <span>{t('nav.portal.more')}</span>
-                      <ChevronDown className={`w-4 h-4 transition-transform ${showMoreActions ? 'rotate-180' : ''}`} aria-hidden="true" />
+                      {deleteMutation.isPending ? (
+                        <Loader2 className="w-4 h-4 shrink-0 animate-spin" aria-hidden="true" />
+                      ) : (
+                        <Trash2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+                      )}
+                      <span className="truncate">
+                        {deleteMutation.isPending ? t('common.deleting') : t('common.delete')}
+                      </span>
+                    </button>
+                  )}
+                  {canPay && run.status === 'paid' && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={async () => {
+                        setShowMoreActions(false);
+                        const reason = await promptDialog({
+                          title: t('payroll.detail.reverseRun'),
+                          description: t('payroll.detail.reversePrompt'),
+                          confirmLabel: t('payroll.detail.reverseRun'),
+                          required: true,
+                          variant: 'danger',
+                        });
+                        if (reason) reverseMutation.mutate(reason);
+                      }}
+                      disabled={reverseMutation.isPending}
+                      className="flex items-center gap-2.5 w-full min-h-11 sm:min-h-9 px-3.5 py-2 text-[13px] text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-500/10 disabled:opacity-50 transition-colors text-left"
+                    >
+                      {reverseMutation.isPending ? (
+                        <Loader2 className="w-4 h-4 shrink-0 animate-spin" aria-hidden="true" />
+                      ) : (
+                        <RotateCcw className="w-4 h-4 shrink-0" aria-hidden="true" />
+                      )}
+                      <span className="truncate">
+                        {reverseMutation.isPending ? t('payroll.detail.reversing') : t('payroll.detail.reverseRun')}
+                      </span>
                     </button>
                   )}
                 </div>
-                {showMoreActions && hasSecondary && (
-                  <div className="rounded-xl border border-[var(--border)] bg-[var(--card)] p-2 grid grid-cols-1 gap-2 shadow-sm">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowMoreActions(false);
-                        setShowParallelValidate(true);
-                      }}
-                      className="btn-secondary w-full justify-start min-h-11"
-                    >
-                      <GitCompare className="w-4 h-4" aria-hidden="true" />
-                      {t('payroll.parallelValidate.button')}
-                    </button>
-                    {canDownloadPayslips(run.status) && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={handleDownloadPayslips}
-                          disabled={downloadingPayslips}
-                          className="btn-secondary w-full justify-start min-h-11"
-                        >
-                          {downloadingPayslips ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" /> : <Download className="w-4 h-4" aria-hidden="true" />}
-                          {downloadingPayslips
-                            ? payslipsProgress
-                              ? t('common.generatingProgress', payslipsProgress)
-                              : t('common.downloading')
-                            : t('payroll.detail.downloadPayslips')}
-                        </button>
-                        {downloadingPayslips && (
-                          <button
-                            type="button"
-                            onClick={() => payslipsAbortRef.current?.abort()}
-                            className="btn-secondary w-full justify-start min-h-11"
-                          >
-                            {t('common.cancel')}
-                          </button>
-                        )}
-                        {canPay && (
-                          <button
-                            type="button"
-                            onClick={() => void handleEmailPayslips()}
-                            disabled={emailingPayslips}
-                            className="btn-secondary w-full justify-start min-h-11"
-                          >
-                            {emailingPayslips ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" /> : <Mail className="w-4 h-4" aria-hidden="true" />}
-                            {emailingPayslips ? t('payroll.detail.emailingPayslips') : t('payroll.detail.emailPayslips')}
-                          </button>
-                        )}
-                      </>
-                    )}
-                    {canPay && canDownloadPayslips(run.status) && (
-                      <>
-                        <div className="space-y-2 rounded-lg border border-gray-100 dark:border-slate-800 p-2">
-                          <select
-                            value={paymentFormat}
-                            onChange={(e) => setPaymentFormat(e.target.value as PaymentFileFormat)}
-                            aria-label={t('payroll.detail.paymentFormatLabel')}
-                            className="form-input min-h-10 text-sm"
-                          >
-                            <option value="csv">{t('payroll.detail.paymentFormats.csv')}</option>
-                            <option value="maybank_m2e">{t('payroll.detail.paymentFormats.maybank_m2e')}</option>
-                            <option value="cimb_bizchannel">{t('payroll.detail.paymentFormats.cimb_bizchannel')}</option>
-                            <option value="public_bank">{t('payroll.detail.paymentFormats.public_bank')}</option>
-                            <option value="rhb_reflex">{t('payroll.detail.paymentFormats.rhb_reflex')}</option>
-                            <option value="duitnow_bulk">{t('payroll.detail.paymentFormats.duitnow_bulk')}</option>
-                          </select>
-                          <input
-                            type="date"
-                            value={paymentValueDate}
-                            onChange={(e) => setPaymentValueDate(e.target.value)}
-                            aria-label={t('payroll.detail.paymentValueDateLabel')}
-                            className="form-input min-h-10 text-sm"
-                          />
-                          <button
-                            type="button"
-                            onClick={handleDownloadPaymentFile}
-                            disabled={downloadingPayment}
-                            className="btn-secondary w-full justify-start min-h-11"
-                          >
-                            {downloadingPayment ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" /> : <Download className="w-4 h-4" aria-hidden="true" />}
-                            {downloadingPayment ? t('common.downloading') : t('payroll.detail.paymentFile')}
-                          </button>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => journalMutation.mutate()}
-                          disabled={journalMutation.isPending}
-                          className="btn-secondary w-full justify-start min-h-11"
-                        >
-                          {journalMutation.isPending ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" /> : <FileText className="w-4 h-4" aria-hidden="true" />}
-                          {journalMutation.isPending ? t('common.loading') : t('payroll.detail.journalPreview')}
-                        </button>
-                      </>
-                    )}
-                    {canApprove && run.status === 'pending_approval' && (
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          const reason = await promptDialog({
-                            title: t('payroll.detail.return'),
-                            description: t('payroll.detail.returnPrompt'),
-                            confirmLabel: t('payroll.detail.return'),
-                            variant: 'warning',
-                          });
-                          if (reason !== null) returnMutation.mutate(reason || undefined);
-                        }}
-                        disabled={returnMutation.isPending}
-                        className="btn-secondary w-full justify-start min-h-11"
-                      >
-                        {returnMutation.isPending ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" /> : <RotateCcw className="w-4 h-4" aria-hidden="true" />}
-                        {returnMutation.isPending ? t('payroll.detail.returning') : t('payroll.detail.return')}
-                      </button>
-                    )}
-                    {showCancel && (
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          const reason = await promptDialog({
-                            title: t('payroll.detail.cancelRun'),
-                            description: t('payroll.detail.cancelPrompt'),
-                            confirmLabel: t('payroll.detail.cancelRun'),
-                            required: true,
-                            variant: 'danger',
-                          });
-                          if (reason) cancelMutation.mutate(reason);
-                        }}
-                        disabled={cancelMutation.isPending}
-                        className="btn-secondary w-full justify-start min-h-11 text-red-600 dark:text-red-400 border-red-200 dark:border-red-500/30"
-                      >
-                        {cancelMutation.isPending ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" /> : <Ban className="w-4 h-4" aria-hidden="true" />}
-                        {cancelMutation.isPending ? t('payroll.detail.cancelling') : t('payroll.detail.cancelRun')}
-                      </button>
-                    )}
-                    {canManageDraft && canDeletePayrollRun(run) && (
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          const ok = await confirmDialog({
-                            description: t('payroll.deleteConfirm', { period: periodLabel }),
-                            variant: 'danger',
-                          });
-                          if (ok) deleteMutation.mutate();
-                        }}
-                        disabled={deleteMutation.isPending}
-                        className="btn-secondary w-full justify-start min-h-11 text-red-600 dark:text-red-400 border-red-200 dark:border-red-500/30"
-                      >
-                        {deleteMutation.isPending ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" /> : <Trash2 className="w-4 h-4" aria-hidden="true" />}
-                        {deleteMutation.isPending ? t('common.deleting') : t('common.delete')}
-                      </button>
-                    )}
-                    {canPay && run.status === 'paid' && (
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          const reason = await promptDialog({
-                            title: t('payroll.detail.reverseRun'),
-                            description: t('payroll.detail.reversePrompt'),
-                            confirmLabel: t('payroll.detail.reverseRun'),
-                            required: true,
-                            variant: 'danger',
-                          });
-                          if (reason) reverseMutation.mutate(reason);
-                        }}
-                        disabled={reverseMutation.isPending}
-                        className="btn-secondary w-full justify-start min-h-11 text-red-600 dark:text-red-400 border-red-200 dark:border-red-500/30"
-                      >
-                        {reverseMutation.isPending ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" /> : <RotateCcw className="w-4 h-4" aria-hidden="true" />}
-                        {reverseMutation.isPending ? t('payroll.detail.reversing') : t('payroll.detail.reverseRun')}
-                      </button>
-                    )}
-                  </div>
-                )}
-              </div>
-            );
-          })()
+              )}
+            </div>
+          </div>
         }
       />
 
       <PayrollLifecycleStepper status={run.status} />
       {lifecycleError && (
         <div
-          className="mb-6 rounded-xl border border-red-200 dark:border-red-900/50 bg-red-50 dark:bg-red-950/30 px-4 py-3 text-sm text-red-700 dark:text-red-300"
+          className="rounded-lg border border-red-200 dark:border-red-500/30 bg-red-50 dark:bg-red-500/10 px-4 py-3 text-sm text-red-700 dark:text-red-300"
           role="alert"
         >
           {lifecycleError}
@@ -982,7 +708,7 @@ export function PayrollDetail() {
       )}
       {canApprove && run.status === 'pending_approval' && selfApprovalBlocked && (
         <div
-          className="no-print mb-6 rounded-xl border border-amber-200 dark:border-amber-900/50 bg-amber-50 dark:bg-amber-950/30 px-4 py-3 text-sm text-amber-800 dark:text-amber-200"
+          className="no-print rounded-lg border border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10 px-4 py-3 text-sm text-amber-800 dark:text-amber-200"
           role="alert"
         >
           {t('payroll.detail.selfApprovalBlocked')}
@@ -990,24 +716,24 @@ export function PayrollDetail() {
       )}
       {canApprove && run.status === 'pending_approval' && selfApprovalOverride && (
         <div
-          className="no-print mb-6 rounded-xl border border-amber-200 dark:border-amber-900/50 bg-amber-50 dark:bg-amber-950/30 px-4 py-3 text-sm text-amber-800 dark:text-amber-200"
+          className="no-print rounded-lg border border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10 px-4 py-3 text-sm text-amber-800 dark:text-amber-200"
           role="status"
         >
           {t('payroll.detail.selfApprovalOverrideNotice')}
         </div>
       )}
       {run.status === 'paid' && (
-        <div className="mb-6 rounded-xl border border-emerald-200 dark:border-emerald-900/50 bg-emerald-50 dark:bg-emerald-950/30 px-4 py-3 text-sm text-emerald-700 dark:text-emerald-300">
+        <div className="rounded-lg border border-emerald-200 dark:border-emerald-500/30 bg-emerald-50 dark:bg-emerald-500/10 px-4 py-3 text-sm text-emerald-700 dark:text-emerald-300">
           {t('payroll.detail.paidNotice')}
         </div>
       )}
       {run.status === 'pending_approval' && (
-        <div className="mb-6 rounded-xl border border-blue-200 dark:border-blue-900/50 bg-blue-50 dark:bg-blue-950/30 px-4 py-3 text-sm text-blue-700 dark:text-blue-300">
+        <div className="rounded-lg border border-blue-200 dark:border-blue-500/30 bg-blue-50 dark:bg-blue-500/10 px-4 py-3 text-sm text-blue-700 dark:text-blue-300">
           {t('payroll.detail.pendingNotice')}
         </div>
       )}
       {run.status === 'cancelled' && (
-        <div className="mb-6 rounded-xl border border-red-200 dark:border-red-900/50 bg-red-50 dark:bg-red-950/30 px-4 py-3 text-sm text-red-700 dark:text-red-300">
+        <div className="rounded-lg border border-red-200 dark:border-red-500/30 bg-red-50 dark:bg-red-500/10 px-4 py-3 text-sm text-red-700 dark:text-red-300">
           {t('payroll.detail.cancelledNotice', {
             reason: run.cancel_reason ? t('payroll.detail.cancelledReason', { reason: run.cancel_reason }) : '',
             date: run.cancelled_at ? t('payroll.detail.cancelledOn', { date: formatDate(run.cancelled_at) }) : '',
@@ -1015,67 +741,146 @@ export function PayrollDetail() {
         </div>
       )}
 
-      <PayrollAuditTimeline
-        logs={auditLogs}
-        isLoading={loadingAuditLogs}
-        isError={auditLogsError}
-        error={auditLogsErrorObj}
-        onRetry={() => void refetchAuditLogs()}
-      />
-
       {/* Summary Cards */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4 mb-6">
-        <div className="card !p-3.5 sm:!p-4 min-w-0">
-          <p className="text-xs text-gray-500 dark:text-slate-400">{t('payroll.totals.gross')}</p>
-          <p className="text-base sm:text-lg font-bold mt-1 tabular-nums break-words text-gray-900 dark:text-slate-100">{formatMYR(run.total_gross)}</p>
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4">
+        <div className="kpi-card min-w-0">
+          <p className="text-xs text-[var(--muted-foreground)]">{t('payroll.totals.gross')}</p>
+          <p className="text-base sm:text-lg font-bold mt-1 tabular-nums break-words text-[var(--foreground)]">{formatMYR(run.total_gross)}</p>
         </div>
-        <div className="card !p-3.5 sm:!p-4 min-w-0">
-          <p className="text-xs text-gray-500 dark:text-slate-400">{t('payroll.totals.net')}</p>
+        <div className="kpi-card min-w-0">
+          <p className="text-xs text-[var(--muted-foreground)]">{t('payroll.totals.net')}</p>
           <p className="text-base sm:text-lg font-bold mt-1 tabular-nums break-words text-emerald-600 dark:text-emerald-400">{formatMYR(run.total_net)}</p>
         </div>
-        <div className="card !p-3.5 sm:!p-4 min-w-0">
-          <p className="text-xs text-gray-500 dark:text-slate-400">{t('payroll.totals.employerCost')}</p>
-          <p className="text-base sm:text-lg font-bold mt-1 tabular-nums break-words text-gray-900 dark:text-slate-100">{formatMYR(run.total_employer_cost)}</p>
+        <div className="kpi-card min-w-0">
+          <p className="text-xs text-[var(--muted-foreground)]">{t('payroll.totals.employerCost')}</p>
+          <p className="text-base sm:text-lg font-bold mt-1 tabular-nums break-words text-[var(--foreground)]">{formatMYR(run.total_employer_cost)}</p>
         </div>
-        <div className="card !p-3.5 sm:!p-4 min-w-0">
-          <p className="text-xs text-gray-500 dark:text-slate-400">{t('payroll.totals.pcb')}</p>
-          <p className="text-base sm:text-lg font-bold mt-1 tabular-nums break-words text-gray-900 dark:text-slate-100">{formatMYR(run.total_pcb)}</p>
+        <div className="kpi-card min-w-0">
+          <p className="text-xs text-[var(--muted-foreground)]">{t('payroll.totals.pcb')}</p>
+          <p className="text-base sm:text-lg font-bold mt-1 tabular-nums break-words text-[var(--foreground)]">{formatMYR(run.total_pcb)}</p>
         </div>
       </div>
 
       {/* Statutory Summary */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-5 gap-4 mb-6">
-        <div className="card !p-4">
-          <p className="text-xs text-gray-500 dark:text-slate-400">{t('payroll.preview.epfFull')}</p>
-          <p className="text-sm font-bold mt-1 tabular-nums text-gray-900 dark:text-slate-100">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 sm:gap-4">
+        <div className="kpi-card min-w-0">
+          <p className="text-xs text-[var(--muted-foreground)]">{t('payroll.preview.epfFull')}</p>
+          <p className="text-sm font-bold mt-1 tabular-nums break-words text-[var(--foreground)]">
             {formatMYR(run.total_epf_employee)} + {formatMYR(run.total_epf_employer)}
           </p>
         </div>
-        <div className="card !p-4">
-          <p className="text-xs text-gray-500 dark:text-slate-400">{t('payroll.preview.socsoFull')}</p>
-          <p className="text-sm font-bold mt-1 tabular-nums text-gray-900 dark:text-slate-100">
+        <div className="kpi-card min-w-0">
+          <p className="text-xs text-[var(--muted-foreground)]">{t('payroll.preview.socsoFull')}</p>
+          <p className="text-sm font-bold mt-1 tabular-nums break-words text-[var(--foreground)]">
             {formatMYR(run.total_socso_employee)} + {formatMYR(run.total_socso_employer)}
           </p>
         </div>
-        <div className="card !p-4">
-          <p className="text-xs text-gray-500 dark:text-slate-400">{t('payroll.preview.eisFull')}</p>
-          <p className="text-sm font-bold mt-1 tabular-nums text-gray-900 dark:text-slate-100">
+        <div className="kpi-card min-w-0">
+          <p className="text-xs text-[var(--muted-foreground)]">{t('payroll.preview.eisFull')}</p>
+          <p className="text-sm font-bold mt-1 tabular-nums break-words text-[var(--foreground)]">
             {formatMYR(run.total_eis_employee)} + {formatMYR(run.total_eis_employer)}
           </p>
         </div>
-        <div className="card !p-4">
-          <p className="text-xs text-gray-500 dark:text-slate-400">{t('payroll.fields.lindung24hShort')}</p>
-          <p className="text-sm font-bold mt-1 tabular-nums text-gray-900 dark:text-slate-100">
+        <div className="kpi-card min-w-0">
+          <p className="text-xs text-[var(--muted-foreground)]">{t('payroll.fields.lindung24hShort')}</p>
+          <p className="text-sm font-bold mt-1 tabular-nums break-words text-[var(--foreground)]">
             {formatMYR(run.total_lindung_24h_employee)}
           </p>
         </div>
-        <div className="card !p-4">
-          <p className="text-xs text-gray-500 dark:text-slate-400">CP38</p>
-          <p className="text-sm font-bold mt-1 tabular-nums text-gray-900 dark:text-slate-100">
+        <div className="kpi-card min-w-0">
+          <p className="text-xs text-[var(--muted-foreground)]">CP38</p>
+          <p className="text-sm font-bold mt-1 tabular-nums break-words text-[var(--foreground)]">
             {formatMYR(run.total_cp38)}
           </p>
         </div>
       </div>
+
+      {/* Disbursement & Documents Bar */}
+      {canDownloadPayslips(run.status) && (
+        <div className="no-print filter-bar flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={handleDownloadPayslips}
+              disabled={downloadingPayslips}
+              className="btn-secondary w-full sm:w-auto"
+            >
+              {downloadingPayslips ? (
+                <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+              ) : (
+                <Download className="w-4 h-4" aria-hidden="true" />
+              )}
+              {downloadingPayslips
+                ? payslipsProgress
+                  ? t('common.generatingProgress', payslipsProgress)
+                  : t('common.downloading')
+                : t('payroll.detail.downloadPayslips')}
+            </button>
+            {downloadingPayslips && (
+              <button
+                type="button"
+                onClick={() => payslipsAbortRef.current?.abort()}
+                className="btn-ghost"
+              >
+                {t('common.cancel')}
+              </button>
+            )}
+            {canPay && (
+              <button
+                type="button"
+                onClick={() => void handleEmailPayslips()}
+                disabled={emailingPayslips}
+                className="btn-secondary w-full sm:w-auto"
+              >
+                {emailingPayslips ? (
+                  <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Mail className="w-4 h-4" aria-hidden="true" />
+                )}
+                {emailingPayslips ? t('payroll.detail.emailingPayslips') : t('payroll.detail.emailPayslips')}
+              </button>
+            )}
+          </div>
+          {canPay && (
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                value={paymentFormat}
+                onChange={(e) => setPaymentFormat(e.target.value as PaymentFileFormat)}
+                aria-label={t('payroll.detail.paymentFormatLabel')}
+                className="form-input sm:!w-auto sm:text-xs"
+              >
+                <option value="csv">{t('payroll.detail.paymentFormats.csv')}</option>
+                <option value="maybank_m2e">{t('payroll.detail.paymentFormats.maybank_m2e')}</option>
+                <option value="cimb_bizchannel">{t('payroll.detail.paymentFormats.cimb_bizchannel')}</option>
+                <option value="public_bank">{t('payroll.detail.paymentFormats.public_bank')}</option>
+                <option value="rhb_reflex">{t('payroll.detail.paymentFormats.rhb_reflex')}</option>
+                <option value="duitnow_bulk">{t('payroll.detail.paymentFormats.duitnow_bulk')}</option>
+              </select>
+              <input
+                type="date"
+                value={paymentValueDate}
+                onChange={(e) => setPaymentValueDate(e.target.value)}
+                aria-label={t('payroll.detail.paymentValueDateLabel')}
+                title={t('payroll.detail.paymentValueDateLabel')}
+                className="form-input sm:!w-auto sm:text-xs min-w-0 max-w-full tabular-nums"
+              />
+              <button
+                type="button"
+                onClick={handleDownloadPaymentFile}
+                disabled={downloadingPayment}
+                className="btn-secondary w-full sm:w-auto"
+              >
+                {downloadingPayment ? (
+                  <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Download className="w-4 h-4" aria-hidden="true" />
+                )}
+                {downloadingPayment ? t('common.downloading') : t('payroll.detail.paymentFile')}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
 
       <PayrollDetailsTable
         items={items}
@@ -1093,6 +898,14 @@ export function PayrollDetail() {
         canDownloadPayslip={canDownloadPayslips(run.status)}
         downloadingEmployeeId={downloadingEmployeeId}
         onDownloadPayslip={(empId) => void handleDownloadEmployeePayslip(empId)}
+      />
+
+      <PayrollAuditTimeline
+        logs={auditLogs}
+        isLoading={loadingAuditLogs}
+        isError={auditLogsError}
+        error={auditLogsErrorObj}
+        onRetry={() => void refetchAuditLogs()}
       />
 
       <CalculationProvenance snapshot={data.calculation_snapshot} />

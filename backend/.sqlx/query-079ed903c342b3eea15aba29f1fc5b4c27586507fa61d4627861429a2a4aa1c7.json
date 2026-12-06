@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO user_companies (user_id, company_id)\n           SELECT uid, $2 FROM UNNEST($1::uuid[]) AS t(uid)\n           ON CONFLICT DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "079ed903c342b3eea15aba29f1fc5b4c27586507fa61d4627861429a2a4aa1c7"
+}

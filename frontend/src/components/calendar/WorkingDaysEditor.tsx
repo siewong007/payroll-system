@@ -1,7 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertCircle, RefreshCw } from 'lucide-react';
+import { AlertCircle } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { getWorkingDays, updateWorkingDays } from '@/api/calendar';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { Skeleton } from '@/components/ui/Skeleton';
 import { weekdayName } from '@/lib/format';
 import { useToast } from '@/lib/toast';
 import { getErrorMessage } from '@/lib/utils';
@@ -72,20 +74,23 @@ export function WorkingDaysEditor({
   };
 
   const body = isLoading ? (
-    <div className="flex justify-center py-8">
-      <div className="spinner" />
+    <div role="status" aria-label={t('common.loading')} className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-7 gap-3">
+      {DISPLAY_ORDER.map((dow) => (
+        <Skeleton key={dow} className="h-20 w-full rounded-xl" />
+      ))}
     </div>
   ) : isError ? (
-    <div className="flex flex-col items-center justify-center gap-3 py-8 text-center">
-      <AlertCircle className="w-8 h-8 text-red-500" aria-hidden="true" />
-      <p className="text-sm text-gray-600 dark:text-slate-300">
-        {getErrorMessage(error, t('calendar.loadFailed'))}
-      </p>
-      <button type="button" onClick={() => void refetch()} className="btn-secondary !py-1.5">
-        <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
-        {t('common.retry')}
-      </button>
-    </div>
+    <EmptyState
+      compact
+      icon={AlertCircle}
+      title={t('calendar.loadFailed')}
+      description={getErrorMessage(error, t('calendar.loadFailed'))}
+      action={
+        <button type="button" onClick={() => void refetch()} className="btn-secondary">
+          {t('common.retry')}
+        </button>
+      }
+    />
   ) : (
     <div className="space-y-4">
       {canManage && (
@@ -95,7 +100,7 @@ export function WorkingDaysEditor({
             aria-pressed={isAllSeven}
             disabled={mutation.isPending || isAllSeven}
             onClick={() => save(ALL_SEVEN_DAYS)}
-            className="btn-secondary min-h-11 sm:min-h-9 !py-1.5 justify-center"
+            className="btn-secondary justify-center"
           >
             {t('calendar.allSevenDays')}
           </button>
@@ -104,7 +109,7 @@ export function WorkingDaysEditor({
             aria-pressed={isWeekdaysOnly}
             disabled={mutation.isPending || isWeekdaysOnly}
             onClick={() => save(WEEKDAYS_ONLY)}
-            className="btn-secondary min-h-11 sm:min-h-9 !py-1.5 justify-center"
+            className="btn-secondary justify-center"
           >
             {t('calendar.weekdaysOnly')}
           </button>
@@ -113,7 +118,7 @@ export function WorkingDaysEditor({
             aria-pressed={isSunThu}
             disabled={mutation.isPending || isSunThu}
             onClick={() => save(SUN_THU_WEEKDAYS)}
-            className="btn-secondary min-h-11 sm:min-h-9 !py-1.5 justify-center"
+            className="btn-secondary justify-center"
           >
             {t('calendar.sunThuWeekdays')}
           </button>
@@ -124,8 +129,8 @@ export function WorkingDaysEditor({
         {DISPLAY_ORDER.map((dow) => {
           const isWorking = pattern[dow];
           const cardStyle = isWorking
-            ? 'border-black dark:border-slate-200 bg-gray-900 dark:bg-slate-100 text-white dark:text-slate-900'
-            : 'border-gray-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-gray-500 dark:text-slate-400';
+            ? 'border-[var(--foreground)] bg-[var(--foreground)] text-[var(--background)]'
+            : 'border-[var(--border)] bg-[var(--card)] text-[var(--muted-foreground)]';
           const inner = (
             <>
               <div className="text-sm font-semibold">{weekdayName(dow)}</div>
@@ -150,7 +155,7 @@ export function WorkingDaysEditor({
               disabled={mutation.isPending}
               onClick={() => toggle(dow)}
               className={`min-h-11 p-4 rounded-xl border-2 text-center transition-all disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] focus-visible:ring-offset-1 ${cardStyle} ${
-                !isWorking ? 'hover:border-gray-300 dark:hover:border-slate-600' : ''
+                !isWorking ? 'hover:border-[var(--border-strong)] hover:text-[var(--foreground)]' : ''
               }`}
             >
               {inner}
@@ -172,10 +177,10 @@ export function WorkingDaysEditor({
   if (variant === 'plain') {
     return (
       <div>
-        <h2 className="text-sm font-semibold text-gray-900 dark:text-slate-100 mb-2">
+        <h2 className="section-title mb-2">
           {t('calendar.workingDaysTitle')}
         </h2>
-        <p className="text-xs text-gray-500 dark:text-slate-400 mb-6">
+        <p className="text-xs text-[var(--muted-foreground)] mb-6">
           {t('calendar.workingDaysDescription')}
         </p>
         {body}
@@ -185,11 +190,11 @@ export function WorkingDaysEditor({
 
   return (
     <div className="card !p-0 overflow-hidden">
-      <div className="p-5 sm:p-6 border-b border-gray-100 dark:border-slate-800">
-        <h2 className="font-semibold text-gray-900 dark:text-slate-100">
+      <div className="p-5 sm:p-6 border-b border-[var(--border)]">
+        <h2 className="section-title">
           {t('calendar.workingDaysTitle')}
         </h2>
-        <p className="mt-1 text-sm text-gray-500 dark:text-slate-400">
+        <p className="mt-1 text-sm text-[var(--muted-foreground)]">
           {t('calendar.workingDaysDescription')}
         </p>
       </div>

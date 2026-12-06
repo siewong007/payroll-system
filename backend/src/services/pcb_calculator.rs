@@ -534,3 +534,36 @@ pub(crate) fn round_up_to_ringgit(amount_sen: i64) -> i64 {
         amount_sen
     }
 }
+
+#[cfg(kani)]
+mod kani_proofs {
+    use super::{round_up_to_5_sen, round_up_to_ringgit};
+
+    #[kani::proof]
+    fn prove_round_up_to_5_sen_bounds_and_idempotency() {
+        let x: i64 = kani::any();
+        kani::assume(x <= i64::MAX - 5);
+        let r = round_up_to_5_sen(x);
+        if x <= 0 {
+            assert!(r == 0);
+        } else {
+            assert!(r >= x && r - x < 5);
+            assert!(r % 5 == 0);
+            assert!(round_up_to_5_sen(r) == r);
+        }
+    }
+
+    #[kani::proof]
+    fn prove_round_up_to_ringgit_bounds_and_idempotency() {
+        let x: i64 = kani::any();
+        kani::assume(x <= i64::MAX - 100);
+        let r = round_up_to_ringgit(x);
+        if x <= 0 {
+            assert!(r == 0);
+        } else {
+            assert!(r >= x && r - x < 100);
+            assert!(r % 100 == 0);
+            assert!(round_up_to_ringgit(r) == r);
+        }
+    }
+}

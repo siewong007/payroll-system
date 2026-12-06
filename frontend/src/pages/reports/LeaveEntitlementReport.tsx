@@ -1,7 +1,7 @@
 import { useId, useMemo, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, CalendarSync, ChevronDown, ChevronRight, Download, FileText, X } from 'lucide-react';
+import { AlertTriangle, CalendarSync, ChevronDown, ChevronRight, Download, FileText, Loader2, X } from 'lucide-react';
 import { processYearEndCarryForward } from '@/api/employees';
 import type { LeaveReportRow } from '@/api/reports';
 import { usePermissions } from '@/hooks/usePermissions';
@@ -104,8 +104,8 @@ export function LeaveEntitlementReport({
   return (
     <div className="space-y-4">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <h2 className="font-semibold text-gray-900 dark:text-slate-100">{t('reports.leaveTitle', { year })}</h2>
-        <div className="no-print flex items-center gap-2 w-full sm:w-auto">
+        <h2 className="section-title">{t('reports.leaveTitle', { year })}</h2>
+        <div className="no-print flex flex-wrap items-center gap-2 w-full sm:w-auto">
           <div className="relative flex-1 min-w-0 sm:w-56">
             <input
               type="text"
@@ -113,14 +113,14 @@ export function LeaveEntitlementReport({
               aria-label={t('reports.searchEmployee')}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="form-input min-h-11 sm:min-h-10 pr-10 sm:text-sm"
+              className="form-input pr-10"
             />
             {search && (
               <button
                 type="button"
                 onClick={() => setSearch('')}
                 aria-label={t('common.clear')}
-                className="absolute right-0.5 top-1/2 -translate-y-1/2 min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 inline-flex items-center justify-center rounded-md text-gray-500 dark:text-slate-400 hover:text-gray-700 dark:hover:text-slate-200"
+                className="absolute right-0.5 top-1/2 -translate-y-1/2 min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 inline-flex items-center justify-center rounded-md text-[var(--muted-foreground)] hover:text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
               >
                 <X className="w-4 h-4" aria-hidden="true" />
               </button>
@@ -134,14 +134,14 @@ export function LeaveEntitlementReport({
                 setToYear(year + 1);
                 setShowCarryForward(true);
               }}
-              className="btn-secondary shrink-0 min-h-11 sm:min-h-9 !py-1.5 !px-3 !text-xs"
+              className="btn-secondary shrink-0"
             >
-              <CalendarSync className="w-3.5 h-3.5" aria-hidden="true" /> {t('reports.carryForwardButton')}
+              <CalendarSync className="w-4 h-4" aria-hidden="true" /> {t('reports.carryForwardButton')}
             </button>
           )}
           {hasRawData && (
-            <button type="button" onClick={onExport} className="btn-secondary shrink-0 min-h-11 sm:min-h-9 !py-1.5 !px-3 !text-xs">
-              <Download className="w-3.5 h-3.5" aria-hidden="true" /> {t('common.export')}
+            <button type="button" onClick={onExport} className="btn-secondary shrink-0">
+              <Download className="w-4 h-4" aria-hidden="true" /> {t('common.export')}
             </button>
           )}
         </div>
@@ -158,7 +158,7 @@ export function LeaveEntitlementReport({
             }
             action={
               hasRawData && search.trim() ? (
-                <button type="button" onClick={() => setSearch('')} className="btn-secondary min-h-11 sm:min-h-9">
+                <button type="button" onClick={() => setSearch('')} className="btn-secondary">
                   {t('reports.clearSearch')}
                 </button>
               ) : undefined
@@ -202,9 +202,9 @@ export function LeaveEntitlementReport({
                   aria-expanded={isOpen}
                   aria-controls={panelId}
                   onClick={() => setExpandedEmployee(isOpen ? null : g.employee_number)}
-                  className="w-full min-h-11 flex items-center gap-3 sm:gap-4 px-4 sm:px-5 py-4 hover:bg-gray-50 dark:hover:bg-slate-800/50 transition-colors text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--ring)]"
+                  className="w-full min-h-11 flex items-center gap-3 sm:gap-4 px-4 sm:px-5 py-4 hover:bg-[var(--surface-subtle)] transition-colors text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--ring)]"
                 >
-                  <div className="text-gray-500 dark:text-slate-400 shrink-0" aria-hidden="true">
+                  <div className="text-[var(--muted-foreground)] shrink-0" aria-hidden="true">
                     {isOpen ? (
                       <ChevronDown className="w-4 h-4" />
                     ) : (
@@ -212,22 +212,22 @@ export function LeaveEntitlementReport({
                     )}
                   </div>
                   <div className="flex-1 min-w-0">
-                    <div className="font-semibold text-gray-900 dark:text-slate-100 truncate">{g.employee_name}</div>
-                    <div className="text-xs text-gray-500 dark:text-slate-400 truncate">
+                    <div className="font-semibold text-[var(--foreground)] truncate">{g.employee_name}</div>
+                    <div className="text-xs text-[var(--muted-foreground)] truncate">
                       {g.employee_number} · {g.department || t('reports.noDepartment')}
                     </div>
                   </div>
                   <div className="flex items-center gap-4 sm:gap-6 text-sm shrink-0">
                     <div className="text-center">
-                      <div className="text-xs text-gray-500 dark:text-slate-400">{t('reports.taken')}</div>
-                      <div className="font-medium text-gray-700 dark:text-slate-200 tabular-nums">
+                      <div className="text-xs text-[var(--muted-foreground)]">{t('reports.taken')}</div>
+                      <div className="font-medium text-[var(--foreground)]/90 tabular-nums">
                         {t('reports.daysShort', { days: formatDayValue(totalTaken) })}
                       </div>
                     </div>
                     <div className="text-center">
-                      <div className="text-xs text-gray-500 dark:text-slate-400">{t('reports.balance')}</div>
+                      <div className="text-xs text-[var(--muted-foreground)]">{t('reports.balance')}</div>
                       <div
-                        className={`font-bold tabular-nums ${totalBalance > 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-gray-600 dark:text-slate-300'}`}
+                        className={`font-bold tabular-nums ${totalBalance > 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-[var(--muted-foreground)]'}`}
                       >
                         {t('reports.daysShort', { days: formatDayValue(totalBalance) })}
                       </div>
@@ -237,8 +237,8 @@ export function LeaveEntitlementReport({
 
                 {/* Expanded leave details */}
                 {isOpen && (
-                  <div id={panelId} className="border-t border-gray-100 dark:border-slate-800">
-                    <div className="divide-y divide-gray-100 dark:divide-slate-800 md:hidden">
+                  <div id={panelId} className="border-t border-[var(--border)]">
+                    <div className="divide-y divide-[var(--border)] md:hidden">
                       {g.leaves.map((l) => {
                         const elig = getLeaveEligibility(
                           t,
@@ -248,11 +248,11 @@ export function LeaveEntitlementReport({
                           g.num_children,
                         );
                         return (
-                          <div key={l.leave_type_name} className={`p-4 space-y-2 ${!elig.eligible ? 'bg-gray-50/70 dark:bg-slate-800/30' : ''}`}>
-                            <p className="font-medium text-sm text-gray-900 dark:text-slate-100">{l.leave_type_name}</p>
+                          <div key={l.leave_type_name} className={`p-4 space-y-2 ${!elig.eligible ? 'bg-[var(--surface-subtle)]/70' : ''}`}>
+                            <p className="font-medium text-sm text-[var(--foreground)]">{l.leave_type_name}</p>
                             <div>
                               {elig.eligible ? (
-                                <span className="text-xs text-gray-600 dark:text-slate-300">
+                                <span className="text-xs text-[var(--muted-foreground)]">
                                   <Trans
                                     i18nKey="reports.hasDays"
                                     values={{
@@ -272,22 +272,22 @@ export function LeaveEntitlementReport({
                             {elig.eligible && (
                               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1 text-xs tabular-nums">
                                 <div>
-                                  <span className="text-gray-500 dark:text-slate-400 block">{t('reports.entitled')}</span>
-                                  <span className="text-gray-700 dark:text-slate-200">{Number(l.entitled_days)}</span>
+                                  <span className="text-[var(--muted-foreground)] block">{t('reports.entitled')}</span>
+                                  <span className="text-[var(--foreground)]/90">{Number(l.entitled_days)}</span>
                                 </div>
                                 <div>
-                                  <span className="text-gray-500 dark:text-slate-400 block">{t('reports.taken')}</span>
-                                  <span className="text-gray-700 dark:text-slate-200">{Number(l.taken_days)}</span>
+                                  <span className="text-[var(--muted-foreground)] block">{t('reports.taken')}</span>
+                                  <span className="text-[var(--foreground)]/90">{Number(l.taken_days)}</span>
                                 </div>
                                 <div>
-                                  <span className="text-gray-500 dark:text-slate-400 block">{t('enums.requestStatus.pending')}</span>
-                                  <span className={Number(l.pending_days) > 0 ? 'text-amber-600 dark:text-amber-400' : 'text-gray-700 dark:text-slate-200'}>
+                                  <span className="text-[var(--muted-foreground)] block">{t('enums.requestStatus.pending')}</span>
+                                  <span className={Number(l.pending_days) > 0 ? 'text-amber-600 dark:text-amber-400' : 'text-[var(--foreground)]/90'}>
                                     {Number(l.pending_days)}
                                   </span>
                                 </div>
                                 <div>
-                                  <span className="text-gray-500 dark:text-slate-400 block">{t('reports.balance')}</span>
-                                  <span className={`font-bold ${Number(l.balance) > 0 ? 'text-emerald-600 dark:text-emerald-400' : Number(l.balance) < 0 ? 'text-red-600 dark:text-red-400' : 'text-gray-700 dark:text-slate-200'}`}>
+                                  <span className="text-[var(--muted-foreground)] block">{t('reports.balance')}</span>
+                                  <span className={`font-bold ${Number(l.balance) > 0 ? 'text-emerald-600 dark:text-emerald-400' : Number(l.balance) < 0 ? 'text-red-600 dark:text-red-400' : 'text-[var(--foreground)]/90'}`}>
                                     {Number(l.balance)}
                                   </span>
                                 </div>
@@ -299,30 +299,30 @@ export function LeaveEntitlementReport({
                     </div>
 
                     <div className="hidden md:block overflow-x-auto">
-                      <table className="w-full text-sm">
+                      <table className="data-table">
                         <thead>
-                          <tr className="bg-gray-50 dark:bg-slate-950/70 text-gray-500 dark:text-slate-400 text-xs uppercase tracking-wide">
-                            <th className="text-left px-5 py-2.5 font-medium whitespace-nowrap">
+                          <tr>
+                            <th>
                               {t('approvals.leaveType')}
                             </th>
-                            <th className="text-left px-5 py-2.5 font-medium whitespace-nowrap">
+                            <th>
                               {t('reports.statusRemarks')}
                             </th>
-                            <th className="text-center px-5 py-2.5 font-medium whitespace-nowrap">
+                            <th className="text-center">
                               {t('reports.entitled')}
                             </th>
-                            <th className="text-center px-5 py-2.5 font-medium whitespace-nowrap">
+                            <th className="text-center">
                               {t('reports.taken')}
                             </th>
-                            <th className="text-center px-5 py-2.5 font-medium whitespace-nowrap">
+                            <th className="text-center">
                               {t('enums.requestStatus.pending')}
                             </th>
-                            <th className="text-center px-5 py-2.5 font-medium whitespace-nowrap">
+                            <th className="text-center">
                               {t('reports.balance')}
                             </th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-gray-100 dark:divide-slate-800">
+                        <tbody>
                           {g.leaves.map((l) => {
                             const elig = getLeaveEligibility(
                               t,
@@ -332,13 +332,13 @@ export function LeaveEntitlementReport({
                               g.num_children,
                             );
                             return (
-                              <tr key={l.leave_type_name} className={!elig.eligible ? 'bg-gray-50/70 dark:bg-slate-800/30' : ''}>
-                                <td className="px-5 py-3 font-medium text-gray-900 dark:text-slate-100 whitespace-nowrap">
+                              <tr key={l.leave_type_name} className={!elig.eligible ? 'bg-[var(--surface-subtle)]/70' : ''}>
+                                <td className="font-medium text-[var(--foreground)] whitespace-nowrap">
                                   {l.leave_type_name}
                                 </td>
-                                <td className="px-5 py-3">
+                                <td>
                                   {elig.eligible ? (
-                                    <span className="text-gray-700 dark:text-slate-300">
+                                    <span className="text-[var(--foreground)]/85">
                                       <Trans
                                         i18nKey="reports.hasDays"
                                         values={{
@@ -355,19 +355,19 @@ export function LeaveEntitlementReport({
                                     </span>
                                   )}
                                 </td>
-                                <td className="px-5 py-3 text-center text-gray-700 dark:text-slate-300 tabular-nums">
+                                <td className="text-center text-[var(--foreground)]/85 tabular-nums">
                                   {elig.eligible ? Number(l.entitled_days) : '\u2014'}
                                 </td>
-                                <td className="px-5 py-3 text-center text-gray-700 dark:text-slate-300 tabular-nums">
+                                <td className="text-center text-[var(--foreground)]/85 tabular-nums">
                                   {elig.eligible ? Number(l.taken_days) : '\u2014'}
                                 </td>
-                                <td className="px-5 py-3 text-center tabular-nums">
+                                <td className="text-center tabular-nums">
                                   {elig.eligible ? (
                                     <span
                                       className={
                                         Number(l.pending_days) > 0
                                           ? 'text-amber-600 dark:text-amber-400'
-                                          : 'text-gray-700 dark:text-slate-300'
+                                          : 'text-[var(--foreground)]/85'
                                       }
                                     >
                                       {Number(l.pending_days)}
@@ -376,7 +376,7 @@ export function LeaveEntitlementReport({
                                     '\u2014'
                                   )}
                                 </td>
-                                <td className="px-5 py-3 text-center tabular-nums">
+                                <td className="text-center tabular-nums">
                                   {elig.eligible ? (
                                     <span
                                       className={`font-bold ${
@@ -384,7 +384,7 @@ export function LeaveEntitlementReport({
                                           ? 'text-emerald-600 dark:text-emerald-400'
                                           : Number(l.balance) < 0
                                             ? 'text-red-600 dark:text-red-400'
-                                            : 'text-gray-700 dark:text-slate-300'
+                                            : 'text-[var(--foreground)]/85'
                                       }`}
                                     >
                                       {Number(l.balance)}
@@ -409,26 +409,34 @@ export function LeaveEntitlementReport({
 
       <Modal
         open={showCarryForward}
-        onClose={() => setShowCarryForward(false)}
+        onClose={() => {
+          if (!carryForwardMutation.isPending) setShowCarryForward(false);
+        }}
         title={t('reports.carryForwardTitle')}
         footer={
-          <div className="flex justify-end gap-2">
-            <button type="button" onClick={() => setShowCarryForward(false)} className="btn-secondary min-h-10">
+          <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
+            <button
+              type="button"
+              disabled={carryForwardMutation.isPending}
+              onClick={() => setShowCarryForward(false)}
+              className="btn-secondary w-full sm:w-auto disabled:opacity-50"
+            >
               {t('common.cancel')}
             </button>
             <button
               type="button"
               disabled={carryForwardMutation.isPending || toYear <= fromYear}
               onClick={() => carryForwardMutation.mutate()}
-              className="btn-primary min-h-10 disabled:opacity-50"
+              className="btn-primary w-full sm:w-auto disabled:opacity-50"
             >
+              {carryForwardMutation.isPending && <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />}
               {t('reports.carryForwardConfirm')}
             </button>
           </div>
         }
       >
         <div className="space-y-4">
-          <p className="text-sm text-gray-600 dark:text-slate-300">
+          <p className="text-sm text-[var(--muted-foreground)]">
             {t('reports.carryForwardBody')}
           </p>
           <div className="grid grid-cols-2 gap-3">

@@ -28,11 +28,11 @@ function KpiCard({ label, value, sub }: { label: string; value: string; sub?: st
       <p className="text-xs text-[var(--muted-foreground)] break-words">{label}</p>
       <p
         title={value}
-        className="text-base sm:text-lg font-bold mt-1 break-words tabular-nums text-gray-900 dark:text-slate-100"
+        className="text-base sm:text-lg font-bold mt-1 break-words tabular-nums text-[var(--foreground)]"
       >
         {value}
       </p>
-      {sub && <p className="text-xs text-gray-500 dark:text-slate-400 mt-0.5 break-words">{sub}</p>}
+      {sub && <p className="text-xs text-[var(--muted-foreground)] mt-0.5 break-words">{sub}</p>}
     </div>
   );
 }
@@ -134,7 +134,7 @@ export function PayrollOverview() {
             : undefined
         }
         actions={
-          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+          <>
             <Link to={ROUTES.PAYROLL_OPENING_BALANCES} className="btn-secondary w-full sm:w-auto">
               <FileSpreadsheet className="w-4 h-4" aria-hidden="true" />
               {t('payroll.openingBalances.title')}
@@ -152,23 +152,26 @@ export function PayrollOverview() {
             <Link to="/payroll/runs" className="btn-primary w-full sm:w-auto">
               {t('payroll.overview.allRuns')} <ArrowRight className="w-4 h-4" aria-hidden="true" />
             </Link>
-          </div>
+          </>
         }
       />
 
       {!current ? (
-        <div className="card p-8 text-center mb-6">
-          <p className="text-gray-700 dark:text-slate-200 font-medium">{t('payroll.overview.emptyTitle')}</p>
-          <p className="text-gray-500 dark:text-slate-400 text-sm mt-1">
-            {canManageDraft ? t('payroll.overview.emptyBody') : t('payroll.overview.emptyBodyReadOnly')}
-          </p>
-          <Link
-            to={canManageDraft ? '/payroll/process' : '/payroll/runs'}
-            className="inline-flex items-center gap-2 mt-4 btn-secondary"
-          >
-            {canManageDraft ? t('payroll.overview.processFirstRun') : t('payroll.overview.goToRuns')}{' '}
-            <ArrowRight className="w-4 h-4" aria-hidden="true" />
-          </Link>
+        <div className="card mb-6">
+          <EmptyState
+            icon={FileSpreadsheet}
+            title={t('payroll.overview.emptyTitle')}
+            description={canManageDraft ? t('payroll.overview.emptyBody') : t('payroll.overview.emptyBodyReadOnly')}
+            action={
+              <Link
+                to={canManageDraft ? '/payroll/process' : '/payroll/runs'}
+                className="btn-secondary"
+              >
+                {canManageDraft ? t('payroll.overview.processFirstRun') : t('payroll.overview.goToRuns')}{' '}
+                <ArrowRight className="w-4 h-4" aria-hidden="true" />
+              </Link>
+            }
+          />
         </div>
       ) : (
         <>
@@ -223,18 +226,18 @@ export function PayrollOverview() {
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
         {/* Pipeline */}
         <div className="card !p-5">
-          <h2 className="text-sm font-semibold text-gray-900 dark:text-slate-100 mb-3">
+          <h2 className="section-title mb-3">
             {t('payroll.overview.pipelineTitle')}
           </h2>
           {data.pipeline.length === 0 ? (
-            <p className="text-sm text-gray-500 dark:text-slate-400">{t('payroll.overview.pipelineEmpty')}</p>
+            <p className="text-sm text-[var(--muted-foreground)]">{t('payroll.overview.pipelineEmpty')}</p>
           ) : (
             <div className="flex flex-wrap gap-2">
               {data.pipeline.map((row) => (
                 <Link
                   key={row.status}
                   to={`/payroll/runs?status=${encodeURIComponent(row.status)}`}
-                  className={`inline-flex items-center gap-1.5 min-h-11 sm:min-h-9 px-3 py-1.5 rounded-full text-sm font-medium transition-opacity hover:opacity-85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] ${PAYROLL_STATUS_STYLES[row.status] ?? 'bg-gray-100 text-gray-700 dark:bg-slate-800 dark:text-slate-300'}`}
+                  className={`inline-flex items-center gap-1.5 min-h-11 sm:min-h-9 px-3 py-1.5 rounded-full text-sm font-medium transition-opacity hover:opacity-85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] ${PAYROLL_STATUS_STYLES[row.status] ?? 'badge badge-neutral'}`}
                 >
                   {payrollStatusLabel(row.status)}
                   <span className="font-bold tabular-nums">{formatNumber(row.count)}</span>
@@ -243,17 +246,17 @@ export function PayrollOverview() {
             </div>
           )}
           {data.recent_runs.length > 0 && (
-            <ul className="mt-4 divide-y divide-gray-100 dark:divide-slate-800">
+            <ul className="mt-4 divide-y divide-[var(--border)]">
               {data.recent_runs.map((run) => (
                 <li key={run.id}>
                   <Link
                     to={`/payroll/${run.id}`}
-                    className="flex min-h-11 items-center justify-between gap-3 py-2 text-sm text-gray-900 dark:text-slate-100 hover:bg-gray-50 dark:hover:bg-slate-800/60 -mx-2 px-2 rounded-lg transition-colors"
+                    className="flex min-h-11 items-center justify-between gap-3 py-2 text-sm text-[var(--foreground)] hover:bg-[var(--surface-subtle)] -mx-2 px-2 rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
                   >
                     <span className="font-medium truncate">
                       {formatPeriod(run.period_year, run.period_month)}
                     </span>
-                    <span className="text-gray-500 dark:text-slate-400 tabular-nums shrink-0">
+                    <span className="text-[var(--muted-foreground)] tabular-nums shrink-0">
                       {formatMYR(run.total_net)}
                     </span>
                     <span className={`inline-flex shrink-0 px-2 py-0.5 rounded-full text-xs font-medium ${PAYROLL_STATUS_STYLES[run.status] ?? ''}`}>
@@ -268,11 +271,11 @@ export function PayrollOverview() {
 
         {/* Action queue (surfaced first on mobile) */}
         <div className="card !p-5 order-first lg:order-last">
-          <h2 className="text-sm font-semibold text-gray-900 dark:text-slate-100 mb-3">
+          <h2 className="section-title mb-3">
             {t('payroll.overview.attentionTitle')}
           </h2>
           {data.action_queue.length === 0 ? (
-            <p className="text-sm text-gray-500 dark:text-slate-400">
+            <p className="text-sm text-[var(--muted-foreground)]">
               {t('payroll.overview.attentionEmpty')}
             </p>
           ) : (
@@ -288,65 +291,62 @@ export function PayrollOverview() {
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Trend */}
         <div className="card !p-5 min-w-0">
-          <h2 className="text-sm font-semibold text-gray-900 dark:text-slate-100 mb-3">
+          <h2 className="section-title mb-3">
             {t('payroll.overview.trendTitle')}
           </h2>
           {data.trend.length === 0 ? (
-            <p className="text-sm text-gray-500 dark:text-slate-400">{t('payroll.overview.trendEmpty')}</p>
+            <p className="text-sm text-[var(--muted-foreground)]">{t('payroll.overview.trendEmpty')}</p>
           ) : isDesktop ? (
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm text-gray-900 dark:text-slate-100">
+            <div className="surface-panel overflow-x-auto">
+              <table className="data-table">
                 <thead>
-                  <tr className="text-left text-xs text-gray-500 dark:text-slate-400 border-b border-gray-100 dark:border-slate-800">
-                    <th className="py-2 pr-3 font-medium whitespace-nowrap">{t('payroll.columns.period')}</th>
-                    <th className="py-2 px-2 font-medium text-right whitespace-nowrap">{t('payroll.columns.employees')}</th>
-                    <th className="py-2 px-2 font-medium text-right whitespace-nowrap">{t('payroll.columns.gross')}</th>
-                    <th className="py-2 px-2 font-medium text-right whitespace-nowrap">{t('payroll.columns.net')}</th>
-                    <th className="py-2 pl-2 font-medium text-right whitespace-nowrap">{t('payroll.columns.employerCost')}</th>
+                  <tr>
+                    <th>{t('payroll.columns.period')}</th>
+                    <th className="text-right">{t('payroll.columns.employees')}</th>
+                    <th className="text-right">{t('payroll.columns.gross')}</th>
+                    <th className="text-right">{t('payroll.columns.net')}</th>
+                    <th className="text-right">{t('payroll.columns.employerCost')}</th>
                   </tr>
                 </thead>
                 <tbody>
                   {data.trend.map((period) => (
-                    <tr
-                      key={`${period.period_year}-${period.period_month}`}
-                      className="border-b border-gray-50 dark:border-slate-800/60 last:border-0"
-                    >
-                      <td className="py-2 pr-3 font-medium whitespace-nowrap">
+                    <tr key={`${period.period_year}-${period.period_month}`}>
+                      <td className="font-medium whitespace-nowrap text-[var(--foreground)]">
                         {formatPeriod(period.period_year, period.period_month)}
                       </td>
-                      <td className="py-2 px-2 text-right tabular-nums">{formatNumber(period.employee_count)}</td>
-                      <td className="py-2 px-2 text-right tabular-nums whitespace-nowrap">{formatMYR(period.total_gross)}</td>
-                      <td className="py-2 px-2 text-right tabular-nums whitespace-nowrap">{formatMYR(period.total_net)}</td>
-                      <td className="py-2 pl-2 text-right tabular-nums whitespace-nowrap">{formatMYR(period.total_employer_cost)}</td>
+                      <td className="text-right tabular-nums">{formatNumber(period.employee_count)}</td>
+                      <td className="text-right tabular-nums whitespace-nowrap">{formatMYR(period.total_gross)}</td>
+                      <td className="text-right tabular-nums whitespace-nowrap">{formatMYR(period.total_net)}</td>
+                      <td className="text-right tabular-nums whitespace-nowrap">{formatMYR(period.total_employer_cost)}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
           ) : (
-            <div className="divide-y divide-gray-100 dark:divide-slate-800">
+            <div className="divide-y divide-[var(--border)]">
               {data.trend.map((period) => (
                 <div key={`${period.period_year}-${period.period_month}`} className="py-3 first:pt-0 last:pb-0 space-y-1.5">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-sm font-medium text-gray-900 dark:text-slate-100">
+                    <span className="text-sm font-medium text-[var(--foreground)]">
                       {formatPeriod(period.period_year, period.period_month)}
                     </span>
-                    <span className="text-xs text-gray-500 dark:text-slate-400 tabular-nums">
+                    <span className="text-xs text-[var(--muted-foreground)] tabular-nums">
                       {formatNumber(period.employee_count)} {t('payroll.columns.employees')}
                     </span>
                   </div>
                   <div className="grid grid-cols-3 gap-2 text-xs tabular-nums">
                     <div>
-                      <span className="text-gray-500 dark:text-slate-400 block">{t('payroll.columns.gross')}</span>
-                      <span className="font-medium text-gray-900 dark:text-slate-100">{formatMYR(period.total_gross)}</span>
+                      <span className="text-[var(--muted-foreground)] block">{t('payroll.columns.gross')}</span>
+                      <span className="font-medium text-[var(--foreground)]">{formatMYR(period.total_gross)}</span>
                     </div>
                     <div>
-                      <span className="text-gray-500 dark:text-slate-400 block">{t('payroll.columns.net')}</span>
-                      <span className="font-medium text-gray-900 dark:text-slate-100">{formatMYR(period.total_net)}</span>
+                      <span className="text-[var(--muted-foreground)] block">{t('payroll.columns.net')}</span>
+                      <span className="font-medium text-[var(--foreground)]">{formatMYR(period.total_net)}</span>
                     </div>
                     <div className="text-right">
-                      <span className="text-gray-500 dark:text-slate-400 block">{t('payroll.columns.employerCost')}</span>
-                      <span className="font-medium text-gray-900 dark:text-slate-100">{formatMYR(period.total_employer_cost)}</span>
+                      <span className="text-[var(--muted-foreground)] block">{t('payroll.columns.employerCost')}</span>
+                      <span className="font-medium text-[var(--foreground)]">{formatMYR(period.total_employer_cost)}</span>
                     </div>
                   </div>
                 </div>
@@ -357,57 +357,57 @@ export function PayrollOverview() {
 
         {/* Department split */}
         <div className="card !p-5 min-w-0">
-          <h2 className="text-sm font-semibold text-gray-900 dark:text-slate-100 mb-3">
+          <h2 className="section-title mb-3">
             {t('payroll.overview.deptTitle')}
             {current && (
-              <span className="text-gray-500 dark:text-slate-400 font-normal">
+              <span className="text-[var(--muted-foreground)] font-normal">
                 {' '}— {formatPeriod(current.period_year, current.period_month)}
               </span>
             )}
           </h2>
           {data.departments.length === 0 ? (
-            <p className="text-sm text-gray-500 dark:text-slate-400">{t('payroll.overview.deptEmpty')}</p>
+            <p className="text-sm text-[var(--muted-foreground)]">{t('payroll.overview.deptEmpty')}</p>
           ) : isDesktop ? (
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm text-gray-900 dark:text-slate-100">
+            <div className="surface-panel overflow-x-auto">
+              <table className="data-table">
                 <thead>
-                  <tr className="text-left text-xs text-gray-500 dark:text-slate-400 border-b border-gray-100 dark:border-slate-800">
-                    <th className="py-2 pr-3 font-medium whitespace-nowrap">{t('employees.fields.department')}</th>
-                    <th className="py-2 px-2 font-medium text-right whitespace-nowrap">{t('payroll.columns.employees')}</th>
-                    <th className="py-2 px-2 font-medium text-right whitespace-nowrap">{t('payroll.columns.gross')}</th>
-                    <th className="py-2 pl-2 font-medium text-right whitespace-nowrap">{t('payroll.columns.employerCost')}</th>
+                  <tr>
+                    <th>{t('employees.fields.department')}</th>
+                    <th className="text-right">{t('payroll.columns.employees')}</th>
+                    <th className="text-right">{t('payroll.columns.gross')}</th>
+                    <th className="text-right">{t('payroll.columns.employerCost')}</th>
                   </tr>
                 </thead>
                 <tbody>
                   {data.departments.map((row) => (
-                    <tr key={row.department ?? '—'} className="border-b border-gray-50 dark:border-slate-800/60 last:border-0">
-                      <td className="py-2 pr-3 font-medium">{row.department ?? t('payroll.overview.unassigned')}</td>
-                      <td className="py-2 px-2 text-right tabular-nums">{formatNumber(row.employee_count)}</td>
-                      <td className="py-2 px-2 text-right tabular-nums whitespace-nowrap">{formatMYR(row.total_gross)}</td>
-                      <td className="py-2 pl-2 text-right tabular-nums whitespace-nowrap">{formatMYR(row.total_employer_cost)}</td>
+                    <tr key={row.department ?? '—'}>
+                      <td className="font-medium text-[var(--foreground)]">{row.department ?? t('payroll.overview.unassigned')}</td>
+                      <td className="text-right tabular-nums">{formatNumber(row.employee_count)}</td>
+                      <td className="text-right tabular-nums whitespace-nowrap">{formatMYR(row.total_gross)}</td>
+                      <td className="text-right tabular-nums whitespace-nowrap">{formatMYR(row.total_employer_cost)}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
           ) : (
-            <div className="divide-y divide-gray-100 dark:divide-slate-800">
+            <div className="divide-y divide-[var(--border)]">
               {data.departments.map((row) => (
                 <div key={row.department ?? '—'} className="py-3 first:pt-0 last:pb-0 space-y-1.5">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-sm font-medium text-gray-900 dark:text-slate-100 truncate">
+                    <span className="text-sm font-medium text-[var(--foreground)] truncate">
                       {row.department ?? t('payroll.overview.unassigned')}
                     </span>
-                    <span className="text-xs text-gray-500 dark:text-slate-400 tabular-nums shrink-0">
+                    <span className="text-xs text-[var(--muted-foreground)] tabular-nums shrink-0">
                       {formatNumber(row.employee_count)} {t('payroll.columns.employees')}
                     </span>
                   </div>
                   <div className="flex items-center justify-between gap-4 text-xs tabular-nums">
-                    <span className="text-gray-500 dark:text-slate-400">
-                      {t('payroll.columns.gross')}: <strong className="text-gray-900 dark:text-slate-100 font-medium">{formatMYR(row.total_gross)}</strong>
+                    <span className="text-[var(--muted-foreground)]">
+                      {t('payroll.columns.gross')}: <strong className="text-[var(--foreground)] font-medium">{formatMYR(row.total_gross)}</strong>
                     </span>
-                    <span className="text-gray-500 dark:text-slate-400">
-                      {t('payroll.columns.employerCost')}: <strong className="text-gray-900 dark:text-slate-100 font-medium">{formatMYR(row.total_employer_cost)}</strong>
+                    <span className="text-[var(--muted-foreground)]">
+                      {t('payroll.columns.employerCost')}: <strong className="text-[var(--foreground)] font-medium">{formatMYR(row.total_employer_cost)}</strong>
                     </span>
                   </div>
                 </div>

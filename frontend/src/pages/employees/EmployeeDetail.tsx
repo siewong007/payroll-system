@@ -513,40 +513,40 @@ export function EmployeeDetail() {
               </div>
 
               {/* Desktop Table */}
-              <div className="hidden sm:block overflow-x-auto rounded-xl border border-gray-100 dark:border-slate-800">
-                <table className="w-full text-sm">
-                  <thead className="bg-gray-50 dark:bg-slate-800/70">
+              <div className="hidden sm:block overflow-x-auto rounded-xl border border-[var(--border)]">
+                <table className="data-table w-full">
+                  <thead>
                     <tr>
-                      <th className="text-left px-4 py-2.5 text-xs font-medium text-gray-500 dark:text-slate-400 uppercase whitespace-nowrap">{t('employees.salaryTable.date')}</th>
-                      <th className="text-right px-4 py-2.5 text-xs font-medium text-gray-500 dark:text-slate-400 uppercase whitespace-nowrap">{t('employees.salaryTable.oldSalary')}</th>
-                      <th className="text-right px-4 py-2.5 text-xs font-medium text-gray-500 dark:text-slate-400 uppercase whitespace-nowrap">{t('employees.salaryTable.newSalary')}</th>
-                      <th className="text-right px-4 py-2.5 text-xs font-medium text-gray-500 dark:text-slate-400 uppercase whitespace-nowrap">{t('employees.salaryTable.change')}</th>
-                      <th className="text-left px-4 py-2.5 text-xs font-medium text-gray-500 dark:text-slate-400 uppercase">{t('employees.salaryTable.reason')}</th>
+                      <th className="text-left whitespace-nowrap">{t('employees.salaryTable.date')}</th>
+                      <th className="text-right whitespace-nowrap">{t('employees.salaryTable.oldSalary')}</th>
+                      <th className="text-right whitespace-nowrap">{t('employees.salaryTable.newSalary')}</th>
+                      <th className="text-right whitespace-nowrap">{t('employees.salaryTable.change')}</th>
+                      <th className="text-left">{t('employees.salaryTable.reason')}</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-gray-100 dark:divide-slate-800">
+                  <tbody>
                     {salaryHistory!.map((h) => {
                       const pctChange = h.old_salary > 0
                         ? ((h.new_salary - h.old_salary) / h.old_salary) * 100
                         : null;
                       return (
                         <tr key={h.id}>
-                          <td className="px-4 py-3 text-gray-700 dark:text-slate-300 whitespace-nowrap tabular-nums">{formatDate(h.effective_date)}</td>
-                          <td className="px-4 py-3 text-right text-gray-600 dark:text-slate-400 tabular-nums whitespace-nowrap">{formatMYR(h.old_salary)}</td>
-                          <td className="px-4 py-3 text-right font-medium text-gray-900 dark:text-slate-100 tabular-nums whitespace-nowrap">{formatMYR(h.new_salary)}</td>
-                          <td className="px-4 py-3 text-right tabular-nums whitespace-nowrap">
+                          <td className="text-[var(--muted-foreground)] whitespace-nowrap tabular-nums">{formatDate(h.effective_date)}</td>
+                          <td className="text-right text-[var(--muted-foreground)] tabular-nums whitespace-nowrap">{formatMYR(h.old_salary)}</td>
+                          <td className="text-right font-medium text-[var(--foreground)] tabular-nums whitespace-nowrap">{formatMYR(h.new_salary)}</td>
+                          <td className="text-right tabular-nums whitespace-nowrap">
                             {pctChange === null ? (
-                              <span className="text-gray-400 dark:text-slate-500">{'\u2014'}</span>
+                              <span className="text-[var(--subtle-foreground)]">{'\u2014'}</span>
                             ) : (
                               <span className={pctChange >= 0 ? 'text-green-600 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'}>
                                 {pctChange >= 0 ? '+' : ''}{pctChange.toFixed(1)}%
                               </span>
                             )}
                           </td>
-                          <td className="px-4 py-3 text-gray-500 dark:text-slate-400">
+                          <td className="text-[var(--muted-foreground)]">
                             <div className="flex flex-wrap items-center gap-1.5">
                               {h.change_type && (
-                                <span className="inline-flex rounded-md bg-gray-100 dark:bg-slate-800 px-1.5 py-0.5 text-xs font-medium text-gray-700 dark:text-slate-200">
+                                <span className="badge-neutral">
                                   {t(`employees.salaryChangeTypes.${h.change_type}`, {
                                     defaultValue: h.change_type.replace(/_/g, ' '),
                                   })}

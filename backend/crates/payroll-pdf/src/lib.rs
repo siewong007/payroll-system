@@ -31,7 +31,7 @@ mod tests {
     const BOLD_FONT: &[u8] = include_bytes!("../../../assets/fonts/NotoSans-Bold.ttf");
 
     fn test_fonts() -> ParsedFontSet {
-        ParsedFontSet::from_bytes(REGULAR_FONT, BOLD_FONT, None).expect("parse bundled fonts")
+        ParsedFontSet::from_static(REGULAR_FONT, BOLD_FONT, None).expect("parse bundled fonts")
     }
 
     fn tiny_png_2x2() -> Vec<u8> {
@@ -317,6 +317,7 @@ mod tests {
         let mut names = Vec::new();
         for i in 0..archive.len() {
             let f = archive.by_index(i).expect("entry");
+            assert_eq!(f.compression(), zip::CompressionMethod::Stored);
             names.push(f.name().expect("valid zip entry name").to_string());
         }
         assert_eq!(
@@ -379,5 +380,33 @@ mod tests {
             .extract_text(&[1])
             .expect("extract cp22a");
         assert!(cp22a_text.contains("BORANG CP22A"));
+    }
+
+    #[test]
+    fn batch_ea_zip_uses_stored_compression_and_unsupported_glyph_triggers_without_cjk_font() {
+        let fonts = test_fonts();
+        let ea_ok = sample_ea("EMP010", "Aisyah");
+        let zip_bytes =
+            render_batch_ea_zip(2026, &[ea_ok], &fonts, &mut |_, _| {}).expect("batch ea zip");
+        let mut archive = zip::ZipArchive::new(Cursor::new(&zip_bytes)).expect("read zip");
+        assert_eq!(archive.len(), 1);
+        let entry = archive.by_index(0).expect("zip entry");
+        assert_eq!(entry.compression(), zip::CompressionMethod::Stored);
+
+        let ea_cjk = sample_ea("EMP011", "陈伟");
+        // Default (server) font set tolerates missing CJK glyphs without failing.
+        let server_pdf =
+            render_ea_form_pdf(&ea_cjk, &fonts).expect("server mode tolerates missing CJK glyph");
+        assert!(server_pdf.starts_with(b"%PDF-"));
+
+        // Strict (WASM client) font set signals UnsupportedGlyph to trigger server fallback.
+        let strict_fonts = test_fonts().with_strict_glyphs(true);
+        let err = render_ea_form_pdf(&ea_cjk, &strict_fonts).expect_err(
+            "non-Latin text without CJK font must return UnsupportedGlyph in strict mode",
+        );
+        assert!(
+            matches!(err, PdfError::UnsupportedGlyph('陈')),
+            "unexpected error: {err:?}"
+        );
     }
 }

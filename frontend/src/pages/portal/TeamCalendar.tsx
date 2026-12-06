@@ -183,7 +183,7 @@ export function TeamCalendar() {
             <span
               className={`text-xs font-medium tabular-nums leading-none ${
                 isToday
-                  ? 'inline-flex h-5 w-5 items-center justify-center rounded-full bg-[var(--accent-1)] text-white font-semibold'
+                  ? 'inline-flex h-5 w-5 items-center justify-center rounded-full bg-[var(--accent-1)] text-[var(--accent-fg)] font-semibold'
                   : isWeekend
                     ? 'text-[var(--muted-foreground)]'
                     : 'text-[var(--foreground)]'
@@ -212,7 +212,7 @@ export function TeamCalendar() {
               </div>
             ))}
             {overflowCount > 0 && (
-              <div className="text-[10px] px-1 text-gray-500 dark:text-slate-400 tabular-nums">
+              <div className="text-[10px] px-1 text-[var(--muted-foreground)] tabular-nums">
                 +{overflowCount}
               </div>
             )}
@@ -384,7 +384,7 @@ export function TeamCalendar() {
           {holidaysError && (
             <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10 px-4 py-2.5 text-xs text-amber-800 dark:text-amber-300">
               <span>{getErrorMessage(holidaysErr, t('portal.teamCalendar.holidaysFailed'))}</span>
-              <button type="button" onClick={() => void refetchHolidays()} className="btn-secondary min-h-11 sm:min-h-8 !py-1 !px-3 !text-xs shrink-0">
+              <button type="button" onClick={() => void refetchHolidays()} className="btn-secondary min-h-11 sm:min-h-8 sm:!py-1 sm:!px-3 sm:!text-xs shrink-0">
                 {t('common.retry')}
               </button>
             </div>
@@ -397,13 +397,13 @@ export function TeamCalendar() {
                 type="button"
                 onClick={prevMonth}
                 aria-label={t('common.previous')}
-                className="min-h-11 min-w-11 sm:min-h-10 sm:min-w-10 inline-flex items-center justify-center hover:bg-gray-100 dark:hover:bg-slate-800 rounded-lg text-gray-600 dark:text-slate-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] shrink-0"
+                className="min-h-11 min-w-11 sm:min-h-10 sm:min-w-10 inline-flex items-center justify-center hover:bg-[var(--surface-subtle)] rounded-lg text-[var(--muted-foreground)] hover:text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] shrink-0"
               >
                 <ChevronLeft className="w-5 h-5" aria-hidden="true" />
               </button>
               <div className="text-center min-w-0 flex-1">
                 <div className="flex items-center justify-center gap-2 flex-wrap">
-                  <h2 className="text-lg font-semibold text-gray-900 dark:text-slate-100 tabular-nums">
+                  <h2 className="text-lg font-semibold text-[var(--foreground)] tabular-nums">
                     {monthNames[selectedMonth - 1]} {selectedYear}
                   </h2>
                   {!isCurrentMonth && (

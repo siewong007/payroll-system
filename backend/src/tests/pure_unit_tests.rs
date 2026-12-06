@@ -87,28 +87,28 @@ fn jwt_rejects_wrong_secret_issuer_audience_and_expiry() {
     let valid = claims_with_roles(&["admin"]);
     assert!(matches!(
         verify_token(&signed_token(&valid), "wrong-secret"),
-        Err(AppError::Unauthorized(_))
+        Err(AppError::SessionInvalid(_))
     ));
 
     let mut wrong_issuer = valid.clone();
     wrong_issuer.iss = "another-service".to_string();
     assert!(matches!(
         verify_token(&signed_token(&wrong_issuer), TEST_SECRET),
-        Err(AppError::Unauthorized(_))
+        Err(AppError::SessionInvalid(_))
     ));
 
     let mut wrong_audience = valid.clone();
     wrong_audience.aud = "another-audience".to_string();
     assert!(matches!(
         verify_token(&signed_token(&wrong_audience), TEST_SECRET),
-        Err(AppError::Unauthorized(_))
+        Err(AppError::SessionInvalid(_))
     ));
 
     let mut expired = valid;
     expired.exp = (OffsetDateTime::now_utc() - Duration::minutes(5)).unix_timestamp();
     assert!(matches!(
         verify_token(&signed_token(&expired), TEST_SECRET),
-        Err(AppError::Unauthorized(_))
+        Err(AppError::SessionInvalid(_))
     ));
 }
 

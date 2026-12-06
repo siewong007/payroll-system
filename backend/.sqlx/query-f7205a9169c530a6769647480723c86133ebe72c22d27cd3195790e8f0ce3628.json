@@ -1,0 +1,47 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH company_holidays AS (\n               SELECT date, is_recurring,\n                      EXTRACT(MONTH FROM date)::int AS h_month,\n                      EXTRACT(DAY FROM date)::int AS h_day\n               FROM holidays\n               WHERE company_id = $2\n           ),\n           company_working_days AS (\n               SELECT day_of_week, is_working_day\n               FROM working_day_config\n               WHERE company_id = $2\n           ),\n           raw_records AS (\n               SELECT ar.employee_id,\n                      (ar.check_in_at AT TIME ZONE $5)::date AS local_date,\n                      ar.overtime_hours\n               FROM attendance_records ar\n               WHERE ar.company_id = $2\n                 AND ar.employee_id = ANY($1)\n                 AND ar.check_in_at >= ($3::date)::timestamp AT TIME ZONE $5\n                 AND ar.check_in_at < ($4::date + 1)::timestamp AT TIME ZONE $5\n                 AND ar.status <> 'absent'\n                 AND ar.is_outside_geofence IS NOT TRUE\n                 AND ar.is_offsite_network IS NOT TRUE\n                 AND ar.overtime_hours IS NOT NULL\n                 AND ar.overtime_hours > 0\n                 AND ar.overtime_hours <= $6\n           ),\n           emp_dates AS (\n               SELECT DISTINCT employee_id, local_date FROM raw_records\n           ),\n           sched_fallback AS (\n               SELECT DISTINCT ON (ed.employee_id, ed.local_date)\n                      ed.employee_id,\n                      ed.local_date,\n                      w.is_active,\n                      w.is_day_off\n               FROM emp_dates ed\n               JOIN employee_work_schedules w\n                 ON w.employee_id = ed.employee_id\n                AND w.day_of_week = EXTRACT(DOW FROM ed.local_date)::smallint\n                AND w.effective_from <= ed.local_date\n               ORDER BY ed.employee_id, ed.local_date, w.effective_from DESC\n           ),\n           effective_shifts AS (\n               SELECT ed.employee_id,\n                      ed.local_date,\n                      CASE\n                          WHEN o.employee_id IS NOT NULL THEN TRUE\n                          WHEN s.employee_id IS NOT NULL THEN s.is_active\n                          ELSE sf.is_active\n                      END AS is_active,\n                      CASE\n                          WHEN o.employee_id IS NOT NULL THEN TRUE\n                          WHEN s.employee_id IS NOT NULL THEN FALSE\n                          ELSE sf.is_day_off\n                      END AS is_day_off\n               FROM emp_dates ed\n               LEFT JOIN employee_shift_off_days o\n                 ON o.employee_id = ed.employee_id AND o.work_date = ed.local_date\n               LEFT JOIN employee_dated_shifts s\n                 ON s.employee_id = ed.employee_id AND s.work_date = ed.local_date AND o.employee_id IS NULL\n               LEFT JOIN sched_fallback sf\n                 ON sf.employee_id = ed.employee_id AND sf.local_date = ed.local_date\n                AND o.employee_id IS NULL AND s.employee_id IS NULL\n           )\n           SELECT employee_id, day_type AS \"day_type!\", COALESCE(SUM(day_hours), 0::NUMERIC) AS \"hours!\"\n           FROM (\n               SELECT employee_id,\n                      local_date,\n                      day_type,\n                      LEAST(COALESCE(SUM(overtime_hours), 0::NUMERIC), $6) AS day_hours\n               FROM (\n                   SELECT rr.employee_id,\n                          rr.local_date,\n                          rr.overtime_hours,\n                          CASE\n                            WHEN EXISTS (\n                              SELECT 1 FROM company_holidays h\n                              WHERE h.date = rr.local_date\n                                 OR (h.is_recurring\n                                     AND h.date <= rr.local_date\n                                     AND h.h_month = EXTRACT(MONTH FROM rr.local_date)::int\n                                     AND h.h_day = EXTRACT(DAY FROM rr.local_date)::int)\n                            ) THEN 'public_holiday'\n                            WHEN COALESCE(ews.is_active, FALSE) IS TRUE THEN\n                              CASE WHEN COALESCE(ews.is_day_off, FALSE) IS TRUE THEN 'rest_day' ELSE 'normal' END\n                            WHEN COALESCE(\n                              cwd.is_working_day,\n                              EXTRACT(DOW FROM rr.local_date)::int NOT IN (0, 6)\n                            ) = FALSE THEN 'rest_day'\n                            ELSE 'normal'\n                          END AS day_type\n                   FROM raw_records rr\n                   LEFT JOIN effective_shifts ews\n                       ON ews.employee_id = rr.employee_id AND ews.local_date = rr.local_date\n                   LEFT JOIN company_working_days cwd\n                       ON cwd.day_of_week = EXTRACT(DOW FROM rr.local_date)::int\n                   LEFT JOIN overtime_applications oa\n                       ON rr.employee_id = oa.employee_id\n                       AND oa.ot_date = rr.local_date\n                       AND oa.ot_date >= $3 AND oa.ot_date <= $4\n                       AND oa.status IN ('approved', 'processed')\n                   WHERE oa.id IS NULL\n               ) buckets\n               GROUP BY employee_id, local_date, day_type\n           ) daily_capped\n           GROUP BY employee_id, day_type",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "employee_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "attendance_records",
+            "name": "employee_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "day_type!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "hours!",
+        "type_info": "Numeric",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "Uuid",
+        "Date",
+        "Date",
+        "Text",
+        "Numeric"
+      ]
+    },
+    "nullable": [
+      false,
+      null,
+      null
+    ]
+  },
+  "hash": "f7205a9169c530a6769647480723c86133ebe72c22d27cd3195790e8f0ce3628"
+}

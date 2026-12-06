@@ -51,6 +51,8 @@ import {
 import { Modal } from '@/components/ui/Modal';
 import { HelpArticleLink } from '@/pages/help/HelpArticleLink';
 import { FormField } from '@/components/ui/FormField';
+import { Skeleton } from '@/components/ui/Skeleton';
+import { EmptyState } from '@/components/ui/EmptyState';
 import { useToast } from '@/lib/toast';
 import { useConfirm } from '@/lib/confirm';
 import { formatDateDayMonth, formatDateMedium, formatDateWeekday, weekdayName } from '@/lib/format';
@@ -69,7 +71,7 @@ const OFF_ONCE_BADGE =
 const MODE_BADGE: Record<ShiftDayMode, string> = {
   work: 'bg-indigo-50 text-indigo-800 border border-indigo-200 dark:bg-indigo-500/12 dark:text-indigo-300 dark:border-indigo-500/25',
   open: 'bg-teal-50 text-teal-800 border border-teal-200 dark:bg-teal-900 dark:text-teal-200',
-  off: 'bg-gray-100 text-gray-700 border border-gray-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700',
+  off: 'bg-[var(--surface-subtle)] text-[var(--muted-foreground)] border border-[var(--border)]',
   default:
     'bg-emerald-50 text-emerald-800 border border-emerald-200 dark:bg-emerald-500/12 dark:text-emerald-300 dark:border-emerald-500/25',
 };
@@ -172,12 +174,12 @@ function TemplatesCard({
 
   return (
     <div className="card !p-0 overflow-hidden">
-      <div className="p-4 sm:p-5 border-b border-gray-100 dark:border-slate-800 flex items-start justify-between gap-3">
+      <div className="p-4 sm:p-5 border-b border-[var(--border)] flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <h2 className="font-semibold text-gray-900 dark:text-slate-100">
+          <h2 className="font-semibold text-[var(--foreground)]">
             {t('attendance.shifts.templates.title')}
           </h2>
-          <p className="text-sm text-gray-500 dark:text-slate-400">
+          <p className="text-sm text-[var(--muted-foreground)]">
             {t('attendance.shifts.templates.body')}
           </p>
         </div>
@@ -185,7 +187,7 @@ function TemplatesCard({
           <button
             type="button"
             onClick={() => setDraft({ ...EMPTY_TEMPLATE })}
-            className="btn-secondary shrink-0 min-h-11 sm:min-h-9 !py-1.5"
+            className="btn-secondary shrink-0 min-h-11 sm:min-h-9"
           >
             <Plus className="w-4 h-4" aria-hidden="true" />
             {t('attendance.shifts.templates.add')}
@@ -200,7 +202,7 @@ function TemplatesCard({
               e.preventDefault();
               saveMut.mutate(draft);
             }}
-            className="rounded-lg border border-gray-200 dark:border-slate-700 p-3 space-y-3"
+            className="surface-panel p-3 space-y-3"
           >
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               <div className="col-span-2 sm:col-span-1">
@@ -326,19 +328,17 @@ function TemplatesCard({
         )}
 
         {isLoading ? (
-          <div className="flex justify-center py-4">
-            <div className="spinner" />
-          </div>
+          <Skeleton className="h-12 w-full rounded-lg" />
         ) : isError ? (
           <div className="flex flex-wrap items-center gap-3" role="alert">
-            <p className="text-sm">{t('attendance.shifts.templates.loadFailed')}</p>
+            <p className="text-sm text-[var(--foreground)]">{t('attendance.shifts.templates.loadFailed')}</p>
             <button type="button" onClick={retry} className="btn-secondary">
               {t('common.retry')}
             </button>
           </div>
         ) : templates.length === 0 ? (
           !draft && (
-            <p className="text-sm text-gray-500 dark:text-slate-400">
+            <p className="text-sm text-[var(--muted-foreground)]">
               {t('attendance.shifts.templates.empty')}
             </p>
           )
@@ -347,10 +347,10 @@ function TemplatesCard({
             {templates.map((tpl) => (
               <li
                 key={tpl.id}
-                className="flex flex-wrap sm:flex-nowrap items-center gap-1.5 rounded-2xl sm:rounded-full border border-gray-200 dark:border-slate-700 pl-3 pr-1.5 py-1 text-sm max-w-full"
+                className="flex flex-wrap sm:flex-nowrap items-center gap-1.5 rounded-2xl sm:rounded-full border border-[var(--border)] bg-[var(--surface-subtle)] pl-3 pr-1.5 py-1 text-sm max-w-full"
               >
-                <span className="font-medium text-gray-900 dark:text-slate-100">{tpl.name}</span>
-                <span className="text-gray-500 dark:text-slate-400 whitespace-nowrap">
+                <span className="font-medium text-[var(--foreground)]">{tpl.name}</span>
+                <span className="text-[var(--muted-foreground)] whitespace-nowrap">
                   {tpl.is_open
                     ? t('attendance.shifts.modeOpen')
                     : timeRange(tpl.start_time, tpl.end_time)}
@@ -369,7 +369,7 @@ function TemplatesCard({
                     })
                   }
                   aria-label={t('attendance.shifts.templates.editNamed', { name: tpl.name })}
-                  className="min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 flex items-center justify-center rounded-full hover:bg-gray-100 dark:hover:bg-slate-800 text-gray-500"
+                  className="min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 flex items-center justify-center rounded-full hover:bg-[var(--card)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
                 >
                   <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
                 </button>
@@ -377,7 +377,7 @@ function TemplatesCard({
                   type="button"
                   onClick={() => void handleDelete(tpl)}
                   aria-label={t('attendance.shifts.templates.deleteNamed', { name: tpl.name })}
-                  className="min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 flex items-center justify-center rounded-full hover:bg-red-50 dark:hover:bg-red-500/10 text-red-600"
+                  className="min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 flex items-center justify-center rounded-full hover:bg-red-50 dark:hover:bg-red-500/10 text-red-600 dark:text-red-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500"
                 >
                   <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                 </button>
@@ -634,23 +634,25 @@ function ShiftEditorModal({
       }
     >
       {isLoading ? (
-        <div className="flex justify-center py-10">
-          <div className="spinner" />
+        <div className="space-y-3 py-4">
+          <Skeleton className="h-12 w-full rounded-lg" />
+          <Skeleton className="h-32 w-full rounded-lg" />
         </div>
       ) : isError || !detail || !draft ? (
-        <div className="flex flex-col items-center gap-3 py-8 text-center">
-          <AlertCircle className="w-8 h-8 text-red-500" aria-hidden="true" />
-          <p className="text-sm text-gray-600 dark:text-slate-300">
-            {getErrorMessage(error, t('attendance.shifts.editor.loadFailed'))}
-          </p>
-          <button type="button" onClick={() => void refetch()} className="btn-secondary !py-1.5">
-            <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
-            {t('common.retry')}
-          </button>
-        </div>
+        <EmptyState
+          compact
+          icon={AlertCircle}
+          title={getErrorMessage(error, t('attendance.shifts.editor.loadFailed'))}
+          action={
+            <button type="button" onClick={() => void refetch()} className="btn-secondary">
+              <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+              {t('common.retry')}
+            </button>
+          }
+        />
       ) : (
         <div className="space-y-5">
-          <p className="text-sm text-gray-600 dark:text-slate-300">
+          <p className="text-sm text-[var(--muted-foreground)]">
             {t('attendance.shifts.editor.viewing', { date: formatDateMedium(viewedDate) })}
             {' · '}
             {baseVersion
@@ -785,7 +787,7 @@ function ShiftEditorModal({
               </button>
 
               {detail.company_default && (
-                <p className="text-xs text-gray-500 dark:text-slate-400">
+                <p className="text-xs text-[var(--muted-foreground)]">
                   {t('attendance.shifts.editor.defaultIs', {
                     range: timeRange(
                       detail.company_default.start_time,
@@ -795,7 +797,7 @@ function ShiftEditorModal({
                 </p>
               )}
 
-              <ul className="divide-y divide-gray-100 dark:divide-slate-800 rounded-lg border border-gray-200 dark:border-slate-700">
+              <ul className="divide-y divide-[var(--border)] rounded-lg border border-[var(--border)]">
                 {WEEK_ORDER.map((dow) => {
                   const day = draft.days[dow];
                   const overnight =
@@ -803,7 +805,7 @@ function ShiftEditorModal({
                   return (
                     <li key={dow} className="p-3 space-y-2">
                       <div className="flex items-center justify-between gap-3">
-                        <span className="font-medium text-gray-900 dark:text-slate-100 w-24 shrink-0">
+                        <span className="font-medium text-[var(--foreground)] w-24 shrink-0">
                           {weekdayName(dow, 'long')}
                         </span>
                         <select
@@ -817,7 +819,7 @@ function ShiftEditorModal({
                           aria-label={t('attendance.shifts.editor.modeFor', {
                             day: weekdayName(dow, 'long'),
                           })}
-                          className="form-input !w-auto min-h-11 sm:min-h-9 !py-1.5 sm:text-sm"
+                          className="form-input !w-auto min-h-11 sm:min-h-9"
                         >
                           <option value="work">{modeLabel('work')}</option>
                           <option value="off">{modeLabel('off')}</option>
@@ -834,7 +836,7 @@ function ShiftEditorModal({
                               aria-label={t('attendance.shifts.editor.templateFor', {
                                 day: weekdayName(dow, 'long'),
                               })}
-                              className="form-input col-span-2 sm:col-span-1 min-h-11 sm:min-h-9 !py-1.5 sm:text-sm"
+                              className="form-input col-span-2 sm:col-span-1 min-h-11 sm:min-h-9"
                             >
                               <option value="">
                                 {day.mode === 'work'
@@ -850,7 +852,7 @@ function ShiftEditorModal({
                           )}
                           {day.mode === 'work' && (
                             <>
-                              <label className="flex flex-col gap-1 text-xs text-gray-500 dark:text-slate-400">
+                              <label className="flex flex-col gap-1 text-xs text-[var(--muted-foreground)]">
                                 {t('attendance.shifts.editor.start')}
                                 <input
                                   type="time"
@@ -862,10 +864,10 @@ function ShiftEditorModal({
                                       shift_template_id: '',
                                     })
                                   }
-                                  className="form-input w-full min-w-0 max-w-full min-h-11 sm:min-h-9 !py-1.5 sm:text-sm"
+                                  className="form-input w-full min-w-0 max-w-full min-h-11 sm:min-h-9"
                                 />
                               </label>
-                              <label className="flex flex-col gap-1 text-xs text-gray-500 dark:text-slate-400">
+                              <label className="flex flex-col gap-1 text-xs text-[var(--muted-foreground)]">
                                 {t('attendance.shifts.editor.end')}
                                 <input
                                   type="time"
@@ -877,10 +879,10 @@ function ShiftEditorModal({
                                       shift_template_id: '',
                                     })
                                   }
-                                  className="form-input w-full min-w-0 max-w-full min-h-11 sm:min-h-9 !py-1.5 sm:text-sm"
+                                  className="form-input w-full min-w-0 max-w-full min-h-11 sm:min-h-9"
                                 />
                               </label>
-                              <label className="flex flex-col gap-1 text-xs text-gray-500 dark:text-slate-400 col-span-2 sm:col-span-1">
+                              <label className="flex flex-col gap-1 text-xs text-[var(--muted-foreground)] col-span-2 sm:col-span-1">
                                 {t('attendance.shifts.editor.grace')}
                                 <input
                                   type="number"
@@ -897,7 +899,7 @@ function ShiftEditorModal({
                                       shift_template_id: '',
                                     })
                                   }
-                                  className="form-input min-h-11 sm:min-h-9 !py-1.5 sm:text-sm"
+                                  className="form-input min-h-11 sm:min-h-9"
                                 />
                               </label>
                             </>
@@ -926,7 +928,7 @@ function ShiftEditorModal({
               {t('attendance.shifts.editor.history')}
             </summary>
             {detail.versions.length === 0 ? (
-              <p className="text-sm text-gray-500 dark:text-slate-400">
+              <p className="text-sm text-[var(--muted-foreground)]">
                 {t('attendance.shifts.editor.historyEmpty')}
               </p>
             ) : (
@@ -936,16 +938,16 @@ function ShiftEditorModal({
                   return (
                     <li
                       key={v.effective_from}
-                      className="rounded-lg border border-gray-200 dark:border-slate-700 p-3"
+                      className="rounded-lg border border-[var(--border)] p-3"
                     >
                       <div className="flex items-center justify-between gap-2 mb-1.5">
-                        <span className="text-sm font-medium text-gray-900 dark:text-slate-100">
+                        <span className="text-sm font-medium text-[var(--foreground)]">
                           {v.effective_from === LEGACY_EFFECTIVE_FROM
                             ? t('attendance.shifts.editor.fromStart')
                             : t('attendance.shifts.editor.from', {
                                 date: formatDateMedium(v.effective_from),
                               })}
-                          <span className="ml-2 text-xs font-normal text-gray-500 dark:text-slate-400">
+                          <span className="ml-2 text-xs font-normal text-[var(--muted-foreground)]">
                             {t(`attendance.shifts.editor.status.${status}`)}
                           </span>
                         </span>
@@ -954,19 +956,19 @@ function ShiftEditorModal({
                             type="button"
                             onClick={() => void handleRemove(v.effective_from)}
                             disabled={busy}
-                            className="btn-secondary !py-1 !px-2 text-xs min-h-11 sm:min-h-9"
+                            className="btn-secondary min-h-11 sm:min-h-8 sm:!py-1 sm:!px-2 sm:!text-xs"
                           >
                             <X className="w-3.5 h-3.5" aria-hidden="true" />
                             {t('attendance.shifts.editor.remove')}
                           </button>
                         )}
                       </div>
-                      <ul className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-0.5 text-xs text-gray-600 dark:text-slate-300">
+                      <ul className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-0.5 text-xs text-[var(--muted-foreground)]">
                         {WEEK_ORDER.map((dow) => {
                           const d = v.days[dow];
                           return (
                             <li key={dow} className="flex gap-2">
-                              <span className="w-10 shrink-0 text-gray-500 dark:text-slate-400">
+                              <span className="w-10 shrink-0 text-[var(--muted-foreground)]">
                                 {weekdayName(dow, 'short')}
                               </span>
                               <span>
@@ -1019,7 +1021,7 @@ function ShiftChangeReview({
           <span className="block text-sm">{timeRange(timing.start_time, timing.end_time)}</span>
         )}
         {timing && (
-          <span className="block text-xs text-gray-500 dark:text-slate-400">
+          <span className="block text-xs text-[var(--muted-foreground)]">
             {t('attendance.shifts.graceShort', { minutes: timing.grace_minutes })}
           </span>
         )}
@@ -1046,24 +1048,24 @@ function ShiftChangeReview({
           )}
         </>
       )}
-      <div className="overflow-x-auto">
-        <table className="w-full text-start text-sm">
+      <div className="overflow-x-auto rounded-xl border border-[var(--border)]">
+        <table className="data-table">
           <thead>
             <tr className="text-start">
-              <th className="p-2 text-start" scope="col">
+              <th className="text-start" scope="col">
                 {t('attendance.shifts.day')}
               </th>
-              <th className="p-2 text-start" scope="col">
+              <th className="text-start" scope="col">
                 {t('attendance.shifts.editor.existing')}
               </th>
               {!readOnly && (
-                <th className="p-2 text-start" scope="col">
+                <th className="text-start" scope="col">
                   {t('attendance.shifts.editor.proposed')}
                 </th>
               )}
             </tr>
           </thead>
-          <tbody className="divide-y divide-gray-200 dark:divide-slate-700">
+          <tbody>
             {WEEK_ORDER.map((dow) => {
               const proposed = draft.days[dow];
               const template =
@@ -1072,14 +1074,14 @@ function ShiftChangeReview({
                   : undefined;
               return (
                 <tr key={dow}>
-                  <th className="p-2 text-start align-top" scope="row">
+                  <th className="text-start align-top font-medium" scope="row">
                     {weekdayName(dow, 'short')}
                   </th>
-                  <td className="p-2 align-top">
+                  <td className="align-top">
                     {describe(previous[dow], templatesByDay.get(dow))}
                   </td>
                   {!readOnly && (
-                    <td className="p-2 align-top">{describe(proposed, template?.name)}</td>
+                    <td className="align-top">{describe(proposed, template?.name)}</td>
                   )}
                 </tr>
               );
@@ -1104,8 +1106,8 @@ function StaffShiftRow({ row, onEdit }: { row: EmployeeShiftOverview; onEdit: ()
   return (
     <li className="flex items-center gap-3 p-3 sm:px-5">
       <div className="min-w-0 flex-1">
-        <p className="font-medium text-gray-900 dark:text-slate-100 truncate">{row.full_name}</p>
-        <p className="text-xs text-gray-500 dark:text-slate-400 truncate">
+        <p className="font-medium text-[var(--foreground)] truncate">{row.full_name}</p>
+        <p className="text-xs text-[var(--muted-foreground)] truncate">
           {row.employee_number}
           {row.department ? ` · ${row.department}` : ''}
         </p>
@@ -1116,15 +1118,15 @@ function StaffShiftRow({ row, onEdit }: { row: EmployeeShiftOverview; onEdit: ()
             {row.template_name || modeLabel(row.mode)}
           </span>
           {range && (
-            <span className="text-gray-700 dark:text-slate-300 whitespace-nowrap">{range}</span>
+            <span className="text-[var(--foreground)] whitespace-nowrap">{range}</span>
           )}
           {row.mode !== 'off' && row.grace_minutes != null && (
-            <span className="text-gray-500 dark:text-slate-400 whitespace-nowrap">
+            <span className="text-[var(--muted-foreground)] whitespace-nowrap">
               {t('attendance.shifts.graceShort', { minutes: row.grace_minutes })}
             </span>
           )}
           {row.mode === 'default' && !row.start_time && (
-            <span className="text-gray-500 dark:text-slate-400">
+            <span className="text-[var(--muted-foreground)]">
               {t('attendance.shifts.noSchedule')}
             </span>
           )}
@@ -1142,7 +1144,7 @@ function StaffShiftRow({ row, onEdit }: { row: EmployeeShiftOverview; onEdit: ()
         type="button"
         onClick={onEdit}
         aria-label={t('attendance.shifts.editNamed', { name: row.full_name })}
-        className="btn-secondary shrink-0 min-h-11 sm:min-h-9 !py-1.5 !px-3 text-sm"
+        className="btn-secondary shrink-0 min-h-11 sm:min-h-9"
       >
         <Pencil className="w-4 h-4" aria-hidden="true" />
         <span className="hidden sm:inline">{t('attendance.shifts.edit')}</span>
@@ -1198,18 +1200,18 @@ function WeeklyRoster({
   const { timeRange, modeLabel } = useShiftLabels();
   return (
     <div className="overflow-x-auto">
-      <table className="w-full min-w-[60rem] text-sm">
+      <table className="data-table min-w-[60rem]">
         <caption className="sr-only">{t('attendance.shifts.week')}</caption>
-        <thead className="text-gray-600 dark:text-slate-300">
+        <thead>
           <tr>
-            <th scope="col" className="sticky start-0 bg-[var(--card)] p-3 text-start">
+            <th scope="col" className="sticky start-0 bg-[var(--surface-subtle)] text-start z-10">
               {t('attendance.shifts.employee')}
             </th>
             {dates.map((date, index) => {
               const cov = dailyCoverage[index];
               const dow = WEEK_ORDER[index] ?? new Date(`${date}T00:00:00Z`).getUTCDay();
               return (
-                <th key={date} scope="col" className="p-2 text-start">
+                <th key={date} scope="col" className="text-start">
                   <div className="flex items-center gap-1.5">
                     <span>{weekdayName(dow, 'short')}</span>
                     {cov?.is_holiday && (
@@ -1221,20 +1223,20 @@ function WeeklyRoster({
                       </span>
                     )}
                   </div>
-                  <span className="block font-normal">{formatDateDayMonth(date)}</span>
+                  <span className="block font-normal normal-case">{formatDateDayMonth(date)}</span>
                 </th>
               );
             })}
           </tr>
         </thead>
-        <tbody className="divide-y divide-gray-100 dark:divide-slate-800">
+        <tbody>
           {employees.map((employee) => (
             <tr key={employee.employee_id}>
-              <th scope="row" className="sticky start-0 bg-[var(--card)] p-3 text-start align-top">
-                <div className="font-medium text-gray-900 dark:text-slate-100">
+              <th scope="row" className="sticky start-0 bg-[var(--card)] text-start align-top z-10">
+                <div className="font-medium text-[var(--foreground)]">
                   {employee.full_name}
                 </div>
-                <span className="block text-xs font-normal text-gray-500 dark:text-slate-400">
+                <span className="block text-xs font-normal text-[var(--muted-foreground)]">
                   {employee.department || employee.employee_number} ·{' '}
                   <span className="tabular-nums font-medium">
                     {formatScheduledHours(employee.weekly_scheduled_minutes)}
@@ -1328,18 +1330,18 @@ function WeeklyRoster({
           ))}
         </tbody>
         {dailyCoverage.length > 0 && (
-          <tfoot className="border-t-2 border-gray-200 dark:border-slate-700 bg-gray-50/70 dark:bg-slate-900/50 text-xs">
+          <tfoot className="border-t-2 border-[var(--border)] bg-[var(--surface-subtle)] text-xs">
             <tr>
-              <th scope="row" className="sticky start-0 bg-gray-50 dark:bg-slate-900 p-3 text-start font-semibold text-gray-700 dark:text-slate-200">
+              <th scope="row" className="sticky start-0 bg-[var(--surface-subtle)] p-3 text-start font-semibold text-[var(--foreground)] z-10">
                 {t('attendance.shifts.coverageTitle')}
               </th>
               {dailyCoverage.map((cov) => (
-                <td key={cov.date} className="p-2 align-top text-gray-600 dark:text-slate-300 space-y-0.5 tabular-nums">
-                  <div className="font-semibold text-gray-900 dark:text-slate-100">
+                <td key={cov.date} className="p-2 align-top text-[var(--muted-foreground)] space-y-0.5 tabular-nums">
+                  <div className="font-semibold text-[var(--foreground)]">
                     {t('attendance.shifts.coverageScheduled', { count: cov.scheduled_count })}
                   </div>
                   {(cov.off_count > 0 || cov.leave_count > 0) && (
-                    <div className="text-[11px] text-gray-500 dark:text-slate-400">
+                    <div className="text-[11px] text-[var(--muted-foreground)]">
                       {cov.off_count > 0 ? t('attendance.shifts.coverageOff', { count: cov.off_count }) : ''}
                       {cov.off_count > 0 && cov.leave_count > 0 ? ' · ' : ''}
                       {cov.leave_count > 0 ? t('attendance.shifts.coverageLeave', { count: cov.leave_count }) : ''}
@@ -1500,9 +1502,9 @@ export function ShiftsTab() {
   return (
     <div className="space-y-6">
       <div className="card !p-0 overflow-hidden">
-        <div className="p-4 sm:p-5 border-b border-gray-100 dark:border-slate-800 space-y-3">
+        <div className="p-4 sm:p-5 border-b border-[var(--border)] space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 className="font-semibold text-gray-900 dark:text-slate-100">
+            <h2 className="font-semibold text-[var(--foreground)]">
               {t('attendance.shifts.title')}
             </h2>
             <button
@@ -1615,7 +1617,7 @@ export function ShiftsTab() {
             <label className="relative flex-1 min-w-0 w-full sm:w-auto sm:min-w-40">
               <span className="sr-only">{t('attendance.shifts.search')}</span>
               <Search
-                className="w-4 h-4 absolute start-3 top-1/2 -translate-y-1/2 text-gray-400"
+                className="w-4 h-4 absolute start-3 top-1/2 -translate-y-1/2 text-[var(--subtle-foreground)]"
                 aria-hidden="true"
               />
               <input
@@ -1652,28 +1654,35 @@ export function ShiftsTab() {
           )}
         </div>
         {loading ? (
-          <div className="flex justify-center py-10" role="status" aria-label={t('common.loading')}>
-            <div className="spinner" />
+          <div className="p-4 sm:p-5 space-y-2" role="status" aria-label={t('common.loading')}>
+            <Skeleton className="h-12 w-full rounded-lg" />
+            <Skeleton className="h-36 w-full rounded-lg" />
           </div>
         ) : failed ? (
-          <div className="flex flex-col items-center gap-3 py-8 text-center" role="alert">
-            <AlertCircle className="w-8 h-8 text-red-500" aria-hidden="true" />
-            <p className="text-sm">
-              {getErrorMessage(failed.error, t('attendance.shifts.loadFailed'))}
-            </p>
-            <button
-              type="button"
-              onClick={() => void activeQuery.refetch()}
-              className="btn-secondary"
-            >
-              <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
-              {t('common.retry')}
-            </button>
+          <div className="p-4 sm:p-5" role="alert">
+            <EmptyState
+              compact
+              icon={AlertCircle}
+              title={getErrorMessage(failed.error, t('attendance.shifts.loadFailed'))}
+              action={
+                <button
+                  type="button"
+                  onClick={() => void activeQuery.refetch()}
+                  className="btn-secondary"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+                  {t('common.retry')}
+                </button>
+              }
+            />
           </div>
         ) : (weekly ? filteredWeekEmployees.length === 0 : rows.length === 0) ? (
-          <p className="p-5 text-sm text-gray-500 dark:text-slate-400">
-            {q || department ? t('attendance.shifts.noMatch') : t('attendance.shifts.empty')}
-          </p>
+          <div className="p-4 sm:p-5">
+            <EmptyState
+              compact
+              title={q || department ? t('attendance.shifts.noMatch') : t('attendance.shifts.empty')}
+            />
+          </div>
         ) : weekly ? (
           <WeeklyRoster
             dates={weekDates}
@@ -1682,7 +1691,7 @@ export function ShiftsTab() {
             open={open}
           />
         ) : (
-          <ul className="divide-y divide-gray-100 dark:divide-slate-800">
+          <ul className="divide-y divide-[var(--border)]">
             {rows.map((row) => (
               <StaffShiftRow
                 key={row.employee_id}

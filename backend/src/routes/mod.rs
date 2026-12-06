@@ -33,16 +33,29 @@ impl Predicate for NoStorePredicate {
     where
         B: http_body::Body,
     {
-        let has_no_store = response
+        let has_no_transform = response
             .headers()
             .get_all(header::CACHE_CONTROL)
             .iter()
             .any(|v| {
                 v.to_str()
-                    .map(|s| s.to_ascii_lowercase().contains("no-store"))
+                    .map(|s| s.to_ascii_lowercase().contains("no-transform"))
                     .unwrap_or(false)
             });
-        if has_no_store {
+        if has_no_transform {
+            return false;
+        }
+        let is_precompressed = response
+            .headers()
+            .get(header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .is_some_and(|ct| {
+                let lower = ct.to_ascii_lowercase();
+                lower.starts_with("application/pdf")
+                    || lower.starts_with("application/zip")
+                    || lower.starts_with("application/vnd.openxmlformats-")
+            });
+        if is_precompressed {
             return false;
         }
         self.0.should_compress(response)
@@ -72,7 +85,7 @@ fn with_default_no_store_headers(router: Router<AppState>) -> Router<AppState> {
     router
         .layer(SetResponseHeaderLayer::if_not_present(
             header::CACHE_CONTROL,
-            HeaderValue::from_static("no-store, private, no-transform"),
+            HeaderValue::from_static("no-store, private"),
         ))
         .layer(SetResponseHeaderLayer::if_not_present(
             header::PRAGMA,
@@ -339,6 +352,7 @@ pub fn create_router(state: AppState) -> Router {
         .merge(auth_unthrottled)
         .merge(with_default_no_store_headers(
             Router::new()
+                .merge(auth::reference_routes())
                 .merge(admin::routes())
                 .merge(employees::routes())
                 .merge(merit::routes())

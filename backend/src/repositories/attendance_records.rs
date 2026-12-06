@@ -867,11 +867,74 @@ pub async fn update(
 ) -> AppResult<AttendanceRecord> {
     let record = sqlx::query_as!(
         AttendanceRecord,
-        r#"UPDATE attendance_records ar
+        r#"WITH target AS (
+               SELECT $2::uuid AS cid,
+                      ar0.id,
+                      ar0.employee_id AS eid,
+                      DATE($3::timestamptz AT TIME ZONE $7) AS local_date
+               FROM attendance_records ar0
+               WHERE ar0.id = $1 AND ar0.company_id = $2
+           ),
+           closed_break AS (
+               UPDATE attendance_breaks ab
+               SET ended_at = GREATEST(ab.started_at, $4::timestamptz)
+               FROM target t
+               WHERE $4::timestamptz IS NOT NULL
+                 AND ab.attendance_record_id = t.id
+                 AND ab.company_id = t.cid
+                 AND ab.ended_at IS NULL
+               RETURNING ab.id, ab.ended_at
+           ),
+           logged_breaks AS (
+               SELECT t.id AS record_id,
+                      COALESCE(
+                          SUM(
+                              EXTRACT(EPOCH FROM GREATEST(INTERVAL '0 seconds', COALESCE(cb.ended_at, ab.ended_at) - ab.started_at)) / 3600.0
+                          ) FILTER (WHERE COALESCE(cb.ended_at, ab.ended_at) IS NOT NULL),
+                          0::numeric
+                      ) AS logged_break_hours
+               FROM target t
+               LEFT JOIN attendance_breaks ab
+                 ON ab.attendance_record_id = t.id
+                AND ab.company_id = t.cid
+               LEFT JOIN closed_break cb
+                 ON cb.id = ab.id
+               GROUP BY t.id
+           ),
+           sched AS (
+               SELECT
+                   COALESCE(st.unpaid_break_minutes, ws.unpaid_break_minutes, 0)::numeric / 60.0 AS break_hours,
+                   COALESCE(ews.is_active, FALSE) AND COALESCE(ews.is_day_off, FALSE) AS is_day_off,
+                   COALESCE(ews.is_active, FALSE) AND NOT COALESCE(ews.is_open, FALSE) AS is_fixed_shift,
+                   CASE
+                       WHEN COALESCE(ews.is_active, FALSE) AND COALESCE(ews.is_day_off, FALSE) THEN 0::numeric
+                       WHEN COALESCE(ews.is_active, FALSE) AND NOT COALESCE(ews.is_open, FALSE) THEN
+                           MOD(EXTRACT(EPOCH FROM (ews.end_time - ews.start_time))::numeric + 86400, 86400) / 3600.0
+                       ELSE
+                           COALESCE(MOD(EXTRACT(EPOCH FROM (ws.end_time - ws.start_time))::numeric + 86400, 86400) / 3600.0, 9::numeric)
+                   END AS shift_span_hours
+               FROM target t
+               LEFT JOIN LATERAL effective_employee_shift(t.eid, t.local_date) ews ON TRUE
+               LEFT JOIN shift_templates st ON st.id = ews.shift_template_id
+               LEFT JOIN LATERAL (
+                   SELECT ws.unpaid_break_minutes, ws.start_time, ws.end_time
+                   FROM company_work_schedules ws
+                   WHERE ws.company_id = t.cid AND ws.is_default = TRUE
+                   LIMIT 1
+               ) ws ON TRUE
+           )
+           UPDATE attendance_records ar
            SET check_in_at = $3, check_out_at = $4, status = $5::varchar, notes = $6,
                hours_worked = CASE
                    WHEN $4::timestamptz IS NULL OR $5::varchar = 'absent' THEN NULL
-                   ELSE ROUND(EXTRACT(EPOCH FROM ($4::timestamptz - $3::timestamptz)) / 3600.0, 2)
+                   ELSE GREATEST(
+                       0::numeric,
+                       ROUND(
+                           EXTRACT(EPOCH FROM ($4::timestamptz - $3::timestamptz)) / 3600.0
+                           - COALESCE(lb.logged_break_hours, 0::numeric),
+                           2
+                       )
+                   )
                END,
                overtime_hours = CASE
                    WHEN $4::timestamptz IS NULL THEN NULL
@@ -879,35 +942,18 @@ pub async fn update(
                    ELSE GREATEST(0,
                        GREATEST(0,
                            ROUND(EXTRACT(EPOCH FROM ($4::timestamptz - $3::timestamptz)) / 3600.0, 2)
-                           - COALESCE(st.unpaid_break_minutes, ws.unpaid_break_minutes, 0)::numeric / 60.0
+                           - GREATEST(sched.break_hours, COALESCE(lb.logged_break_hours, 0::numeric))
                        )
                        - CASE
-                           WHEN COALESCE(ews.is_active, FALSE) AND COALESCE(ews.is_day_off, FALSE) THEN 0::numeric
-                           WHEN COALESCE(ews.is_active, FALSE) AND NOT COALESCE(ews.is_open, FALSE) THEN
-                               GREATEST(0,
-                                   MOD(EXTRACT(EPOCH FROM (ews.end_time - ews.start_time))::numeric + 86400, 86400) / 3600.0
-                                   - COALESCE(st.unpaid_break_minutes, ws.unpaid_break_minutes, 0)::numeric / 60.0
-                               )
-                           ELSE
-                               GREATEST(0,
-                                   COALESCE(MOD(EXTRACT(EPOCH FROM (ws.end_time - ws.start_time))::numeric + 86400, 86400) / 3600.0, 9::numeric)
-                                   - COALESCE(st.unpaid_break_minutes, ws.unpaid_break_minutes, 0)::numeric / 60.0
-                               )
+                           WHEN sched.is_day_off THEN 0::numeric
+                           ELSE GREATEST(0::numeric, sched.shift_span_hours - sched.break_hours)
                          END
                    )
                END,
                updated_at = NOW()
-           FROM (
-               SELECT $2::uuid AS cid,
-                      ar0.employee_id AS eid,
-                      DATE($3::timestamptz AT TIME ZONE $7) AS local_date
-               FROM attendance_records ar0
-               WHERE ar0.id = $1 AND ar0.company_id = $2
-           ) AS _scope
-           LEFT JOIN LATERAL effective_employee_shift(_scope.eid, _scope.local_date) ews ON TRUE
-           LEFT JOIN shift_templates st ON st.id = ews.shift_template_id
-           LEFT JOIN company_work_schedules ws
-             ON ws.company_id = _scope.cid AND ws.is_default = TRUE
+           FROM target t
+           LEFT JOIN logged_breaks lb ON lb.record_id = t.id
+           CROSS JOIN sched
            WHERE ar.id = $1 AND ar.company_id = $2
            RETURNING ar.id, ar.company_id, ar.employee_id, ar.check_in_at, ar.check_out_at, ar.method, ar.status,
                      ar.latitude, ar.longitude, ar.checkout_latitude, ar.checkout_longitude, ar.notes, ar.qr_token_id,
@@ -972,6 +1018,32 @@ pub async fn delete_auto_absent_today(
              AND check_in_at >= date_trunc('day', NOW() AT TIME ZONE $2) AT TIME ZONE $2
              AND check_in_at < (date_trunc('day', NOW() AT TIME ZONE $2) + INTERVAL '1 day') AT TIME ZONE $2"#,
         employee_id,
+        tz,
+        AUTO_ABSENT_NOTE,
+    )
+    .execute(executor)
+    .await?;
+    Ok(result.rows_affected())
+}
+
+pub async fn delete_auto_absent_today_many(
+    executor: impl Executor<'_, Database = Postgres>,
+    employee_ids: &[Uuid],
+    tz: &str,
+) -> AppResult<u64> {
+    if employee_ids.is_empty() {
+        return Ok(0);
+    }
+    let result = sqlx::query!(
+        r#"DELETE FROM attendance_records
+           WHERE employee_id = ANY($1)
+             AND status = 'absent'
+             AND method = 'manual'
+             AND created_by IS NULL
+             AND notes = $3
+             AND check_in_at >= date_trunc('day', NOW() AT TIME ZONE $2) AT TIME ZONE $2
+             AND check_in_at < (date_trunc('day', NOW() AT TIME ZONE $2) + INTERVAL '1 day') AT TIME ZONE $2"#,
+        employee_ids,
         tz,
         AUTO_ABSENT_NOTE,
     )
@@ -1058,12 +1130,30 @@ pub async fn mark_absent_returning(
                              SELECT 1 FROM holidays h
                              WHERE h.company_id = e.company_id
                                AND (
-                                   h.date = $2::date
+                                   EXISTS (
+                                       SELECT 1 FROM holiday_exceptions he
+                                       WHERE he.holiday_id = h.id
+                                         AND he.company_id = h.company_id
+                                         AND he.override_date = $2::date
+                                   )
                                    OR (
-                                       h.is_recurring
-                                       AND h.date <= $2::date
-                                       AND EXTRACT(MONTH FROM h.date)::int = EXTRACT(MONTH FROM $2::date)::int
-                                       AND EXTRACT(DAY FROM h.date)::int = EXTRACT(DAY FROM $2::date)::int
+                                       NOT EXISTS (
+                                           SELECT 1 FROM holiday_exceptions he
+                                           WHERE he.holiday_id = h.id
+                                             AND he.company_id = h.company_id
+                                             AND he.occurrence_year = EXTRACT(YEAR FROM $2::date)::int
+                                             AND he.override_date IS NOT NULL
+                                             AND he.override_date <> $2::date
+                                       )
+                                       AND (
+                                           h.date = $2::date
+                                           OR (
+                                               h.is_recurring
+                                               AND h.date <= $2::date
+                                               AND EXTRACT(MONTH FROM h.date)::int = EXTRACT(MONTH FROM $2::date)::int
+                                               AND EXTRACT(DAY FROM h.date)::int = EXTRACT(DAY FROM $2::date)::int
+                                           )
+                                       )
                                    )
                                )
                          )
@@ -1159,12 +1249,30 @@ pub async fn mark_absent_returning(
                              SELECT 1 FROM holidays h
                              WHERE h.company_id = e.company_id
                                AND (
-                                   h.date = $2::date
+                                   EXISTS (
+                                       SELECT 1 FROM holiday_exceptions he
+                                       WHERE he.holiday_id = h.id
+                                         AND he.company_id = h.company_id
+                                         AND he.override_date = $2::date
+                                   )
                                    OR (
-                                       h.is_recurring
-                                       AND h.date <= $2::date
-                                       AND EXTRACT(MONTH FROM h.date)::int = EXTRACT(MONTH FROM $2::date)::int
-                                       AND EXTRACT(DAY FROM h.date)::int = EXTRACT(DAY FROM $2::date)::int
+                                       NOT EXISTS (
+                                           SELECT 1 FROM holiday_exceptions he
+                                           WHERE he.holiday_id = h.id
+                                             AND he.company_id = h.company_id
+                                             AND he.occurrence_year = EXTRACT(YEAR FROM $2::date)::int
+                                             AND he.override_date IS NOT NULL
+                                             AND he.override_date <> $2::date
+                                       )
+                                       AND (
+                                           h.date = $2::date
+                                           OR (
+                                               h.is_recurring
+                                               AND h.date <= $2::date
+                                               AND EXTRACT(MONTH FROM h.date)::int = EXTRACT(MONTH FROM $2::date)::int
+                                               AND EXTRACT(DAY FROM h.date)::int = EXTRACT(DAY FROM $2::date)::int
+                                           )
+                                       )
                                    )
                                )
                          )
@@ -1282,12 +1390,30 @@ pub async fn mark_absent_late_shift_returning(
                      SELECT 1 FROM holidays h
                      WHERE h.company_id = e.company_id
                        AND (
-                           h.date = $2::date
+                           EXISTS (
+                               SELECT 1 FROM holiday_exceptions he
+                               WHERE he.holiday_id = h.id
+                                 AND he.company_id = h.company_id
+                                 AND he.override_date = $2::date
+                           )
                            OR (
-                               h.is_recurring
-                               AND h.date <= $2::date
-                               AND EXTRACT(MONTH FROM h.date)::int = EXTRACT(MONTH FROM $2::date)::int
-                               AND EXTRACT(DAY FROM h.date)::int = EXTRACT(DAY FROM $2::date)::int
+                               NOT EXISTS (
+                                   SELECT 1 FROM holiday_exceptions he
+                                   WHERE he.holiday_id = h.id
+                                     AND he.company_id = h.company_id
+                                     AND he.occurrence_year = EXTRACT(YEAR FROM $2::date)::int
+                                     AND he.override_date IS NOT NULL
+                                     AND he.override_date <> $2::date
+                               )
+                               AND (
+                                   h.date = $2::date
+                                   OR (
+                                       h.is_recurring
+                                       AND h.date <= $2::date
+                                       AND EXTRACT(MONTH FROM h.date)::int = EXTRACT(MONTH FROM $2::date)::int
+                                       AND EXTRACT(DAY FROM h.date)::int = EXTRACT(DAY FROM $2::date)::int
+                                   )
+                               )
                            )
                        )
                  )
@@ -1308,7 +1434,7 @@ pub async fn mark_absent_late_shift_returning(
              AND NOT EXISTS (
                  SELECT 1 FROM attendance_records ar
                  WHERE ar.employee_id = e.id
-                   AND ar.check_in_at >= (($2::date + sched.eff_start) - INTERVAL '4 hours') AT TIME ZONE $1
+                   AND ar.check_in_at >= LEAST(($2::date)::timestamp, ($2::date + sched.eff_start) - INTERVAL '4 hours') AT TIME ZONE $1
                    AND ar.check_in_at < (
                        ($2::date + sched.eff_start)
                        + CASE WHEN sched.eff_end > sched.eff_start

@@ -220,19 +220,26 @@ export function ImportExternalPayrollModal({
   return (
     <Modal
       open={open}
-      onClose={onClose}
+      onClose={() => {
+        if (!mutation.isPending) onClose();
+      }}
       title={t('payroll.externalImport.title')}
       maxWidth="max-w-3xl"
       footer={
         <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
-          <button type="button" onClick={onClose} className="btn-secondary min-h-11">
+          <button
+            type="button"
+            disabled={mutation.isPending}
+            onClick={onClose}
+            className="btn-secondary w-full sm:w-auto disabled:opacity-50"
+          >
             {t('common.cancel')}
           </button>
           <button
             type="button"
             disabled={!canSubmit}
             onClick={() => mutation.mutate()}
-            className="btn-primary min-h-11 disabled:opacity-50"
+            className="btn-primary w-full sm:w-auto disabled:opacity-50"
           >
             {mutation.isPending ? (
               <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
@@ -245,7 +252,7 @@ export function ImportExternalPayrollModal({
       }
     >
       <div className="space-y-4">
-        <p className="text-xs text-gray-600 dark:text-slate-300">
+        <p className="text-xs text-[var(--muted-foreground)]">
           {t('payroll.externalImport.description')}
         </p>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -341,9 +348,9 @@ export function ImportExternalPayrollModal({
           )}
         </FormField>
 
-        <div className="rounded-xl border border-gray-200 dark:border-slate-800 p-4 space-y-3">
+        <div className="surface-panel bg-[var(--surface-subtle)]/40 p-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-xs font-medium text-gray-700 dark:text-slate-200">
+            <span className="form-label mb-0">
               {t('payroll.externalImport.uploadLabel')}
             </span>
             <button
@@ -383,17 +390,18 @@ export function ImportExternalPayrollModal({
                   ],
                 )
               }
-              className="btn-secondary min-h-9 !py-1.5 !px-3 !text-xs"
+              className="btn-secondary"
             >
-              <Download className="w-3.5 h-3.5" aria-hidden="true" />
+              <Download className="w-4 h-4" aria-hidden="true" />
               {t('payroll.openingBalances.downloadTemplate')}
             </button>
           </div>
           <input
             type="file"
             accept=".csv,.json,text/csv,application/json"
+            aria-label={t('payroll.externalImport.uploadLabel')}
             onChange={(e) => void handleFileChange(e.target.files?.[0] ?? null)}
-            className="block w-full text-sm text-gray-600 dark:text-slate-300 file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-gray-100 dark:file:bg-slate-800 file:text-gray-700 dark:file:text-slate-200"
+            className="block w-full text-sm text-[var(--muted-foreground)] file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border file:border-[var(--border)] file:text-xs file:font-semibold file:bg-[var(--card)] file:text-[var(--foreground)] hover:file:bg-[var(--surface-subtle)]"
           />
           {parseError && (
             <p className="text-xs text-red-600 dark:text-red-400" role="alert">

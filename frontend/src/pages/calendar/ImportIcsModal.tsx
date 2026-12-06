@@ -1,7 +1,7 @@
 import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useMutation } from '@tanstack/react-query';
-import { Download, Link as LinkIcon, Upload, X } from 'lucide-react';
+import { Download, Link as LinkIcon, Loader2, Upload, X } from 'lucide-react';
 import { importIcs, importIcsFile } from '@/api/calendar';
 import { FormField } from '@/components/ui/FormField';
 import { Modal } from '@/components/ui/Modal';
@@ -94,14 +94,17 @@ export function ImportIcsModal({
   return (
     <Modal
       open={open}
-      onClose={handleClose}
+      onClose={() => {
+        if (!isPending) handleClose();
+      }}
       title={t('calendar.importTitle')}
       footer={
-        <div className="flex flex-col-reverse sm:flex-row justify-end gap-3">
+        <div className="flex flex-col-reverse sm:flex-row justify-end gap-2">
           <button
             type="button"
+            disabled={isPending}
             onClick={handleClose}
-            className="btn-secondary"
+            className="btn-secondary w-full sm:w-auto disabled:opacity-50"
           >
             {result ? t('common.done') : t('common.cancel')}
           </button>
@@ -110,9 +113,13 @@ export function ImportIcsModal({
               type="submit"
               form={formId}
               disabled={isPending}
-              className="btn-primary"
+              className="btn-primary w-full sm:w-auto disabled:opacity-50"
             >
-              <Download className="w-4 h-4" />
+              {isPending ? (
+                <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+              ) : (
+                <Download className="w-4 h-4" aria-hidden="true" />
+              )}
               {isPending ? t('common.importing') : t('calendar.importHolidays')}
             </button>
           )}
@@ -127,21 +134,17 @@ export function ImportIcsModal({
         }}
         className="space-y-4"
       >
-        <p className="text-sm text-gray-600 dark:text-slate-300">
+        <p className="text-sm text-[var(--muted-foreground)]">
           {t('calendar.importDescription')}
         </p>
 
         {/* Mode Toggle */}
-        <div className="flex gap-1 bg-gray-100 dark:bg-slate-800/70 p-1 rounded-xl">
+        <div className="tab-group w-full">
           <button
             type="button"
             aria-pressed={importMode === 'file'}
             onClick={() => { setImportMode('file'); setError(''); }}
-            className={`min-h-11 sm:min-h-9 flex-1 flex items-center justify-center gap-2 px-3 py-2 rounded-lg text-sm font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] ${
-              importMode === 'file'
-                ? 'bg-white dark:bg-slate-900 text-gray-900 dark:text-slate-100 shadow-sm'
-                : 'text-gray-500 dark:text-slate-400 hover:text-gray-700 dark:hover:text-slate-200'
-            }`}
+            className={`tab-item flex-1 justify-center ${importMode === 'file' ? 'tab-item-active' : ''}`}
           >
             <Upload className="w-4 h-4" aria-hidden="true" />
             {t('calendar.uploadFile')}
@@ -150,11 +153,7 @@ export function ImportIcsModal({
             type="button"
             aria-pressed={importMode === 'url'}
             onClick={() => { setImportMode('url'); setError(''); }}
-            className={`min-h-11 sm:min-h-9 flex-1 flex items-center justify-center gap-2 px-3 py-2 rounded-lg text-sm font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] ${
-              importMode === 'url'
-                ? 'bg-white dark:bg-slate-900 text-gray-900 dark:text-slate-100 shadow-sm'
-                : 'text-gray-500 dark:text-slate-400 hover:text-gray-700 dark:hover:text-slate-200'
-            }`}
+            className={`tab-item flex-1 justify-center ${importMode === 'url' ? 'tab-item-active' : ''}`}
           >
             <LinkIcon className="w-4 h-4" aria-hidden="true" />
             {t('calendar.pasteUrl')}
@@ -175,22 +174,22 @@ export function ImportIcsModal({
               }}
               className={`flex flex-col items-center justify-center w-full min-h-32 py-4 border-2 border-dashed rounded-xl cursor-pointer transition-all focus-within:ring-2 focus-within:ring-[var(--ring)] ${
                 dragOver || file
-                  ? 'border-[var(--accent-1)] bg-gray-50 dark:bg-slate-800/70'
-                  : 'border-gray-300 dark:border-slate-700 hover:border-gray-400 dark:hover:border-slate-600 hover:bg-gray-50 dark:hover:bg-slate-800/40'
+                  ? 'border-[var(--accent-1)] bg-[var(--accent-soft)]/50'
+                  : 'border-[var(--border-strong)] hover:border-[var(--accent-1)] hover:bg-[var(--surface-subtle)]/60'
               }`}
             >
               <div className="flex flex-col items-center justify-center px-4 text-center">
-                <Upload className={`w-8 h-8 mb-2 ${file ? 'text-black dark:text-slate-100' : 'text-gray-400 dark:text-slate-500'}`} aria-hidden="true" />
+                <Upload className={`w-8 h-8 mb-2 ${file ? 'text-[var(--foreground)]' : 'text-[var(--subtle-foreground)]'}`} aria-hidden="true" />
                 {file ? (
                   <>
-                    <p className="text-sm font-medium text-gray-900 dark:text-slate-100 break-all">{file.name}</p>
-                    <p className="text-xs text-gray-500 dark:text-slate-400 mt-0.5 tabular-nums">{(file.size / 1024).toFixed(1)} KB</p>
+                    <p className="text-sm font-medium text-[var(--foreground)] break-all">{file.name}</p>
+                    <p className="text-xs text-[var(--muted-foreground)] mt-0.5 tabular-nums">{(file.size / 1024).toFixed(1)} KB</p>
                   </>
                 ) : (
                   <>
                     {/* i18n-ok: `.ics` is a file extension, not copy */}
-                    <p className="text-sm text-gray-600 dark:text-slate-300">{t('calendar.clickToSelect')} <span className="font-medium">.ics</span></p>
-                    <p className="text-xs text-gray-500 dark:text-slate-400 mt-0.5">{t('calendar.orDragDrop')}</p>
+                    <p className="text-sm text-[var(--foreground)]">{t('calendar.clickToSelect')} <span className="font-medium">.ics</span></p>
+                    <p className="text-xs text-[var(--muted-foreground)] mt-0.5">{t('calendar.orDragDrop')}</p>
                   </>
                 )}
               </div>
@@ -214,14 +213,14 @@ export function ImportIcsModal({
                     setError('');
                     setResult(null);
                   }}
-                  className="min-h-11 sm:min-h-8 inline-flex items-center gap-1.5 px-2.5 text-xs font-medium text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-500/10 rounded-lg"
+                  className="btn-ghost min-h-11 sm:min-h-8 sm:!text-xs text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-500/10"
                 >
                   <X className="w-3.5 h-3.5" aria-hidden="true" />
                   {t('common.removeFile')}
                 </button>
               </div>
             )}
-            <p className="text-xs text-gray-500 dark:text-slate-400 mt-2">
+            <p className="text-xs text-[var(--muted-foreground)] mt-2">
               {t('calendar.icsExportHint')}
             </p>
           </div>
@@ -239,8 +238,8 @@ export function ImportIcsModal({
                 />
               )}
             </FormField>
-            <details className="bg-gray-50 dark:bg-slate-800/60 border border-gray-200 dark:border-slate-700 rounded-lg px-3 py-2 mt-2 text-xs text-gray-600 dark:text-slate-300">
-              <summary className="min-h-11 sm:min-h-0 flex items-center font-medium text-gray-700 dark:text-slate-200 cursor-pointer">
+            <details className="surface-panel bg-[var(--surface-subtle)]/70 px-3 py-2 mt-2 text-xs text-[var(--muted-foreground)]">
+              <summary className="min-h-11 sm:min-h-0 flex items-center font-medium text-[var(--foreground)] cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]">
                 {t('calendar.icsHowTo')}
               </summary>
               <ol className="list-decimal list-inside space-y-0.5 mt-1.5 pb-1">

@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE background_jobs\n        SET status = 'succeeded', result = $2, finished_at = now(), lease_expires_at = NULL\n        WHERE id = $1 AND status = 'running' AND worker_id = $3",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Jsonb",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b6fb47cbf48986dfb374935582f3dc92397a2ba4c85b2e685112cd329f582062"
+}

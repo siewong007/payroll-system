@@ -63,7 +63,7 @@ function StatusBadge({ status }: { status: string }) {
   }
   if (status === 'retired') {
     return (
-      <span className="inline-flex items-center gap-1 rounded-full bg-gray-100 dark:bg-slate-800 px-2.5 py-0.5 text-xs font-medium text-gray-600 dark:text-slate-300">
+      <span className="badge-neutral inline-flex items-center gap-1">
         <Archive className="w-3.5 h-3.5" aria-hidden="true" />
         {t('platformAdmin.statutory.status.retired')}
       </span>
@@ -97,10 +97,10 @@ function CoverageCard({
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-wider text-gray-600 dark:text-slate-300">
+          <p className="text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">
             {title}
           </p>
-          <p className="text-sm font-medium text-gray-900 dark:text-slate-100 tabular-nums">
+          <p className="text-sm font-medium text-[var(--foreground)] tabular-nums">
             {formatDate(coverage.effective_date)}
           </p>
         </div>
@@ -134,7 +134,7 @@ function CoverageCard({
               className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium ${
                 isMissing
                   ? 'bg-red-100 dark:bg-red-500/20 text-red-800 dark:text-red-200'
-                  : 'bg-white/90 dark:bg-slate-900/70 text-emerald-800 dark:text-emerald-200 border border-emerald-200/80 dark:border-emerald-500/30'
+                  : 'bg-[var(--card)] text-emerald-800 dark:text-emerald-200 border border-emerald-200/80 dark:border-emerald-500/30'
               }`}
             >
               {domainBadgeLabel(t, domain)}:{' '}
@@ -559,11 +559,12 @@ export function StatutoryRuleSetsSection() {
                 <button
                   key={domain}
                   type="button"
+                  aria-pressed={active}
                   onClick={() => setDomainFilter(domain)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
+                  className={`min-h-11 sm:min-h-8 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] ${
                     active
-                      ? 'bg-[var(--accent-1)] text-white'
-                      : 'bg-gray-100 dark:bg-slate-800 text-gray-700 dark:text-slate-300 hover:bg-gray-200 dark:hover:bg-slate-700'
+                      ? 'bg-[var(--accent-1)] text-[var(--accent-fg)]'
+                      : 'bg-[var(--surface-subtle)] border border-[var(--border)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
                   }`}
                 >
                   {label}
@@ -581,53 +582,53 @@ export function StatutoryRuleSetsSection() {
               description={t('platformAdmin.statutory.emptyDescription')}
             />
           ) : (
-            <div className="overflow-x-auto rounded-xl border border-gray-100 dark:border-slate-800">
-              <table className="min-w-full divide-y divide-gray-100 dark:divide-slate-800 text-sm">
-                <thead className="bg-gray-50/80 dark:bg-slate-800/60 text-xs uppercase text-gray-500 dark:text-slate-400">
+            <div className="overflow-x-auto rounded-xl border border-[var(--border)]">
+              <table className="data-table min-w-full">
+                <thead>
                   <tr>
-                    <th className="px-3.5 py-2.5 text-left font-semibold">
+                    <th className="text-left">
                       {t('platformAdmin.statutory.cols.datasetKey')}
                     </th>
-                    <th className="px-3.5 py-2.5 text-left font-semibold">
+                    <th className="text-left">
                       {t('platformAdmin.statutory.cols.domain')}
                     </th>
-                    <th className="px-3.5 py-2.5 text-left font-semibold">
+                    <th className="text-left">
                       {t('platformAdmin.statutory.cols.effectiveWindow')}
                     </th>
-                    <th className="px-3.5 py-2.5 text-left font-semibold">
+                    <th className="text-left">
                       {t('platformAdmin.statutory.cols.status')}
                     </th>
-                    <th className="px-3.5 py-2.5 text-right font-semibold">
+                    <th className="text-right">
                       {t('platformAdmin.statutory.cols.rows')}
                     </th>
-                    <th className="px-3.5 py-2.5 text-left font-semibold">
+                    <th className="text-left">
                       {t('platformAdmin.statutory.cols.provenance')}
                     </th>
-                    <th className="px-3.5 py-2.5 text-right font-semibold">
+                    <th className="text-right">
                       {t('common.actions')}
                     </th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-gray-100 dark:divide-slate-800">
+                <tbody>
                   {filteredRuleSets.map((rs) => {
                     const isLegacy = rs.dataset_key.startsWith('legacy-prototype-');
                     const canVerify = rs.status === 'prototype' && !isLegacy;
                     const canRetire = rs.status !== 'retired';
                     return (
-                      <tr key={rs.id} className="hover:bg-gray-50/50 dark:hover:bg-slate-800/30">
-                        <td className="px-3.5 py-3 font-mono text-xs text-gray-900 dark:text-slate-100">
+                      <tr key={rs.id}>
+                        <td className="font-mono text-xs text-[var(--foreground)]">
                           {rs.dataset_key}
                         </td>
-                        <td className="px-3.5 py-3 text-xs font-semibold text-gray-700 dark:text-slate-200">
+                        <td className="text-xs font-semibold text-[var(--foreground)]">
                           {domainBadgeLabel(t, rs.rule_code)}
                         </td>
-                        <td className="px-3.5 py-3 text-xs text-gray-600 dark:text-slate-300 tabular-nums whitespace-nowrap">
+                        <td className="text-xs text-[var(--muted-foreground)] tabular-nums whitespace-nowrap">
                           {rs.effective_from} — {rs.effective_to ?? '—'}
                         </td>
-                        <td className="px-3.5 py-3">
+                        <td>
                           <StatusBadge status={rs.status} />
                         </td>
-                        <td className="px-3.5 py-3 text-right text-xs tabular-nums text-gray-700 dark:text-slate-300">
+                        <td className="text-right text-xs tabular-nums text-[var(--foreground)]">
                           {rs.rule_code === 'pcb'
                             ? t('platformAdmin.statutory.rowWithReliefCount', {
                                 rows: rs.row_count,
@@ -635,22 +636,22 @@ export function StatutoryRuleSetsSection() {
                               })
                             : rs.row_count}
                         </td>
-                        <td className="px-3.5 py-3 text-xs text-gray-600 dark:text-slate-300 max-w-[14rem] truncate">
+                        <td className="text-xs text-[var(--muted-foreground)] max-w-[14rem] truncate">
                           {rs.source_version ? (
                             <span title={rs.source_sha256 ?? undefined}>
                               {rs.source_version}
                               {rs.source_sha256 ? ` · ${rs.source_sha256.slice(0, 10)}…` : ''}
                             </span>
                           ) : (
-                            <span className="text-gray-400 dark:text-slate-500">—</span>
+                            <span className="text-[var(--subtle-foreground)]">—</span>
                           )}
                         </td>
-                        <td className="px-3.5 py-3 text-right whitespace-nowrap">
+                        <td className="text-right whitespace-nowrap">
                           <div className="inline-flex items-center gap-1.5">
                             <button
                               type="button"
                               onClick={() => openCloneModal(rs)}
-                              className="btn-secondary !min-h-8 !py-1 !px-2.5 !text-xs inline-flex items-center gap-1"
+                              className="btn-secondary min-h-11 sm:min-h-8 sm:!py-1 sm:!px-2.5 sm:!text-xs inline-flex items-center gap-1"
                             >
                               <Copy className="w-3.5 h-3.5" aria-hidden="true" />
                               {t('platformAdmin.statutory.actions.clone')}
@@ -659,7 +660,7 @@ export function StatutoryRuleSetsSection() {
                               <button
                                 type="button"
                                 onClick={() => openVerifyModal(rs)}
-                                className="btn-primary !min-h-8 !py-1 !px-2.5 !text-xs inline-flex items-center gap-1"
+                                className="btn-primary min-h-11 sm:min-h-8 sm:!py-1 sm:!px-2.5 sm:!text-xs inline-flex items-center gap-1"
                               >
                                 <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
                                 {t('platformAdmin.statutory.actions.verify')}
@@ -669,7 +670,7 @@ export function StatutoryRuleSetsSection() {
                               <button
                                 type="button"
                                 onClick={() => openRetireModal(rs)}
-                                className="btn-secondary !min-h-8 !py-1 !px-2.5 !text-xs inline-flex items-center gap-1"
+                                className="btn-secondary min-h-11 sm:min-h-8 sm:!py-1 sm:!px-2.5 sm:!text-xs inline-flex items-center gap-1"
                               >
                                 <Archive className="w-3.5 h-3.5" aria-hidden="true" />
                                 {t('platformAdmin.statutory.actions.retire')}

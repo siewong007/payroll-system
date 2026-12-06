@@ -534,6 +534,7 @@ export const msAdmin: typeof enAdmin = {
       addTier: 'Tambah Peringkat',
       tierMinYears: 'Tahun Min ≥',
       tierDays: 'Hari',
+      monthsShort: '{{count}} bln',
     },
     payrollGroups: {
       add: 'Tambah Kumpulan Penggajian',
@@ -600,6 +601,7 @@ export const msAdmin: typeof enAdmin = {
         bic: 'Kod SWIFT / BIC',
         ibgCode: 'Kod Bank IBG',
         color: 'Warna Lencana',
+        colorPlaceholder: 'cth. blue',
         effectiveFrom: 'Berkuat Kuasa Dari (pilihan)',
         effectiveTo: 'Berkuat Kuasa Hingga (pilihan)',
       },

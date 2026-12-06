@@ -1172,3 +1172,32 @@ pub async fn set_two_factor_grace_until(
     .await?;
     Ok(())
 }
+
+pub async fn insert_employee_users_batch(
+    executor: impl Executor<'_, Database = Postgres>,
+    ids: &[Uuid],
+    emails: &[String],
+    password_hashes: &[String],
+    full_names: &[String],
+    company_id: Uuid,
+    employee_ids: &[Uuid],
+) -> AppResult<()> {
+    if ids.is_empty() {
+        return Ok(());
+    }
+    sqlx::query!(
+        r#"INSERT INTO users (id, email, password_hash, full_name, roles, company_id, employee_id, must_change_password)
+           SELECT t.id, t.email, t.password_hash, t.full_name, ARRAY['employee']::VARCHAR(50)[], $5, t.employee_id, TRUE
+           FROM UNNEST($1::uuid[], $2::text[], $3::text[], $4::text[], $6::uuid[])
+               AS t(id, email, password_hash, full_name, employee_id)"#,
+        ids,
+        emails,
+        password_hashes,
+        full_names,
+        company_id,
+        employee_ids,
+    )
+    .execute(executor)
+    .await?;
+    Ok(())
+}

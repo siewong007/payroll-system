@@ -73,3 +73,57 @@ pub async fn delete_many(
     .await?;
     Ok(result.rows_affected())
 }
+
+pub async fn insert_pairs_batch(
+    executor: impl Executor<'_, Database = Postgres>,
+    company_id: Uuid,
+    employee_ids: &[Uuid],
+    work_dates: &[Date],
+    created_by: Uuid,
+) -> AppResult<u64> {
+    if employee_ids.is_empty() {
+        return Ok(0);
+    }
+    let result = sqlx::query!(
+        r#"INSERT INTO employee_shift_off_days (company_id, employee_id, work_date, created_by)
+           SELECT $1, p.emp_id, p.work_date, $4
+           FROM UNNEST($2::uuid[], $3::date[]) AS p(emp_id, work_date)
+           JOIN employees e ON e.id = p.emp_id
+           WHERE e.company_id = $1
+             AND e.is_active = TRUE
+             AND e.deleted_at IS NULL
+             AND e.archived_at IS NULL
+           ON CONFLICT (employee_id, work_date) DO NOTHING"#,
+        company_id,
+        employee_ids,
+        work_dates,
+        created_by,
+    )
+    .execute(executor)
+    .await?;
+    Ok(result.rows_affected())
+}
+
+pub async fn delete_pairs_batch(
+    executor: impl Executor<'_, Database = Postgres>,
+    company_id: Uuid,
+    employee_ids: &[Uuid],
+    work_dates: &[Date],
+) -> AppResult<u64> {
+    if employee_ids.is_empty() {
+        return Ok(0);
+    }
+    let result = sqlx::query!(
+        r#"DELETE FROM employee_shift_off_days o
+           USING UNNEST($2::uuid[], $3::date[]) AS p(emp_id, work_date)
+           WHERE o.company_id = $1
+             AND o.employee_id = p.emp_id
+             AND o.work_date = p.work_date"#,
+        company_id,
+        employee_ids,
+        work_dates,
+    )
+    .execute(executor)
+    .await?;
+    Ok(result.rows_affected())
+}

@@ -68,11 +68,20 @@ pub async fn list_audit_logs(
     .await?;
     apply_audit_redactions(&state, &auth, company_id, hide_privileged, &mut logs).await?;
 
+    let next_cursor_created_at = logs.last().and_then(|last| {
+        last.created_at
+            .format(&time::format_description::well_known::Rfc3339)
+            .ok()
+    });
+    let next_cursor_id = logs.last().map(|last| last.id);
+
     Ok(Json(serde_json::json!({
         "data": logs,
         "total": total,
         "page": page,
         "per_page": per_page,
+        "next_cursor_created_at": next_cursor_created_at,
+        "next_cursor_id": next_cursor_id,
     })))
 }
 

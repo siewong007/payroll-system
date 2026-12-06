@@ -18,10 +18,17 @@ export interface AuditLogQuery {
   date_to?: string;
   page?: number;
   per_page?: number;
+  cursor_created_at?: string;
+  cursor_id?: string;
+}
+
+export interface AuditLogsResponse extends PaginatedResponse<AuditLog> {
+  next_cursor_created_at?: string | null;
+  next_cursor_id?: string | null;
 }
 
 export const getAuditLogs = (params: AuditLogQuery) =>
-  api.get<PaginatedResponse<AuditLog>>('/audit-logs', { params }).then(r => r.data);
+  api.get<AuditLogsResponse>('/audit-logs', { params }).then(r => r.data);
 
 export async function exportAuditLogs(
   params: Omit<AuditLogQuery, 'page' | 'per_page'>,

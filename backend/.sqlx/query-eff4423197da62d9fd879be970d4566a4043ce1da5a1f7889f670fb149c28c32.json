@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM refresh_tokens\n               WHERE ctid IN (\n                   SELECT ctid FROM refresh_tokens\n                   WHERE (revoked = TRUE OR expires_at < NOW())\n                     AND created_at < NOW() - ($1::int * INTERVAL '1 day')\n                   LIMIT 1000\n               )",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "eff4423197da62d9fd879be970d4566a4043ce1da5a1f7889f670fb149c28c32"
+}

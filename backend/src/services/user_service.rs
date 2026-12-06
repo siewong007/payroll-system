@@ -599,6 +599,9 @@ pub async fn update_user(
     .await?;
 
     tx.commit().await?;
+    if roles_changed || companies_changed || deactivating || email_changed {
+        crate::core::notification_hub::NotificationHub::global().publish_revoke_user(user_id);
+    }
 
     let mut user = updated.into_user();
     user.companies = get_user_companies(pool, user_id).await?;
@@ -664,6 +667,7 @@ pub async fn delete_user(
     .await?;
 
     tx.commit().await?;
+    crate::core::notification_hub::NotificationHub::global().publish_revoke_user(user_id);
 
     Ok(())
 }

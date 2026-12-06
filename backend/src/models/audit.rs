@@ -75,6 +75,10 @@ pub struct AuditLogQuery {
     pub date_to: Option<Date>,
     pub page: Option<i64>,
     pub per_page: Option<i64>,
+    #[serde(default, with = "crate::core::datetime::serde_rfc3339::option")]
+    pub cursor_created_at: Option<OffsetDateTime>,
+    #[serde(default)]
+    pub cursor_id: Option<Uuid>,
 }
 
 #[derive(Debug, Deserialize)]

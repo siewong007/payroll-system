@@ -18,8 +18,8 @@ const formEColumns = (t: (key: string) => string): Column<FormERow>[] => [
     sortValue: (r) => r.employee_name,
     render: (r) => (
       <div>
-        <div className="font-semibold text-gray-900 dark:text-slate-100">{r.employee_name}</div>
-        <div className="text-xs text-gray-500 dark:text-slate-400">{r.employee_number}</div>
+        <div className="font-semibold text-[var(--foreground)]">{r.employee_name}</div>
+        <div className="text-xs text-[var(--muted-foreground)]">{r.employee_number}</div>
       </div>
     ),
   },
@@ -174,10 +174,10 @@ export function FormETab({
     <div className="space-y-4">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h2 className="font-semibold text-gray-900 dark:text-slate-100">
+          <h2 className="section-title">
             {t('reports.formETitle', { year })}
           </h2>
-          <p className="text-xs text-gray-500 dark:text-slate-400">
+          <p className="text-xs text-[var(--muted-foreground)]">
             {[
               data.employer_name,
               data.employer_tax_number ? `E ${data.employer_tax_number}` : null,
@@ -195,14 +195,14 @@ export function FormETab({
               aria-label={t('reports.searchEmployee')}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="form-input min-h-11 sm:min-h-10 pr-10 sm:text-sm"
+              className="form-input pr-10"
             />
             {search && (
               <button
                 type="button"
                 onClick={() => setSearch('')}
                 aria-label={t('common.clear')}
-                className="absolute right-0.5 top-1/2 -translate-y-1/2 min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 inline-flex items-center justify-center rounded-md text-gray-500 dark:text-slate-400"
+                className="absolute right-0.5 top-1/2 -translate-y-1/2 min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 inline-flex items-center justify-center rounded-md text-[var(--muted-foreground)] hover:text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
               >
                 <X className="w-4 h-4" aria-hidden="true" />
               </button>
@@ -212,7 +212,7 @@ export function FormETab({
             value={cp8dFormat}
             onChange={(e) => setCp8dFormat(e.target.value as 'epraisi' | 'csv')}
             aria-label={t('reports.cp8dFormatLabel')}
-            className="form-input !w-auto min-h-11 sm:min-h-10 !py-1.5 text-xs"
+            className="form-input !w-auto"
           >
             <option value="epraisi">{t('reports.exportFormats.epraisi')}</option>
             <option value="csv">{t('reports.exportFormats.csv')}</option>
@@ -221,12 +221,12 @@ export function FormETab({
             type="button"
             disabled={downloadingCp8d}
             onClick={() => void handleDownloadCp8d()}
-            className="btn-primary min-h-11 sm:min-h-10 !py-1.5 !px-3.5 !text-xs disabled:opacity-50"
+            className="btn-primary disabled:opacity-50"
           >
             {downloadingCp8d ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+              <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
             ) : (
-              <Download className="w-3.5 h-3.5" aria-hidden="true" />
+              <Download className="w-4 h-4" aria-hidden="true" />
             )}
             {t('reports.downloadCp8d')}
           </button>
@@ -234,12 +234,12 @@ export function FormETab({
             type="button"
             disabled={downloadingFormEPdf}
             onClick={() => void handleDownloadFormEPdf()}
-            className="btn-secondary min-h-11 sm:min-h-10 !py-1.5 !px-3.5 !text-xs disabled:opacity-50"
+            className="btn-secondary disabled:opacity-50"
           >
             {downloadingFormEPdf ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+              <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
             ) : (
-              <Download className="w-3.5 h-3.5" aria-hidden="true" />
+              <Download className="w-4 h-4" aria-hidden="true" />
             )}
             {t('reports.downloadFormEPdf')}
           </button>
@@ -247,29 +247,29 @@ export function FormETab({
       </div>
 
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-        <div className="card !p-3">
-          <span className="text-xs text-gray-500 dark:text-slate-400 block">{t('reports.cols.employees')}</span>
-          <span className="text-base font-bold tabular-nums">{formatNumber(data.total_employees)}</span>
+        <div className="kpi-card !p-3">
+          <span className="text-xs text-[var(--muted-foreground)] block">{t('reports.cols.employees')}</span>
+          <span className="text-base font-bold tabular-nums text-[var(--foreground)]">{formatNumber(data.total_employees)}</span>
         </div>
-        <div className="card !p-3">
-          <span className="text-xs text-gray-500 dark:text-slate-400 block">{t('reports.cols.ytdGross')}</span>
-          <span className="text-base font-bold tabular-nums">{formatMYR(data.total_gross_remuneration)}</span>
+        <div className="kpi-card !p-3">
+          <span className="text-xs text-[var(--muted-foreground)] block">{t('reports.cols.ytdGross')}</span>
+          <span className="text-base font-bold tabular-nums text-[var(--foreground)]">{formatMYR(data.total_gross_remuneration)}</span>
         </div>
-        <div className="card !p-3">
-          <span className="text-xs text-gray-500 dark:text-slate-400 block">{t('reports.cols.epfEe')}</span>
-          <span className="text-base font-bold tabular-nums">{formatMYR(data.total_epf_employee)}</span>
+        <div className="kpi-card !p-3">
+          <span className="text-xs text-[var(--muted-foreground)] block">{t('reports.cols.epfEe')}</span>
+          <span className="text-base font-bold tabular-nums text-[var(--foreground)]">{formatMYR(data.total_epf_employee)}</span>
         </div>
-        <div className="card !p-3">
-          <span className="text-xs text-gray-500 dark:text-slate-400 block">{t('reports.cols.pcb')}</span>
-          <span className="text-base font-bold tabular-nums">{formatMYR(data.total_pcb)}</span>
+        <div className="kpi-card !p-3">
+          <span className="text-xs text-[var(--muted-foreground)] block">{t('reports.cols.pcb')}</span>
+          <span className="text-base font-bold tabular-nums text-[var(--foreground)]">{formatMYR(data.total_pcb)}</span>
         </div>
-        <div className="card !p-3">
-          <span className="text-xs text-gray-500 dark:text-slate-400 block">{t('reports.cols.cp38')}</span>
-          <span className="text-base font-bold tabular-nums">{formatMYR(data.total_cp38)}</span>
+        <div className="kpi-card !p-3">
+          <span className="text-xs text-[var(--muted-foreground)] block">{t('reports.cols.cp38')}</span>
+          <span className="text-base font-bold tabular-nums text-[var(--foreground)]">{formatMYR(data.total_cp38)}</span>
         </div>
-        <div className="card !p-3">
-          <span className="text-xs text-gray-500 dark:text-slate-400 block">{t('reports.cols.zakat')}</span>
-          <span className="text-base font-bold tabular-nums">{formatMYR(data.total_zakat)}</span>
+        <div className="kpi-card !p-3">
+          <span className="text-xs text-[var(--muted-foreground)] block">{t('reports.cols.zakat')}</span>
+          <span className="text-base font-bold tabular-nums text-[var(--foreground)]">{formatMYR(data.total_zakat)}</span>
         </div>
       </div>
 

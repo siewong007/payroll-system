@@ -304,10 +304,10 @@ export function Notifications() {
         <div className="card p-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h2 className="text-base font-semibold text-gray-900 dark:text-slate-100">
+              <h2 className="text-base font-semibold text-[var(--foreground)]">
                 {t('portal.notifications.preferencesTitle')}
               </h2>
-              <p className="text-xs text-gray-600 dark:text-slate-400 mt-0.5">
+              <p className="text-xs text-[var(--muted-foreground)] mt-0.5">
                 {t('portal.notifications.preferencesSubtitle')}
               </p>
             </div>
@@ -340,55 +340,55 @@ export function Notifications() {
               }
             />
           ) : (
-            <div className="overflow-x-auto border border-gray-200 dark:border-slate-800 rounded-xl">
-              <table className="w-full text-sm">
+            <div className="overflow-x-auto border border-[var(--border)] rounded-xl">
+              <table className="data-table w-full">
                 <thead>
-                  <tr className="bg-gray-50 dark:bg-slate-800/60 border-b border-gray-200 dark:border-slate-800">
-                    <th className="text-left px-4 py-2.5 font-medium text-gray-700 dark:text-slate-300">
+                  <tr>
+                    <th className="text-left">
                       {t('portal.notifications.categoryColumn')}
                     </th>
-                    <th className="text-center px-4 py-2.5 font-medium text-gray-700 dark:text-slate-300">
+                    <th className="text-center">
                       {t('portal.notifications.channelInApp')}
                     </th>
-                    <th className="text-center px-4 py-2.5 font-medium text-gray-700 dark:text-slate-300">
+                    <th className="text-center">
                       {t('portal.notifications.channelPush')}
                     </th>
-                    <th className="text-center px-4 py-2.5 font-medium text-gray-700 dark:text-slate-300">
+                    <th className="text-center">
                       {t('portal.notifications.channelEmail')}
                     </th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-gray-100 dark:divide-slate-800">
+                <tbody>
                   {effectivePrefs.map((pref) => (
                     <tr key={pref.category}>
-                      <td className="px-4 py-3 font-medium text-gray-900 dark:text-slate-100">
+                      <td className="font-medium text-[var(--foreground)]">
                         {t(`portal.notifications.categories.${pref.category}`)}
                       </td>
-                      <td className="px-4 py-3 text-center">
+                      <td className="text-center">
                         <input
                           type="checkbox"
                           aria-label={`${t(`portal.notifications.categories.${pref.category}`)} — ${t('portal.notifications.channelInApp')}`}
                           checked={pref.in_app_enabled}
                           onChange={(e) => togglePrefChannel(pref.category, 'in_app_enabled', e.target.checked)}
-                          className="h-4 w-4 rounded border-gray-300 text-[var(--accent-1)] focus:ring-[var(--ring)]"
+                          className="h-4 w-4 rounded border-[var(--border-strong)] text-[var(--accent-1)] focus:ring-[var(--ring)]"
                         />
                       </td>
-                      <td className="px-4 py-3 text-center">
+                      <td className="text-center">
                         <input
                           type="checkbox"
                           aria-label={`${t(`portal.notifications.categories.${pref.category}`)} — ${t('portal.notifications.channelPush')}`}
                           checked={pref.push_enabled}
                           onChange={(e) => togglePrefChannel(pref.category, 'push_enabled', e.target.checked)}
-                          className="h-4 w-4 rounded border-gray-300 text-[var(--accent-1)] focus:ring-[var(--ring)]"
+                          className="h-4 w-4 rounded border-[var(--border-strong)] text-[var(--accent-1)] focus:ring-[var(--ring)]"
                         />
                       </td>
-                      <td className="px-4 py-3 text-center">
+                      <td className="text-center">
                         <input
                           type="checkbox"
                           aria-label={`${t(`portal.notifications.categories.${pref.category}`)} — ${t('portal.notifications.channelEmail')}`}
                           checked={pref.email_enabled}
                           onChange={(e) => togglePrefChannel(pref.category, 'email_enabled', e.target.checked)}
-                          className="h-4 w-4 rounded border-gray-300 text-[var(--accent-1)] focus:ring-[var(--ring)]"
+                          className="h-4 w-4 rounded border-[var(--border-strong)] text-[var(--accent-1)] focus:ring-[var(--ring)]"
                         />
                       </td>
                     </tr>
@@ -405,10 +405,10 @@ export function Notifications() {
               type="button"
               onClick={() => handleCategoryChange('')}
               aria-pressed={category === ''}
-              className={`min-h-11 sm:min-h-8 px-3 rounded-full text-xs font-medium border transition-colors ${
+              className={`min-h-11 sm:min-h-8 px-3 rounded-full text-xs font-medium border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] ${
                 category === ''
                   ? 'bg-[var(--accent-1)] text-[var(--accent-fg)] border-transparent'
-                  : 'bg-white dark:bg-slate-900 text-gray-600 dark:text-slate-300 border-gray-200 dark:border-slate-700 hover:bg-gray-50 dark:hover:bg-slate-800'
+                  : 'bg-[var(--card)] text-[var(--muted-foreground)] border-[var(--border)] hover:bg-[var(--surface-subtle)] hover:text-[var(--foreground)]'
               }`}
             >
               {t('portal.notifications.allCategories')}

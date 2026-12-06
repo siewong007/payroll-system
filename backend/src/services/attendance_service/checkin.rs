@@ -286,6 +286,14 @@ pub(super) async fn record_checkin_with_security(
     let insert_res = insert_checkin(pool, employee_id, &tz, || async {
         let mut tx = pool.begin().await?;
         employees::lock_for_update(&mut *tx, employee_id, company_id).await?;
+        if !security.allow_split_shifts
+            && attendance_records::exists_completed_checkin_today(&mut *tx, employee_id, &tz).await?
+        {
+            return Err(AppError::BadRequest(
+                "You have already completed a shift today. Split shifts are disabled for this company."
+                    .into(),
+            ));
+        }
 
         let mut tx_flags = anomaly_flags.clone();
         let mut shared_other_ids = Vec::new();

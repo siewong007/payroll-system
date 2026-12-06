@@ -103,6 +103,35 @@ pub async fn insert_bulk_import_initial(
     Ok(())
 }
 
+pub async fn insert_bulk_import_initial_batch(
+    executor: impl Executor<'_, Database = Postgres>,
+    ids: &[Uuid],
+    employee_ids: &[Uuid],
+    company_id: Uuid,
+    new_salaries: &[i64],
+    effective_dates: &[Date],
+    created_by: Uuid,
+) -> AppResult<()> {
+    if ids.is_empty() {
+        return Ok(());
+    }
+    sqlx::query!(
+        r#"INSERT INTO salary_history (id, employee_id, company_id, old_salary, new_salary, effective_date, reason, change_type, created_by)
+           SELECT t.id, t.employee_id, $3, 0, t.new_salary, t.effective_date, 'Initial salary (bulk import)', 'new_hire', $6
+           FROM UNNEST($1::uuid[], $2::uuid[], $4::int8[], $5::date[])
+               AS t(id, employee_id, new_salary, effective_date)"#,
+        ids,
+        employee_ids,
+        company_id,
+        new_salaries,
+        effective_dates,
+        created_by,
+    )
+    .execute(executor)
+    .await?;
+    Ok(())
+}
+
 pub async fn list_by_employee(
     executor: impl Executor<'_, Database = Postgres>,
     employee_id: Uuid,
@@ -229,4 +258,30 @@ pub async fn mark_rejected(
     .fetch_optional(executor)
     .await?;
     Ok(row)
+}
+
+pub async fn has_newer_approved_effective_date(
+    executor: impl Executor<'_, Database = Postgres>,
+    employee_id: Uuid,
+    company_id: Uuid,
+    effective_date: Date,
+    exclude_id: Uuid,
+) -> AppResult<bool> {
+    let exists = sqlx::query_scalar!(
+        r#"SELECT EXISTS(
+            SELECT 1 FROM salary_history
+            WHERE employee_id = $1
+              AND company_id = $2
+              AND approval_status = 'approved'
+              AND id <> $4
+              AND effective_date > $3
+        ) AS "exists!""#,
+        employee_id,
+        company_id,
+        effective_date,
+        exclude_id,
+    )
+    .fetch_one(executor)
+    .await?;
+    Ok(exists)
 }

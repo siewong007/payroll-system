@@ -4,6 +4,7 @@ import {
   assertPdfWasmSupported,
   type BatchEaRenderResponse,
   CLIENT_MAX_BATCH_EA,
+  type Cp22aRenderPayload,
   type Cp22RenderPayload,
   type EaFormRenderPayload,
   type FormERenderPayload,
@@ -225,7 +226,7 @@ export const downloadEaForm = async (
         ...(opts?.signal ? { signal: opts.signal } : {}),
       });
       const bytes = await renderEaFormPdfInWorker(data, opts);
-      const seg = sanitizePdfFilenameSegment(data.employee_no);
+      const seg = sanitizePdfFilenameSegment(data.employee_number);
       const filename = seg ? `EA_${year}_${seg}.pdf` : `EA_Form_${year}.pdf`;
       triggerBlobDownload(bytes, filename, 'application/pdf');
     },
@@ -279,7 +280,7 @@ export const downloadCp22Form = async (employeeId: string, opts?: PdfRenderCallO
         opts?.signal ? { signal: opts.signal } : undefined,
       );
       const bytes = await renderCp22PdfInWorker(data, opts);
-      const seg = sanitizePdfFilenameSegment(data.employee_no);
+      const seg = sanitizePdfFilenameSegment(data.employee_number);
       triggerBlobDownload(bytes, `CP22_${seg || employeeId}.pdf`, 'application/pdf');
     },
     async () => {
@@ -304,7 +305,7 @@ export const downloadCp22aForm = async (
   await runWithFallback(
     async () => {
       assertPdfWasmSupported();
-      const { data } = await api.get<Cp22RenderPayload>(
+      const { data } = await api.get<Cp22aRenderPayload>(
         `/reports/cp22a/${employeeId}/render-data`,
         {
           params: year ? { year } : undefined,
@@ -312,7 +313,7 @@ export const downloadCp22aForm = async (
         },
       );
       const bytes = await renderCp22aPdfInWorker(data, opts);
-      const seg = sanitizePdfFilenameSegment(data.employee_no);
+      const seg = sanitizePdfFilenameSegment(data.base?.employee_number);
       triggerBlobDownload(bytes, `CP22A_${seg || employeeId}.pdf`, 'application/pdf');
     },
     async () => {

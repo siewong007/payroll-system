@@ -12,6 +12,11 @@ export function isServerErrorMapLoaded(): boolean {
   return loadedMap !== null;
 }
 
+export function resetServerErrorMapForTest(): void {
+  loadedMap = null;
+  loadPromise = null;
+}
+
 export function preloadServerErrorMap(): Promise<void> {
   if (loadedMap) return Promise.resolve();
   if (!loadPromise) {

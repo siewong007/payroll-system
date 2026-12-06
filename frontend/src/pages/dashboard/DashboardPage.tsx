@@ -246,13 +246,13 @@ export function DashboardPage() {
           const headcountCard = (
             <div className={`kpi-card !p-3.5 sm:!p-5 flex items-start justify-between gap-2 sm:gap-3 h-full ${canViewEmployees ? 'card-interactive group' : ''}`}>
               <div className="min-w-0">
-                <p className="text-xs font-medium text-gray-500 dark:text-slate-400">
+                <p className="text-xs font-medium text-[var(--muted-foreground)]">
                   {t('ux.dashboard.activeHeadcount')}
                 </p>
-                <p className="mt-1.5 text-lg sm:text-2xl font-bold tabular-nums text-gray-900 dark:text-slate-100">
+                <p className="mt-1.5 text-lg sm:text-2xl font-bold tabular-nums text-[var(--foreground)]">
                   {formatNumber(data.active_employees)}
                 </p>
-                <p className="mt-1 text-xs text-gray-500 dark:text-slate-400">
+                <p className="mt-1 text-xs text-[var(--muted-foreground)]">
                   {t('ux.dashboard.ofTotalHeadcount', { total: formatNumber(data.total_employees) })}
                 </p>
               </div>
@@ -281,7 +281,7 @@ export function DashboardPage() {
             >
               <div className="kpi-card card-interactive !p-3.5 sm:!p-5 flex items-start justify-between gap-2 sm:gap-3 h-full">
                 <div className="min-w-0">
-                  <p className="text-xs font-medium text-gray-500 dark:text-slate-400">
+                  <p className="text-xs font-medium text-[var(--muted-foreground)]">
                     {t('ux.dashboard.latestPayroll')}
                   </p>
                   <p
@@ -290,11 +290,11 @@ export function DashboardPage() {
                         ? formatMYR(data.last_payroll_total_net)
                         : undefined
                     }
-                    className="mt-1.5 text-lg sm:text-2xl font-bold tabular-nums break-words text-gray-900 dark:text-slate-100"
+                    className="mt-1.5 text-lg sm:text-2xl font-bold tabular-nums break-words text-[var(--foreground)]"
                   >
                     {data.last_payroll_total_net !== null ? formatMYR(data.last_payroll_total_net) : '—'}
                   </p>
-                  <p className="mt-1 text-xs text-gray-500 dark:text-slate-400">
+                  <p className="mt-1 text-xs text-[var(--muted-foreground)]">
                     {data.last_payroll_period
                       ? t('ux.dashboard.latestPayrollSub', {
                           period: formatDashboardPeriod(data.last_payroll_period),
@@ -315,16 +315,16 @@ export function DashboardPage() {
             >
               <div className="kpi-card card-interactive !p-3.5 sm:!p-5 flex items-start justify-between gap-2 sm:gap-3 h-full">
                 <div className="min-w-0">
-                  <p className="text-xs font-medium text-gray-500 dark:text-slate-400">
+                  <p className="text-xs font-medium text-[var(--muted-foreground)]">
                     {t('ux.dashboard.ytdGross')}
                   </p>
                   <p
                     title={formatMYR(data.ytd_total_gross)}
-                    className="mt-1.5 text-lg sm:text-2xl font-bold tabular-nums break-words text-gray-900 dark:text-slate-100"
+                    className="mt-1.5 text-lg sm:text-2xl font-bold tabular-nums break-words text-[var(--foreground)]"
                   >
                     {formatMYR(data.ytd_total_gross)}
                   </p>
-                  <p className="mt-1 text-xs text-gray-500 dark:text-slate-400">
+                  <p className="mt-1 text-xs text-[var(--muted-foreground)]">
                     {t('ux.dashboard.ytdGrossSub')}
                   </p>
                 </div>
@@ -340,16 +340,16 @@ export function DashboardPage() {
             >
               <div className="kpi-card card-interactive !p-3.5 sm:!p-5 flex items-start justify-between gap-2 sm:gap-3 h-full">
                 <div className="min-w-0">
-                  <p className="text-xs font-medium text-gray-500 dark:text-slate-400">
+                  <p className="text-xs font-medium text-[var(--muted-foreground)]">
                     {t('ux.dashboard.ytdStatutory')}
                   </p>
                   <p
                     title={formatMYR(ytdEmployerStatutory)}
-                    className="mt-1.5 text-lg sm:text-2xl font-bold tabular-nums break-words text-gray-900 dark:text-slate-100"
+                    className="mt-1.5 text-lg sm:text-2xl font-bold tabular-nums break-words text-[var(--foreground)]"
                   >
                     {formatMYR(ytdEmployerStatutory)}
                   </p>
-                  <p className="mt-1 text-xs text-gray-500 dark:text-slate-400">
+                  <p className="mt-1 text-xs text-[var(--muted-foreground)]">
                     {t('ux.dashboard.ytdStatutorySub')}
                   </p>
                 </div>
@@ -362,13 +362,13 @@ export function DashboardPage() {
         ) : (
           <div className="kpi-card !p-3.5 sm:!p-5 flex items-start justify-between gap-2 sm:gap-3">
             <div className="min-w-0">
-              <p className="text-xs font-medium text-gray-500 dark:text-slate-400">
+              <p className="text-xs font-medium text-[var(--muted-foreground)]">
                 {t('ux.dashboard.departmentsTitle')}
               </p>
-              <p className="mt-1.5 text-lg sm:text-2xl font-bold tabular-nums text-gray-900 dark:text-slate-100">
+              <p className="mt-1.5 text-lg sm:text-2xl font-bold tabular-nums text-[var(--foreground)]">
                 {formatNumber(data.departments.length)}
               </p>
-              <p className="mt-1 text-xs text-gray-500 dark:text-slate-400">
+              <p className="mt-1 text-xs text-[var(--muted-foreground)]">
                 {t('ux.dashboard.departmentsSub')}
               </p>
             </div>
@@ -389,7 +389,7 @@ export function DashboardPage() {
             <h2 id="needs-attention-heading" className="section-title">
               {t('ux.dashboard.needsAttentionTitle')}
             </h2>
-            <p className="text-xs text-gray-500 dark:text-slate-400">
+            <p className="text-xs text-[var(--muted-foreground)]">
               {t('ux.dashboard.needsAttentionSub', { days: attention.window_days })}
             </p>
           </div>

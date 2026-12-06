@@ -161,6 +161,7 @@ pub async fn insert_with_delivery_state_and_options(
     bcc_emails: Option<&str>,
     reply_to: Option<&str>,
     attachment_filename: Option<&str>,
+    attachment_upload_url: Option<&str>,
     created_by: Uuid,
 ) -> AppResult<EmailLog> {
     let log = sqlx::query_as!(
@@ -168,8 +169,8 @@ pub async fn insert_with_delivery_state_and_options(
         r#"INSERT INTO email_logs
         (company_id, employee_id, template_id, letter_type, recipient_email, recipient_name,
          subject, body_html, status, error_message, attempts, max_attempts, next_retry_at,
-         cc_emails, bcc_emails, reply_to, attachment_filename, created_by)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
+         cc_emails, bcc_emails, reply_to, attachment_filename, attachment_upload_url, created_by)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
         RETURNING *"#,
         company_id,
         employee_id,
@@ -188,6 +189,7 @@ pub async fn insert_with_delivery_state_and_options(
         bcc_emails,
         reply_to,
         attachment_filename,
+        attachment_upload_url,
         created_by,
     )
     .fetch_one(executor)
@@ -210,6 +212,7 @@ pub async fn insert_queued_with_options(
     bcc_emails: Option<&str>,
     reply_to: Option<&str>,
     attachment_filename: Option<&str>,
+    attachment_upload_url: Option<&str>,
     created_by: Uuid,
 ) -> AppResult<EmailLog> {
     let log = sqlx::query_as!(
@@ -217,8 +220,8 @@ pub async fn insert_queued_with_options(
         r#"INSERT INTO email_logs
         (company_id, employee_id, template_id, letter_type, recipient_email, recipient_name,
          subject, body_html, status, error_message, attempts, max_attempts, next_retry_at,
-         cc_emails, bcc_emails, reply_to, attachment_filename, created_by)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'pending', NULL, 0, 3, NOW(), $9, $10, $11, $12, $13)
+         cc_emails, bcc_emails, reply_to, attachment_filename, attachment_upload_url, created_by)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'pending', NULL, 0, 3, NOW(), $9, $10, $11, $12, $13, $14)
         RETURNING *"#,
         company_id,
         employee_id,
@@ -232,6 +235,7 @@ pub async fn insert_queued_with_options(
         bcc_emails,
         reply_to,
         attachment_filename,
+        attachment_upload_url,
         created_by,
     )
     .fetch_one(executor)
@@ -559,14 +563,26 @@ pub async fn claim_due_outbox(pool: &PgPool, limit: i64) -> AppResult<Vec<EmailL
 }
 
 /// Delete email log rows older than the retention window (plan item 26).
-pub async fn purge_older_than(
-    executor: impl Executor<'_, Database = Postgres>,
-    days: i32,
-) -> AppResult<u64> {
-    let result =
-        sqlx::query("DELETE FROM email_logs WHERE created_at < NOW() - ($1 || ' days')::interval")
-            .bind(days.to_string())
-            .execute(executor)
-            .await?;
-    Ok(result.rows_affected())
+pub async fn purge_older_than(pool: &sqlx::PgPool, days: i32) -> AppResult<u64> {
+    let mut total = 0u64;
+    let days_str = days.to_string();
+    loop {
+        let result = sqlx::query(
+            r#"DELETE FROM email_logs
+               WHERE ctid IN (
+                   SELECT ctid FROM email_logs
+                   WHERE created_at < NOW() - ($1 || ' days')::interval
+                   LIMIT 1000
+               )"#,
+        )
+        .bind(&days_str)
+        .execute(pool)
+        .await?;
+        let deleted = result.rows_affected();
+        total += deleted;
+        if deleted < 1000 {
+            break;
+        }
+    }
+    Ok(total)
 }

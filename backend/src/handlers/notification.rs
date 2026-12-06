@@ -10,10 +10,8 @@ use axum::{
         sse::{Event, KeepAlive, Sse},
     },
 };
-use tokio_stream::{
-    StreamExt as _,
-    wrappers::{BroadcastStream, errors::BroadcastStreamRecvError},
-};
+use tokio::sync::broadcast::error::RecvError;
+use tokio_stream::wrappers::ReceiverStream;
 use uuid::Uuid;
 
 use crate::core::app_state::AppState;
@@ -134,42 +132,114 @@ pub async fn mark_all_read(
 pub async fn stream(State(state): State<AppState>, auth: AuthUser) -> AppResult<impl IntoResponse> {
     let company_id = auth.company_id()?;
     let user_id = auth.0.sub;
+    let session_id = auth.0.sid;
+    let remaining_exp_secs =
+        (auth.0.exp - time::OffsetDateTime::now_utc().unix_timestamp()).max(0) as u64;
     let initial =
         notification_service::get_notification_count(&state.pool, user_id, company_id).await?;
 
-    let rx = state.notification_hub.subscribe();
+    let mut hub_rx = state.notification_hub.subscribe();
+    let mut shutdown_rx = state.shutdown_rx.clone();
     let initial_payload = serde_json::json!({
         "unread": initial.unread,
         "total": initial.total,
     })
     .to_string();
-    let initial_event = tokio_stream::once(Ok::<Event, Infallible>(
-        Event::default().event("connected").data(initial_payload),
-    ));
 
-    let events = BroadcastStream::new(rx).filter_map(move |item| match item {
-        Ok(NotificationStreamEvent::Created {
-            company_id: ev_company,
-            user_id: ev_user,
-            notification,
-        }) if ev_company == company_id && ev_user == user_id => {
-            serde_json::to_string(&*notification).ok().map(|data| {
-                Ok::<Event, Infallible>(Event::default().event("notification").data(data))
-            })
+    let (tx, rx_out) = tokio::sync::mpsc::channel::<Result<Event, Infallible>>(32);
+    let _ = tx
+        .send(Ok(Event::default()
+            .event("connected")
+            .data(initial_payload)))
+        .await;
+
+    tokio::spawn(async move {
+        let expiry = tokio::time::sleep(Duration::from_secs(remaining_exp_secs));
+        tokio::pin!(expiry);
+        let mut shutdown_open = true;
+
+        loop {
+            if *shutdown_rx.borrow() {
+                break;
+            }
+            tokio::select! {
+                _ = tx.closed() => break,
+                changed = shutdown_rx.changed(), if shutdown_open => {
+                    match changed {
+                        Ok(()) if *shutdown_rx.borrow() => break,
+                        Ok(()) => {}
+                        Err(_) => shutdown_open = false,
+                    }
+                }
+                _ = &mut expiry => break,
+                recv = hub_rx.recv() => {
+                    match recv {
+                        Ok(NotificationStreamEvent::Created {
+                            company_id: ev_company,
+                            user_id: ev_user,
+                            notification,
+                        }) if ev_company == company_id && ev_user == user_id => {
+                            if let Ok(data) = serde_json::to_string(&*notification)
+                                && tx
+                                    .send(Ok(Event::default().event("notification").data(data)))
+                                    .await
+                                    .is_err()
+                            {
+                                break;
+                            }
+                        }
+                        Ok(NotificationStreamEvent::UnreadCountChanged {
+                            company_id: ev_company,
+                            user_id: ev_user,
+                        }) if ev_company == company_id && ev_user == user_id => {
+                            if tx
+                                .send(Ok(Event::default().event("unread_changed").data("{}")))
+                                .await
+                                .is_err()
+                            {
+                                break;
+                            }
+                        }
+                        Ok(NotificationStreamEvent::RevokeUser { user_id: ev_user })
+                            if ev_user == user_id =>
+                        {
+                            break;
+                        }
+                        Ok(NotificationStreamEvent::RevokeSession { session_id: ev_sid })
+                            if ev_sid == session_id =>
+                        {
+                            break;
+                        }
+                        Ok(NotificationStreamEvent::RevokeOtherSessions {
+                            user_id: ev_user,
+                            keep_session_id,
+                        }) if ev_user == user_id && keep_session_id != session_id => {
+                            break;
+                        }
+                        Ok(NotificationStreamEvent::RevokeCompanyUser {
+                            company_id: ev_company,
+                            user_id: ev_user,
+                        }) if ev_company == company_id && ev_user == user_id => {
+                            break;
+                        }
+                        Ok(_) => {}
+                        Err(RecvError::Lagged(_)) => {
+                            if tx
+                                .send(Ok(Event::default().event("unread_changed").data("{}")))
+                                .await
+                                .is_err()
+                            {
+                                break;
+                            }
+                        }
+                        Err(RecvError::Closed) => break,
+                    }
+                }
+            }
         }
-        Ok(NotificationStreamEvent::UnreadCountChanged {
-            company_id: ev_company,
-            user_id: ev_user,
-        }) if ev_company == company_id && ev_user == user_id => Some(Ok::<Event, Infallible>(
-            Event::default().event("unread_changed").data("{}"),
-        )),
-        Err(BroadcastStreamRecvError::Lagged(_)) => Some(Ok::<Event, Infallible>(
-            Event::default().event("unread_changed").data("{}"),
-        )),
-        _ => None,
     });
 
-    let sse = Sse::new(initial_event.chain(events)).keep_alive(
+    let sse = Sse::new(ReceiverStream::new(rx_out)).keep_alive(
         KeepAlive::new()
             .interval(Duration::from_secs(20))
             .text("keep-alive"),

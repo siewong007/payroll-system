@@ -111,7 +111,7 @@ Seven background tasks spawn from `backend/src/workers.rs` alongside the `backgr
 6. **Daily HR compliance alerts** (advisory lock `7_492_026_104`) fanning out upcoming probation-end and document-expiry notifications to active company admins.
 7. **Background job lease reaper** (60s tick, advisory lock `7_492_026_105`) calling `job_service::reap_expired_leases` to recover or fail stale leased `background_jobs`.
 
-Loops 1–6 record health heartbeats surfaced on `/api/health/ready` (failing closed as `"degraded"` if health lookup fails) and `/api/admin/platform/health`. Real-time in-app notifications stream via authenticated SSE (`GET /api/notifications/stream`, carrying `template_key` + `params_json` for 4-locale rendering), and `node scripts/generate-openapi.mjs` regenerates `docs/openapi.json` directly from the Axum route modules.
+Loops 1–6 record health heartbeats surfaced on `/api/health/ready` (failing closed as `"degraded"` if health lookup fails) and `/api/admin/platform/health`. Real-time in-app notifications stream via authenticated SSE (`GET /api/notifications/stream`, carrying `template_key` + `params_json` for 4-locale rendering), and `bun scripts/generate-openapi.mjs` regenerates `docs/openapi.json` directly from the Axum route modules.
 
 ### Attendance & shift scheduling (`services/attendance_service/`, `services/attendance_device_service.rs`, `services/shift_schedule_service/`)
 
@@ -161,7 +161,7 @@ Preserve these engine invariants:
 - Capability-based `PermissionGuard` wraps routes using `user.permissions` (`role_permissions ∪ active user_groups`, with `exec` denied payroll/report/write permissions and `manager` denied payroll).
 - `api/client.ts` — single Axios instance. Access token lives in memory only; refresh uses the `httpOnly` cookie with a single queued 401 refresh. Never create a second HTTP client.
 - `context/AuthProvider.tsx` restores sessions via `/auth/refresh` on mount (`localStorage` mirrors display data only). `PwaProvider`, `manifest.webmanifest`, `sw.js` (stamped with `SW_BUILD_ID` at build time), `version.json`, `AppUpdatePrompt`, `offline.html`, `OfflineBanner`, `AppInstallCard`, and `NotificationActivationCard` handle PWA installability, Web Push subscriptions, and website release update notifications.
-- **i18n**: four first-class locales (`en`, `ms`, `zh-CN`, `zh-TW`) split into domain modules under `i18n/locales/<lang>/` (including `help` alongside `common`, `auth`, `employees`, `attendance`, `payroll`, `approvals`, `admin`, `merit`, and `serverErrors`) and typed via `Messages = typeof en`, `serverErrorMap.ts`, `lib/format.ts` (`intlLocale()`), `src/tests/I18n.test.ts`, and `node scripts/i18n-scan.mjs --ci` (`// i18n-ok` for intentional literals). See [docs/i18n.md](docs/i18n.md).
+- **i18n**: four first-class locales (`en`, `ms`, `zh-CN`, `zh-TW`) split into domain modules under `i18n/locales/<lang>/` (including `help` alongside `common`, `auth`, `employees`, `attendance`, `payroll`, `approvals`, `admin`, `merit`, and `serverErrors`) and typed via `Messages = typeof en`, `serverErrorMap.ts`, `lib/format.ts` (`intlLocale()`), `src/tests/I18n.test.ts`, and `bun scripts/i18n-scan.mjs --ci` (`// i18n-ok` for intentional literals). See [docs/i18n.md](docs/i18n.md).
 
 ### Infra
 

@@ -15,7 +15,7 @@ use crate::core::config::{BUILD_REVISION, BUILD_VERSION};
 use crate::core::extract::ClientIp;
 use crate::services::job_health_service;
 
-const READINESS_CACHE_TTL: Duration = Duration::from_secs(5);
+const READINESS_CACHE_TTL: Duration = Duration::from_secs(15);
 
 #[derive(Clone)]
 struct CachedReadiness {

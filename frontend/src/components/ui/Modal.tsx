@@ -42,8 +42,13 @@ export function Modal({ open, onClose, title, children, footer, maxWidth = 'max-
   const containerRef = useRef<HTMLDivElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
+  const onCloseRef = useRef(onClose);
   const instanceId = useId();
   const titleId = `${instanceId}-title`;
+
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
 
   // Stack registration + ref-counted body scroll lock + focus restoration
   useEffect(() => {
@@ -83,7 +88,7 @@ export function Modal({ open, onClose, title, children, footer, maxWidth = 'max-
 
       if (e.key === 'Escape') {
         e.stopPropagation();
-        onClose();
+        onCloseRef.current();
         return;
       }
 
@@ -111,7 +116,7 @@ export function Modal({ open, onClose, title, children, footer, maxWidth = 'max-
 
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [instanceId, open, onClose]);
+  }, [instanceId, open]);
 
   useEffect(() => {
     if (!open) return;

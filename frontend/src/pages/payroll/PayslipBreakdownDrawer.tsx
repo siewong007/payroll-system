@@ -109,7 +109,7 @@ export function PayslipBreakdownDrawer({
             ref={closeButtonRef}
             type="button"
             onClick={onClose}
-            className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg text-gray-500 hover:bg-gray-100 dark:text-slate-400 dark:hover:bg-slate-800 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+            className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg text-[var(--muted-foreground)] hover:bg-[var(--surface-subtle)] hover:text-[var(--foreground)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
             aria-label={t('payroll.breakdown.close')}
           >
             <X className="h-4 w-4" aria-hidden="true" />
@@ -133,7 +133,7 @@ export function PayslipBreakdownDrawer({
             <button
               type="button"
               onClick={() => void refetch()}
-              className="btn-secondary mt-3 min-h-11 sm:min-h-9"
+              className="btn-secondary mt-3"
             >
               {t('common.retry')}
             </button>
@@ -142,13 +142,13 @@ export function PayslipBreakdownDrawer({
 
         {data && (
           <div className="space-y-6 px-5 sm:px-6 py-5 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
-            <div className="space-y-2 rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] p-4">
+            <div className="surface-panel space-y-2 bg-[var(--surface-subtle)] p-4">
               <TotalRow label={t('payroll.breakdown.grossSalary')} value={data.item.gross_salary} />
               <TotalRow label={t('payroll.breakdown.totalDeductions')} value={data.item.total_deductions} negative />
               {totalClaims > 0 && (
                 <TotalRow label={t('payroll.breakdown.reimbursements')} value={totalClaims} />
               )}
-              <div className="border-t border-gray-200 dark:border-slate-800 pt-2">
+              <div className="border-t border-[var(--border)] pt-2">
                 <TotalRow label={t('payroll.breakdown.netSalary')} value={data.item.net_salary} emphasis />
               </div>
             </div>
@@ -159,7 +159,7 @@ export function PayslipBreakdownDrawer({
               </p>
             ) : (
               <>
-                <LineSection title={t('payroll.breakdown.earnings')} lines={earnings} tone="text-gray-900 dark:text-slate-100" />
+                <LineSection title={t('payroll.breakdown.earnings')} lines={earnings} tone="text-[var(--foreground)]" />
                 {reimbursements.length > 0 && (
                   <LineSection
                     title={t('payroll.breakdown.reimbursements')}
@@ -193,20 +193,20 @@ function LineSection({
 
   return (
     <div>
-      <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-slate-400">{title}</h3>
-      <div className="divide-y divide-gray-100 dark:divide-slate-800 rounded-xl border border-gray-200 dark:border-slate-800">
+      <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-[var(--muted-foreground)]">{title}</h3>
+      <div className="surface-panel divide-y divide-[var(--border)]">
         {lines.map((line) => (
           <div key={line.id} className="flex items-start justify-between gap-4 px-4 py-2.5">
             <div>
-              <p className="text-sm text-gray-800 dark:text-slate-200">{line.description}</p>
+              <p className="text-sm text-[var(--foreground)]">{line.description}</p>
               <div className="mt-0.5 flex gap-1.5">
                 {line.is_statutory && (
-                  <span className="rounded bg-blue-50 dark:bg-blue-500/15 px-1.5 py-0.5 text-[11px] font-medium uppercase text-blue-700 dark:text-blue-300">
+                  <span className="badge badge-info !rounded !px-1.5 !py-0.5 !text-[11px] uppercase">
                     {t('payroll.breakdown.statutory')}
                   </span>
                 )}
                 {line.category === 'earning' && line.is_taxable === false && (
-                  <span className="rounded bg-gray-100 dark:bg-slate-800 px-1.5 py-0.5 text-[11px] font-medium uppercase text-gray-600 dark:text-slate-400">
+                  <span className="badge badge-neutral !rounded !px-1.5 !py-0.5 !text-[11px] uppercase">
                     {t('payroll.breakdown.nonTaxable')}
                   </span>
                 )}
@@ -233,7 +233,7 @@ function TotalRow({
 }) {
   return (
     <div className="flex items-center justify-between gap-4">
-      <span className={`min-w-0 text-sm ${emphasis ? 'font-semibold text-gray-900 dark:text-slate-100' : 'text-gray-600 dark:text-slate-400'}`}>
+      <span className={`min-w-0 text-sm ${emphasis ? 'font-semibold text-[var(--foreground)]' : 'text-[var(--muted-foreground)]'}`}>
         {label}
       </span>
       <span
@@ -242,7 +242,7 @@ function TotalRow({
             ? 'text-emerald-600 dark:text-emerald-400'
             : negative
               ? 'text-red-600 dark:text-red-400'
-              : 'text-gray-900 dark:text-slate-100'
+              : 'text-[var(--foreground)]'
         }`}
       >
         {negative ? '-' : ''}

@@ -179,8 +179,8 @@ export function ShiftCellMenu({
           </div>
         ) : (
           mode !== 'off' && (
-            <div className="space-y-2 rounded-lg border border-gray-200 p-3 dark:border-slate-700">
-              <p className="text-sm text-gray-600 dark:text-slate-300">
+            <div className="space-y-2 rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] p-3">
+              <p className="text-sm text-[var(--muted-foreground)]">
                 {t('attendance.shifts.cell.offOnceHint')}
               </p>
               {staff.length > 1 && (

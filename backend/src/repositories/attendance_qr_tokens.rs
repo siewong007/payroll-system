@@ -112,21 +112,30 @@ pub async fn insert(
 /// tokens are kept as history. A kiosk mints ~288 rows/day, so without this
 /// the table grows without bound. The NOT EXISTS probe is served by the
 /// partial index on attendance_records(qr_token_id).
-pub async fn purge_expired(
-    executor: impl Executor<'_, Database = Postgres>,
-    retain_days: i32,
-) -> AppResult<u64> {
-    let result = sqlx::query!(
-        r#"DELETE FROM attendance_qr_tokens t
-           WHERE t.expires_at < NOW() - ($1::int * INTERVAL '1 day')
-             AND NOT EXISTS (
-                 SELECT 1 FROM attendance_records ar WHERE ar.qr_token_id = t.id
-             )"#,
-        retain_days,
-    )
-    .execute(executor)
-    .await?;
-    Ok(result.rows_affected())
+pub async fn purge_expired(pool: &sqlx::PgPool, retain_days: i32) -> AppResult<u64> {
+    let mut total = 0u64;
+    loop {
+        let result = sqlx::query!(
+            r#"DELETE FROM attendance_qr_tokens
+               WHERE ctid IN (
+                   SELECT t.ctid FROM attendance_qr_tokens t
+                   WHERE t.expires_at < NOW() - ($1::int * INTERVAL '1 day')
+                     AND NOT EXISTS (
+                         SELECT 1 FROM attendance_records ar WHERE ar.qr_token_id = t.id
+                     )
+                   LIMIT 1000
+               )"#,
+            retain_days,
+        )
+        .execute(pool)
+        .await?;
+        let deleted = result.rows_affected();
+        total += deleted;
+        if deleted < 1000 {
+            break;
+        }
+    }
+    Ok(total)
 }
 
 /// Whether this token was minted by a kiosk credential rather than the admin

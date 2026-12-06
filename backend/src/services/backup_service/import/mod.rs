@@ -5,6 +5,8 @@ mod validate;
 
 use std::collections::{HashMap, HashSet};
 
+use serde::Serialize;
+use serde_json::{Map, Value};
 use sqlx::PgPool;
 use time::OffsetDateTime;
 use uuid::Uuid;
@@ -27,6 +29,94 @@ use crate::repositories::{
     backup as backup_repo, companies, mfa_challenges, refresh_tokens, user_sessions, users,
 };
 use crate::services::audit_service;
+
+const COLS_PAYROLL_GROUPS: &str =
+    "id, company_id, name, description, cutoff_day, payment_day, is_active, created_at, updated_at";
+const COLS_EMPLOYEES: &str = "id, company_id, employee_number, full_name, ic_number, passport_number, date_of_birth, gender, nationality, race, residency_status, marital_status, email, phone, address_line1, address_line2, city, state, postcode, department, designation, cost_centre, branch, employment_type, date_joined, probation_start, probation_end, confirmation_date, date_resigned, resignation_reason, basic_salary, hourly_rate, daily_rate, bank_name, bank_account_number, bank_account_type, tax_identification_number, epf_number, socso_number, eis_number, working_spouse, num_children, epf_category, is_muslim, zakat_eligible, zakat_monthly_amount, ptptn_monthly_amount, tabung_haji_amount, hrdf_contribution, payroll_group_id, salary_group, is_active, deleted_at, created_at, updated_at, archived_at, lindung_24h_opted_out, socso_prior_contributor, eis_prior_contributor, is_tax_resident, is_disabled, spouse_disabled, num_disabled_children, num_children_18_plus_edu, bik_monthly_sen, vola_monthly_sen";
+const COLS_CODE_ITEMS: &str = "id, company_id, group_code, code, label, labels_i18n, metadata, sort_order, is_system, is_active, effective_from, effective_to, created_at, updated_at";
+const COLS_PAY_COMPONENTS: &str = "id, company_id, code, name, description, category, item_type, subject_to_epf, subject_to_socso, subject_to_eis, subject_to_pcb, subject_to_hrdf, tax_exempt_cap_sen, proration_mode, ea_form_box, gl_account_code, sort_order, is_system, is_active, created_at, updated_at";
+const COLS_EMPLOYEE_ALLOWANCES: &str = "id, employee_id, company_id, pay_component_id, category, name, description, amount, is_taxable, is_recurring, effective_from, effective_to, is_active, created_at, updated_at";
+const COLS_SALARY_HISTORY: &str = "id, employee_id, company_id, old_salary, new_salary, effective_date, reason, change_type, notes, approved_by, approved_at, created_at";
+const COLS_TP3_RECORDS: &str = "id, employee_id, company_id, tax_year, previous_employer_name, previous_income_ytd, previous_epf_ytd, previous_pcb_ytd, previous_socso_ytd, previous_zakat_ytd, created_at";
+const COLS_LEAVE_TYPES: &str = "id, company_id, name, description, default_days, is_paid, is_active, max_carry_forward, carry_forward_expiry_months, is_system, count_mode, prorate_mid_year, requires_attachment, tenure_tiers, created_at, updated_at";
+const COLS_LEAVE_BALANCES: &str = "id, employee_id, leave_type_id, year, entitled_days, taken_days, pending_days, carried_forward, carry_forward_expires_at, created_at, updated_at";
+const COLS_LEAVE_REQUESTS: &str = "id, employee_id, company_id, leave_type_id, start_date, end_date, days, half_day_session, year_allocations, reason, status, review_notes, attachment_url, attachment_name, created_at, updated_at";
+const COLS_PAYROLL_RUNS: &str = "id, company_id, payroll_group_id, period_year, period_month, period_start, period_end, pay_date, status, total_gross, total_net, total_employer_cost, total_epf_employee, total_epf_employer, total_socso_employee, total_socso_employer, total_eis_employee, total_eis_employer, total_pcb, total_zakat, employee_count, version, notes, created_at, updated_at, cancelled_at, cancel_reason, calculation_snapshot, tax_year, contribution_year, contribution_month, total_lindung_24h_employee, total_cp38, calculation_mode, external_source_system, external_source_sha256, external_review_notes, processed_by, run_type, run_sequence, employee_ids";
+const COLS_CLAIMS: &str = "id, employee_id, company_id, title, description, amount, category, receipt_url, receipt_file_name, expense_date, status, submitted_at, payroll_run_id, review_notes, created_at, updated_at";
+const COLS_OVERTIME_APPLICATIONS: &str = "id, employee_id, company_id, ot_date, start_time, end_time, hours, ot_type, reason, status, payroll_run_id, review_notes, created_at, updated_at";
+const COLS_PAYROLL_ITEMS: &str = "id, payroll_run_id, employee_id, basic_salary, gross_salary, taxable_gross, total_allowances, total_overtime, total_bonus, total_commission, total_claims, epf_employee, epf_employer, socso_employee, socso_employer, eis_employee, eis_employer, lindung_24h_employee, pcb_amount, cp38_amount, zakat_amount, ptptn_amount, tabung_haji_amount, total_loan_deductions, total_other_deductions, unpaid_leave_deduction, unpaid_leave_days, total_deductions, net_salary, employer_cost, ytd_gross, ytd_epf_employee, ytd_pcb, ytd_cp38, ytd_socso_employee, ytd_eis_employee, ytd_lindung_24h_employee, ytd_zakat, ytd_net, working_days, days_worked, is_prorated, bank_name, bank_account_number, bank_account_type, created_at, updated_at, epf_wage, socso_wage, eis_wage, hrdf_wage, hrdf_levy";
+const COLS_PAYROLL_ITEM_DETAILS: &str = "id, payroll_item_id, pay_component_id, category, item_type, description, amount, is_taxable, is_statutory, created_at";
+const COLS_PAYROLL_ENTRIES: &str = "id, employee_id, company_id, pay_component_id, period_year, period_month, category, item_type, description, amount, quantity, rate, is_taxable, is_processed, payroll_run_id, overtime_application_id, leave_request_id, created_at, updated_at";
+const COLS_DOCUMENT_CATEGORIES: &str = "id, company_id, name, description, is_active, created_at";
+const COLS_DOCUMENTS: &str = "id, company_id, employee_id, category_id, title, description, file_name, file_url, file_size, mime_type, status, issue_date, expiry_date, is_confidential, tags, deleted_at, created_at, updated_at";
+const COLS_TEAMS: &str =
+    "id, company_id, name, description, tag, is_active, created_at, updated_at";
+const COLS_TEAM_MEMBERS: &str = "id, team_id, employee_id, role, joined_at";
+const COLS_HOLIDAYS: &str = "id, company_id, name, date, holiday_type, description, is_recurring, state, created_at, updated_at";
+const COLS_HOLIDAY_EXCEPTIONS: &str = "id, company_id, holiday_id, occurrence_year, override_date, override_name, override_holiday_type, override_description, created_at, created_by";
+const COLS_EMPLOYEE_TP1_CLAIMS: &str = "id, company_id, employee_id, tax_year, claim_month, relief_code, amount_sen, description, source_reference, created_by, created_at";
+const COLS_EMPLOYEE_CP38_DIRECTIVES: &str = "id, company_id, employee_id, tax_year, directive_reference, monthly_amount, start_month, end_month, is_active, notes, created_by, created_at, updated_at";
+const COLS_OPENING_BALANCE_BATCHES: &str = "id, company_id, tax_year, as_of_month, source_system, source_filename, source_sha256, status, employee_count, control_total_gross, control_total_taxable_gross, control_total_pcb, control_total_epf_employee, control_total_epf_employer, control_total_socso_employee, control_total_socso_employer, control_total_eis_employee, control_total_eis_employer, control_total_lindung_24h_employee, control_total_cp38, control_total_zakat, notes, imported_by, imported_at, reconciled_by, reconciled_at, reconciliation_notes, created_at, updated_at";
+const COLS_EMPLOYEE_OPENING_BALANCES: &str = "id, batch_id, company_id, employee_id, tax_year, as_of_month, months_worked, basic_ytd, allowances_ytd, bonus_ytd, commission_ytd, overtime_ytd, unpaid_leave_ytd, non_taxable_ytd, gross_ytd, taxable_gross_ytd, epf_employee_ytd, epf_employer_ytd, socso_employee_ytd, socso_employer_ytd, eis_employee_ytd, eis_employer_ytd, lindung_24h_employee_ytd, pcb_ytd, cp38_ytd, zakat_ytd, net_ytd, tp1_relief_ytd, source_reference, raw_source_json, created_at, staged_side_effects";
+const COLS_SHIFT_TEMPLATES: &str = "id, company_id, name, start_time, end_time, grace_minutes, unpaid_break_minutes, is_open, created_at, updated_at";
+const COLS_EMPLOYEE_WORK_SCHEDULES: &str = "id, employee_id, company_id, day_of_week, start_time, end_time, grace_minutes, is_active, effective_from, is_day_off, shift_template_id, created_by, is_open, created_at, updated_at";
+const COLS_EMPLOYEE_SHIFT_OFF_DAYS: &str =
+    "id, company_id, employee_id, work_date, created_by, created_at";
+const COLS_EMPLOYEE_DATED_SHIFTS: &str = "company_id, employee_id, work_date, is_active, is_open, start_time, end_time, grace_minutes, shift_template_id, created_by";
+const COLS_MERIT_ITEMS: &str = "id, company_id, department, polarity, name, score_mode, points, guidance, template_key, sort_order, is_active, created_at, updated_at";
+const COLS_MERIT_ENTRIES: &str = "id, company_id, employee_id, item_id, occurred_on, quantity, points_applied, note, recorded_by, created_at";
+const COLS_COMPANY_NETWORKS: &str = "id, company_id, label, network, prefix_len, is_active, approved_by, approved_at, learned_from_observation, created_at, updated_at";
+const COLS_USER_GROUPS: &str =
+    "id, company_id, name, description, is_active, created_at, updated_at, created_by, updated_by";
+const COLS_USER_GROUP_PERMISSIONS: &str = "group_id, permission, granted_at, granted_by";
+const COLS_WORKING_DAY_CONFIG: &str =
+    "id, company_id, day_of_week, is_working_day, created_at, updated_at";
+const COLS_EMAIL_TEMPLATES: &str =
+    "id, company_id, name, letter_type, subject, body_html, is_active, created_at, updated_at";
+const COLS_COMPANY_SETTINGS: &str =
+    "id, company_id, category, key, value, label, description, updated_at";
+const COLS_COMPANY_WORK_SCHEDULES: &str = "id, company_id, name, start_time, end_time, grace_minutes, unpaid_break_minutes, half_day_hours, timezone, is_default, created_at, updated_at";
+const COLS_COMPANY_LOCATIONS: &str =
+    "id, company_id, name, latitude, longitude, radius_meters, is_active, created_at, updated_at";
+
+fn set_uuid(obj: &mut Map<String, Value>, key: &str, id: Uuid) {
+    obj.insert(key.to_owned(), Value::String(id.to_string()));
+}
+
+fn set_opt_uuid(obj: &mut Map<String, Value>, key: &str, id: Option<Uuid>) {
+    obj.insert(
+        key.to_owned(),
+        id.map_or(Value::Null, |u| Value::String(u.to_string())),
+    );
+}
+
+fn set_default(obj: &mut Map<String, Value>, key: &str, default_val: Value) {
+    if obj.get(key).is_none_or(Value::is_null) {
+        obj.insert(key.to_owned(), default_val);
+    }
+}
+
+fn to_obj<T: Serialize>(item: &T) -> AppResult<Map<String, Value>> {
+    match serde_json::to_value(item)
+        .map_err(|e| AppError::Internal(format!("Backup row serialization error: {e}")))?
+    {
+        Value::Object(map) => Ok(map),
+        _ => Err(AppError::Internal("Expected backup row JSON object".into())),
+    }
+}
+
+fn build_rows<'a, T: Serialize>(
+    slice: &'a [T],
+    mut transform: impl FnMut(&mut Map<String, Value>, &'a T) -> AppResult<()>,
+) -> AppResult<Vec<Value>> {
+    let mut out = Vec::with_capacity(slice.len());
+    for item in slice {
+        let mut obj = to_obj(item)?;
+        transform(&mut obj, item)?;
+        out.push(Value::Object(obj));
+    }
+    Ok(out)
+}
 
 pub async fn import_company(
     pool: &PgPool,
@@ -76,9 +166,6 @@ pub async fn import_company_with_job(
     file_plan.retain_only_validated(&validated_blobs);
     let broken_links = rewrite_attachment_urls(&mut backup, &file_plan);
 
-    // Also above `pool.begin()`: every value the archive supplies for a
-    // CHECK-constrained or trigger-guarded column is brought inside what the
-    // database accepts before the transaction that would otherwise abort on it.
     sanitize_attendance_config(&mut backup, &mut warnings);
 
     for (index, employee) in backup.employees.iter_mut().enumerate() {
@@ -110,133 +197,57 @@ pub async fn import_company_with_job(
     let mut remap = HashMap::new();
     remap.insert(backup.company.id, new_company_id);
 
-    for pg in &backup.payroll_groups {
-        remap.insert(pg.id, Uuid::now_v7());
-    }
-    for e in &backup.employees {
-        remap.insert(e.id, Uuid::now_v7());
-    }
-    for a in &backup.employee_allowances {
-        remap.insert(a.id, Uuid::now_v7());
-    }
-    for s in &backup.salary_history {
-        remap.insert(s.id, Uuid::now_v7());
-    }
-    for t in &backup.tp3_records {
-        remap.insert(t.id, Uuid::now_v7());
-    }
-    for lt in &backup.leave_types {
-        remap.insert(lt.id, Uuid::now_v7());
-    }
-    for lb in &backup.leave_balances {
-        remap.insert(lb.id, Uuid::now_v7());
-    }
-    for lr in &backup.leave_requests {
-        remap.insert(lr.id, Uuid::now_v7());
-    }
-    for c in &backup.claims {
-        remap.insert(c.id, Uuid::now_v7());
-    }
-    for o in &backup.overtime_applications {
-        remap.insert(o.id, Uuid::now_v7());
-    }
-    for pr in &backup.payroll_runs {
-        remap.insert(pr.id, Uuid::now_v7());
-    }
-    for pi in &backup.payroll_items {
-        remap.insert(pi.id, Uuid::now_v7());
-    }
-    for pid in &backup.payroll_item_details {
-        remap.insert(pid.id, Uuid::now_v7());
-    }
-    for pe in &backup.payroll_entries {
-        remap.insert(pe.id, Uuid::now_v7());
-    }
-    for dc in &backup.document_categories {
-        remap.insert(dc.id, Uuid::now_v7());
-    }
-    for d in &backup.documents {
-        remap.insert(d.id, Uuid::now_v7());
-    }
-    for t in &backup.teams {
-        remap.insert(t.id, Uuid::now_v7());
-    }
-    for tm in &backup.team_members {
-        remap.insert(tm.id, Uuid::now_v7());
-    }
-    for h in &backup.holidays {
-        remap.insert(h.id, Uuid::now_v7());
-    }
-    for w in &backup.working_day_config {
-        remap.insert(w.id, Uuid::now_v7());
-    }
-    for et in &backup.email_templates {
-        remap.insert(et.id, Uuid::now_v7());
-    }
-    for cs in &backup.company_settings {
-        remap.insert(cs.id, Uuid::now_v7());
-    }
-    for ws in &backup.company_work_schedules {
-        remap.insert(ws.id, Uuid::now_v7());
-    }
-    for loc in &backup.company_locations {
-        remap.insert(loc.id, Uuid::now_v7());
-    }
-    for ci in &backup.code_items {
-        remap.insert(ci.id, Uuid::now_v7());
-    }
-    for pc in &backup.pay_components {
-        remap.insert(pc.id, Uuid::now_v7());
-    }
-    for tp1 in &backup.employee_tp1_claims {
-        remap.insert(tp1.id, Uuid::now_v7());
-    }
-    for cp38 in &backup.employee_cp38_directives {
-        remap.insert(cp38.id, Uuid::now_v7());
-    }
-    for obb in &backup.payroll_opening_balance_batches {
-        remap.insert(obb.id, Uuid::now_v7());
-    }
-    for ob in &backup.employee_opening_balances {
-        remap.insert(ob.id, Uuid::now_v7());
-    }
-    for st in &backup.shift_templates {
-        remap.insert(st.id, Uuid::now_v7());
-    }
-    for ws in &backup.employee_work_schedules {
-        remap.insert(ws.id, Uuid::now_v7());
-    }
-    for sd in &backup.employee_shift_off_days {
-        remap.insert(sd.id, Uuid::now_v7());
-    }
-    for he in &backup.holiday_exceptions {
-        remap.insert(he.id, Uuid::now_v7());
-    }
-    for mi in &backup.merit_items {
-        remap.insert(mi.id, Uuid::now_v7());
-    }
-    for me in &backup.merit_entries {
-        remap.insert(me.id, Uuid::now_v7());
-    }
-    for cn in &backup.company_networks {
-        remap.insert(cn.id, Uuid::now_v7());
-    }
-    for ug in &backup.user_groups {
-        remap.insert(ug.id, Uuid::now_v7());
+    for id in backup
+        .payroll_groups
+        .iter()
+        .map(|x| x.id)
+        .chain(backup.employees.iter().map(|x| x.id))
+        .chain(backup.employee_allowances.iter().map(|x| x.id))
+        .chain(backup.salary_history.iter().map(|x| x.id))
+        .chain(backup.tp3_records.iter().map(|x| x.id))
+        .chain(backup.leave_types.iter().map(|x| x.id))
+        .chain(backup.leave_balances.iter().map(|x| x.id))
+        .chain(backup.leave_requests.iter().map(|x| x.id))
+        .chain(backup.claims.iter().map(|x| x.id))
+        .chain(backup.overtime_applications.iter().map(|x| x.id))
+        .chain(backup.payroll_runs.iter().map(|x| x.id))
+        .chain(backup.payroll_items.iter().map(|x| x.id))
+        .chain(backup.payroll_item_details.iter().map(|x| x.id))
+        .chain(backup.payroll_entries.iter().map(|x| x.id))
+        .chain(backup.document_categories.iter().map(|x| x.id))
+        .chain(backup.documents.iter().map(|x| x.id))
+        .chain(backup.teams.iter().map(|x| x.id))
+        .chain(backup.team_members.iter().map(|x| x.id))
+        .chain(backup.holidays.iter().map(|x| x.id))
+        .chain(backup.working_day_config.iter().map(|x| x.id))
+        .chain(backup.email_templates.iter().map(|x| x.id))
+        .chain(backup.company_settings.iter().map(|x| x.id))
+        .chain(backup.company_work_schedules.iter().map(|x| x.id))
+        .chain(backup.company_locations.iter().map(|x| x.id))
+        .chain(backup.code_items.iter().map(|x| x.id))
+        .chain(backup.pay_components.iter().map(|x| x.id))
+        .chain(backup.employee_tp1_claims.iter().map(|x| x.id))
+        .chain(backup.employee_cp38_directives.iter().map(|x| x.id))
+        .chain(backup.payroll_opening_balance_batches.iter().map(|x| x.id))
+        .chain(backup.employee_opening_balances.iter().map(|x| x.id))
+        .chain(backup.shift_templates.iter().map(|x| x.id))
+        .chain(backup.employee_work_schedules.iter().map(|x| x.id))
+        .chain(backup.employee_shift_off_days.iter().map(|x| x.id))
+        .chain(backup.holiday_exceptions.iter().map(|x| x.id))
+        .chain(backup.merit_items.iter().map(|x| x.id))
+        .chain(backup.merit_entries.iter().map(|x| x.id))
+        .chain(backup.company_networks.iter().map(|x| x.id))
+        .chain(backup.user_groups.iter().map(|x| x.id))
+    {
+        remap.insert(id, Uuid::now_v7());
     }
 
-    // `remap` is complete from here on; every id the importer writes is either
-    // minted above or `new_company_id`. The field label is what makes a
-    // rejection diagnosable, so it names `<table>.<column>`. A rejection part-way
-    // through the insert block propagates out before `tx.commit()`, so the
-    // partial restore is rolled back and no files are written.
     let r = |old: Uuid, field: &str| -> AppResult<Uuid> { remap_id(&remap, old, field) };
     let ro = |old: Option<Uuid>, field: &str| -> AppResult<Option<Uuid>> {
         old.map(|id| remap_id(&remap, id, field)).transpose()
     };
 
-    // Pre-hash one temporary locked portal password off-thread *before* starting
-    // the DB tx (batched email check so N-employee restores take O(1) DB + CPU).
+    // Pre-hash one temporary locked portal password off-thread *before* starting the DB tx.
     let normalized_emails: Vec<String> = backup
         .employees
         .iter()
@@ -270,359 +281,366 @@ pub async fn import_company_with_job(
         None
     };
 
-    let mut tx = pool.begin().await?;
-    let mut accounts_created = 0usize;
-    let mut accounts_linked = 0usize;
-    let mut deleted_accounts_skipped = 0usize;
-    let mut conflicting_accounts_skipped = 0usize;
-    let now = OffsetDateTime::now_utc();
+    // Prepare all table JSONB batches upfront with strict FK remapping and legacy defaults.
+    let payroll_group_rows = build_rows(&backup.payroll_groups, |obj, pg| {
+        set_uuid(obj, "id", r(pg.id, "payroll_groups.id")?);
+        set_uuid(obj, "company_id", new_company_id);
+        Ok(())
+    })?;
 
-    // Captured before the wipe destroys the employee rows these point at, and
-    // swept once the employee loop has had its chance to re-link them. Empty on
-    // a restore-as-new: a company minted moments ago owns no logins.
-    let orphan_candidates = if is_overwrite {
-        backup_repo::employee_linked_login_ids(&mut *tx, new_company_id).await?
-    } else {
-        Vec::new()
-    };
-    let replaced_uploads = if is_overwrite {
-        let locked_name = backup_repo::lock_company_for_update(&mut *tx, new_company_id)
-            .await?
-            .ok_or_else(|| AppError::NotFound("Import target company not found".into()))?;
-        warnings.push(format!(
-            "Target company \"{locked_name}\" data was overwritten from backup \"{}\".",
-            backup.company.name,
-        ));
-        // The shared wipe order, not a second hand-maintained copy. The copy
-        // this replaces deleted `email_templates` before `email_logs`, so an
-        // overwrite restore raised 23503 on its second statement for any tenant
-        // that had sent a templated letter. Routing through the shared helper
-        // also clears `notifications` and `bulk_import_sessions`, neither of
-        // which is in `CompanyBackup` and both of which point at entities being
-        // replaced wholesale.
-        let removed_uploads =
-            companies::delete_company_data_excluding_job(&mut tx, new_company_id, exclude_job_id)
-                .await?;
-        backup_repo::update_company(&mut *tx, new_company_id, &backup.company, now).await?;
-        removed_uploads
-    } else {
-        backup.company.auto_absent_last_run_date = None;
-        backup_repo::insert_company(&mut *tx, new_company_id, &backup.company).await?;
-        crate::repositories::user_companies::insert(&mut *tx, importing_user_id, new_company_id)
-            .await?;
-        Vec::new()
-    };
-
-    for pg in &backup.payroll_groups {
-        backup_repo::insert_payroll_group(
-            &mut *tx,
-            r(pg.id, "payroll_groups.id")?,
-            new_company_id,
-            pg,
-        )
-        .await?;
-    }
-    for e in &backup.employees {
-        let employee_id = r(e.id, "employees.id")?;
-        backup_repo::insert_employee(
-            &mut *tx,
-            employee_id,
-            new_company_id,
+    let mut employee_provision_targets = Vec::new();
+    let employee_rows = build_rows(&backup.employees, |obj, e| {
+        let emp_id = r(e.id, "employees.id")?;
+        set_uuid(obj, "id", emp_id);
+        set_uuid(obj, "company_id", new_company_id);
+        set_opt_uuid(
+            obj,
+            "payroll_group_id",
             ro(e.payroll_group_id, "employees.payroll_group_id")?,
-            e,
-        )
-        .await?;
-
-        if let Some(email) = importable_employee_email(
-            e.email.as_deref(),
-            e.is_active,
-            e.deleted_at.is_some(),
-            e.archived_at.is_some(),
-        ) {
-            let normalized_email = email.to_ascii_lowercase();
-            let pre_hash = if existing_emails.contains(&normalized_email) {
-                None
-            } else {
-                shared_placeholder_hash.as_deref()
-            };
-            match provision_imported_employee_account_with_hash(
-                &mut tx,
-                employee_id,
-                new_company_id,
-                &e.full_name,
-                email,
-                pre_hash,
-            )
-            .await?
-            {
-                AccountImportOutcome::Created => accounts_created += 1,
-                AccountImportOutcome::LinkedExisting => accounts_linked += 1,
-                AccountImportOutcome::SkippedDeleted => deleted_accounts_skipped += 1,
-                AccountImportOutcome::SkippedConflicting => conflicting_accounts_skipped += 1,
-            }
-        }
-    }
-
-    // The employee loop above is where surviving accounts get re-attached, so
-    // the sweep runs after it: anything still unlinked belonged to an employee
-    // this restore destroyed and did not bring back. Their live sessions and
-    // refresh tokens are user-scoped and survive the wipe untouched, so an
-    // already-signed-in orphan would otherwise keep refreshing indefinitely.
-    let deactivated = backup_repo::deactivate_unlinked_logins(&mut *tx, &orphan_candidates).await?;
-    for user_id in &deactivated {
-        user_sessions::revoke_all_for_user(&mut *tx, *user_id).await?;
-        refresh_tokens::revoke_all_for_user(&mut *tx, *user_id).await?;
-        mfa_challenges::revoke_for_user(&mut *tx, *user_id).await?;
-        crate::repositories::push_subscriptions::revoke_all_for_user(&mut *tx, *user_id).await?;
-    }
-
-    for ci in &backup.code_items {
-        backup_repo::insert_code_item(&mut *tx, r(ci.id, "code_items.id")?, new_company_id, ci)
-            .await?;
-    }
-    for pc in &backup.pay_components {
-        backup_repo::insert_pay_component(
-            &mut *tx,
-            r(pc.id, "pay_components.id")?,
-            new_company_id,
-            pc,
-        )
-        .await?;
-    }
-    for a in &backup.employee_allowances {
-        backup_repo::insert_employee_allowance(
-            &mut *tx,
-            r(a.id, "employee_allowances.id")?,
-            r(a.employee_id, "employee_allowances.employee_id")?,
-            new_company_id,
-            ro(a.pay_component_id, "employee_allowances.pay_component_id")?,
-            a,
-        )
-        .await?;
-    }
-    for s in &backup.salary_history {
-        backup_repo::insert_salary_history(
-            &mut *tx,
-            r(s.id, "salary_history.id")?,
-            r(s.employee_id, "salary_history.employee_id")?,
-            new_company_id,
-            s,
-        )
-        .await?;
-    }
-    for t in &backup.tp3_records {
-        backup_repo::insert_tp3_record(
-            &mut *tx,
-            r(t.id, "tp3_records.id")?,
-            r(t.employee_id, "tp3_records.employee_id")?,
-            new_company_id,
-            t,
-        )
-        .await?;
-    }
-    for lt in &backup.leave_types {
-        backup_repo::insert_leave_type(&mut *tx, r(lt.id, "leave_types.id")?, new_company_id, lt)
-            .await?;
-    }
-    let mut clamped_leave_balances = 0usize;
-    for lb in &backup.leave_balances {
-        let mut sanitized_lb = crate::models::backup::LeaveBalanceExport {
-            id: lb.id,
-            employee_id: lb.employee_id,
-            leave_type_id: lb.leave_type_id,
-            year: lb.year,
-            entitled_days: lb.entitled_days,
-            taken_days: lb.taken_days,
-            pending_days: lb.pending_days,
-            carried_forward: lb.carried_forward,
-            carry_forward_expires_at: lb.carry_forward_expires_at,
-            created_at: lb.created_at,
-            updated_at: lb.updated_at,
+        );
+        // INV-26: archived employees must never enter DB with is_active = true.
+        let is_active = if e.archived_at.is_some() {
+            false
+        } else {
+            e.is_active.unwrap_or(true)
         };
+        obj.insert("is_active".into(), Value::Bool(is_active));
+        set_default(obj, "lindung_24h_opted_out", Value::Bool(false));
+        set_default(obj, "socso_prior_contributor", Value::Bool(false));
+        set_default(obj, "eis_prior_contributor", Value::Bool(false));
+        set_default(obj, "is_tax_resident", Value::Bool(true));
+        set_default(obj, "is_disabled", Value::Bool(false));
+        set_default(obj, "spouse_disabled", Value::Bool(false));
+        set_default(obj, "num_disabled_children", Value::from(0));
+        set_default(obj, "num_children_18_plus_edu", Value::from(0));
+        set_default(obj, "bik_monthly_sen", Value::from(0));
+        set_default(obj, "vola_monthly_sen", Value::from(0));
+        employee_provision_targets.push((emp_id, e));
+        Ok(())
+    })?;
+
+    let code_item_rows = build_rows(&backup.code_items, |obj, ci| {
+        set_uuid(obj, "id", r(ci.id, "code_items.id")?);
+        set_uuid(obj, "company_id", new_company_id);
+        Ok(())
+    })?;
+
+    let pay_component_rows = build_rows(&backup.pay_components, |obj, pc| {
+        set_uuid(obj, "id", r(pc.id, "pay_components.id")?);
+        set_uuid(obj, "company_id", new_company_id);
+        Ok(())
+    })?;
+
+    let allowance_rows = build_rows(&backup.employee_allowances, |obj, a| {
+        set_uuid(obj, "id", r(a.id, "employee_allowances.id")?);
+        set_uuid(
+            obj,
+            "employee_id",
+            r(a.employee_id, "employee_allowances.employee_id")?,
+        );
+        set_uuid(obj, "company_id", new_company_id);
+        set_opt_uuid(
+            obj,
+            "pay_component_id",
+            ro(a.pay_component_id, "employee_allowances.pay_component_id")?,
+        );
+        set_default(obj, "is_active", Value::Bool(true));
+        Ok(())
+    })?;
+
+    let salary_history_rows = build_rows(&backup.salary_history, |obj, s| {
+        set_uuid(obj, "id", r(s.id, "salary_history.id")?);
+        set_uuid(
+            obj,
+            "employee_id",
+            r(s.employee_id, "salary_history.employee_id")?,
+        );
+        set_uuid(obj, "company_id", new_company_id);
+        set_opt_uuid(obj, "approved_by", None);
+        set_default(obj, "change_type", Value::String("adjustment".into()));
+        Ok(())
+    })?;
+
+    let tp3_rows = build_rows(&backup.tp3_records, |obj, t| {
+        set_uuid(obj, "id", r(t.id, "tp3_records.id")?);
+        set_uuid(
+            obj,
+            "employee_id",
+            r(t.employee_id, "tp3_records.employee_id")?,
+        );
+        set_uuid(obj, "company_id", new_company_id);
+        Ok(())
+    })?;
+
+    let leave_type_rows = build_rows(&backup.leave_types, |obj, lt| {
+        set_uuid(obj, "id", r(lt.id, "leave_types.id")?);
+        set_uuid(obj, "company_id", new_company_id);
+        Ok(())
+    })?;
+
+    let mut clamped_leave_balances = 0usize;
+    let leave_balance_rows = build_rows(&backup.leave_balances, |obj, lb| {
+        set_uuid(obj, "id", r(lb.id, "leave_balances.id")?);
+        set_uuid(
+            obj,
+            "employee_id",
+            r(lb.employee_id, "leave_balances.employee_id")?,
+        );
+        set_uuid(
+            obj,
+            "leave_type_id",
+            r(lb.leave_type_id, "leave_balances.leave_type_id")?,
+        );
         let mut clamped = false;
-        for val in [
-            &mut sanitized_lb.entitled_days,
-            &mut sanitized_lb.taken_days,
-            &mut sanitized_lb.pending_days,
-            &mut sanitized_lb.carried_forward,
+        for (field, val) in [
+            ("entitled_days", lb.entitled_days),
+            ("taken_days", lb.taken_days),
+            ("pending_days", lb.pending_days),
+            ("carried_forward", lb.carried_forward),
         ] {
-            if *val < rust_decimal::Decimal::ZERO {
-                *val = rust_decimal::Decimal::ZERO;
+            if val < rust_decimal::Decimal::ZERO {
+                obj.insert(field.into(), Value::String("0".into()));
                 clamped = true;
             }
         }
         if clamped {
             clamped_leave_balances += 1;
         }
-        backup_repo::insert_leave_balance(
-            &mut *tx,
-            r(sanitized_lb.id, "leave_balances.id")?,
-            r(sanitized_lb.employee_id, "leave_balances.employee_id")?,
-            r(sanitized_lb.leave_type_id, "leave_balances.leave_type_id")?,
-            &sanitized_lb,
-        )
-        .await?;
-    }
+        Ok(())
+    })?;
     if clamped_leave_balances > 0 {
         warnings.push(format!(
             "Clamped negative day balance(s) to 0 in {clamped_leave_balances} legacy leave balance row(s)."
         ));
     }
-    for lr in &backup.leave_requests {
-        backup_repo::insert_leave_request(
-            &mut *tx,
-            r(lr.id, "leave_requests.id")?,
+
+    let leave_request_rows = build_rows(&backup.leave_requests, |obj, lr| {
+        set_uuid(obj, "id", r(lr.id, "leave_requests.id")?);
+        set_uuid(
+            obj,
+            "employee_id",
             r(lr.employee_id, "leave_requests.employee_id")?,
-            new_company_id,
+        );
+        set_uuid(obj, "company_id", new_company_id);
+        set_uuid(
+            obj,
+            "leave_type_id",
             r(lr.leave_type_id, "leave_requests.leave_type_id")?,
-            lr,
-        )
-        .await?;
-    }
-    let mut pending_runs_reset: usize = 0;
-    for pr in &backup.payroll_runs {
-        let (restored_status, processed_by) = if pr.status == "pending_approval" {
+        );
+        Ok(())
+    })?;
+
+    let mut pending_runs_reset = 0usize;
+    let payroll_run_rows = build_rows(&backup.payroll_runs, |obj, pr| {
+        set_uuid(obj, "id", r(pr.id, "payroll_runs.id")?);
+        set_uuid(obj, "company_id", new_company_id);
+        set_uuid(
+            obj,
+            "payroll_group_id",
+            r(pr.payroll_group_id, "payroll_runs.payroll_group_id")?,
+        );
+        let (status, processed_by) = if pr.status == "pending_approval" {
             pending_runs_reset += 1;
             ("processed", Some(importing_user_id))
         } else {
             (pr.status.as_str(), None)
         };
-        backup_repo::insert_payroll_run(
-            &mut *tx,
-            r(pr.id, "payroll_runs.id")?,
-            new_company_id,
-            r(pr.payroll_group_id, "payroll_runs.payroll_group_id")?,
-            restored_status,
-            processed_by,
-            pr,
-        )
-        .await?;
-    }
-    for cl in &backup.claims {
-        backup_repo::insert_claim(
-            &mut *tx,
-            r(cl.id, "claims.id")?,
-            r(cl.employee_id, "claims.employee_id")?,
-            new_company_id,
+        obj.insert("status".into(), Value::String(status.to_owned()));
+        set_opt_uuid(obj, "processed_by", processed_by);
+        if status == "cancelled" && pr.cancelled_at.is_none() {
+            let fallback_ts = serde_json::to_value(pr.updated_at)
+                .map_err(|e| AppError::Internal(format!("Timestamp serialization error: {e}")))?;
+            if let Some(updated_val) = obj.get("updated_at").cloned() {
+                obj.insert("cancelled_at".into(), updated_val);
+            } else {
+                obj.insert("cancelled_at".into(), fallback_ts);
+            }
+        }
+        set_default(obj, "tax_year", Value::from(pr.pay_date.year()));
+        set_default(obj, "contribution_year", Value::from(pr.period_year));
+        set_default(obj, "contribution_month", Value::from(pr.period_month));
+        set_default(obj, "calculation_mode", Value::String("engine".into()));
+        set_default(obj, "run_type", Value::String("regular".into()));
+        set_default(obj, "run_sequence", Value::from(1));
+        if let Some(ref emp_ids) = pr.employee_ids {
+            let remapped_ids: Vec<Value> = emp_ids
+                .iter()
+                .map(|id| Value::String(remap.get(id).copied().unwrap_or(*id).to_string()))
+                .collect();
+            obj.insert("employee_ids".into(), Value::Array(remapped_ids));
+        }
+        Ok(())
+    })?;
+
+    let claim_rows = build_rows(&backup.claims, |obj, cl| {
+        set_uuid(obj, "id", r(cl.id, "claims.id")?);
+        set_uuid(obj, "employee_id", r(cl.employee_id, "claims.employee_id")?);
+        set_uuid(obj, "company_id", new_company_id);
+        set_opt_uuid(
+            obj,
+            "payroll_run_id",
             ro(cl.payroll_run_id, "claims.payroll_run_id")?,
-            cl,
-        )
-        .await?;
-    }
-    for ot in &backup.overtime_applications {
-        backup_repo::insert_overtime(
-            &mut *tx,
-            r(ot.id, "overtime_applications.id")?,
+        );
+        Ok(())
+    })?;
+
+    let overtime_rows = build_rows(&backup.overtime_applications, |obj, ot| {
+        set_uuid(obj, "id", r(ot.id, "overtime_applications.id")?);
+        set_uuid(
+            obj,
+            "employee_id",
             r(ot.employee_id, "overtime_applications.employee_id")?,
-            new_company_id,
+        );
+        set_uuid(obj, "company_id", new_company_id);
+        set_opt_uuid(
+            obj,
+            "payroll_run_id",
             ro(ot.payroll_run_id, "overtime_applications.payroll_run_id")?,
-            ot,
-        )
-        .await?;
-    }
+        );
+        Ok(())
+    })?;
+
     let emp_by_old_id: HashMap<Uuid, &crate::models::backup::EmployeeExport> =
         backup.employees.iter().map(|e| (e.id, e)).collect();
-    for pi in &backup.payroll_items {
-        let (bank_name, bank_account_number, bank_account_type) =
-            if pi.bank_name.is_none() && pi.bank_account_number.is_none() {
-                match emp_by_old_id.get(&pi.employee_id) {
-                    Some(e) => (
-                        e.bank_name.as_deref(),
-                        e.bank_account_number.as_deref(),
-                        e.bank_account_type.as_deref(),
-                    ),
-                    None => (
-                        pi.bank_name.as_deref(),
-                        pi.bank_account_number.as_deref(),
-                        pi.bank_account_type.as_deref(),
-                    ),
-                }
-            } else {
-                (
-                    pi.bank_name.as_deref(),
-                    pi.bank_account_number.as_deref(),
-                    pi.bank_account_type.as_deref(),
-                )
-            };
-        backup_repo::insert_payroll_item(
-            &mut *tx,
-            r(pi.id, "payroll_items.id")?,
+    let payroll_item_rows = build_rows(&backup.payroll_items, |obj, pi| {
+        set_uuid(obj, "id", r(pi.id, "payroll_items.id")?);
+        set_uuid(
+            obj,
+            "payroll_run_id",
             r(pi.payroll_run_id, "payroll_items.payroll_run_id")?,
+        );
+        set_uuid(
+            obj,
+            "employee_id",
             r(pi.employee_id, "payroll_items.employee_id")?,
-            bank_name,
-            bank_account_number,
-            bank_account_type,
-            pi,
-        )
-        .await?;
-    }
-    for pid in &backup.payroll_item_details {
-        backup_repo::insert_payroll_item_detail(
-            &mut *tx,
-            r(pid.id, "payroll_item_details.id")?,
+        );
+        if pi.bank_name.is_none()
+            && pi.bank_account_number.is_none()
+            && let Some(e) = emp_by_old_id.get(&pi.employee_id)
+        {
+            obj.insert(
+                "bank_name".into(),
+                e.bank_name
+                    .as_ref()
+                    .map_or(Value::Null, |s| Value::String(s.clone())),
+            );
+            obj.insert(
+                "bank_account_number".into(),
+                e.bank_account_number
+                    .as_ref()
+                    .map_or(Value::Null, |s| Value::String(s.clone())),
+            );
+            obj.insert(
+                "bank_account_type".into(),
+                e.bank_account_type
+                    .as_ref()
+                    .map_or(Value::Null, |s| Value::String(s.clone())),
+            );
+        }
+        set_default(obj, "hrdf_levy", Value::from(0));
+        Ok(())
+    })?;
+
+    let payroll_item_detail_rows = build_rows(&backup.payroll_item_details, |obj, pid| {
+        set_uuid(obj, "id", r(pid.id, "payroll_item_details.id")?);
+        set_uuid(
+            obj,
+            "payroll_item_id",
             r(pid.payroll_item_id, "payroll_item_details.payroll_item_id")?,
+        );
+        set_opt_uuid(
+            obj,
+            "pay_component_id",
             ro(
                 pid.pay_component_id,
                 "payroll_item_details.pay_component_id",
             )?,
-            pid,
-        )
-        .await?;
-    }
-    for pe in &backup.payroll_entries {
-        backup_repo::insert_payroll_entry(
-            &mut *tx,
-            r(pe.id, "payroll_entries.id")?,
+        );
+        Ok(())
+    })?;
+
+    let payroll_entry_rows = build_rows(&backup.payroll_entries, |obj, pe| {
+        set_uuid(obj, "id", r(pe.id, "payroll_entries.id")?);
+        set_uuid(
+            obj,
+            "employee_id",
             r(pe.employee_id, "payroll_entries.employee_id")?,
-            new_company_id,
+        );
+        set_uuid(obj, "company_id", new_company_id);
+        set_opt_uuid(
+            obj,
+            "pay_component_id",
             ro(pe.pay_component_id, "payroll_entries.pay_component_id")?,
+        );
+        set_opt_uuid(
+            obj,
+            "payroll_run_id",
             ro(pe.payroll_run_id, "payroll_entries.payroll_run_id")?,
+        );
+        set_opt_uuid(
+            obj,
+            "overtime_application_id",
             ro(
                 pe.overtime_application_id,
                 "payroll_entries.overtime_application_id",
             )?,
+        );
+        set_opt_uuid(
+            obj,
+            "leave_request_id",
             ro(pe.leave_request_id, "payroll_entries.leave_request_id")?,
-            pe,
-        )
-        .await?;
-    }
-    backup_repo::backfill_restored_overtime_runs(&mut tx, new_company_id).await?;
-    for dc in &backup.document_categories {
-        backup_repo::insert_document_category(
-            &mut *tx,
-            r(dc.id, "document_categories.id")?,
-            new_company_id,
-            dc,
-        )
-        .await?;
-    }
-    for d in &backup.documents {
-        backup_repo::insert_document(
-            &mut *tx,
-            r(d.id, "documents.id")?,
-            new_company_id,
+        );
+        set_default(obj, "is_taxable", Value::Bool(true));
+        set_default(obj, "is_processed", Value::Bool(false));
+        Ok(())
+    })?;
+
+    let doc_cat_rows = build_rows(&backup.document_categories, |obj, dc| {
+        set_uuid(obj, "id", r(dc.id, "document_categories.id")?);
+        set_uuid(obj, "company_id", new_company_id);
+        Ok(())
+    })?;
+
+    let document_rows = build_rows(&backup.documents, |obj, d| {
+        set_uuid(obj, "id", r(d.id, "documents.id")?);
+        set_uuid(obj, "company_id", new_company_id);
+        set_opt_uuid(
+            obj,
+            "employee_id",
             ro(d.employee_id, "documents.employee_id")?,
+        );
+        set_opt_uuid(
+            obj,
+            "category_id",
             ro(d.category_id, "documents.category_id")?,
-            d,
-        )
-        .await?;
-    }
-    for t in &backup.teams {
-        backup_repo::insert_team(&mut *tx, r(t.id, "teams.id")?, new_company_id, t).await?;
-    }
-    for tm in &backup.team_members {
-        backup_repo::insert_team_member(
-            &mut *tx,
-            r(tm.id, "team_members.id")?,
-            r(tm.team_id, "team_members.team_id")?,
+        );
+        set_default(obj, "is_confidential", Value::Bool(false));
+        Ok(())
+    })?;
+
+    let team_rows = build_rows(&backup.teams, |obj, t| {
+        set_uuid(obj, "id", r(t.id, "teams.id")?);
+        set_uuid(obj, "company_id", new_company_id);
+        Ok(())
+    })?;
+
+    let team_member_rows = build_rows(&backup.team_members, |obj, tm| {
+        set_uuid(obj, "id", r(tm.id, "team_members.id")?);
+        set_uuid(obj, "team_id", r(tm.team_id, "team_members.team_id")?);
+        set_uuid(
+            obj,
+            "employee_id",
             r(tm.employee_id, "team_members.employee_id")?,
-            tm,
-        )
-        .await?;
-    }
-    for h in &backup.holidays {
-        backup_repo::insert_holiday(&mut *tx, r(h.id, "holidays.id")?, new_company_id, h).await?;
-    }
+        );
+        Ok(())
+    })?;
+
+    let holiday_rows = build_rows(&backup.holidays, |obj, h| {
+        set_uuid(obj, "id", r(h.id, "holidays.id")?);
+        set_uuid(obj, "company_id", new_company_id);
+        Ok(())
+    })?;
+
     let mut actor_ids = HashSet::new();
     for c in &backup.employee_tp1_claims {
         actor_ids.extend(c.created_by);
@@ -659,45 +677,296 @@ pub async fn import_company_with_job(
     for ugp in &backup.user_group_permissions {
         actor_ids.extend(ugp.granted_by);
     }
+
+    // Check remaining actor-independent tables now so any forged FK fails early or inside tx cleanly.
+    let working_day_rows = build_rows(&backup.working_day_config, |obj, w| {
+        set_uuid(obj, "id", r(w.id, "working_day_config.id")?);
+        set_uuid(obj, "company_id", new_company_id);
+        Ok(())
+    })?;
+
+    let email_template_rows = build_rows(&backup.email_templates, |obj, et| {
+        set_uuid(obj, "id", r(et.id, "email_templates.id")?);
+        set_uuid(obj, "company_id", new_company_id);
+        obj.insert(
+            "body_html".into(),
+            Value::String(crate::services::email_service::sanitize_email_html(
+                &et.body_html,
+            )),
+        );
+        Ok(())
+    })?;
+
+    let company_setting_rows = build_rows(&backup.company_settings, |obj, cs| {
+        set_uuid(obj, "id", r(cs.id, "company_settings.id")?);
+        set_uuid(obj, "company_id", new_company_id);
+        Ok(())
+    })?;
+
+    let shift_template_rows = build_rows(&backup.shift_templates, |obj, st| {
+        set_uuid(obj, "id", r(st.id, "shift_templates.id")?);
+        set_uuid(obj, "company_id", new_company_id);
+        Ok(())
+    })?;
+
+    let mut deactivated_merit_items = Vec::new();
+    let merit_item_rows = build_rows(&backup.merit_items, |obj, mi| {
+        let new_id = r(mi.id, "merit_items.id")?;
+        if !mi.is_active {
+            deactivated_merit_items.push(new_id);
+        }
+        set_uuid(obj, "id", new_id);
+        set_uuid(obj, "company_id", new_company_id);
+        obj.insert("is_active".into(), Value::Bool(true));
+        Ok(())
+    })?;
+
+    let employee_opening_balance_rows =
+        build_rows(&backup.employee_opening_balances, |obj, ob| {
+            set_uuid(obj, "id", r(ob.id, "employee_opening_balances.id")?);
+            set_uuid(
+                obj,
+                "batch_id",
+                r(ob.batch_id, "employee_opening_balances.batch_id")?,
+            );
+            set_uuid(obj, "company_id", new_company_id);
+            set_uuid(
+                obj,
+                "employee_id",
+                r(ob.employee_id, "employee_opening_balances.employee_id")?,
+            );
+            Ok(())
+        })?;
+
+    let company_work_schedule_rows = build_rows(&backup.company_work_schedules, |obj, ws| {
+        set_uuid(obj, "id", r(ws.id, "company_work_schedules.id")?);
+        set_uuid(obj, "company_id", new_company_id);
+        Ok(())
+    })?;
+
+    let company_location_rows = build_rows(&backup.company_locations, |obj, loc| {
+        set_uuid(obj, "id", r(loc.id, "company_locations.id")?);
+        set_uuid(obj, "company_id", new_company_id);
+        Ok(())
+    })?;
+
+    let mut tx = pool.begin().await?;
+    let mut accounts_created = 0usize;
+    let mut accounts_linked = 0usize;
+    let mut deleted_accounts_skipped = 0usize;
+    let mut conflicting_accounts_skipped = 0usize;
+    let now = OffsetDateTime::now_utc();
+
+    let orphan_candidates = if is_overwrite {
+        backup_repo::employee_linked_login_ids(&mut *tx, new_company_id).await?
+    } else {
+        Vec::new()
+    };
+    let replaced_uploads = if is_overwrite {
+        let locked_name = backup_repo::lock_company_for_update(&mut *tx, new_company_id)
+            .await?
+            .ok_or_else(|| AppError::NotFound("Import target company not found".into()))?;
+        warnings.push(format!(
+            "Target company \"{locked_name}\" data was overwritten from backup \"{}\".",
+            backup.company.name,
+        ));
+        let removed_uploads =
+            companies::delete_company_data_excluding_job(&mut tx, new_company_id, exclude_job_id)
+                .await?;
+        backup_repo::update_company(&mut *tx, new_company_id, &backup.company, now).await?;
+        removed_uploads
+    } else {
+        backup.company.auto_absent_last_run_date = None;
+        backup_repo::insert_company(&mut *tx, new_company_id, &backup.company).await?;
+        crate::repositories::user_companies::insert(&mut *tx, importing_user_id, new_company_id)
+            .await?;
+        Vec::new()
+    };
+
+    backup_repo::bulk_insert_jsonb(
+        &mut tx,
+        "payroll_groups",
+        COLS_PAYROLL_GROUPS,
+        &payroll_group_rows,
+    )
+    .await?;
+    backup_repo::bulk_insert_jsonb(&mut tx, "employees", COLS_EMPLOYEES, &employee_rows).await?;
+
+    for (employee_id, e) in employee_provision_targets {
+        if let Some(email) = importable_employee_email(
+            e.email.as_deref(),
+            e.is_active,
+            e.deleted_at.is_some(),
+            e.archived_at.is_some(),
+        ) {
+            let normalized_email = email.to_ascii_lowercase();
+            let pre_hash = if existing_emails.contains(&normalized_email) {
+                None
+            } else {
+                shared_placeholder_hash.as_deref()
+            };
+            match provision_imported_employee_account_with_hash(
+                &mut tx,
+                employee_id,
+                new_company_id,
+                &e.full_name,
+                email,
+                pre_hash,
+            )
+            .await?
+            {
+                AccountImportOutcome::Created => accounts_created += 1,
+                AccountImportOutcome::LinkedExisting => accounts_linked += 1,
+                AccountImportOutcome::SkippedDeleted => deleted_accounts_skipped += 1,
+                AccountImportOutcome::SkippedConflicting => conflicting_accounts_skipped += 1,
+            }
+        }
+    }
+
+    let deactivated = backup_repo::deactivate_unlinked_logins(&mut *tx, &orphan_candidates).await?;
+    for user_id in &deactivated {
+        user_sessions::revoke_all_for_user(&mut *tx, *user_id).await?;
+        refresh_tokens::revoke_all_for_user(&mut *tx, *user_id).await?;
+        mfa_challenges::revoke_for_user(&mut *tx, *user_id).await?;
+        crate::repositories::push_subscriptions::revoke_all_for_user(&mut *tx, *user_id).await?;
+    }
+
+    backup_repo::bulk_insert_jsonb(&mut tx, "code_items", COLS_CODE_ITEMS, &code_item_rows).await?;
+    backup_repo::bulk_insert_jsonb(
+        &mut tx,
+        "pay_components",
+        COLS_PAY_COMPONENTS,
+        &pay_component_rows,
+    )
+    .await?;
+    backup_repo::bulk_insert_jsonb(
+        &mut tx,
+        "employee_allowances",
+        COLS_EMPLOYEE_ALLOWANCES,
+        &allowance_rows,
+    )
+    .await?;
+    backup_repo::bulk_insert_jsonb(
+        &mut tx,
+        "salary_history",
+        COLS_SALARY_HISTORY,
+        &salary_history_rows,
+    )
+    .await?;
+    backup_repo::bulk_insert_jsonb(&mut tx, "tp3_records", COLS_TP3_RECORDS, &tp3_rows).await?;
+    backup_repo::bulk_insert_jsonb(&mut tx, "leave_types", COLS_LEAVE_TYPES, &leave_type_rows)
+        .await?;
+    backup_repo::bulk_insert_jsonb(
+        &mut tx,
+        "leave_balances",
+        COLS_LEAVE_BALANCES,
+        &leave_balance_rows,
+    )
+    .await?;
+    backup_repo::bulk_insert_jsonb(
+        &mut tx,
+        "leave_requests",
+        COLS_LEAVE_REQUESTS,
+        &leave_request_rows,
+    )
+    .await?;
+    backup_repo::bulk_insert_jsonb(
+        &mut tx,
+        "payroll_runs",
+        COLS_PAYROLL_RUNS,
+        &payroll_run_rows,
+    )
+    .await?;
+    backup_repo::bulk_insert_jsonb(&mut tx, "claims", COLS_CLAIMS, &claim_rows).await?;
+    backup_repo::bulk_insert_jsonb(
+        &mut tx,
+        "overtime_applications",
+        COLS_OVERTIME_APPLICATIONS,
+        &overtime_rows,
+    )
+    .await?;
+    backup_repo::bulk_insert_jsonb(
+        &mut tx,
+        "payroll_items",
+        COLS_PAYROLL_ITEMS,
+        &payroll_item_rows,
+    )
+    .await?;
+    backup_repo::bulk_insert_jsonb(
+        &mut tx,
+        "payroll_item_details",
+        COLS_PAYROLL_ITEM_DETAILS,
+        &payroll_item_detail_rows,
+    )
+    .await?;
+    backup_repo::bulk_insert_jsonb(
+        &mut tx,
+        "payroll_entries",
+        COLS_PAYROLL_ENTRIES,
+        &payroll_entry_rows,
+    )
+    .await?;
+    backup_repo::backfill_restored_overtime_runs(&mut tx, new_company_id).await?;
+    backup_repo::bulk_insert_jsonb(
+        &mut tx,
+        "document_categories",
+        COLS_DOCUMENT_CATEGORIES,
+        &doc_cat_rows,
+    )
+    .await?;
+    backup_repo::bulk_insert_jsonb(&mut tx, "documents", COLS_DOCUMENTS, &document_rows).await?;
+    backup_repo::bulk_insert_jsonb(&mut tx, "teams", COLS_TEAMS, &team_rows).await?;
+    backup_repo::bulk_insert_jsonb(
+        &mut tx,
+        "team_members",
+        COLS_TEAM_MEMBERS,
+        &team_member_rows,
+    )
+    .await?;
+    backup_repo::bulk_insert_jsonb(&mut tx, "holidays", COLS_HOLIDAYS, &holiday_rows).await?;
+
     let actor_id_list: Vec<Uuid> = actor_ids.into_iter().collect();
     let valid_users = backup_repo::existing_user_ids(&mut *tx, &actor_id_list).await?;
     let valid_user = |u: Option<Uuid>| u.filter(|id| valid_users.contains(id));
 
-    for he in &backup.holiday_exceptions {
-        backup_repo::insert_holiday_exception(
-            &mut *tx,
-            r(he.id, "holiday_exceptions.id")?,
-            new_company_id,
+    let holiday_exception_rows = build_rows(&backup.holiday_exceptions, |obj, he| {
+        set_uuid(obj, "id", r(he.id, "holiday_exceptions.id")?);
+        set_uuid(obj, "company_id", new_company_id);
+        set_uuid(
+            obj,
+            "holiday_id",
             r(he.holiday_id, "holiday_exceptions.holiday_id")?,
-            valid_user(he.created_by),
-            he,
-        )
-        .await?;
-    }
-    for c in &backup.employee_tp1_claims {
-        backup_repo::insert_employee_tp1_claim(
-            &mut *tx,
-            r(c.id, "employee_tp1_claims.id")?,
-            new_company_id,
+        );
+        set_opt_uuid(obj, "created_by", valid_user(he.created_by));
+        Ok(())
+    })?;
+    let tp1_claim_rows = build_rows(&backup.employee_tp1_claims, |obj, c| {
+        set_uuid(obj, "id", r(c.id, "employee_tp1_claims.id")?);
+        set_uuid(obj, "company_id", new_company_id);
+        set_uuid(
+            obj,
+            "employee_id",
             r(c.employee_id, "employee_tp1_claims.employee_id")?,
-            valid_user(c.created_by),
-            c,
-        )
-        .await?;
-    }
-    for d in &backup.employee_cp38_directives {
-        backup_repo::insert_employee_cp38_directive(
-            &mut *tx,
-            r(d.id, "employee_cp38_directives.id")?,
-            new_company_id,
+        );
+        set_opt_uuid(obj, "created_by", valid_user(c.created_by));
+        Ok(())
+    })?;
+    let cp38_rows = build_rows(&backup.employee_cp38_directives, |obj, d| {
+        set_uuid(obj, "id", r(d.id, "employee_cp38_directives.id")?);
+        set_uuid(obj, "company_id", new_company_id);
+        set_uuid(
+            obj,
+            "employee_id",
             r(d.employee_id, "employee_cp38_directives.employee_id")?,
-            valid_user(d.created_by),
-            d,
-        )
-        .await?;
-    }
+        );
+        set_opt_uuid(obj, "created_by", valid_user(d.created_by));
+        Ok(())
+    })?;
+
     let mut downgraded_opening_batches = 0usize;
-    for b in &backup.payroll_opening_balance_batches {
+    let opening_batch_rows = build_rows(&backup.payroll_opening_balance_batches, |obj, b| {
+        set_uuid(obj, "id", r(b.id, "payroll_opening_balance_batches.id")?);
+        set_uuid(obj, "company_id", new_company_id);
         let imported_by = if valid_users.contains(&b.imported_by) {
             b.imported_by
         } else {
@@ -706,145 +975,117 @@ pub async fn import_company_with_job(
         let reconciled_by = valid_user(b.reconciled_by).filter(|id| *id != imported_by);
         let (status, final_imported_by, final_reconciled_by, final_reconciled_at) =
             if b.status == "reconciled" {
-                if let (Some(rec_by), Some(rec_at)) = (reconciled_by, b.reconciled_at)
+                if let (Some(rec_by), Some(_)) = (reconciled_by, b.reconciled_at)
                     && valid_users.contains(&b.imported_by)
                 {
-                    ("reconciled", b.imported_by, Some(rec_by), Some(rec_at))
+                    (
+                        "reconciled",
+                        b.imported_by,
+                        Some(rec_by),
+                        obj.get("reconciled_at").cloned(),
+                    )
                 } else {
                     downgraded_opening_batches += 1;
-                    ("draft", importing_user_id, None, None)
+                    ("draft", importing_user_id, None, Some(Value::Null))
                 }
             } else {
                 (
                     b.status.as_str(),
                     imported_by,
                     reconciled_by,
-                    b.reconciled_at,
+                    obj.get("reconciled_at").cloned(),
                 )
             };
-        backup_repo::insert_opening_balance_batch(
-            &mut *tx,
-            r(b.id, "payroll_opening_balance_batches.id")?,
-            new_company_id,
-            status,
-            final_imported_by,
-            final_reconciled_by,
-            final_reconciled_at,
-            b,
-        )
-        .await?;
-    }
+        obj.insert("status".into(), Value::String(status.to_owned()));
+        set_uuid(obj, "imported_by", final_imported_by);
+        set_opt_uuid(obj, "reconciled_by", final_reconciled_by);
+        if let Some(rec_at_val) = final_reconciled_at {
+            obj.insert("reconciled_at".into(), rec_at_val);
+        }
+        Ok(())
+    })?;
     if downgraded_opening_batches > 0 {
         warnings.push(format!(
             "Reset {downgraded_opening_batches} reconciled opening balance batch(es) to draft because the original four-eyes actors are unavailable; review and reconcile again."
         ));
     }
-    for ob in &backup.employee_opening_balances {
-        backup_repo::insert_employee_opening_balance(
-            &mut *tx,
-            r(ob.id, "employee_opening_balances.id")?,
-            r(ob.batch_id, "employee_opening_balances.batch_id")?,
-            new_company_id,
-            r(ob.employee_id, "employee_opening_balances.employee_id")?,
-            ob,
-        )
-        .await?;
-    }
-    for st in &backup.shift_templates {
-        backup_repo::insert_shift_template(
-            &mut *tx,
-            r(st.id, "shift_templates.id")?,
-            new_company_id,
-            st,
-        )
-        .await?;
-    }
-    for ws in &backup.employee_work_schedules {
-        backup_repo::insert_employee_work_schedule(
-            &mut *tx,
-            r(ws.id, "employee_work_schedules.id")?,
+
+    let emp_work_schedule_rows = build_rows(&backup.employee_work_schedules, |obj, ws| {
+        set_uuid(obj, "id", r(ws.id, "employee_work_schedules.id")?);
+        set_uuid(
+            obj,
+            "employee_id",
             r(ws.employee_id, "employee_work_schedules.employee_id")?,
-            new_company_id,
+        );
+        set_uuid(obj, "company_id", new_company_id);
+        set_opt_uuid(
+            obj,
+            "shift_template_id",
             ro(
                 ws.shift_template_id,
                 "employee_work_schedules.shift_template_id",
             )?,
-            valid_user(ws.created_by),
-            ws,
-        )
-        .await?;
-    }
-    for sd in &backup.employee_shift_off_days {
-        backup_repo::insert_employee_shift_off_day(
-            &mut *tx,
-            r(sd.id, "employee_shift_off_days.id")?,
-            new_company_id,
+        );
+        set_opt_uuid(obj, "created_by", valid_user(ws.created_by));
+        Ok(())
+    })?;
+    let emp_off_day_rows = build_rows(&backup.employee_shift_off_days, |obj, sd| {
+        set_uuid(obj, "id", r(sd.id, "employee_shift_off_days.id")?);
+        set_uuid(obj, "company_id", new_company_id);
+        set_uuid(
+            obj,
+            "employee_id",
             r(sd.employee_id, "employee_shift_off_days.employee_id")?,
-            valid_user(sd.created_by),
-            sd,
-        )
-        .await?;
-    }
-    for ds in &backup.employee_dated_shifts {
-        backup_repo::insert_employee_dated_shift(
-            &mut *tx,
-            new_company_id,
+        );
+        set_opt_uuid(obj, "created_by", valid_user(sd.created_by));
+        Ok(())
+    })?;
+    let emp_dated_shift_rows = build_rows(&backup.employee_dated_shifts, |obj, ds| {
+        set_uuid(obj, "company_id", new_company_id);
+        set_uuid(
+            obj,
+            "employee_id",
             r(ds.employee_id, "employee_dated_shifts.employee_id")?,
+        );
+        set_opt_uuid(
+            obj,
+            "shift_template_id",
             ro(
                 ds.shift_template_id,
                 "employee_dated_shifts.shift_template_id",
             )?,
-            valid_user(ds.created_by),
-            ds,
-        )
-        .await?;
-    }
-    let mut deactivated_merit_items = Vec::new();
-    for mi in &backup.merit_items {
-        let new_id = r(mi.id, "merit_items.id")?;
-        if !mi.is_active {
-            deactivated_merit_items.push(new_id);
-        }
-        backup_repo::insert_merit_item(&mut *tx, new_id, new_company_id, true, mi).await?;
-    }
-    for me in &backup.merit_entries {
-        backup_repo::insert_merit_entry(
-            &mut *tx,
-            r(me.id, "merit_entries.id")?,
-            new_company_id,
+        );
+        set_opt_uuid(obj, "created_by", valid_user(ds.created_by));
+        Ok(())
+    })?;
+    let merit_entry_rows = build_rows(&backup.merit_entries, |obj, me| {
+        set_uuid(obj, "id", r(me.id, "merit_entries.id")?);
+        set_uuid(obj, "company_id", new_company_id);
+        set_uuid(
+            obj,
+            "employee_id",
             r(me.employee_id, "merit_entries.employee_id")?,
-            r(me.item_id, "merit_entries.item_id")?,
-            valid_user(me.recorded_by),
-            me,
-        )
-        .await?;
-    }
-    for inactive_item_id in deactivated_merit_items {
-        backup_repo::set_merit_item_active(&mut *tx, inactive_item_id, false).await?;
-    }
-    for cn in &backup.company_networks {
-        backup_repo::insert_company_network(
-            &mut *tx,
-            r(cn.id, "company_networks.id")?,
-            new_company_id,
-            valid_user(cn.approved_by),
-            cn,
-        )
-        .await?;
-    }
-    for ug in &backup.user_groups {
-        backup_repo::insert_user_group(
-            &mut *tx,
-            r(ug.id, "user_groups.id")?,
-            new_company_id,
-            valid_user(ug.created_by),
-            valid_user(ug.updated_by),
-            ug,
-        )
-        .await?;
-    }
+        );
+        set_uuid(obj, "item_id", r(me.item_id, "merit_entries.item_id")?);
+        set_opt_uuid(obj, "recorded_by", valid_user(me.recorded_by));
+        Ok(())
+    })?;
+    let company_network_rows = build_rows(&backup.company_networks, |obj, cn| {
+        set_uuid(obj, "id", r(cn.id, "company_networks.id")?);
+        set_uuid(obj, "company_id", new_company_id);
+        set_opt_uuid(obj, "approved_by", valid_user(cn.approved_by));
+        Ok(())
+    })?;
+    let user_group_rows = build_rows(&backup.user_groups, |obj, ug| {
+        set_uuid(obj, "id", r(ug.id, "user_groups.id")?);
+        set_uuid(obj, "company_id", new_company_id);
+        set_opt_uuid(obj, "created_by", valid_user(ug.created_by));
+        set_opt_uuid(obj, "updated_by", valid_user(ug.updated_by));
+        Ok(())
+    })?;
+
     let mut skipped_platform_group_perms = 0usize;
-    let mut restored_group_perms = 0usize;
+    let mut user_group_perm_rows = Vec::with_capacity(backup.user_group_permissions.len());
     for ugp in &backup.user_group_permissions {
         if matches!(
             ugp.permission.as_str(),
@@ -853,69 +1094,133 @@ pub async fn import_company_with_job(
             skipped_platform_group_perms += 1;
             continue;
         }
-        backup_repo::insert_user_group_permission(
-            &mut *tx,
+        let mut obj = to_obj(ugp)?;
+        set_uuid(
+            &mut obj,
+            "group_id",
             r(ugp.group_id, "user_group_permissions.group_id")?,
-            valid_user(ugp.granted_by),
-            ugp,
-        )
-        .await?;
-        restored_group_perms += 1;
+        );
+        set_opt_uuid(&mut obj, "granted_by", valid_user(ugp.granted_by));
+        user_group_perm_rows.push(Value::Object(obj));
     }
+    let restored_group_perms = user_group_perm_rows.len();
     if skipped_platform_group_perms > 0 {
         warnings.push(format!(
             "Skipped {skipped_platform_group_perms} platform-only permission assignment(s) inside user groups."
         ));
     }
-    for w in &backup.working_day_config {
-        backup_repo::insert_working_day_config(
-            &mut *tx,
-            r(w.id, "working_day_config.id")?,
-            new_company_id,
-            w,
-        )
-        .await?;
-    }
-    for et in &backup.email_templates {
-        let sanitized_et = crate::models::backup::EmailTemplateExport {
-            id: et.id,
-            company_id: et.company_id,
-            name: et.name.clone(),
-            letter_type: et.letter_type.clone(),
-            subject: et.subject.clone(),
-            body_html: crate::services::email_service::sanitize_email_html(&et.body_html),
-            is_active: et.is_active,
-            created_at: et.created_at,
-            updated_at: et.updated_at,
-        };
-        backup_repo::insert_email_template(
-            &mut *tx,
-            r(et.id, "email_templates.id")?,
-            new_company_id,
-            &sanitized_et,
-        )
-        .await?;
-    }
-    for cs in &backup.company_settings {
-        backup_repo::insert_company_setting(
-            &mut *tx,
-            r(cs.id, "company_settings.id")?,
-            new_company_id,
-            cs,
-        )
-        .await?;
-    }
 
-    // Attendance configuration. `company_work_schedules` and `company_locations`
-    // are ON DELETE CASCADE from `companies`, and an overwrite keeps the
-    // `companies` row, so `delete_company_data` never reaches them — the
-    // target's own rows are still standing here and are replaced or not at all.
-    //
-    // Replace only when the archive actually carries rows. An empty vector is
-    // ambiguous (a format-1.0 archive that could not capture them, or a tenant
-    // that genuinely had none), and deleting on that ambiguity is the worse
-    // error: restoring an old archive over a live Jakarta tenant would drop
-    // their schedule and `provision_defaults` would hand them MYT back.
+    backup_repo::bulk_insert_jsonb(
+        &mut tx,
+        "holiday_exceptions",
+        COLS_HOLIDAY_EXCEPTIONS,
+        &holiday_exception_rows,
+    )
+    .await?;
+    backup_repo::bulk_insert_jsonb(
+        &mut tx,
+        "employee_tp1_claims",
+        COLS_EMPLOYEE_TP1_CLAIMS,
+        &tp1_claim_rows,
+    )
+    .await?;
+    backup_repo::bulk_insert_jsonb(
+        &mut tx,
+        "employee_cp38_directives",
+        COLS_EMPLOYEE_CP38_DIRECTIVES,
+        &cp38_rows,
+    )
+    .await?;
+    backup_repo::bulk_insert_jsonb(
+        &mut tx,
+        "payroll_opening_balance_batches",
+        COLS_OPENING_BALANCE_BATCHES,
+        &opening_batch_rows,
+    )
+    .await?;
+    backup_repo::bulk_insert_jsonb(
+        &mut tx,
+        "employee_opening_balances",
+        COLS_EMPLOYEE_OPENING_BALANCES,
+        &employee_opening_balance_rows,
+    )
+    .await?;
+    backup_repo::bulk_insert_jsonb(
+        &mut tx,
+        "shift_templates",
+        COLS_SHIFT_TEMPLATES,
+        &shift_template_rows,
+    )
+    .await?;
+    backup_repo::bulk_insert_jsonb(
+        &mut tx,
+        "employee_work_schedules",
+        COLS_EMPLOYEE_WORK_SCHEDULES,
+        &emp_work_schedule_rows,
+    )
+    .await?;
+    backup_repo::bulk_insert_jsonb(
+        &mut tx,
+        "employee_shift_off_days",
+        COLS_EMPLOYEE_SHIFT_OFF_DAYS,
+        &emp_off_day_rows,
+    )
+    .await?;
+    backup_repo::bulk_insert_jsonb(
+        &mut tx,
+        "employee_dated_shifts",
+        COLS_EMPLOYEE_DATED_SHIFTS,
+        &emp_dated_shift_rows,
+    )
+    .await?;
+    backup_repo::bulk_insert_jsonb(&mut tx, "merit_items", COLS_MERIT_ITEMS, &merit_item_rows)
+        .await?;
+    backup_repo::bulk_insert_jsonb(
+        &mut tx,
+        "merit_entries",
+        COLS_MERIT_ENTRIES,
+        &merit_entry_rows,
+    )
+    .await?;
+    backup_repo::set_merit_items_inactive(&mut *tx, &deactivated_merit_items).await?;
+    backup_repo::bulk_insert_jsonb(
+        &mut tx,
+        "company_networks",
+        COLS_COMPANY_NETWORKS,
+        &company_network_rows,
+    )
+    .await?;
+    backup_repo::bulk_insert_jsonb(&mut tx, "user_groups", COLS_USER_GROUPS, &user_group_rows)
+        .await?;
+    backup_repo::bulk_insert_jsonb(
+        &mut tx,
+        "user_group_permissions",
+        COLS_USER_GROUP_PERMISSIONS,
+        &user_group_perm_rows,
+    )
+    .await?;
+    backup_repo::bulk_insert_jsonb(
+        &mut tx,
+        "working_day_config",
+        COLS_WORKING_DAY_CONFIG,
+        &working_day_rows,
+    )
+    .await?;
+    backup_repo::bulk_insert_jsonb(
+        &mut tx,
+        "email_templates",
+        COLS_EMAIL_TEMPLATES,
+        &email_template_rows,
+    )
+    .await?;
+    backup_repo::bulk_insert_jsonb(
+        &mut tx,
+        "company_settings",
+        COLS_COMPANY_SETTINGS,
+        &company_setting_rows,
+    )
+    .await?;
+
     let is_legacy_archive = backup.metadata.format_version != "1.2";
     if backup.company_work_schedules.is_empty() {
         let override_note = if is_legacy_archive {
@@ -929,15 +1234,13 @@ pub async fn import_company_with_job(
         ));
     } else {
         backup_repo::delete_company_work_schedules(&mut *tx, new_company_id).await?;
-        for ws in &backup.company_work_schedules {
-            backup_repo::insert_company_work_schedule(
-                &mut *tx,
-                r(ws.id, "company_work_schedules.id")?,
-                new_company_id,
-                ws,
-            )
-            .await?;
-        }
+        backup_repo::bulk_insert_jsonb(
+            &mut tx,
+            "company_work_schedules",
+            COLS_COMPANY_WORK_SCHEDULES,
+            &company_work_schedule_rows,
+        )
+        .await?;
         if is_legacy_archive {
             warnings.push(
                 "A backup does not carry per-employee shift overrides; check employee schedules if any overrides existed."
@@ -947,9 +1250,6 @@ pub async fn import_company_with_job(
     }
 
     if backup.company_locations.is_empty() {
-        // Only worth saying on an overwrite, where the target's own anchors
-        // survive and now disagree with the archive. On a restore-as-new "no
-        // locations in, no locations out" is exactly what was asked for.
         if is_overwrite {
             warnings.push(format!(
                 "This backup carries no geofence locations, so \"{new_company_name}\" keeps the ones it already had."
@@ -957,19 +1257,15 @@ pub async fn import_company_with_job(
         }
     } else {
         backup_repo::delete_company_locations(&mut *tx, new_company_id).await?;
-        for loc in &backup.company_locations {
-            backup_repo::insert_company_location(
-                &mut *tx,
-                r(loc.id, "company_locations.id")?,
-                new_company_id,
-                loc,
-            )
-            .await?;
-        }
+        backup_repo::bulk_insert_jsonb(
+            &mut tx,
+            "company_locations",
+            COLS_COMPANY_LOCATIONS,
+            &company_location_rows,
+        )
+        .await?;
     }
 
-    // An armed geofence with nothing to measure against blocks nobody, which
-    // looks like protection and is not.
     if let Some(mode) = backup.company.geofence_mode.as_deref()
         && matches!(mode, "warn" | "enforce")
         && backup.company_locations.is_empty()
@@ -978,7 +1274,6 @@ pub async fn import_company_with_job(
             "Geofencing is set to \"{mode}\" but this backup contains no locations, so nothing will be enforced until one is added."
         ));
     }
-
     if let Some(mode) = backup.company.attendance_network_mode.as_deref()
         && matches!(mode, "warn" | "enforce")
         && !backup.company_networks.iter().any(|cn| cn.is_active)
@@ -987,7 +1282,6 @@ pub async fn import_company_with_job(
             "Attendance network binding is set to \"{mode}\", but this backup contains no active approved office networks; nothing will be enforced until a network is added."
         ));
     }
-
     if let Some(mode) = backup.company.attendance_device_mode.as_deref()
         && matches!(mode, "warn" | "enforce")
     {
@@ -996,17 +1290,8 @@ pub async fn import_company_with_job(
         ));
     }
 
-    // Older backup formats may omit one or more setup domains. Fill only
-    // missing defaults before exposing the restored company. The partial unique
-    // index on `(company_id) WHERE is_default` makes this ON CONFLICT DO NOTHING,
-    // so a default schedule restored above is not clobbered.
     companies::provision_defaults(&mut *tx, new_company_id, Some(importing_user_id)).await?;
 
-    // The audit row rides in the restore transaction: a whole-tenant overwrite
-    // (bank accounts, ICs, TINs, every payslip) is exactly the action whose
-    // trail must not be separable from its effect. Best-effort would let the
-    // restore commit and the evidence vanish independently; this way either
-    // both happen or neither.
     audit_service::log_action_with_metadata(
         &mut *tx,
         Some(new_company_id),
@@ -1092,10 +1377,6 @@ pub async fn import_company_with_job(
         ));
     }
     if !deactivated.is_empty() {
-        // Linking an account back to an employee does not re-activate it, so
-        // restoring an older backup and then a newer one leaves a swept account
-        // relinked but inactive. That is deliberate: silently re-activating on
-        // link would override an administrator's own decision to disable someone.
         warnings.push(format!(
             "Deactivated {} employee login(s) whose employee record is not in this backup. Re-activate them from Users if any should keep access.",
             deactivated.len()

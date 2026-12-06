@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE push_subscriptions ps\n         SET failure_count = ps.failure_count + v.inc,\n             last_error = v.err,\n             revoked_at = CASE\n                 WHEN ps.failure_count + v.inc >= 10 THEN COALESCE(ps.revoked_at, NOW())\n                 ELSE ps.revoked_at\n             END,\n             updated_at = NOW()\n         FROM UNNEST($1::uuid[], $2::int4[], $3::text[]) AS v(id, inc, err)\n         WHERE ps.id = v.id",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "Int4Array",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "4a75ea9ee7d444d5eec2eeec287a237bcec56a265b9eb5b9e6651394aa76e0b7"
+}

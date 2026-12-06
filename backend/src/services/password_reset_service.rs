@@ -122,6 +122,7 @@ pub async fn reset_password(
     .await?;
 
     tx.commit().await?;
+    crate::core::notification_hub::NotificationHub::global().publish_revoke_user(request.user_id);
 
     Ok(())
 }

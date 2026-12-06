@@ -377,16 +377,16 @@ export function ClaimCrudModal({
                 }
                 aria-label={t('common.remove')}
                 title={t('common.remove')}
-                className="min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 flex items-center justify-center rounded-lg text-gray-500 dark:text-slate-400 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-500/15 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+                className="min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 flex items-center justify-center rounded-lg text-[var(--muted-foreground)] hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-500/15 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
               >
                 <X className="w-4 h-4" aria-hidden="true" />
               </button>
             )}
           </div>
           {form.receipt_file_name ? (
-            <p className="text-sm text-gray-600 dark:text-slate-300 mt-2 break-all">{form.receipt_file_name}</p>
+            <p className="text-sm text-[var(--foreground)] mt-2 break-all">{form.receipt_file_name}</p>
           ) : (
-            <p className="text-xs text-gray-500 dark:text-slate-400 mt-1.5">{t('approvals.uploadHint')}</p>
+            <p className="text-xs text-[var(--muted-foreground)] mt-1.5">{t('approvals.uploadHint')}</p>
           )}
         </div>
       </form>

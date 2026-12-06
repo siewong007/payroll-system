@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { getAccessToken } from '@/api/client';
+import { getAccessToken, onAuthRefreshed, refreshSessionToken } from '@/api/client';
 import type { Notification, NotificationCount } from '@/api/notifications';
 import { formatNotification } from '@/lib/notifications';
 import { toast } from '@/lib/toast';
@@ -61,8 +61,18 @@ export function useNotificationStream({
     let cancelled = false;
     let attempt = 0;
     let timer: ReturnType<typeof setTimeout> | null = null;
+    let hiddenPauseTimer: ReturnType<typeof setTimeout> | null = null;
+    let pausedByHidden = false;
+    let authRefreshAttempted = false;
     let activeController: AbortController | null = null;
     let isCurrentLive = false;
+
+    const clearHiddenTimer = () => {
+      if (hiddenPauseTimer !== null) {
+        clearTimeout(hiddenPauseTimer);
+        hiddenPauseTimer = null;
+      }
+    };
 
     const setLive = (next: boolean) => {
       if (next === isCurrentLive) return;
@@ -72,10 +82,11 @@ export function useNotificationStream({
 
     const scheduleReconnect = () => {
       setLive(false);
-      if (cancelled) return;
+      if (cancelled || pausedByHidden) return;
       const delay = Math.min(30_000, 2_000 * 2 ** Math.min(attempt, 4));
       attempt += 1;
       timer = setTimeout(() => {
+        timer = null;
         void connect();
       }, delay);
     };
@@ -115,7 +126,7 @@ export function useNotificationStream({
     };
 
     const connect = async () => {
-      if (cancelled) return;
+      if (cancelled || pausedByHidden) return;
       const bearer = getAccessToken();
       if (!bearer) return;
 
@@ -133,7 +144,19 @@ export function useNotificationStream({
           signal: controller.signal,
         });
 
-        if (res.status === 401 || res.status === 403) {
+        if (res.status === 401) {
+          setLive(false);
+          if (!authRefreshAttempted) {
+            authRefreshAttempted = true;
+            const refreshed = await refreshSessionToken();
+            if (refreshed && !cancelled && !pausedByHidden) {
+              attempt = 0;
+              void connect();
+            }
+          }
+          return;
+        }
+        if (res.status === 403) {
           setLive(false);
           return;
         }
@@ -143,6 +166,7 @@ export function useNotificationStream({
         }
 
         attempt = 0;
+        authRefreshAttempted = false;
         setLive(true);
         const reader = res.body.getReader();
         const decoder = new TextDecoder('utf-8');
@@ -186,11 +210,57 @@ export function useNotificationStream({
       }
     };
 
+    const onVisibilityChange = () => {
+      if (typeof document === 'undefined' || cancelled) return;
+      if (document.visibilityState === 'hidden') {
+        clearHiddenTimer();
+        hiddenPauseTimer = setTimeout(() => {
+          hiddenPauseTimer = null;
+          if (cancelled || document.visibilityState !== 'hidden') return;
+          pausedByHidden = true;
+          if (timer) {
+            clearTimeout(timer);
+            timer = null;
+          }
+          setLive(false);
+          activeController?.abort();
+          activeController = null;
+        }, 30_000);
+      } else {
+        clearHiddenTimer();
+        if (pausedByHidden) {
+          pausedByHidden = false;
+          attempt = 0;
+          void connect();
+        }
+      }
+    };
+
+    const unsubscribeAuthRefresh = onAuthRefreshed(() => {
+      authRefreshAttempted = false;
+      if (cancelled || pausedByHidden || isCurrentLive) return;
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+      attempt = 0;
+      void connect();
+    });
+
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVisibilityChange);
+    }
+
     void connect();
 
     return () => {
       cancelled = true;
       setLive(false);
+      clearHiddenTimer();
+      unsubscribeAuthRefresh();
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisibilityChange);
+      }
       if (timer) clearTimeout(timer);
       activeController?.abort();
     };

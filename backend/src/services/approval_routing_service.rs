@@ -1,13 +1,14 @@
 //! Multi-level approval routing rules, out-of-office reviewer delegations,
 //! manager hierarchy scope resolution, and four-eyes salary change approvals.
 
-use std::collections::HashSet;
+use std::collections::{HashSet, VecDeque};
 
 use rust_decimal::Decimal;
 use sqlx::{Executor, PgPool, Postgres};
 use uuid::Uuid;
 
 use crate::core::error::{AppError, AppResult};
+use crate::core::permission::{Permission, roles_grant};
 use crate::models::approval::{
     ApprovalDelegation, ApprovalRule, CreateApprovalDelegationRequest, CreateApprovalRuleRequest,
     PendingSalaryChange, UpdateApprovalRuleRequest,
@@ -15,7 +16,7 @@ use crate::models::approval::{
 use crate::models::employee::SalaryHistory;
 use crate::repositories::{
     approval_delegations, approval_rules, employees as employee_repo, salary_history,
-    user_companies, users as user_repo,
+    user_companies, user_groups, users as user_repo,
 };
 use crate::services::audit_service::AuditRequestMeta;
 use crate::services::notification_service;
@@ -296,6 +297,48 @@ pub async fn create_delegation(
         ));
     }
 
+    user_repo::get_active_by_id(pool, delegator_user_id)
+        .await?
+        .ok_or_else(|| AppError::BadRequest("Delegator user is inactive or archived".into()))?;
+    let delegate_user = user_repo::get_active_by_id(pool, req.delegate_user_id)
+        .await?
+        .ok_or_else(|| AppError::BadRequest("Delegate user is inactive or archived".into()))?;
+    let delegate_can_approve = roles_grant(&delegate_user.roles, Permission::ManageApprovals)
+        || user_groups::effective_permissions(pool, req.delegate_user_id, company_id)
+            .await?
+            .iter()
+            .any(|p| p == Permission::ManageApprovals.as_str());
+    if !delegate_can_approve {
+        return Err(AppError::BadRequest(
+            "Delegate user does not hold approval permissions in this company".into(),
+        ));
+    }
+
+    let existing_delegations =
+        approval_delegations::list_for_company(pool, company_id, None).await?;
+    let mut visited = HashSet::from([req.delegate_user_id]);
+    let mut queue = VecDeque::from([req.delegate_user_id]);
+    while let Some(curr) = queue.pop_front() {
+        for edge in &existing_delegations {
+            if !edge.is_active
+                || edge.delegator_user_id != curr
+                || edge.starts_at > req.ends_at
+                || edge.ends_at < req.starts_at
+                || (scope != "all" && edge.scope != "all" && edge.scope != scope)
+            {
+                continue;
+            }
+            if edge.delegate_user_id == delegator_user_id {
+                return Err(AppError::BadRequest(
+                    "Approval delegation cannot create a cycle".into(),
+                ));
+            }
+            if visited.insert(edge.delegate_user_id) {
+                queue.push_back(edge.delegate_user_id);
+            }
+        }
+    }
+
     let reason = req
         .reason
         .as_deref()
@@ -445,6 +488,27 @@ pub async fn approve_salary_change(
                 .into(),
         ));
     }
+    if !may_self_approve
+        && user_repo::is_employee_owned_by_user(
+            &mut *tx,
+            reviewer_id,
+            pending.employee_id,
+            company_id,
+        )
+        .await?
+    {
+        return Err(AppError::Forbidden(
+            "You cannot approve your own salary change. Ask another authorized approver.".into(),
+        ));
+    }
+    let emp = employee_repo::get_locked(&mut *tx, pending.employee_id, company_id)
+        .await?
+        .ok_or_else(|| AppError::NotFound("Employee not found".into()))?;
+    if emp.archived_at.is_some() {
+        return Err(AppError::BadRequest(
+            "Cannot approve a salary change for an archived employee".into(),
+        ));
+    }
 
     let approved = salary_history::mark_approved(
         &mut *tx,
@@ -458,15 +522,25 @@ pub async fn approve_salary_change(
         AppError::NotFound("Pending salary change not found or already reviewed".into())
     })?;
 
-    employee_repo::set_basic_salary(
+    let has_newer = salary_history::has_newer_approved_effective_date(
         &mut *tx,
-        approved.employee_id,
+        pending.employee_id,
         company_id,
-        approved.new_salary,
-        reviewer_id,
+        pending.effective_date,
+        pending.id,
     )
-    .await?
-    .ok_or_else(|| AppError::NotFound("Employee not found".into()))?;
+    .await?;
+    if !has_newer {
+        employee_repo::set_basic_salary(
+            &mut *tx,
+            approved.employee_id,
+            company_id,
+            approved.new_salary,
+            reviewer_id,
+        )
+        .await?
+        .ok_or_else(|| AppError::NotFound("Employee not found".into()))?;
+    }
 
     tx.commit().await?;
 

@@ -129,7 +129,7 @@ export function SalaryChangesPanel() {
                     disabled={selfCreated || rejectM.isPending || approveM.isPending}
                     title={selfCreated ? t('approvals.salaryChanges.makerCheckerHint') : undefined}
                     onClick={() => rejectM.mutate({ id: item.id, notes: notesById[item.id] })}
-                    className="btn-secondary !py-1.5 text-xs text-red-600 dark:text-red-400 border-red-200 dark:border-red-500/30 disabled:opacity-50"
+                    className="btn-secondary min-h-11 sm:min-h-8 sm:!py-1 sm:!px-2.5 sm:!text-xs text-red-600 dark:text-red-400 border-red-200 dark:border-red-500/30 hover:bg-red-50 dark:hover:bg-red-500/10 disabled:opacity-50"
                   >
                     <XCircle className="w-3.5 h-3.5" aria-hidden="true" />
                     {t('common.reject')}
@@ -139,7 +139,7 @@ export function SalaryChangesPanel() {
                     disabled={selfCreated || approveM.isPending || rejectM.isPending}
                     title={selfCreated ? t('approvals.salaryChanges.makerCheckerHint') : undefined}
                     onClick={() => approveM.mutate({ id: item.id, notes: notesById[item.id] })}
-                    className="btn-primary !py-1.5 text-xs bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50"
+                    className="btn-primary min-h-11 sm:min-h-8 sm:!py-1 sm:!px-2.5 sm:!text-xs bg-emerald-600 hover:bg-emerald-700 text-white disabled:opacity-50"
                   >
                     <CheckCircle className="w-3.5 h-3.5" aria-hidden="true" />
                     {t('common.approve')}
@@ -268,7 +268,7 @@ export function ProfileChangesPanel() {
                         type="button"
                         disabled={selfReq || rejectM.isPending || approveM.isPending}
                         onClick={() => rejectM.mutate({ id: req.id, notes: notesById[req.id] })}
-                        className="btn-secondary !py-1.5 text-xs text-red-600 dark:text-red-400 border-red-200 dark:border-red-500/30 disabled:opacity-50"
+                        className="btn-secondary min-h-11 sm:min-h-8 sm:!py-1 sm:!px-2.5 sm:!text-xs text-red-600 dark:text-red-400 border-red-200 dark:border-red-500/30 hover:bg-red-50 dark:hover:bg-red-500/10 disabled:opacity-50"
                       >
                         <XCircle className="w-3.5 h-3.5" aria-hidden="true" />
                         {t('common.reject')}
@@ -277,7 +277,7 @@ export function ProfileChangesPanel() {
                         type="button"
                         disabled={selfReq || approveM.isPending || rejectM.isPending}
                         onClick={() => approveM.mutate({ id: req.id, notes: notesById[req.id] })}
-                        className="btn-primary !py-1.5 text-xs bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50"
+                        className="btn-primary min-h-11 sm:min-h-8 sm:!py-1 sm:!px-2.5 sm:!text-xs bg-emerald-600 hover:bg-emerald-700 text-white disabled:opacity-50"
                       >
                         <CheckCircle className="w-3.5 h-3.5" aria-hidden="true" />
                         {t('common.approve')}
@@ -528,11 +528,11 @@ export function RulesAndDelegationsPanel() {
                   {r.escalate_role ? ` (${t(`roles.${r.escalate_role}`, { defaultValue: r.escalate_role })})` : ''}
                 </div>
                 {canManageApprovals && (
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex items-center gap-1 shrink-0">
                     <button
                       type="button"
                       onClick={() => toggleRuleM.mutate(r)}
-                      className="text-xs underline text-[var(--muted-foreground)]"
+                      className="btn-ghost min-h-11 sm:min-h-8 !text-xs underline"
                     >
                       {r.is_active ? t('common.active') : t('common.inactive')}
                     </button>
@@ -546,7 +546,7 @@ export function RulesAndDelegationsPanel() {
                         });
                         if (ok) deleteRuleM.mutate(r.id);
                       }}
-                      className="p-1 text-red-500 hover:bg-red-50 dark:hover:bg-red-500/15 rounded"
+                      className="min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 inline-flex items-center justify-center text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-500/15 rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
                     >
                       <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                     </button>
@@ -667,9 +667,9 @@ export function RulesAndDelegationsPanel() {
             <button
               type="submit"
               disabled={!delegateUserId || createDelegationM.isPending}
-              className="btn-primary !py-2 text-xs"
+              className="btn-primary"
             >
-              <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+              <Plus className="w-4 h-4" aria-hidden="true" />
               {t('approvals.governance.addDelegation')}
             </button>
           </div>
@@ -696,7 +696,7 @@ export function RulesAndDelegationsPanel() {
                   type="button"
                   aria-label={t('common.delete')}
                   onClick={() => deleteDelegationM.mutate(d.id)}
-                  className="p-1 text-red-500 hover:bg-red-50 dark:hover:bg-red-500/15 rounded shrink-0"
+                  className="min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 inline-flex items-center justify-center text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-500/15 rounded-lg shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
                 >
                   <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                 </button>

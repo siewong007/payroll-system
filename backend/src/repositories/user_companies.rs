@@ -127,3 +127,23 @@ pub async fn delete_by_employee(
     .await?;
     Ok(())
 }
+
+pub async fn insert_batch(
+    executor: impl Executor<'_, Database = Postgres>,
+    user_ids: &[Uuid],
+    company_id: Uuid,
+) -> AppResult<()> {
+    if user_ids.is_empty() {
+        return Ok(());
+    }
+    sqlx::query!(
+        r#"INSERT INTO user_companies (user_id, company_id)
+           SELECT uid, $2 FROM UNNEST($1::uuid[]) AS t(uid)
+           ON CONFLICT DO NOTHING"#,
+        user_ids,
+        company_id,
+    )
+    .execute(executor)
+    .await?;
+    Ok(())
+}

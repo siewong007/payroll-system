@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::io::{Cursor, Write};
 
 use zip::write::SimpleFileOptions;
@@ -6,7 +6,7 @@ use zip::write::SimpleFileOptions;
 use crate::error::PdfError;
 use crate::helpers::*;
 use crate::types::{EaFormData, FormESummary};
-use crate::writer::{PageOp, ParsedFontSet, PdfDocBuilder};
+use crate::writer::{BatchFontCache, FontSlot, PageOp, ParsedFontSet, PdfDocBuilder};
 
 pub fn safe_ea_filename(year: i32, employee_number: &str) -> String {
     let safe_emp: String = employee_number
@@ -30,15 +30,11 @@ pub fn safe_ea_filename(year: i32, employee_number: &str) -> String {
     )
 }
 
-pub fn render_ea_form_pdf(
-    data: &EaFormData,
-    font_set: &ParsedFontSet,
-) -> Result<Vec<u8>, PdfError> {
+fn build_ea_form_doc(data: &EaFormData, has_cjk: bool) -> Result<PdfDocBuilder, PdfError> {
     let mut doc = PdfDocBuilder::new(format!(
         "EA Form {} - {}",
         data.tax_year, data.employee_name
     ));
-    let has_cjk = font_set.cjk.is_some();
 
     let mut ops: Vec<PageOp> = Vec::new();
     let left = 15.0;
@@ -504,6 +500,14 @@ pub fn render_ea_form_pdf(
     );
 
     doc.push_page(ops);
+    Ok(doc)
+}
+
+pub fn render_ea_form_pdf(
+    data: &EaFormData,
+    font_set: &ParsedFontSet,
+) -> Result<Vec<u8>, PdfError> {
+    let doc = build_ea_form_doc(data, font_set.cjk.is_some())?;
     doc.finish(font_set, None)
 }
 
@@ -520,15 +524,26 @@ pub fn render_batch_ea_zip(
     }
 
     let total = items.len();
+    let has_cjk = font_set.cjk.is_some();
+    let mut docs = Vec::with_capacity(total);
+    let mut union_gids: BTreeMap<FontSlot, BTreeMap<u16, char>> = BTreeMap::new();
+    for data in items {
+        let doc = build_ea_form_doc(data, has_cjk)?;
+        doc.collect_used_gids(font_set, &mut union_gids)?;
+        docs.push(doc);
+    }
+    let font_cache = BatchFontCache::build(&union_gids, font_set)?;
+
     let mut buf = Cursor::new(Vec::new());
     {
         let mut writer = zip::ZipWriter::new(&mut buf);
+        // Individual PDFs already flate-compress their font, image, and content streams.
         let options =
-            SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+            SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
         let mut seen_names = HashSet::new();
 
-        for (idx, data) in items.iter().enumerate() {
-            let pdf = render_ea_form_pdf(data, font_set)?;
+        for (idx, (data, doc)) in items.iter().zip(docs).enumerate() {
+            let pdf = doc.finish_with_cache(font_set, &font_cache, None)?;
             let base = safe_ea_filename(year, &data.employee_number);
             let mut filename = base.clone();
             let mut suffix = 2usize;

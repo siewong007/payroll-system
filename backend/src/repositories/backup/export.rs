@@ -293,6 +293,7 @@ pub async fn payroll_runs(
                   contribution_year::int4 AS "contribution_year?",
                   contribution_month::int4 AS "contribution_month?",
                   total_lindung_24h_employee, total_cp38,
+                  run_type AS "run_type?", run_sequence AS "run_sequence?", employee_ids AS "employee_ids?",
                   calculation_mode AS "calculation_mode?",
                   external_source_system, external_source_sha256, external_review_notes,
                   created_at, updated_at

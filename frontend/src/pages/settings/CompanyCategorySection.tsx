@@ -114,15 +114,15 @@ function SettingField({
       setting.value.trim() !== '' &&
       Number.isFinite(Number(setting.value)));
   const fieldClass =
-    'px-3 py-2 min-h-11 sm:min-h-10 border border-gray-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-gray-900 dark:text-slate-100 rounded-lg text-base sm:text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]';
+    'px-3 py-2 min-h-11 sm:min-h-10 border border-[var(--border-strong)] bg-[var(--input)] text-[var(--foreground)] rounded-lg text-base sm:text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]';
 
   // Rest time: show with "minutes" suffix
   if (setting.key === 'rest_time_minutes') {
     return (
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
         <div>
-          <label htmlFor={inputId} className="text-sm font-medium text-gray-900 dark:text-slate-100">{setting.label || setting.key}</label>
-          {setting.description && <p id={descId} className="text-xs text-gray-600 dark:text-slate-400 mt-0.5">{setting.description}</p>}
+          <label htmlFor={inputId} className="text-sm font-medium text-[var(--foreground)]">{setting.label || setting.key}</label>
+          {setting.description && <p id={descId} className="text-xs text-[var(--muted-foreground)] mt-0.5">{setting.description}</p>}
         </div>
         <div className="flex items-center gap-2">
           <input
@@ -137,7 +137,7 @@ function SettingField({
             step="15"
             className={`${fieldClass} text-right w-24`}
           />
-          <span className="text-sm text-gray-600 dark:text-slate-300">{t('settings.units.min')}</span>
+          <span className="text-sm text-[var(--muted-foreground)]">{t('settings.units.min')}</span>
         </div>
       </div>
     );

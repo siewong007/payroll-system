@@ -1,13 +1,16 @@
+use std::time::Duration;
+
 use axum::{
     Json,
     extract::{Path, Query, State},
-    http::{StatusCode, header},
-    response::IntoResponse,
+    http::{HeaderMap, StatusCode, header},
+    response::{IntoResponse, Response},
 };
 use uuid::Uuid;
 
 use crate::core::app_state::AppState;
 use crate::core::auth::{AuthUser, Permission};
+use crate::core::cache::cached_json_response;
 use crate::core::error::{AppError, AppResult};
 use crate::core::extract::ValidatedJson;
 use crate::models::payroll::{
@@ -215,18 +218,36 @@ pub async fn list_runs(
 pub async fn get_run(
     State(state): State<AppState>,
     auth: AuthUser,
+    headers: HeaderMap,
     Path(id): Path<Uuid>,
-) -> AppResult<Json<PayrollSummary>> {
+) -> AppResult<Response> {
     auth.require_permission(Permission::ViewPayroll)?;
     let company_id = auth
         .0
         .company_id
         .ok_or_else(|| AppError::Forbidden("No company assigned".into()))?;
 
+    let hide_privileged = crate::services::user_service::hides_privileged_users(&auth);
+    let key = format!("payroll_run_paid:{company_id}:{id}:{hide_privileged}");
+    if let Some(cached) = state.cache.get(&key) {
+        return Ok(cached_json_response(&headers, &cached, "private, no-cache"));
+    }
+
     let mut summary = payroll_service::get_summary(&state.pool, company_id, id).await?;
     mask_run_if_needed(&state.pool, &auth, &mut summary.payroll_run).await?;
 
-    Ok(Json(summary))
+    if summary.payroll_run.status == "paid" {
+        let entry = state.cache.put_json(
+            key,
+            Some(company_id),
+            "payroll_runs",
+            &summary,
+            Duration::from_secs(600),
+        )?;
+        return Ok(cached_json_response(&headers, &entry, "private, no-cache"));
+    }
+
+    Ok(Json(summary).into_response())
 }
 
 pub async fn list_run_audit_logs(

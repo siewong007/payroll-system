@@ -209,17 +209,26 @@ pub async fn delete_by_employee(
 }
 
 /// Purge expired or revoked refresh tokens older than `retain_days`.
-pub async fn purge_stale(
-    executor: impl Executor<'_, Database = Postgres>,
-    retain_days: i32,
-) -> AppResult<u64> {
-    let done = sqlx::query!(
-        r#"DELETE FROM refresh_tokens
-           WHERE (revoked = TRUE OR expires_at < NOW())
-             AND created_at < NOW() - ($1::int * INTERVAL '1 day')"#,
-        retain_days,
-    )
-    .execute(executor)
-    .await?;
-    Ok(done.rows_affected())
+pub async fn purge_stale(pool: &sqlx::PgPool, retain_days: i32) -> AppResult<u64> {
+    let mut total = 0u64;
+    loop {
+        let done = sqlx::query!(
+            r#"DELETE FROM refresh_tokens
+               WHERE ctid IN (
+                   SELECT ctid FROM refresh_tokens
+                   WHERE (revoked = TRUE OR expires_at < NOW())
+                     AND created_at < NOW() - ($1::int * INTERVAL '1 day')
+                   LIMIT 1000
+               )"#,
+            retain_days,
+        )
+        .execute(pool)
+        .await?;
+        let deleted = done.rows_affected();
+        total += deleted;
+        if deleted < 1000 {
+            break;
+        }
+    }
+    Ok(total)
 }

@@ -161,9 +161,17 @@ async fn tax_year_lock_and_cross_year_cancel_allowed() {
     .expect("employees_with_later_committed_run");
     assert!(later.is_empty(), "Dec 2024 check is tax-year scoped");
     assert!(
-        !payroll_reads::employee_has_later_run(&pool, emp_id, company_id, 2024, 2024, 12)
-            .await
-            .expect("employee_has_later_run"),
+        !payroll_reads::employee_has_later_run(
+            &pool,
+            emp_id,
+            company_id,
+            dec_2024_run.id,
+            2024,
+            2024,
+            12,
+        )
+        .await
+        .expect("employee_has_later_run"),
         "Jan 2025 run is in a different tax year"
     );
 
@@ -1435,41 +1443,8 @@ async fn audit_and_trigram_indexes_are_planner_usable() {
         "expected idx_audit_logs_payroll_item_run_old, got {old_idxs:?} in {plan_old}"
     );
 
-    // Seed 5,000 rows so the GIN trigram bitmap scan (~56-60 cost) beats
-    // `idx_documents_company` (~260 cost) even under PostgreSQL's default
-    // `random_page_cost = 4.0` used in CI (with 1,000 rows, B-tree ~52.65 wins).
-    sqlx::query(
-        r#"INSERT INTO documents (company_id, title, file_name, file_url, status)
-           SELECT $1, 'Doc ' || g, 'file_' || g || '.pdf', '/api/uploads/doc-' || g || '.pdf', 'active'
-           FROM generate_series(1, 5000) g"#,
-    )
-    .bind(company_id)
-    .execute(&mut *tx)
-    .await
-    .expect("seed documents for trigram explain");
-    sqlx::query("SELECT gin_clean_pending_list('idx_documents_search_trgm'::regclass)")
-        .execute(&mut *tx)
-        .await
-        .expect("flush documents trigram pending list");
-    sqlx::query("ANALYZE documents")
-        .execute(&mut *tx)
-        .await
-        .expect("analyze documents");
-
-    let plan_docs: serde_json::Value = sqlx::query_scalar(
-        r#"EXPLAIN (FORMAT JSON) SELECT id FROM documents WHERE company_id = $1 AND deleted_at IS NULL AND lower((title::text || ' ' || file_name::text)) LIKE '%' || lower($2) || '%' ESCAPE '\'"#,
-    )
-    .bind(company_id)
-    .bind("contract")
-    .fetch_one(&mut *tx)
-    .await
-    .expect("explain documents trgm");
-    let mut docs_idxs = Vec::new();
-    collect_index_names(&plan_docs, &mut docs_idxs);
-    assert!(
-        docs_idxs.iter().any(|n| n == "idx_documents_search_trgm"),
-        "expected idx_documents_search_trgm, got {docs_idxs:?} in {plan_docs}"
-    );
+    // Note: idx_documents_search_trgm was dropped in migration 1059 because live document search
+    // spans title, file_name, description, tags, and employees.full_name via a joined query.
 
     sqlx::query(
         r#"INSERT INTO users (email, password_hash, full_name, roles, company_id)
@@ -1504,4 +1479,1116 @@ async fn audit_and_trigram_indexes_are_planner_usable() {
     );
 
     tx.rollback().await.expect("rollback explain tx");
+}
+
+#[tokio::test]
+async fn inv05_final_settlement_and_same_month_tie_breaker_detected_as_prior_and_later_run() {
+    let Some(pool) = skip_if_no_db().await else {
+        return;
+    };
+
+    let company_id = seed_company(&pool).await;
+    let group_id = seed_payroll_group(&pool, company_id).await;
+    let group2_id = seed_payroll_group(&pool, company_id).await;
+    let emp_id = seed_employee(&pool, company_id, Some(group_id), 400_000).await;
+    let admin_id = seed_user(&pool, company_id, "payroll_admin").await;
+
+    // Seed a final_settlement run in Mar 2025: INV-05 requires subsequent same-month checks to
+    // treat committed final_settlement runs as prior regular/settlement runs.
+    let prior_fs_id = Uuid::new_v4();
+    sqlx::query(
+        r#"INSERT INTO payroll_runs (
+            id, company_id, payroll_group_id, period_year, period_month,
+            period_start, period_end, pay_date, status, processed_by, employee_count, run_type
+        ) VALUES (
+            $1, $2, $3, 2025, 3,
+            DATE '2025-03-01', DATE '2025-03-31', DATE '2025-03-28',
+            'paid'::payroll_status, $4, 1, 'final_settlement'
+        )"#,
+    )
+    .bind(prior_fs_id)
+    .bind(company_id)
+    .bind(group_id)
+    .bind(admin_id)
+    .execute(&pool)
+    .await
+    .expect("insert prior final_settlement run");
+
+    sqlx::query(
+        "INSERT INTO payroll_items (id, payroll_run_id, employee_id, basic_salary, gross_salary, net_salary) VALUES ($1, $2, $3, 400000, 400000, 350000)",
+    )
+    .bind(Uuid::new_v4())
+    .bind(prior_fs_id)
+    .bind(emp_id)
+    .execute(&pool)
+    .await
+    .expect("insert final_settlement payroll item");
+
+    let prior_rows =
+        payroll_reads::same_month_prior_statutory(&pool, company_id, &[emp_id], 2025, 3, true)
+            .await
+            .expect("same_month_prior_statutory");
+    assert_eq!(prior_rows.len(), 1);
+    assert!(
+        prior_rows[0].has_prior_regular_run,
+        "paid final_settlement in Mar 2025 must set has_prior_regular_run = true"
+    );
+
+    // Same-month tie-breaker: an earlier-created run sees a later-created run in the same month.
+    let run1_id = Uuid::new_v4();
+    let run2_id = Uuid::new_v4();
+    for (id, run_group_id, run_type, run_seq, version, created_offset) in [
+        (run1_id, group_id, "regular", 1i32, 1i32, -10i64),
+        (run2_id, group2_id, "bonus", 2i32, 1i32, 0i64),
+    ] {
+        sqlx::query(
+            r#"INSERT INTO payroll_runs (
+                id, company_id, payroll_group_id, period_year, period_month,
+                period_start, period_end, pay_date, status, processed_by, employee_count,
+                run_type, run_sequence, version, created_at
+            ) VALUES (
+                $1, $2, $3, 2025, 5,
+                DATE '2025-05-01', DATE '2025-05-31', DATE '2025-05-28',
+                'paid'::payroll_status, $4, 1, $5, $6, $7,
+                NOW() + make_interval(secs => $8)
+            )"#,
+        )
+        .bind(id)
+        .bind(company_id)
+        .bind(run_group_id)
+        .bind(admin_id)
+        .bind(run_type)
+        .bind(run_seq)
+        .bind(version)
+        .bind(created_offset as f64)
+        .execute(&pool)
+        .await
+        .expect("insert same-month run");
+
+        sqlx::query(
+            "INSERT INTO payroll_items (id, payroll_run_id, employee_id, basic_salary, gross_salary, net_salary) VALUES ($1, $2, $3, 400000, 400000, 350000)",
+        )
+        .bind(Uuid::new_v4())
+        .bind(id)
+        .bind(emp_id)
+        .execute(&pool)
+        .await
+        .expect("insert payroll item");
+    }
+
+    assert!(
+        payroll_reads::employee_has_later_run(&pool, emp_id, company_id, run1_id, 2025, 2025, 5)
+            .await
+            .expect("employee_has_later_run run1"),
+        "run1 must detect same-month later-created run2"
+    );
+    assert!(
+        !payroll_reads::employee_has_later_run(&pool, emp_id, company_id, run2_id, 2025, 2025, 5)
+            .await
+            .expect("employee_has_later_run run2"),
+        "latest same-month run2 must not detect any later run"
+    );
+}
+
+#[tokio::test]
+async fn inv29_background_job_succeed_and_fail_reject_stale_worker_id() {
+    let Some(pool) = skip_if_no_db().await else {
+        return;
+    };
+
+    let company_id = seed_company(&pool).await;
+    let user_id = seed_user(&pool, company_id, "admin").await;
+    let job_id = Uuid::new_v4();
+
+    crate::repositories::background_jobs::insert(
+        &pool,
+        job_id,
+        company_id,
+        "employee_import",
+        json!({ "rows": 1 }),
+        user_id,
+    )
+    .await
+    .expect("insert job");
+
+    let claimed =
+        crate::repositories::background_jobs::mark_running(&pool, job_id, "worker-owner", 60)
+            .await
+            .expect("mark_running");
+    assert!(claimed);
+
+    assert!(
+        !crate::repositories::background_jobs::succeed(
+            &pool,
+            job_id,
+            "worker-stale",
+            json!({ "hijacked": true }),
+        )
+        .await
+        .expect("stale succeed"),
+        "stale worker_id must not mark running job succeeded"
+    );
+    assert!(
+        !crate::repositories::background_jobs::fail(&pool, job_id, "worker-stale", "stale error")
+            .await
+            .expect("stale fail"),
+        "stale worker_id must not mark running job failed"
+    );
+    assert!(
+        crate::repositories::background_jobs::succeed(
+            &pool,
+            job_id,
+            "worker-owner",
+            json!({ "ok": true }),
+        )
+        .await
+        .expect("owner succeed"),
+        "owning worker_id must mark job succeeded"
+    );
+}
+
+#[tokio::test]
+async fn audit_logs_materialized_trigger_hide_privileged_and_keyset_cursor() {
+    use crate::models::audit::AuditLogQuery;
+    use crate::repositories::audit_logs;
+    use crate::services::audit_service;
+
+    let Some(pool) = skip_if_no_db().await else {
+        return;
+    };
+
+    let company_id = seed_company(&pool).await;
+    let admin_id = seed_user(&pool, company_id, "admin").await;
+    let mgr_id = seed_user(&pool, company_id, "manager").await;
+    let emp_visible = seed_employee(&pool, company_id, None, 300_000).await;
+    let emp_archived = seed_employee(&pool, company_id, None, 300_000).await;
+
+    sqlx::query("UPDATE employees SET archived_at = NOW(), is_active = FALSE WHERE id = $1")
+        .bind(emp_archived)
+        .execute(&pool)
+        .await
+        .expect("archive target employee");
+
+    // 1. User mutation involving privileged roles -> trigger sets involves_privileged_roles = TRUE
+    audit_logs::insert(
+        &pool,
+        Some(company_id),
+        Some(mgr_id),
+        "update",
+        "user",
+        Some(admin_id),
+        Some(json!({ "roles": ["employee"] })),
+        Some(json!({ "roles": ["admin"] })),
+        Some("promoted to admin"),
+        None,
+        None,
+    )
+    .await
+    .expect("insert privileged audit");
+
+    let priv_flag: bool = sqlx::query_scalar(
+        "SELECT involves_privileged_roles FROM audit_logs WHERE company_id = $1 AND entity_type = 'user' AND entity_id = $2",
+    )
+    .bind(company_id)
+    .bind(admin_id)
+    .fetch_one(&pool)
+    .await
+    .expect("read involves_privileged_roles");
+    assert!(
+        priv_flag,
+        "trg_audit_logs_materialize_fields must mark user admin role mutations as privileged"
+    );
+
+    // 2. Non-employee entity carrying JSONB employee_id -> trigger sets target_employee_id
+    let leave_id = Uuid::now_v7();
+    audit_logs::insert(
+        &pool,
+        Some(company_id),
+        Some(mgr_id),
+        "create",
+        "leave_request",
+        Some(leave_id),
+        None,
+        Some(json!({ "employee_id": emp_archived })),
+        Some("archived target leave"),
+        None,
+        None,
+    )
+    .await
+    .expect("insert archived employee target audit");
+
+    let target_emp: Option<Uuid> = sqlx::query_scalar(
+        "SELECT target_employee_id FROM audit_logs WHERE company_id = $1 AND entity_type = 'leave_request' AND entity_id = $2",
+    )
+    .bind(company_id)
+    .bind(leave_id)
+    .fetch_one(&pool)
+    .await
+    .expect("read target_employee_id");
+    assert_eq!(
+        target_emp,
+        Some(emp_archived),
+        "trg_audit_logs_materialize_fields must extract new_values.employee_id"
+    );
+
+    // 3. Four visible rows by non-privileged manager referencing active employee
+    for idx in 0..4 {
+        let desc = format!("visible row {idx}");
+        audit_logs::insert(
+            &pool,
+            Some(company_id),
+            Some(mgr_id),
+            "update",
+            "holiday",
+            Some(emp_visible),
+            None,
+            Some(json!({ "employee_id": emp_visible, "seq": idx })),
+            Some(&desc),
+            None,
+            None,
+        )
+        .await
+        .expect("insert visible audit");
+        tokio::time::sleep(std::time::Duration::from_millis(2)).await;
+    }
+
+    let base_query = |cursor_created_at, cursor_id| AuditLogQuery {
+        scope: Some("company".into()),
+        search: None,
+        entity_type: None,
+        entity_id: None,
+        action: None,
+        user_id: None,
+        start_date: None,
+        end_date: None,
+        date_from: None,
+        date_to: None,
+        page: Some(1),
+        per_page: Some(2),
+        cursor_created_at,
+        cursor_id,
+    };
+
+    let (page1, total) = audit_service::list_audit_logs_with_scope(
+        &pool,
+        company_id,
+        &base_query(None, None),
+        "company",
+        true,
+    )
+    .await
+    .expect("list page 1 with hide_privileged");
+    assert_eq!(
+        total, 4,
+        "hide_privileged must exclude privileged & archived-target rows"
+    );
+    assert_eq!(page1.len(), 2);
+
+    let last1 = page1.last().expect("page1 last");
+    let (page2, total2) = audit_service::list_audit_logs_with_scope(
+        &pool,
+        company_id,
+        &base_query(Some(last1.created_at), Some(last1.id)),
+        "company",
+        true,
+    )
+    .await
+    .expect("list page 2 via keyset cursor");
+    assert_eq!(total2, 4);
+    assert_eq!(page2.len(), 2);
+
+    let (page3, _) = audit_service::list_audit_logs_with_scope(
+        &pool,
+        company_id,
+        &base_query(Some(page2[1].created_at), Some(page2[1].id)),
+        "company",
+        true,
+    )
+    .await
+    .expect("list page 3 via keyset cursor");
+    assert!(page3.is_empty(), "exhausted cursor must return no rows");
+
+    let combined: Vec<_> = page1.into_iter().chain(page2).collect();
+    let seen_ids: std::collections::HashSet<Uuid> = combined.iter().map(|r| r.id).collect();
+    assert_eq!(
+        seen_ids.len(),
+        4,
+        "keyset pagination must return 4 distinct rows without overlap"
+    );
+    for w in combined.windows(2) {
+        assert!(
+            (w[0].created_at, w[0].id) > (w[1].created_at, w[1].id),
+            "results must be strictly ordered by (created_at DESC, id DESC)"
+        );
+    }
+    assert!(combined.iter().all(|r| {
+        r.description
+            .as_deref()
+            .unwrap_or("")
+            .starts_with("visible row ")
+    }));
+}
+
+#[tokio::test]
+async fn paired_checkins_sliding_window_respects_60s_and_dismissals() {
+    use crate::repositories::{
+        attendance_anomaly_dismissals, clock, reads::attendance as attendance_reads,
+    };
+
+    let Some(pool) = skip_if_no_db().await else {
+        return;
+    };
+
+    let company_id = seed_company(&pool).await;
+    let manager_id = seed_user(&pool, company_id, "manager").await;
+    let emp_a = seed_employee(&pool, company_id, None, 300_000).await;
+    let emp_b = seed_employee(&pool, company_id, None, 300_000).await;
+    let emp_c = seed_employee(&pool, company_id, None, 300_000).await;
+
+    let (today, _) = clock::date_and_time_in_tz(&pool, "Asia/Kuala_Lumpur")
+        .await
+        .expect("company today");
+
+    // Days -10..-7: emp_a & emp_b exactly 60s apart (included, 4 days >= 3),
+    // emp_c & emp_a 61s apart on negative side (-61s -> also 121s from emp_b) so excluded.
+    for day_offset in [10i64, 9, 8, 7] {
+        let day = today - Duration::days(day_offset);
+        let base_ts =
+            time::PrimitiveDateTime::new(day, time::Time::from_hms(0, 30, 0).unwrap()).assume_utc();
+
+        for (emp, in_ts, out_ts, lat, lng) in [
+            (
+                emp_a,
+                base_ts,
+                base_ts + Duration::hours(9),
+                3.1390_f64,
+                101.6869_f64,
+            ),
+            (
+                emp_b,
+                base_ts + Duration::seconds(60),
+                base_ts + Duration::hours(9) + Duration::seconds(30),
+                3.13905_f64,
+                101.68695_f64,
+            ),
+            (
+                emp_c,
+                base_ts - Duration::seconds(61),
+                base_ts + Duration::hours(9) + Duration::minutes(5),
+                3.1390_f64,
+                101.6869_f64,
+            ),
+        ] {
+            sqlx::query(
+                r#"INSERT INTO attendance_records
+                   (id, company_id, employee_id, check_in_at, check_out_at, method, status, latitude, longitude)
+                   VALUES ($1, $2, $3, $4, $5, 'qr_code', 'present', $6, $7)"#,
+            )
+            .bind(Uuid::now_v7())
+            .bind(company_id)
+            .bind(emp)
+            .bind(in_ts)
+            .bind(out_ts)
+            .bind(lat)
+            .bind(lng)
+            .execute(&pool)
+            .await
+            .expect("insert 4-day attendance");
+        }
+    }
+
+    // Days -4..-3: emp_b & emp_c within 10s on only 2 days (< 3 threshold -> excluded)
+    for day_offset in [4i64, 3] {
+        let day = today - Duration::days(day_offset);
+        let base_ts =
+            time::PrimitiveDateTime::new(day, time::Time::from_hms(1, 30, 0).unwrap()).assume_utc();
+        for (emp, offset_secs) in [(emp_b, 0i64), (emp_c, 10i64)] {
+            sqlx::query(
+                r#"INSERT INTO attendance_records
+                   (id, company_id, employee_id, check_in_at, check_out_at, method, status)
+                   VALUES ($1, $2, $3, $4, $5, 'qr_code', 'present')"#,
+            )
+            .bind(Uuid::now_v7())
+            .bind(company_id)
+            .bind(emp)
+            .bind(base_ts + Duration::seconds(offset_secs))
+            .bind(base_ts + Duration::hours(9))
+            .execute(&pool)
+            .await
+            .expect("insert 2-day attendance");
+        }
+    }
+
+    let clusters = attendance_reads::paired_checkins(
+        &pool,
+        company_id,
+        "Asia/Kuala_Lumpur",
+        today - Duration::days(15),
+        today,
+    )
+    .await
+    .expect("paired_checkins initial");
+    assert_eq!(clusters.len(), 1, "only exact 60s 4-day pair must qualify");
+    let c = &clusters[0];
+    let (expected_a, expected_b) = if emp_a < emp_b {
+        (emp_a, emp_b)
+    } else {
+        (emp_b, emp_a)
+    };
+    assert_eq!((c.employee_a_id, c.employee_b_id), (expected_a, expected_b));
+    assert_eq!(c.paired_days, 4);
+    assert_eq!(c.paired_checkout_days, 4);
+    assert_eq!(c.co_located_days, 4);
+
+    attendance_anomaly_dismissals::upsert(
+        &pool,
+        company_id,
+        expected_a,
+        expected_b,
+        "Carpool verified",
+        manager_id,
+        30,
+    )
+    .await
+    .expect("upsert dismissal");
+
+    let after_dismiss = attendance_reads::paired_checkins(
+        &pool,
+        company_id,
+        "Asia/Kuala_Lumpur",
+        today - Duration::days(15),
+        today,
+    )
+    .await
+    .expect("paired_checkins after dismissal");
+    assert!(
+        after_dismiss.is_empty(),
+        "active dismissal must suppress matching pair"
+    );
+}
+
+#[tokio::test]
+async fn shift_bulk_publish_repeat_and_week_only_writes_schedules_and_audits() {
+    use crate::models::shift::{
+        BulkShiftRequest, PublishBulkShiftRequest, PublishRosterImport, RosterImportBatch,
+        RosterImportRow, RosterScope, ShiftDayMode, ShiftTemplateRequest,
+    };
+    use crate::repositories::clock;
+    use crate::services::shift_schedule_service::{self as shifts, import};
+
+    let Some(pool) = skip_if_no_db().await else {
+        return;
+    };
+
+    let company_id = seed_company(&pool).await;
+    let admin_id = seed_user(&pool, company_id, "admin").await;
+    let emp1 = seed_employee(&pool, company_id, None, 320_000).await;
+    let emp2 = seed_employee(&pool, company_id, None, 320_000).await;
+
+    let emp1_num: String =
+        sqlx::query_scalar("SELECT employee_number FROM employees WHERE id = $1")
+            .bind(emp1)
+            .fetch_one(&pool)
+            .await
+            .expect("emp1 number");
+    let emp2_num: String =
+        sqlx::query_scalar("SELECT employee_number FROM employees WHERE id = $1")
+            .bind(emp2)
+            .fetch_one(&pool)
+            .await
+            .expect("emp2 number");
+
+    let tpl = shifts::create_template(
+        &pool,
+        company_id,
+        &ShiftTemplateRequest {
+            is_open: false,
+            name: "DayShift".into(),
+            start_time: "09:00".into(),
+            end_time: "18:00".into(),
+            grace_minutes: Some(15),
+            unpaid_break_minutes: Some(60),
+        },
+        admin_id,
+        None,
+    )
+    .await
+    .expect("create DayShift template");
+
+    let (today, _) = clock::date_and_time_in_tz(&pool, "Asia/Kuala_Lumpur")
+        .await
+        .expect("company today");
+    let monday = today + Duration::days(7 - i64::from(today.weekday().number_days_from_monday()));
+
+    // 1. RepeatWeekly via preview_bulk + publish_bulk
+    let bulk_req = BulkShiftRequest {
+        employee_ids: vec![emp1, emp2],
+        template_id: tpl.id,
+        effective_from: monday,
+        weekdays: vec![1, 2], // Mon, Tue
+    };
+    let preview = shifts::preview_bulk(&pool, company_id, &bulk_req)
+        .await
+        .expect("preview_bulk");
+    assert_eq!(preview.employees.len(), 2);
+
+    let published = shifts::publish_bulk(
+        &pool,
+        company_id,
+        &PublishBulkShiftRequest {
+            batch: bulk_req,
+            token: preview.token,
+            replace_ids: vec![],
+            exclude_ids: vec![],
+        },
+        admin_id,
+        None,
+    )
+    .await
+    .expect("publish_bulk");
+    assert_eq!(published.published, 2);
+
+    for check_date in [monday, monday + Duration::days(7)] {
+        let ov = shifts::overview(&pool, company_id, Some(check_date), true)
+            .await
+            .expect("overview repeat monday");
+        assert_eq!(ov.employees.len(), 2);
+        for e in &ov.employees {
+            assert_eq!(e.mode, ShiftDayMode::Work);
+            assert_eq!(e.template_name.as_deref(), Some("DayShift"));
+        }
+    }
+
+    let audit_count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM audit_logs WHERE company_id = $1 AND entity_type = 'employee_shift_schedule'",
+    )
+    .bind(company_id)
+    .fetch_one(&pool)
+    .await
+    .expect("count shift audit rows");
+    assert_eq!(
+        audit_count, 2,
+        "publish_bulk must batch-insert audit rows for both employees"
+    );
+
+    // 2. WeekOnly via roster import publish (sets Wed = Off for that week only)
+    let roster_batch = RosterImportBatch {
+        effective_from: monday,
+        scope: RosterScope::WeekOnly,
+        rows: vec![
+            RosterImportRow {
+                row: 2,
+                employee_number: emp1_num,
+                weekdays: ["DayShift", "", "Off", "", "", "", ""].map(str::to_owned),
+            },
+            RosterImportRow {
+                row: 3,
+                employee_number: emp2_num,
+                weekdays: ["", "", "Off", "", "", "", ""].map(str::to_owned),
+            },
+        ],
+        settings: vec![],
+    };
+    let import_prev = import::preview_import(&pool, company_id, roster_batch)
+        .await
+        .expect("preview WeekOnly");
+    let import_pub = import::publish_import(
+        &pool,
+        company_id,
+        &PublishRosterImport {
+            batch: import_prev.batch,
+            token: import_prev.preview.token,
+            replace_ids: vec![],
+            exclude_ids: vec![],
+        },
+        admin_id,
+        None,
+    )
+    .await
+    .expect("publish WeekOnly");
+    assert_eq!(import_pub.published, 2);
+
+    let wed_this_week = shifts::overview(&pool, company_id, Some(monday + Duration::days(2)), true)
+        .await
+        .expect("wednesday this week");
+    assert!(
+        wed_this_week
+            .employees
+            .iter()
+            .all(|e| e.mode == ShiftDayMode::Off)
+    );
+
+    let wed_next_week = shifts::overview(&pool, company_id, Some(monday + Duration::days(9)), true)
+        .await
+        .expect("wednesday next week");
+    assert!(
+        wed_next_week
+            .employees
+            .iter()
+            .all(|e| e.mode == ShiftDayMode::Default),
+        "WeekOnly Off must not leak into following week"
+    );
+}
+
+#[tokio::test]
+async fn backup_jsonb_bulk_roundtrip_and_forged_fk_rejection() {
+    use crate::models::shift::{BulkShiftRequest, PublishBulkShiftRequest, ShiftTemplateRequest};
+    use crate::repositories::clock;
+    use crate::services::shift_schedule_service as shifts;
+
+    let Some(pool) = skip_if_no_db().await else {
+        return;
+    };
+
+    let src_company = seed_company(&pool).await;
+    let admin_id = seed_user(&pool, src_company, "admin").await;
+    let emp_id = seed_employee(&pool, src_company, None, 400_000).await;
+
+    let tpl = shifts::create_template(
+        &pool,
+        src_company,
+        &ShiftTemplateRequest {
+            is_open: false,
+            name: "Standard 9-6".into(),
+            start_time: "09:00".into(),
+            end_time: "18:00".into(),
+            grace_minutes: Some(10),
+            unpaid_break_minutes: Some(60),
+        },
+        admin_id,
+        None,
+    )
+    .await
+    .expect("create template");
+
+    let (today, _) = clock::date_and_time_in_tz(&pool, "Asia/Kuala_Lumpur")
+        .await
+        .expect("today");
+    let monday = today + Duration::days(7 - i64::from(today.weekday().number_days_from_monday()));
+    let bulk_req = BulkShiftRequest {
+        employee_ids: vec![emp_id],
+        template_id: tpl.id,
+        effective_from: monday,
+        weekdays: vec![1, 2, 3, 4, 5],
+    };
+    let prev = shifts::preview_bulk(&pool, src_company, &bulk_req)
+        .await
+        .expect("preview bulk");
+    shifts::publish_bulk(
+        &pool,
+        src_company,
+        &PublishBulkShiftRequest {
+            batch: bulk_req,
+            token: prev.token,
+            replace_ids: vec![],
+            exclude_ids: vec![],
+        },
+        admin_id,
+        None,
+    )
+    .await
+    .expect("publish bulk");
+
+    sqlx::query(
+        r#"INSERT INTO holidays (id, company_id, name, date, holiday_type, is_recurring)
+           VALUES ($1, $2, 'Founders Day', '2026-08-01', 'company_holiday', FALSE)"#,
+    )
+    .bind(Uuid::now_v7())
+    .bind(src_company)
+    .execute(&pool)
+    .await
+    .expect("insert holiday");
+
+    let merit_item_id = Uuid::now_v7();
+    sqlx::query(
+        r#"INSERT INTO merit_items
+           (id, company_id, department, polarity, name, score_mode, points, sort_order, is_active)
+           VALUES ($1, $2, 'general', 'merit', 'Helpful handover', 'fixed', 5, 1, TRUE)"#,
+    )
+    .bind(merit_item_id)
+    .bind(src_company)
+    .execute(&pool)
+    .await
+    .expect("insert merit item");
+
+    sqlx::query(
+        r#"INSERT INTO merit_entries
+           (id, company_id, employee_id, item_id, occurred_on, quantity, points_applied, note, recorded_by)
+           VALUES ($1, $2, $3, $4, '2026-05-01', 1, 5, 'Great team assist', $5)"#,
+    )
+    .bind(Uuid::now_v7())
+    .bind(src_company)
+    .bind(emp_id)
+    .bind(merit_item_id)
+    .bind(admin_id)
+    .execute(&pool)
+    .await
+    .expect("insert merit entry");
+
+    sqlx::query(
+        r#"INSERT INTO company_networks
+           (id, company_id, label, network, prefix_len, is_active, approved_by, approved_at)
+           VALUES ($1, $2, 'HQ Fiber', '203.0.113.0/24', 24, TRUE, $3, NOW())"#,
+    )
+    .bind(Uuid::now_v7())
+    .bind(src_company)
+    .bind(admin_id)
+    .execute(&pool)
+    .await
+    .expect("insert company network");
+
+    let mut backup = export_company(&pool, src_company)
+        .await
+        .expect("export source company");
+    assert_eq!(backup.merit_entries.len(), 1);
+    assert_eq!(backup.shift_templates.len(), 1);
+    assert_eq!(backup.holidays.len(), 1);
+    assert_eq!(backup.company_networks.len(), 1);
+
+    // 1. Forged FK must be rejected with exact "<table>.<column>" diagnostic
+    let mut backup_bad: crate::models::backup::CompanyBackup =
+        serde_json::from_value(serde_json::to_value(&backup).expect("serialize backup"))
+            .expect("deserialize cloned backup");
+    backup_bad.company.name = format!("RestoredBad-{}", Uuid::new_v4());
+    backup_bad.merit_entries[0].item_id = Uuid::new_v4();
+
+    let forged_err = import_company(&pool, backup_bad, None, admin_id, None)
+        .await
+        .expect_err("forged merit_entries.item_id must fail");
+    match forged_err {
+        AppError::BadRequest(msg) => assert!(
+            msg.contains("merit_entries.item_id"),
+            "expected 'merit_entries.item_id' in error, got: {msg}"
+        ),
+        other => panic!("expected BadRequest for forged FK, got {other:?}"),
+    }
+
+    // 2. Clean backup restores into fresh company across all JSONB bulk tables
+    backup.company.name = format!("Restored-{}", Uuid::new_v4());
+    let imported = import_company(&pool, backup, None, admin_id, None)
+        .await
+        .expect("import fresh company");
+    let dst = imported.new_company_id;
+    assert_ne!(dst, src_company);
+
+    for (table, expected) in [
+        ("employees", 1i64),
+        ("shift_templates", 1),
+        ("employee_work_schedules", 7),
+        ("holidays", 1),
+        ("merit_items", 1),
+        ("merit_entries", 1),
+        ("company_networks", 1),
+    ] {
+        let sql = format!("SELECT COUNT(*) FROM {table} WHERE company_id = $1");
+        let count: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
+            .bind(dst)
+            .fetch_one(&pool)
+            .await
+            .unwrap_or_else(|e| panic!("count {table}: {e}"));
+        assert_eq!(count, expected, "restored {table} count mismatch");
+    }
+}
+
+#[tokio::test]
+#[ignore]
+async fn wave5_reproducible_perf_benchmarks() {
+    use std::time::{Duration as StdDuration, Instant};
+
+    use axum::http::{HeaderMap, StatusCode, header};
+
+    use crate::core::cache::{ResponseCache, cached_json_response};
+    use crate::models::audit::AuditLogQuery;
+    use crate::repositories::{audit_logs, clock, reads::attendance as attendance_reads};
+    use crate::services::audit_service;
+
+    // 1. ResponseCache + ETag/304 microbenchmark
+    let cache = ResponseCache::new();
+    let sample_payload = json!({
+        "items": (0..64).map(|i| json!({ "id": i, "code": format!("CODE_{i:02}"), "active": true })).collect::<Vec<_>>()
+    });
+    let entry = cache
+        .put_json(
+            "bench:code_items".into(),
+            None,
+            "code_items",
+            &sample_payload,
+            StdDuration::from_secs(300),
+        )
+        .expect("put_json bench");
+    let empty_headers = HeaderMap::new();
+    let mut etag_headers = HeaderMap::new();
+    etag_headers.insert(header::IF_NONE_MATCH, entry.etag.clone());
+
+    let t_200 = Instant::now();
+    for _ in 0..1000 {
+        let hit = cache.get("bench:code_items").expect("cache hit");
+        let resp = cached_json_response(&empty_headers, &hit, "private, no-cache");
+        assert_eq!(resp.status(), StatusCode::OK);
+    }
+    let elapsed_200 = t_200.elapsed();
+
+    let t_304 = Instant::now();
+    for _ in 0..1000 {
+        let hit = cache.get("bench:code_items").expect("cache hit");
+        let resp = cached_json_response(&etag_headers, &hit, "private, no-cache");
+        assert_eq!(resp.status(), StatusCode::NOT_MODIFIED);
+    }
+    let elapsed_304 = t_304.elapsed();
+    println!(
+        "[BENCH] ResponseCache 1000x 200 OK = {:.2} ms ({:.2} us/op); 1000x 304 Not Modified = {:.2} ms ({:.2} us/op)",
+        elapsed_200.as_secs_f64() * 1000.0,
+        elapsed_200.as_secs_f64() * 1_000_000.0 / 1000.0,
+        elapsed_304.as_secs_f64() * 1000.0,
+        elapsed_304.as_secs_f64() * 1_000_000.0 / 1000.0,
+    );
+
+    // 2. BatchFontCache PDF benchmark (50 EA Forms into ZIP)
+    let fonts = payroll_pdf::ParsedFontSet::from_static(
+        include_bytes!("../../assets/fonts/NotoSans-Regular.ttf"),
+        include_bytes!("../../assets/fonts/NotoSans-Bold.ttf"),
+        None,
+    )
+    .expect("parse bundled fonts");
+    let ea_items: Vec<payroll_pdf::EaFormData> = (0..50)
+        .map(|i| payroll_pdf::EaFormData {
+            company_name: "Benchmark Tech Sdn Bhd".into(),
+            company_reg_no: "202001000123".into(),
+            company_tax_no: "E1234567890".into(),
+            company_epf_no: "EPF-CO-001".into(),
+            company_address: "50000 Kuala Lumpur".into(),
+            employee_name: format!("Employee Benchmark {i:03}"),
+            employee_number: format!("EMP{i:04}"),
+            ic_number: "900102-14-5678".into(),
+            tax_id: "SG111111".into(),
+            epf_number: "EPF-A".into(),
+            socso_number: "SOCSO-A".into(),
+            employee_address: "10 Jalan Ampang".into(),
+            date_joined: "2022-01-01".into(),
+            date_resigned: None,
+            designation: "Engineer".into(),
+            num_children: 1,
+            ytd_basic: 6_000_000,
+            ytd_allowances: 300_000,
+            ytd_bonus: 500_000,
+            ytd_commission: 0,
+            ytd_overtime: 0,
+            ytd_unpaid_leave: 0,
+            ytd_non_taxable: 0,
+            ytd_gross: 6_800_000,
+            bik_annual: 0,
+            vola_annual: 0,
+            ea_box_b1a_salary: 6_000_000,
+            ea_box_b1b_allowances: 300_000,
+            ea_box_b1c_bonus: 500_000,
+            ea_box_b1d_gratuity: 0,
+            ea_box_b2_bik: 0,
+            ea_box_b3_vola: 0,
+            ea_box_f_exempt: 0,
+            ytd_epf_employee: 748_000,
+            ytd_socso_employee: 29_700,
+            ytd_eis_employee: 11_880,
+            ytd_lindung_24h_employee: 0,
+            ytd_pcb: 240_000,
+            ytd_cp38: 0,
+            ytd_zakat: 0,
+            tax_year: 2026,
+            months_worked: 12,
+        })
+        .collect();
+    let t_pdf = Instant::now();
+    let zip_bytes = payroll_pdf::render_batch_ea_zip(2026, &ea_items, &fonts, &mut |_, _| {})
+        .expect("render 50 EA ZIP");
+    let elapsed_pdf = t_pdf.elapsed();
+    println!(
+        "[BENCH] BatchFontCache 50x EA PDF ZIP ({} bytes) = {:.2} ms ({:.2} ms/PDF)",
+        zip_bytes.len(),
+        elapsed_pdf.as_secs_f64() * 1000.0,
+        elapsed_pdf.as_secs_f64() * 1000.0 / 50.0,
+    );
+
+    let Some(pool) = skip_if_no_db().await else {
+        println!("[BENCH] Skipping DB benchmarks (DATABASE_URL unset)");
+        return;
+    };
+
+    // 3. paired_checkins 50 employees x 10 days = 500 records
+    let company_id = seed_company(&pool).await;
+    let admin_id = seed_user(&pool, company_id, "admin").await;
+    let mut emp_ids = Vec::with_capacity(50);
+    for _ in 0..50 {
+        emp_ids.push(seed_employee(&pool, company_id, None, 350_000).await);
+    }
+    let (today, _) = clock::date_and_time_in_tz(&pool, "Asia/Kuala_Lumpur")
+        .await
+        .expect("today");
+    let mut att_ids = Vec::with_capacity(500);
+    let mut att_cids = Vec::with_capacity(500);
+    let mut att_eids = Vec::with_capacity(500);
+    let mut att_ins = Vec::with_capacity(500);
+    let mut att_outs = Vec::with_capacity(500);
+    for d in 1i64..=10 {
+        let day = today - Duration::days(d);
+        let base_ts =
+            time::PrimitiveDateTime::new(day, time::Time::from_hms(0, 30, 0).unwrap()).assume_utc();
+        for (idx, &eid) in emp_ids.iter().enumerate() {
+            att_ids.push(Uuid::now_v7());
+            att_cids.push(company_id);
+            att_eids.push(eid);
+            // Pair 0&1 within 15s, stagger others by 120s
+            let delta = if idx <= 1 {
+                Duration::seconds((idx as i64) * 15)
+            } else {
+                Duration::seconds((idx as i64) * 120)
+            };
+            att_ins.push(base_ts + delta);
+            att_outs.push(base_ts + delta + Duration::hours(9));
+        }
+    }
+    sqlx::query(
+        r#"INSERT INTO attendance_records (id, company_id, employee_id, check_in_at, check_out_at, method, status)
+           SELECT *, 'qr_code', 'present' FROM UNNEST($1::uuid[], $2::uuid[], $3::uuid[], $4::timestamptz[], $5::timestamptz[])"#,
+    )
+    .bind(&att_ids)
+    .bind(&att_cids)
+    .bind(&att_eids)
+    .bind(&att_ins)
+    .bind(&att_outs)
+    .execute(&pool)
+    .await
+    .expect("seed 500 attendance records");
+
+    let t_paired = Instant::now();
+    let clusters = attendance_reads::paired_checkins(
+        &pool,
+        company_id,
+        "Asia/Kuala_Lumpur",
+        today - Duration::days(15),
+        today,
+    )
+    .await
+    .expect("paired_checkins bench");
+    let elapsed_paired = t_paired.elapsed();
+    assert_eq!(clusters.len(), 1);
+    println!(
+        "[BENCH] paired_checkins (500 rows / 50 staff / 10 days) = {:.2} ms (clusters={})",
+        elapsed_paired.as_secs_f64() * 1000.0,
+        clusters.len(),
+    );
+
+    // 4. audit_logs batch insert (1,500 rows) + keyset cursor vs OFFSET
+    let n_audit = 1500usize;
+    let cids = vec![Some(company_id); n_audit];
+    let uids = vec![Some(admin_id); n_audit];
+    let acts = vec!["update".to_string(); n_audit];
+    let etypes = vec!["employee".to_string(); n_audit];
+    let eids = vec![Some(emp_ids[0]); n_audit];
+    let olds: Vec<Option<serde_json::Value>> = vec![None; n_audit];
+    let news: Vec<Option<serde_json::Value>> = vec![None; n_audit];
+    let descs: Vec<Option<String>> = (0..n_audit)
+        .map(|i| Some(format!("bench audit {i}")))
+        .collect();
+    let ips: Vec<Option<String>> = vec![None; n_audit];
+    let uas: Vec<Option<String>> = vec![None; n_audit];
+    let t_audit_ins = Instant::now();
+    audit_logs::insert_batch(
+        &pool, &cids, &uids, &acts, &etypes, &eids, &olds, &news, &descs, &ips, &uas,
+    )
+    .await
+    .expect("batch audit insert");
+    let elapsed_audit_ins = t_audit_ins.elapsed();
+
+    let q_p1 = AuditLogQuery {
+        scope: Some("company".into()),
+        search: None,
+        entity_type: None,
+        entity_id: None,
+        action: None,
+        user_id: None,
+        start_date: None,
+        end_date: None,
+        date_from: None,
+        date_to: None,
+        page: Some(1),
+        per_page: Some(25),
+        cursor_created_at: None,
+        cursor_id: None,
+    };
+    let (p1_rows, _) =
+        audit_service::list_audit_logs_with_scope(&pool, company_id, &q_p1, "company", false)
+            .await
+            .expect("audit page 1");
+    let last_p1 = p1_rows.last().expect("page 1 last");
+
+    let q_keyset = AuditLogQuery {
+        scope: Some("company".into()),
+        search: None,
+        entity_type: None,
+        entity_id: None,
+        action: None,
+        user_id: None,
+        start_date: None,
+        end_date: None,
+        date_from: None,
+        date_to: None,
+        page: Some(1),
+        per_page: Some(25),
+        cursor_created_at: Some(last_p1.created_at),
+        cursor_id: Some(last_p1.id),
+    };
+    let q_offset = AuditLogQuery {
+        scope: Some("company".into()),
+        search: None,
+        entity_type: None,
+        entity_id: None,
+        action: None,
+        user_id: None,
+        start_date: None,
+        end_date: None,
+        date_from: None,
+        date_to: None,
+        page: Some(41),
+        per_page: Some(25),
+        cursor_created_at: None,
+        cursor_id: None,
+    };
+    let t_keyset = Instant::now();
+    let (k_rows, _) =
+        audit_service::list_audit_logs_with_scope(&pool, company_id, &q_keyset, "company", false)
+            .await
+            .expect("audit keyset");
+    let elapsed_keyset = t_keyset.elapsed();
+    let t_offset = Instant::now();
+    let (o_rows, _) =
+        audit_service::list_audit_logs_with_scope(&pool, company_id, &q_offset, "company", false)
+            .await
+            .expect("audit offset");
+    let elapsed_offset = t_offset.elapsed();
+    assert_eq!(k_rows.len(), 25);
+    assert_eq!(o_rows.len(), 25);
+    println!(
+        "[BENCH] audit_logs 1500-row UNNEST insert = {:.2} ms; keyset page = {:.2} ms; offset-1000 page = {:.2} ms",
+        elapsed_audit_ins.as_secs_f64() * 1000.0,
+        elapsed_keyset.as_secs_f64() * 1000.0,
+        elapsed_offset.as_secs_f64() * 1000.0,
+    );
+
+    // 5. JSONB backup export + import roundtrip (50 employees)
+    let t_exp = Instant::now();
+    let mut backup = export_company(&pool, company_id)
+        .await
+        .expect("export 50 staff");
+    let elapsed_exp = t_exp.elapsed();
+    backup.company.name = format!("BenchRestore-{}", Uuid::new_v4());
+    let t_imp = Instant::now();
+    let restored = import_company(&pool, backup, None, admin_id, None)
+        .await
+        .expect("import 50 staff");
+    let elapsed_imp = t_imp.elapsed();
+    assert_ne!(restored.new_company_id, company_id);
+    println!(
+        "[BENCH] Backup JSONB (50 employees) export = {:.2} ms; import = {:.2} ms",
+        elapsed_exp.as_secs_f64() * 1000.0,
+        elapsed_imp.as_secs_f64() * 1000.0,
+    );
 }

@@ -8,9 +8,9 @@
   },
   "scripts": {
     "prepare": "husky",
-    "lint": "cd backend && cargo clippy --workspace --all-targets --all-features -- -D warnings && cd .. && bun run lint:wasm && cd frontend && bun run lint && cd .. && node scripts/i18n-scan.mjs --ci && node scripts/version.mjs check",
-    "version:check": "node scripts/version.mjs check",
-    "version:bump": "node scripts/version.mjs bump",
+    "lint": "cd backend && cargo clippy --workspace --all-targets --all-features -- -D warnings && cd .. && bun run lint:wasm && cd frontend && bun run lint && cd .. && bun scripts/i18n-scan.mjs --ci && bun scripts/version.mjs check",
+    "version:check": "bun scripts/version.mjs check",
+    "version:bump": "bun scripts/version.mjs bump",
     "format": "cd backend && cargo fmt --all && cd .. && bunx prettier --write \"*.{json,md,yml,yaml}\" \"docs/**/*.md\"",
     "format:check": "cd backend && cargo fmt --all --check && cd .. && bunx prettier --check \"*.{json,md,yml,yaml}\" \"docs/**/*.md\"",
     "typecheck": "cd frontend && bun run typecheck",
@@ -23,7 +23,7 @@
     "build:wasm": "./scripts/build-wasm.sh",
     "lint:wasm": "bash -euo pipefail -c 'export PATH=\"$HOME/.cargo/bin:$PATH\"; cd backend; shopt -s nullglob; for d in crates/*-wasm; do cargo clippy --manifest-path \"$d/Cargo.toml\" --target wasm32-unknown-unknown --all-targets -- -D warnings; done'",
     "db:reset": "./scripts/reset-local-db.sh",
-    "openapi:generate": "node scripts/generate-openapi.mjs"
+    "openapi:generate": "bun scripts/generate-openapi.mjs"
   },
   "devDependencies": {
     "husky": "^9.1.7",

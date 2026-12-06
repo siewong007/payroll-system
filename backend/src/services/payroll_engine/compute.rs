@@ -176,9 +176,9 @@ pub(super) fn compute_payslip(
     // Seed per-component YTD usage for annual tax-exemption cap enforcement (e.g. RM6,000 travel exemption).
     let mut ytd_cap_used: std::collections::HashMap<uuid::Uuid, i64> = bulk
         .ytd_component_earnings
-        .iter()
-        .filter_map(|((eid, pc_id), total)| (*eid == emp.id).then_some((*pc_id, *total)))
-        .collect();
+        .get(&emp.id)
+        .cloned()
+        .unwrap_or_default();
     let consume_taxable_with_cap = |pay_component_id: Option<uuid::Uuid>,
                                     tax_exempt_cap_sen: Option<i64>,
                                     is_taxable: bool,
@@ -672,7 +672,11 @@ pub(super) fn compute_payslip(
         let bonus_amount = taxable_additional.min(cash_taxable_gross);
         let normal_remuneration =
             checked_sub_money(cash_taxable_gross, bonus_amount, "normal_remuneration")?;
-        let (pcb_epf_monthly, pcb_socso_monthly, pcb_eis_monthly) = if additional_total > 0 {
+        let (pcb_epf_monthly, pcb_socso_monthly, pcb_eis_monthly) = if additional_total > 0
+            || prior.epf_employee > 0
+            || prior.socso_employee > 0
+            || prior.eis_employee > 0
+        {
             let normal_epf_wage =
                 checked_sub_money(statutory_epf_wage, epf_additional, "normal_epf_wage")?.max(0);
             let normal_socso_wage =
@@ -738,8 +742,7 @@ pub(super) fn compute_payslip(
         };
         pcb_calculator::calculate_pcb_with(statutory, &pcb_input)?
     } else {
-        let regular_already_ran_this_month =
-            prior.epf_wage > 0 || prior.socso_wage > 0 || prior.eis_wage > 0;
+        let regular_already_ran_this_month = prior.has_prior_regular_run;
         let projected_future_months = if regular_already_ran_this_month {
             (12 - pcb_month).max(0)
         } else {

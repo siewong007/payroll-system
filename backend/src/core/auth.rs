@@ -176,7 +176,7 @@ pub fn verify_token(token: &str, secret: &str) -> AppResult<Claims> {
     with_decoding_key(secret, "Invalid JWT decoding key", |decoding_key| {
         decode::<Claims>(token, decoding_key, &JWT_VALIDATION)
             .map(|data| data.claims)
-            .map_err(|e| AppError::Unauthorized(format!("Invalid token: {}", e)))
+            .map_err(|e| AppError::SessionInvalid(format!("Invalid token: {}", e)))
     })
 }
 
@@ -250,11 +250,11 @@ impl FromRequestParts<AppState> for AuthUser {
             .headers
             .get(header::AUTHORIZATION)
             .and_then(|value| value.to_str().ok())
-            .ok_or_else(|| AppError::Unauthorized("Missing authorization header".to_string()))?;
+            .ok_or_else(|| AppError::SessionInvalid("Missing authorization header".to_string()))?;
 
         let token = auth_header
             .strip_prefix("Bearer ")
-            .ok_or_else(|| AppError::Unauthorized("Invalid authorization format".to_string()))?;
+            .ok_or_else(|| AppError::SessionInvalid("Invalid authorization format".to_string()))?;
 
         let secret = parts
             .extensions
@@ -271,27 +271,27 @@ impl FromRequestParts<AppState> for AuthUser {
         .await?;
 
         if !ctx.user_active {
-            return Err(AppError::Unauthorized(
+            return Err(AppError::SessionInvalid(
                 "User account is no longer active".into(),
             ));
         }
         if ctx.employee_id != claims.employee_id {
-            return Err(AppError::Unauthorized(
+            return Err(AppError::SessionInvalid(
                 "Employee profile linkage has changed; please sign in again".into(),
             ));
         }
         if ctx.employee_id.is_some() && !matches!(ctx.employee_active, Some(true)) {
-            return Err(AppError::Unauthorized(
+            return Err(AppError::SessionInvalid(
                 "Employee account has been deleted".into(),
             ));
         }
         if !ctx.session_active {
-            return Err(AppError::Unauthorized(
+            return Err(AppError::SessionInvalid(
                 "Session has expired or was revoked".into(),
             ));
         }
         if claims.company_id.is_some() && !ctx.company_member {
-            return Err(AppError::Unauthorized(
+            return Err(AppError::SessionInvalid(
                 "Session company access has been revoked".into(),
             ));
         }

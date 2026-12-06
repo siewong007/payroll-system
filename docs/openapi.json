@@ -28,7 +28,9 @@
   "paths": {
     "/api/admin/backup/export": {
       "post": {
-        "tags": ["Admin"],
+        "tags": [
+          "Admin"
+        ],
         "operationId": "post_admin_backup_export",
         "summary": "POST /api/admin/backup/export",
         "description": "Handler: `backup::export_company` (admin.rs)",
@@ -47,7 +49,9 @@
     },
     "/api/admin/backup/import": {
       "post": {
-        "tags": ["Admin"],
+        "tags": [
+          "Admin"
+        ],
         "operationId": "post_admin_backup_import",
         "summary": "POST /api/admin/backup/import",
         "description": "Handler: `backup::import_company` (admin.rs)",
@@ -66,7 +70,9 @@
     },
     "/api/admin/backup/import-async": {
       "post": {
-        "tags": ["Admin"],
+        "tags": [
+          "Admin"
+        ],
         "operationId": "post_admin_backup_import_async",
         "summary": "POST /api/admin/backup/import-async",
         "description": "Handler: `backup::import_company_async` (admin.rs)",
@@ -85,7 +91,9 @@
     },
     "/api/admin/companies": {
       "get": {
-        "tags": ["Admin"],
+        "tags": [
+          "Admin"
+        ],
         "operationId": "get_admin_companies",
         "summary": "GET /api/admin/companies",
         "description": "Handler: `admin::list_companies` (admin.rs)",
@@ -102,7 +110,9 @@
         }
       },
       "post": {
-        "tags": ["Admin"],
+        "tags": [
+          "Admin"
+        ],
         "operationId": "post_admin_companies",
         "summary": "POST /api/admin/companies",
         "description": "Handler: `admin::create_company` (admin.rs)",
@@ -121,7 +131,9 @@
     },
     "/api/admin/companies/{id}": {
       "put": {
-        "tags": ["Admin"],
+        "tags": [
+          "Admin"
+        ],
         "operationId": "put_admin_companies_id",
         "summary": "PUT /api/admin/companies/{id}",
         "description": "Handler: `admin::update_company` (admin.rs)",
@@ -148,7 +160,9 @@
         ]
       },
       "delete": {
-        "tags": ["Admin"],
+        "tags": [
+          "Admin"
+        ],
         "operationId": "delete_admin_companies_id",
         "summary": "DELETE /api/admin/companies/{id}",
         "description": "Handler: `admin::delete_company` (admin.rs)",
@@ -177,7 +191,9 @@
     },
     "/api/admin/platform/2fa-policy": {
       "get": {
-        "tags": ["Admin"],
+        "tags": [
+          "Admin"
+        ],
         "operationId": "get_admin_platform_2fa_policy",
         "summary": "GET /api/admin/platform/2fa-policy",
         "description": "Handler: `admin::get_2fa_policy` (admin.rs)",
@@ -194,7 +210,9 @@
         }
       },
       "put": {
-        "tags": ["Admin"],
+        "tags": [
+          "Admin"
+        ],
         "operationId": "put_admin_platform_2fa_policy",
         "summary": "PUT /api/admin/platform/2fa-policy",
         "description": "Handler: `admin::set_2fa_policy` (admin.rs)",
@@ -213,7 +231,9 @@
     },
     "/api/admin/platform/attendance-method": {
       "get": {
-        "tags": ["Admin"],
+        "tags": [
+          "Admin"
+        ],
         "operationId": "get_admin_platform_attendance_method",
         "summary": "GET /api/admin/platform/attendance-method",
         "description": "Handler: `attendance::get_platform_method` (attendance.rs)",
@@ -230,7 +250,9 @@
         }
       },
       "put": {
-        "tags": ["Admin"],
+        "tags": [
+          "Admin"
+        ],
         "operationId": "put_admin_platform_attendance_method",
         "summary": "PUT /api/admin/platform/attendance-method",
         "description": "Handler: `attendance::set_platform_method` (attendance.rs)",
@@ -249,7 +271,9 @@
     },
     "/api/admin/platform/health": {
       "get": {
-        "tags": ["Admin"],
+        "tags": [
+          "Admin"
+        ],
         "operationId": "get_admin_platform_health",
         "summary": "GET /api/admin/platform/health",
         "description": "Handler: `admin::get_platform_health` (admin.rs)",
@@ -268,7 +292,9 @@
     },
     "/api/admin/platform/pcb-gate": {
       "put": {
-        "tags": ["Admin"],
+        "tags": [
+          "Admin"
+        ],
         "operationId": "put_admin_platform_pcb_gate",
         "summary": "PUT /api/admin/platform/pcb-gate",
         "description": "Handler: `admin::set_pcb_calculator_gate` (admin.rs)",
@@ -287,7 +313,9 @@
     },
     "/api/admin/platform/statutory-rules": {
       "get": {
-        "tags": ["Admin"],
+        "tags": [
+          "Admin"
+        ],
         "operationId": "get_admin_platform_statutory_rules",
         "summary": "GET /api/admin/platform/statutory-rules",
         "description": "Handler: `admin::get_statutory_governance` (admin.rs)",
@@ -306,7 +334,9 @@
     },
     "/api/admin/platform/statutory-rules/clone": {
       "post": {
-        "tags": ["Admin"],
+        "tags": [
+          "Admin"
+        ],
         "operationId": "post_admin_platform_statutory_rules_clone",
         "summary": "POST /api/admin/platform/statutory-rules/clone",
         "description": "Handler: `admin::clone_statutory_rule_set` (admin.rs)",
@@ -325,7 +355,9 @@
     },
     "/api/admin/platform/statutory-rules/{id}/retire": {
       "post": {
-        "tags": ["Admin"],
+        "tags": [
+          "Admin"
+        ],
         "operationId": "post_admin_platform_statutory_rules_id_retire",
         "summary": "POST /api/admin/platform/statutory-rules/{id}/retire",
         "description": "Handler: `admin::retire_statutory_rule_set` (admin.rs)",
@@ -354,7 +386,9 @@
     },
     "/api/admin/platform/statutory-rules/{id}/verify": {
       "post": {
-        "tags": ["Admin"],
+        "tags": [
+          "Admin"
+        ],
         "operationId": "post_admin_platform_statutory_rules_id_verify",
         "summary": "POST /api/admin/platform/statutory-rules/{id}/verify",
         "description": "Handler: `admin::verify_statutory_rule_set` (admin.rs)",
@@ -383,7 +417,9 @@
     },
     "/api/admin/users": {
       "get": {
-        "tags": ["Admin"],
+        "tags": [
+          "Admin"
+        ],
         "operationId": "get_admin_users",
         "summary": "GET /api/admin/users",
         "description": "Handler: `admin::list_users` (admin.rs)",
@@ -400,7 +436,9 @@
         }
       },
       "post": {
-        "tags": ["Admin"],
+        "tags": [
+          "Admin"
+        ],
         "operationId": "post_admin_users",
         "summary": "POST /api/admin/users",
         "description": "Handler: `admin::create_user` (admin.rs)",
@@ -419,7 +457,9 @@
     },
     "/api/admin/users/{id}": {
       "put": {
-        "tags": ["Admin"],
+        "tags": [
+          "Admin"
+        ],
         "operationId": "put_admin_users_id",
         "summary": "PUT /api/admin/users/{id}",
         "description": "Handler: `admin::update_user` (admin.rs)",
@@ -446,7 +486,9 @@
         ]
       },
       "delete": {
-        "tags": ["Admin"],
+        "tags": [
+          "Admin"
+        ],
         "operationId": "delete_admin_users_id",
         "summary": "DELETE /api/admin/users/{id}",
         "description": "Handler: `admin::delete_user` (admin.rs)",
@@ -475,7 +517,9 @@
     },
     "/api/admin/users/{id}/2fa/reset": {
       "post": {
-        "tags": ["Admin"],
+        "tags": [
+          "Admin"
+        ],
         "operationId": "post_admin_users_id_2fa_reset",
         "summary": "POST /api/admin/users/{id}/2fa/reset",
         "description": "Handler: `admin::reset_user_2fa` (admin.rs)",
@@ -504,7 +548,9 @@
     },
     "/api/admin/users/{id}/password-reset-link": {
       "post": {
-        "tags": ["Admin"],
+        "tags": [
+          "Admin"
+        ],
         "operationId": "post_admin_users_id_password_reset_link",
         "summary": "POST /api/admin/users/{id}/password-reset-link",
         "description": "Handler: `admin::generate_password_reset_link` (admin.rs)",
@@ -533,7 +579,9 @@
     },
     "/api/approvals/claims": {
       "get": {
-        "tags": ["Approvals"],
+        "tags": [
+          "Approvals"
+        ],
         "operationId": "get_approvals_claims",
         "summary": "GET /api/approvals/claims",
         "description": "Handler: `approval::list_claims` (approvals.rs)",
@@ -550,7 +598,9 @@
         }
       },
       "post": {
-        "tags": ["Approvals"],
+        "tags": [
+          "Approvals"
+        ],
         "operationId": "post_approvals_claims",
         "summary": "POST /api/approvals/claims",
         "description": "Handler: `approval::create_claim` (approvals.rs)",
@@ -569,7 +619,9 @@
     },
     "/api/approvals/claims/bulk-action": {
       "post": {
-        "tags": ["Approvals"],
+        "tags": [
+          "Approvals"
+        ],
         "operationId": "post_approvals_claims_bulk_action",
         "summary": "POST /api/approvals/claims/bulk-action",
         "description": "Handler: `approval::bulk_claims_action` (approvals.rs)",
@@ -588,7 +640,9 @@
     },
     "/api/approvals/claims/{id}": {
       "put": {
-        "tags": ["Approvals"],
+        "tags": [
+          "Approvals"
+        ],
         "operationId": "put_approvals_claims_id",
         "summary": "PUT /api/approvals/claims/{id}",
         "description": "Handler: `approval::update_claim` (approvals.rs)",
@@ -615,7 +669,9 @@
         ]
       },
       "delete": {
-        "tags": ["Approvals"],
+        "tags": [
+          "Approvals"
+        ],
         "operationId": "delete_approvals_claims_id",
         "summary": "DELETE /api/approvals/claims/{id}",
         "description": "Handler: `approval::delete_claim` (approvals.rs)",
@@ -644,7 +700,9 @@
     },
     "/api/approvals/claims/{id}/approve": {
       "put": {
-        "tags": ["Approvals"],
+        "tags": [
+          "Approvals"
+        ],
         "operationId": "put_approvals_claims_id_approve",
         "summary": "PUT /api/approvals/claims/{id}/approve",
         "description": "Handler: `approval::approve_claim` (approvals.rs)",
@@ -673,7 +731,9 @@
     },
     "/api/approvals/claims/{id}/cancel": {
       "put": {
-        "tags": ["Approvals"],
+        "tags": [
+          "Approvals"
+        ],
         "operationId": "put_approvals_claims_id_cancel",
         "summary": "PUT /api/approvals/claims/{id}/cancel",
         "description": "Handler: `approval::cancel_claim` (approvals.rs)",
@@ -702,7 +762,9 @@
     },
     "/api/approvals/claims/{id}/reject": {
       "put": {
-        "tags": ["Approvals"],
+        "tags": [
+          "Approvals"
+        ],
         "operationId": "put_approvals_claims_id_reject",
         "summary": "PUT /api/approvals/claims/{id}/reject",
         "description": "Handler: `approval::reject_claim` (approvals.rs)",
@@ -731,7 +793,9 @@
     },
     "/api/approvals/delegations": {
       "get": {
-        "tags": ["Approvals"],
+        "tags": [
+          "Approvals"
+        ],
         "operationId": "get_approvals_delegations",
         "summary": "GET /api/approvals/delegations",
         "description": "Handler: `approval::list_approval_delegations` (approvals.rs)",
@@ -748,7 +812,9 @@
         }
       },
       "post": {
-        "tags": ["Approvals"],
+        "tags": [
+          "Approvals"
+        ],
         "operationId": "post_approvals_delegations",
         "summary": "POST /api/approvals/delegations",
         "description": "Handler: `approval::create_approval_delegation` (approvals.rs)",
@@ -767,7 +833,9 @@
     },
     "/api/approvals/delegations/{id}": {
       "delete": {
-        "tags": ["Approvals"],
+        "tags": [
+          "Approvals"
+        ],
         "operationId": "delete_approvals_delegations_id",
         "summary": "DELETE /api/approvals/delegations/{id}",
         "description": "Handler: `approval::delete_approval_delegation` (approvals.rs)",
@@ -796,7 +864,9 @@
     },
     "/api/approvals/leave": {
       "get": {
-        "tags": ["Approvals"],
+        "tags": [
+          "Approvals"
+        ],
         "operationId": "get_approvals_leave",
         "summary": "GET /api/approvals/leave",
         "description": "Handler: `approval::list_leave_requests` (approvals.rs)",
@@ -813,7 +883,9 @@
         }
       },
       "post": {
-        "tags": ["Approvals"],
+        "tags": [
+          "Approvals"
+        ],
         "operationId": "post_approvals_leave",
         "summary": "POST /api/approvals/leave",
         "description": "Handler: `approval::create_leave_request` (approvals.rs)",
@@ -832,7 +904,9 @@
     },
     "/api/approvals/leave/bulk-action": {
       "post": {
-        "tags": ["Approvals"],
+        "tags": [
+          "Approvals"
+        ],
         "operationId": "post_approvals_leave_bulk_action",
         "summary": "POST /api/approvals/leave/bulk-action",
         "description": "Handler: `approval::bulk_leave_action` (approvals.rs)",
@@ -851,7 +925,9 @@
     },
     "/api/approvals/leave/{id}": {
       "put": {
-        "tags": ["Approvals"],
+        "tags": [
+          "Approvals"
+        ],
         "operationId": "put_approvals_leave_id",
         "summary": "PUT /api/approvals/leave/{id}",
         "description": "Handler: `approval::update_leave_request` (approvals.rs)",
@@ -878,7 +954,9 @@
         ]
       },
       "delete": {
-        "tags": ["Approvals"],
+        "tags": [
+          "Approvals"
+        ],
         "operationId": "delete_approvals_leave_id",
         "summary": "DELETE /api/approvals/leave/{id}",
         "description": "Handler: `approval::delete_leave_request` (approvals.rs)",
@@ -907,7 +985,9 @@
     },
     "/api/approvals/leave/{id}/approve": {
       "put": {
-        "tags": ["Approvals"],
+        "tags": [
+          "Approvals"
+        ],
         "operationId": "put_approvals_leave_id_approve",
         "summary": "PUT /api/approvals/leave/{id}/approve",
         "description": "Handler: `approval::approve_leave` (approvals.rs)",
@@ -936,7 +1016,9 @@
     },
     "/api/approvals/leave/{id}/cancel": {
       "put": {
-        "tags": ["Approvals"],
+        "tags": [
+          "Approvals"
+        ],
         "operationId": "put_approvals_leave_id_cancel",
         "summary": "PUT /api/approvals/leave/{id}/cancel",
         "description": "Handler: `approval::cancel_leave_request` (approvals.rs)",
@@ -965,7 +1047,9 @@
     },
     "/api/approvals/leave/{id}/reject": {
       "put": {
-        "tags": ["Approvals"],
+        "tags": [
+          "Approvals"
+        ],
         "operationId": "put_approvals_leave_id_reject",
         "summary": "PUT /api/approvals/leave/{id}/reject",
         "description": "Handler: `approval::reject_leave` (approvals.rs)",
@@ -994,7 +1078,9 @@
     },
     "/api/approvals/overtime": {
       "get": {
-        "tags": ["Approvals"],
+        "tags": [
+          "Approvals"
+        ],
         "operationId": "get_approvals_overtime",
         "summary": "GET /api/approvals/overtime",
         "description": "Handler: `approval::list_overtime` (approvals.rs)",
@@ -1011,7 +1097,9 @@
         }
       },
       "post": {
-        "tags": ["Approvals"],
+        "tags": [
+          "Approvals"
+        ],
         "operationId": "post_approvals_overtime",
         "summary": "POST /api/approvals/overtime",
         "description": "Handler: `approval::create_overtime` (approvals.rs)",
@@ -1030,7 +1118,9 @@
     },
     "/api/approvals/overtime/bulk-action": {
       "post": {
-        "tags": ["Approvals"],
+        "tags": [
+          "Approvals"
+        ],
         "operationId": "post_approvals_overtime_bulk_action",
         "summary": "POST /api/approvals/overtime/bulk-action",
         "description": "Handler: `approval::bulk_overtime_action` (approvals.rs)",
@@ -1049,7 +1139,9 @@
     },
     "/api/approvals/overtime/{id}": {
       "put": {
-        "tags": ["Approvals"],
+        "tags": [
+          "Approvals"
+        ],
         "operationId": "put_approvals_overtime_id",
         "summary": "PUT /api/approvals/overtime/{id}",
         "description": "Handler: `approval::update_overtime` (approvals.rs)",
@@ -1076,7 +1168,9 @@
         ]
       },
       "delete": {
-        "tags": ["Approvals"],
+        "tags": [
+          "Approvals"
+        ],
         "operationId": "delete_approvals_overtime_id",
         "summary": "DELETE /api/approvals/overtime/{id}",
         "description": "Handler: `approval::delete_overtime` (approvals.rs)",
@@ -1105,7 +1199,9 @@
     },
     "/api/approvals/overtime/{id}/approve": {
       "put": {
-        "tags": ["Approvals"],
+        "tags": [
+          "Approvals"
+        ],
         "operationId": "put_approvals_overtime_id_approve",
         "summary": "PUT /api/approvals/overtime/{id}/approve",
         "description": "Handler: `approval::approve_overtime` (approvals.rs)",
@@ -1134,7 +1230,9 @@
     },
     "/api/approvals/overtime/{id}/cancel": {
       "put": {
-        "tags": ["Approvals"],
+        "tags": [
+          "Approvals"
+        ],
         "operationId": "put_approvals_overtime_id_cancel",
         "summary": "PUT /api/approvals/overtime/{id}/cancel",
         "description": "Handler: `approval::cancel_overtime` (approvals.rs)",
@@ -1163,7 +1261,9 @@
     },
     "/api/approvals/overtime/{id}/reject": {
       "put": {
-        "tags": ["Approvals"],
+        "tags": [
+          "Approvals"
+        ],
         "operationId": "put_approvals_overtime_id_reject",
         "summary": "PUT /api/approvals/overtime/{id}/reject",
         "description": "Handler: `approval::reject_overtime` (approvals.rs)",
@@ -1192,7 +1292,9 @@
     },
     "/api/approvals/pending-count": {
       "get": {
-        "tags": ["Approvals"],
+        "tags": [
+          "Approvals"
+        ],
         "operationId": "get_approvals_pending_count",
         "summary": "GET /api/approvals/pending-count",
         "description": "Handler: `approval::pending_counts` (approvals.rs)",
@@ -1211,7 +1313,9 @@
     },
     "/api/approvals/profile-changes": {
       "get": {
-        "tags": ["Approvals"],
+        "tags": [
+          "Approvals"
+        ],
         "operationId": "get_approvals_profile_changes",
         "summary": "GET /api/approvals/profile-changes",
         "description": "Handler: `approval::list_profile_change_requests` (approvals.rs)",
@@ -1230,7 +1334,9 @@
     },
     "/api/approvals/profile-changes/{id}/approve": {
       "post": {
-        "tags": ["Approvals"],
+        "tags": [
+          "Approvals"
+        ],
         "operationId": "post_approvals_profile_changes_id_approve",
         "summary": "POST /api/approvals/profile-changes/{id}/approve",
         "description": "Handler: `approval::approve_profile_change_request` (approvals.rs)",
@@ -1259,7 +1365,9 @@
     },
     "/api/approvals/profile-changes/{id}/reject": {
       "post": {
-        "tags": ["Approvals"],
+        "tags": [
+          "Approvals"
+        ],
         "operationId": "post_approvals_profile_changes_id_reject",
         "summary": "POST /api/approvals/profile-changes/{id}/reject",
         "description": "Handler: `approval::reject_profile_change_request` (approvals.rs)",
@@ -1288,7 +1396,9 @@
     },
     "/api/approvals/rules": {
       "get": {
-        "tags": ["Approvals"],
+        "tags": [
+          "Approvals"
+        ],
         "operationId": "get_approvals_rules",
         "summary": "GET /api/approvals/rules",
         "description": "Handler: `approval::list_approval_rules` (approvals.rs)",
@@ -1305,7 +1415,9 @@
         }
       },
       "post": {
-        "tags": ["Approvals"],
+        "tags": [
+          "Approvals"
+        ],
         "operationId": "post_approvals_rules",
         "summary": "POST /api/approvals/rules",
         "description": "Handler: `approval::create_approval_rule` (approvals.rs)",
@@ -1324,7 +1436,9 @@
     },
     "/api/approvals/rules/{id}": {
       "put": {
-        "tags": ["Approvals"],
+        "tags": [
+          "Approvals"
+        ],
         "operationId": "put_approvals_rules_id",
         "summary": "PUT /api/approvals/rules/{id}",
         "description": "Handler: `approval::update_approval_rule` (approvals.rs)",
@@ -1351,7 +1465,9 @@
         ]
       },
       "delete": {
-        "tags": ["Approvals"],
+        "tags": [
+          "Approvals"
+        ],
         "operationId": "delete_approvals_rules_id",
         "summary": "DELETE /api/approvals/rules/{id}",
         "description": "Handler: `approval::delete_approval_rule` (approvals.rs)",
@@ -1380,7 +1496,9 @@
     },
     "/api/approvals/salary-changes": {
       "get": {
-        "tags": ["Approvals"],
+        "tags": [
+          "Approvals"
+        ],
         "operationId": "get_approvals_salary_changes",
         "summary": "GET /api/approvals/salary-changes",
         "description": "Handler: `approval::list_pending_salary_changes` (approvals.rs)",
@@ -1399,7 +1517,9 @@
     },
     "/api/approvals/salary-changes/{id}/approve": {
       "post": {
-        "tags": ["Approvals"],
+        "tags": [
+          "Approvals"
+        ],
         "operationId": "post_approvals_salary_changes_id_approve",
         "summary": "POST /api/approvals/salary-changes/{id}/approve",
         "description": "Handler: `approval::approve_salary_change` (approvals.rs)",
@@ -1428,7 +1548,9 @@
     },
     "/api/approvals/salary-changes/{id}/reject": {
       "post": {
-        "tags": ["Approvals"],
+        "tags": [
+          "Approvals"
+        ],
         "operationId": "post_approvals_salary_changes_id_reject",
         "summary": "POST /api/approvals/salary-changes/{id}/reject",
         "description": "Handler: `approval::reject_salary_change` (approvals.rs)",
@@ -1457,7 +1579,9 @@
     },
     "/api/attendance/absent-run": {
       "post": {
-        "tags": ["Attendance & Shifts"],
+        "tags": [
+          "Attendance & Shifts"
+        ],
         "operationId": "post_attendance_absent_run",
         "summary": "POST /api/attendance/absent-run",
         "description": "Handler: `attendance::absent_run` (attendance.rs)",
@@ -1476,7 +1600,9 @@
     },
     "/api/attendance/anomalies": {
       "get": {
-        "tags": ["Attendance & Shifts"],
+        "tags": [
+          "Attendance & Shifts"
+        ],
         "operationId": "get_attendance_anomalies",
         "summary": "GET /api/attendance/anomalies",
         "description": "Handler: `attendance::get_anomalies` (attendance.rs)",
@@ -1495,7 +1621,9 @@
     },
     "/api/attendance/anomalies/dismissals": {
       "get": {
-        "tags": ["Attendance & Shifts"],
+        "tags": [
+          "Attendance & Shifts"
+        ],
         "operationId": "get_attendance_anomalies_dismissals",
         "summary": "GET /api/attendance/anomalies/dismissals",
         "description": "Handler: `attendance::list_anomaly_dismissals` (attendance.rs)",
@@ -1512,7 +1640,9 @@
         }
       },
       "post": {
-        "tags": ["Attendance & Shifts"],
+        "tags": [
+          "Attendance & Shifts"
+        ],
         "operationId": "post_attendance_anomalies_dismissals",
         "summary": "POST /api/attendance/anomalies/dismissals",
         "description": "Handler: `attendance::create_anomaly_dismissal` (attendance.rs)",
@@ -1531,7 +1661,9 @@
     },
     "/api/attendance/anomalies/dismissals/{id}": {
       "delete": {
-        "tags": ["Attendance & Shifts"],
+        "tags": [
+          "Attendance & Shifts"
+        ],
         "operationId": "delete_attendance_anomalies_dismissals_id",
         "summary": "DELETE /api/attendance/anomalies/dismissals/{id}",
         "description": "Handler: `attendance::delete_anomaly_dismissal` (attendance.rs)",
@@ -1560,7 +1692,9 @@
     },
     "/api/attendance/break/end": {
       "post": {
-        "tags": ["Attendance & Shifts"],
+        "tags": [
+          "Attendance & Shifts"
+        ],
         "operationId": "post_attendance_break_end",
         "summary": "POST /api/attendance/break/end",
         "description": "Handler: `attendance::end_break` (attendance.rs)",
@@ -1579,7 +1713,9 @@
     },
     "/api/attendance/break/start": {
       "post": {
-        "tags": ["Attendance & Shifts"],
+        "tags": [
+          "Attendance & Shifts"
+        ],
         "operationId": "post_attendance_break_start",
         "summary": "POST /api/attendance/break/start",
         "description": "Handler: `attendance::start_break` (attendance.rs)",
@@ -1598,7 +1734,9 @@
     },
     "/api/attendance/breaks/current": {
       "get": {
-        "tags": ["Attendance & Shifts"],
+        "tags": [
+          "Attendance & Shifts"
+        ],
         "operationId": "get_attendance_breaks_current",
         "summary": "GET /api/attendance/breaks/current",
         "description": "Handler: `attendance::current_breaks` (attendance.rs)",
@@ -1617,7 +1755,9 @@
     },
     "/api/attendance/check-in/face-id": {
       "post": {
-        "tags": ["Attendance & Shifts"],
+        "tags": [
+          "Attendance & Shifts"
+        ],
         "operationId": "post_attendance_check_in_face_id",
         "summary": "POST /api/attendance/check-in/face-id",
         "description": "Handler: `attendance::check_in_face_id` (attendance.rs)",
@@ -1636,7 +1776,9 @@
     },
     "/api/attendance/check-in/face-id/begin": {
       "post": {
-        "tags": ["Attendance & Shifts"],
+        "tags": [
+          "Attendance & Shifts"
+        ],
         "operationId": "post_attendance_check_in_face_id_begin",
         "summary": "POST /api/attendance/check-in/face-id/begin",
         "description": "Handler: `attendance::check_in_face_id_begin` (attendance.rs)",
@@ -1655,7 +1797,9 @@
     },
     "/api/attendance/check-in/qr": {
       "post": {
-        "tags": ["Attendance & Shifts"],
+        "tags": [
+          "Attendance & Shifts"
+        ],
         "operationId": "post_attendance_check_in_qr",
         "summary": "POST /api/attendance/check-in/qr",
         "description": "Handler: `attendance::check_in_qr` (attendance.rs)",
@@ -1674,7 +1818,9 @@
     },
     "/api/attendance/check-in/qr-face-id": {
       "post": {
-        "tags": ["Attendance & Shifts"],
+        "tags": [
+          "Attendance & Shifts"
+        ],
         "operationId": "post_attendance_check_in_qr_face_id",
         "summary": "POST /api/attendance/check-in/qr-face-id",
         "description": "Handler: `attendance::check_in_qr_face_id` (attendance.rs)",
@@ -1693,7 +1839,9 @@
     },
     "/api/attendance/check-in/qr/claim": {
       "post": {
-        "tags": ["Attendance & Shifts"],
+        "tags": [
+          "Attendance & Shifts"
+        ],
         "operationId": "post_attendance_check_in_qr_claim",
         "summary": "POST /api/attendance/check-in/qr/claim",
         "description": "Handler: `attendance::claim_qr_token` (attendance.rs)",
@@ -1712,7 +1860,9 @@
     },
     "/api/attendance/check-out": {
       "post": {
-        "tags": ["Attendance & Shifts"],
+        "tags": [
+          "Attendance & Shifts"
+        ],
         "operationId": "post_attendance_check_out",
         "summary": "POST /api/attendance/check-out",
         "description": "Handler: `attendance::check_out` (attendance.rs)",
@@ -1731,7 +1881,9 @@
     },
     "/api/attendance/company-method": {
       "put": {
-        "tags": ["Attendance & Shifts"],
+        "tags": [
+          "Attendance & Shifts"
+        ],
         "operationId": "put_attendance_company_method",
         "summary": "PUT /api/attendance/company-method",
         "description": "Handler: `attendance::set_company_method` (attendance.rs)",
@@ -1750,7 +1902,9 @@
     },
     "/api/attendance/devices": {
       "get": {
-        "tags": ["Attendance & Shifts"],
+        "tags": [
+          "Attendance & Shifts"
+        ],
         "operationId": "get_attendance_devices",
         "summary": "GET /api/attendance/devices",
         "description": "Handler: `attendance::list_company_devices` (attendance.rs)",
@@ -1769,7 +1923,9 @@
     },
     "/api/attendance/devices/challenge": {
       "post": {
-        "tags": ["Attendance & Shifts"],
+        "tags": [
+          "Attendance & Shifts"
+        ],
         "operationId": "post_attendance_devices_challenge",
         "summary": "POST /api/attendance/devices/challenge",
         "description": "Handler: `attendance::create_device_challenge` (attendance.rs)",
@@ -1788,7 +1944,9 @@
     },
     "/api/attendance/devices/enroll": {
       "post": {
-        "tags": ["Attendance & Shifts"],
+        "tags": [
+          "Attendance & Shifts"
+        ],
         "operationId": "post_attendance_devices_enroll",
         "summary": "POST /api/attendance/devices/enroll",
         "description": "Handler: `attendance::enroll_device` (attendance.rs)",
@@ -1807,7 +1965,9 @@
     },
     "/api/attendance/devices/my": {
       "get": {
-        "tags": ["Attendance & Shifts"],
+        "tags": [
+          "Attendance & Shifts"
+        ],
         "operationId": "get_attendance_devices_my",
         "summary": "GET /api/attendance/devices/my",
         "description": "Handler: `attendance::my_devices` (attendance.rs)",
@@ -1826,7 +1986,9 @@
     },
     "/api/attendance/devices/{id}/approve": {
       "post": {
-        "tags": ["Attendance & Shifts"],
+        "tags": [
+          "Attendance & Shifts"
+        ],
         "operationId": "post_attendance_devices_id_approve",
         "summary": "POST /api/attendance/devices/{id}/approve",
         "description": "Handler: `attendance::approve_device` (attendance.rs)",
@@ -1855,7 +2017,9 @@
     },
     "/api/attendance/devices/{id}/revoke": {
       "post": {
-        "tags": ["Attendance & Shifts"],
+        "tags": [
+          "Attendance & Shifts"
+        ],
         "operationId": "post_attendance_devices_id_revoke",
         "summary": "POST /api/attendance/devices/{id}/revoke",
         "description": "Handler: `attendance::revoke_device` (attendance.rs)",
@@ -1884,7 +2048,9 @@
     },
     "/api/attendance/export": {
       "get": {
-        "tags": ["Attendance & Shifts"],
+        "tags": [
+          "Attendance & Shifts"
+        ],
         "operationId": "get_attendance_export",
         "summary": "GET /api/attendance/export",
         "description": "Handler: `attendance::export_attendance` (attendance.rs)",
@@ -1903,7 +2069,9 @@
     },
     "/api/attendance/kiosk/check-in": {
       "post": {
-        "tags": ["Attendance & Shifts"],
+        "tags": [
+          "Attendance & Shifts"
+        ],
         "operationId": "post_attendance_kiosk_check_in",
         "summary": "POST /api/attendance/kiosk/check-in",
         "description": "Handler: `attendance::kiosk_check_in` (attendance.rs)",
@@ -1917,7 +2085,9 @@
     },
     "/api/attendance/kiosk/qr": {
       "post": {
-        "tags": ["Attendance & Shifts"],
+        "tags": [
+          "Attendance & Shifts"
+        ],
         "operationId": "post_attendance_kiosk_qr",
         "summary": "POST /api/attendance/kiosk/qr",
         "description": "Handler: `attendance::kiosk_qr` (attendance.rs)",
@@ -1931,7 +2101,9 @@
     },
     "/api/attendance/kiosk/verify-pin": {
       "post": {
-        "tags": ["Attendance & Shifts"],
+        "tags": [
+          "Attendance & Shifts"
+        ],
         "operationId": "post_attendance_kiosk_verify_pin",
         "summary": "POST /api/attendance/kiosk/verify-pin",
         "description": "Handler: `attendance::kiosk_verify_pin` (attendance.rs)",
@@ -1945,7 +2117,9 @@
     },
     "/api/attendance/kiosks": {
       "get": {
-        "tags": ["Attendance & Shifts"],
+        "tags": [
+          "Attendance & Shifts"
+        ],
         "operationId": "get_attendance_kiosks",
         "summary": "GET /api/attendance/kiosks",
         "description": "Handler: `attendance::list_kiosk_credentials` (attendance.rs)",
@@ -1962,7 +2136,9 @@
         }
       },
       "post": {
-        "tags": ["Attendance & Shifts"],
+        "tags": [
+          "Attendance & Shifts"
+        ],
         "operationId": "post_attendance_kiosks",
         "summary": "POST /api/attendance/kiosks",
         "description": "Handler: `attendance::create_kiosk_credential` (attendance.rs)",
@@ -1981,7 +2157,9 @@
     },
     "/api/attendance/kiosks/{id}": {
       "delete": {
-        "tags": ["Attendance & Shifts"],
+        "tags": [
+          "Attendance & Shifts"
+        ],
         "operationId": "delete_attendance_kiosks_id",
         "summary": "DELETE /api/attendance/kiosks/{id}",
         "description": "Handler: `attendance::revoke_kiosk_credential` (attendance.rs)",
@@ -2010,7 +2188,9 @@
     },
     "/api/attendance/manual": {
       "post": {
-        "tags": ["Attendance & Shifts"],
+        "tags": [
+          "Attendance & Shifts"
+        ],
         "operationId": "post_attendance_manual",
         "summary": "POST /api/attendance/manual",
         "description": "Handler: `attendance::manual_attendance` (attendance.rs)",
@@ -2029,7 +2209,9 @@
     },
     "/api/attendance/method": {
       "get": {
-        "tags": ["Attendance & Shifts"],
+        "tags": [
+          "Attendance & Shifts"
+        ],
         "operationId": "get_attendance_method",
         "summary": "GET /api/attendance/method",
         "description": "Handler: `attendance::get_attendance_method` (attendance.rs)",
@@ -2048,7 +2230,9 @@
     },
     "/api/attendance/my": {
       "get": {
-        "tags": ["Attendance & Shifts"],
+        "tags": [
+          "Attendance & Shifts"
+        ],
         "operationId": "get_attendance_my",
         "summary": "GET /api/attendance/my",
         "description": "Handler: `attendance::my_attendance` (attendance.rs)",
@@ -2067,7 +2251,9 @@
     },
     "/api/attendance/my/today": {
       "get": {
-        "tags": ["Attendance & Shifts"],
+        "tags": [
+          "Attendance & Shifts"
+        ],
         "operationId": "get_attendance_my_today",
         "summary": "GET /api/attendance/my/today",
         "description": "Handler: `attendance::my_today` (attendance.rs)",
@@ -2086,7 +2272,9 @@
     },
     "/api/attendance/networks": {
       "get": {
-        "tags": ["Attendance & Shifts"],
+        "tags": [
+          "Attendance & Shifts"
+        ],
         "operationId": "get_attendance_networks",
         "summary": "GET /api/attendance/networks",
         "description": "Handler: `attendance_network::list_networks` (attendance.rs)",
@@ -2103,7 +2291,9 @@
         }
       },
       "post": {
-        "tags": ["Attendance & Shifts"],
+        "tags": [
+          "Attendance & Shifts"
+        ],
         "operationId": "post_attendance_networks",
         "summary": "POST /api/attendance/networks",
         "description": "Handler: `attendance_network::create_network` (attendance.rs)",
@@ -2122,7 +2312,9 @@
     },
     "/api/attendance/networks/candidates": {
       "get": {
-        "tags": ["Attendance & Shifts"],
+        "tags": [
+          "Attendance & Shifts"
+        ],
         "operationId": "get_attendance_networks_candidates",
         "summary": "GET /api/attendance/networks/candidates",
         "description": "Handler: `attendance_network::list_candidates` (attendance.rs)",
@@ -2141,7 +2333,9 @@
     },
     "/api/attendance/networks/candidates/approve": {
       "post": {
-        "tags": ["Attendance & Shifts"],
+        "tags": [
+          "Attendance & Shifts"
+        ],
         "operationId": "post_attendance_networks_candidates_approve",
         "summary": "POST /api/attendance/networks/candidates/approve",
         "description": "Handler: `attendance_network::approve_candidate` (attendance.rs)",
@@ -2160,7 +2354,9 @@
     },
     "/api/attendance/networks/candidates/dismiss": {
       "post": {
-        "tags": ["Attendance & Shifts"],
+        "tags": [
+          "Attendance & Shifts"
+        ],
         "operationId": "post_attendance_networks_candidates_dismiss",
         "summary": "POST /api/attendance/networks/candidates/dismiss",
         "description": "Handler: `attendance_network::dismiss_candidate` (attendance.rs)",
@@ -2179,7 +2375,9 @@
     },
     "/api/attendance/networks/mode": {
       "get": {
-        "tags": ["Attendance & Shifts"],
+        "tags": [
+          "Attendance & Shifts"
+        ],
         "operationId": "get_attendance_networks_mode",
         "summary": "GET /api/attendance/networks/mode",
         "description": "Handler: `attendance_network::get_mode` (attendance.rs)",
@@ -2196,7 +2394,9 @@
         }
       },
       "put": {
-        "tags": ["Attendance & Shifts"],
+        "tags": [
+          "Attendance & Shifts"
+        ],
         "operationId": "put_attendance_networks_mode",
         "summary": "PUT /api/attendance/networks/mode",
         "description": "Handler: `attendance_network::set_mode` (attendance.rs)",
@@ -2215,7 +2415,9 @@
     },
     "/api/attendance/networks/whoami": {
       "get": {
-        "tags": ["Attendance & Shifts"],
+        "tags": [
+          "Attendance & Shifts"
+        ],
         "operationId": "get_attendance_networks_whoami",
         "summary": "GET /api/attendance/networks/whoami",
         "description": "Handler: `attendance_network::whoami` (attendance.rs)",
@@ -2234,7 +2436,9 @@
     },
     "/api/attendance/networks/{id}": {
       "put": {
-        "tags": ["Attendance & Shifts"],
+        "tags": [
+          "Attendance & Shifts"
+        ],
         "operationId": "put_attendance_networks_id",
         "summary": "PUT /api/attendance/networks/{id}",
         "description": "Handler: `attendance_network::update_network` (attendance.rs)",
@@ -2261,7 +2465,9 @@
         ]
       },
       "delete": {
-        "tags": ["Attendance & Shifts"],
+        "tags": [
+          "Attendance & Shifts"
+        ],
         "operationId": "delete_attendance_networks_id",
         "summary": "DELETE /api/attendance/networks/{id}",
         "description": "Handler: `attendance_network::delete_network` (attendance.rs)",
@@ -2290,7 +2496,9 @@
     },
     "/api/attendance/personal-qr": {
       "post": {
-        "tags": ["Attendance & Shifts"],
+        "tags": [
+          "Attendance & Shifts"
+        ],
         "operationId": "post_attendance_personal_qr",
         "summary": "POST /api/attendance/personal-qr",
         "description": "Handler: `attendance::create_personal_qr` (attendance.rs)",
@@ -2309,7 +2517,9 @@
     },
     "/api/attendance/qr/generate": {
       "post": {
-        "tags": ["Attendance & Shifts"],
+        "tags": [
+          "Attendance & Shifts"
+        ],
         "operationId": "post_attendance_qr_generate",
         "summary": "POST /api/attendance/qr/generate",
         "description": "Handler: `attendance::generate_qr_token` (attendance.rs)",
@@ -2328,7 +2538,9 @@
     },
     "/api/attendance/records": {
       "get": {
-        "tags": ["Attendance & Shifts"],
+        "tags": [
+          "Attendance & Shifts"
+        ],
         "operationId": "get_attendance_records",
         "summary": "GET /api/attendance/records",
         "description": "Handler: `attendance::list_attendance` (attendance.rs)",
@@ -2347,7 +2559,9 @@
     },
     "/api/attendance/records/{id}": {
       "put": {
-        "tags": ["Attendance & Shifts"],
+        "tags": [
+          "Attendance & Shifts"
+        ],
         "operationId": "put_attendance_records_id",
         "summary": "PUT /api/attendance/records/{id}",
         "description": "Handler: `attendance::update_attendance` (attendance.rs)",
@@ -2376,7 +2590,9 @@
     },
     "/api/attendance/security-settings": {
       "get": {
-        "tags": ["Attendance & Shifts"],
+        "tags": [
+          "Attendance & Shifts"
+        ],
         "operationId": "get_attendance_security_settings",
         "summary": "GET /api/attendance/security-settings",
         "description": "Handler: `attendance::get_security_settings` (attendance.rs)",
@@ -2393,7 +2609,9 @@
         }
       },
       "put": {
-        "tags": ["Attendance & Shifts"],
+        "tags": [
+          "Attendance & Shifts"
+        ],
         "operationId": "put_attendance_security_settings",
         "summary": "PUT /api/attendance/security-settings",
         "description": "Handler: `attendance::update_security_settings` (attendance.rs)",
@@ -2412,7 +2630,9 @@
     },
     "/api/attendance/summary": {
       "get": {
-        "tags": ["Attendance & Shifts"],
+        "tags": [
+          "Attendance & Shifts"
+        ],
         "operationId": "get_attendance_summary",
         "summary": "GET /api/attendance/summary",
         "description": "Handler: `attendance::attendance_summary` (attendance.rs)",
@@ -2431,7 +2651,9 @@
     },
     "/api/audit-logs": {
       "get": {
-        "tags": ["Audit-logs"],
+        "tags": [
+          "Audit-logs"
+        ],
         "operationId": "get_audit_logs",
         "summary": "GET /api/audit-logs",
         "description": "Handler: `audit::list_audit_logs` (admin.rs)",
@@ -2450,7 +2672,9 @@
     },
     "/api/audit-logs/export": {
       "get": {
-        "tags": ["Audit-logs"],
+        "tags": [
+          "Audit-logs"
+        ],
         "operationId": "get_audit_logs_export",
         "summary": "GET /api/audit-logs/export",
         "description": "Handler: `audit::export_audit_logs` (admin.rs)",
@@ -2469,7 +2693,9 @@
     },
     "/api/audit-logs/filters": {
       "get": {
-        "tags": ["Audit-logs"],
+        "tags": [
+          "Audit-logs"
+        ],
         "operationId": "get_audit_logs_filters",
         "summary": "GET /api/audit-logs/filters",
         "description": "Handler: `audit::list_filter_options` (admin.rs)",
@@ -2488,7 +2714,9 @@
     },
     "/api/auth/2fa/backup-codes/regenerate": {
       "post": {
-        "tags": ["Auth"],
+        "tags": [
+          "Auth"
+        ],
         "operationId": "post_auth_2fa_backup_codes_regenerate",
         "summary": "POST /api/auth/2fa/backup-codes/regenerate",
         "description": "Handler: `totp::regenerate_backup_codes` (auth.rs)",
@@ -2507,7 +2735,9 @@
     },
     "/api/auth/2fa/disable": {
       "post": {
-        "tags": ["Auth"],
+        "tags": [
+          "Auth"
+        ],
         "operationId": "post_auth_2fa_disable",
         "summary": "POST /api/auth/2fa/disable",
         "description": "Handler: `totp::disable` (auth.rs)",
@@ -2526,7 +2756,9 @@
     },
     "/api/auth/2fa/setup/begin": {
       "post": {
-        "tags": ["Auth"],
+        "tags": [
+          "Auth"
+        ],
         "operationId": "post_auth_2fa_setup_begin",
         "summary": "POST /api/auth/2fa/setup/begin",
         "description": "Handler: `totp::setup_begin` (auth.rs)",
@@ -2545,7 +2777,9 @@
     },
     "/api/auth/2fa/setup/confirm": {
       "post": {
-        "tags": ["Auth"],
+        "tags": [
+          "Auth"
+        ],
         "operationId": "post_auth_2fa_setup_confirm",
         "summary": "POST /api/auth/2fa/setup/confirm",
         "description": "Handler: `totp::setup_confirm` (auth.rs)",
@@ -2564,7 +2798,9 @@
     },
     "/api/auth/2fa/status": {
       "get": {
-        "tags": ["Auth"],
+        "tags": [
+          "Auth"
+        ],
         "operationId": "get_auth_2fa_status",
         "summary": "GET /api/auth/2fa/status",
         "description": "Handler: `totp::status` (auth.rs)",
@@ -2583,7 +2819,9 @@
     },
     "/api/auth/2fa/verify": {
       "post": {
-        "tags": ["Auth"],
+        "tags": [
+          "Auth"
+        ],
         "operationId": "post_auth_2fa_verify",
         "summary": "POST /api/auth/2fa/verify",
         "description": "Handler: `totp::verify_login` (auth.rs)",
@@ -2597,7 +2835,9 @@
     },
     "/api/auth/change-password": {
       "put": {
-        "tags": ["Auth"],
+        "tags": [
+          "Auth"
+        ],
         "operationId": "put_auth_change_password",
         "summary": "PUT /api/auth/change-password",
         "description": "Handler: `auth::change_password` (auth.rs)",
@@ -2616,7 +2856,9 @@
     },
     "/api/auth/forgot-password": {
       "post": {
-        "tags": ["Auth"],
+        "tags": [
+          "Auth"
+        ],
         "operationId": "post_auth_forgot_password",
         "summary": "POST /api/auth/forgot-password",
         "description": "Handler: `auth::forgot_password` (auth.rs)",
@@ -2630,7 +2872,9 @@
     },
     "/api/auth/login": {
       "post": {
-        "tags": ["Auth"],
+        "tags": [
+          "Auth"
+        ],
         "operationId": "post_auth_login",
         "summary": "POST /api/auth/login",
         "description": "Handler: `auth::login` (auth.rs)",
@@ -2644,7 +2888,9 @@
     },
     "/api/auth/login/code": {
       "post": {
-        "tags": ["Auth"],
+        "tags": [
+          "Auth"
+        ],
         "operationId": "post_auth_login_code",
         "summary": "POST /api/auth/login/code",
         "description": "Handler: `auth::code_login` (auth.rs)",
@@ -2658,7 +2904,9 @@
     },
     "/api/auth/logout": {
       "post": {
-        "tags": ["Auth"],
+        "tags": [
+          "Auth"
+        ],
         "operationId": "post_auth_logout",
         "summary": "POST /api/auth/logout",
         "description": "Handler: `auth::logout` (auth.rs)",
@@ -2677,7 +2925,9 @@
     },
     "/api/auth/me": {
       "get": {
-        "tags": ["Auth"],
+        "tags": [
+          "Auth"
+        ],
         "operationId": "get_auth_me",
         "summary": "GET /api/auth/me",
         "description": "Handler: `auth::me` (auth.rs)",
@@ -2696,7 +2946,9 @@
     },
     "/api/auth/my-companies": {
       "get": {
-        "tags": ["Auth"],
+        "tags": [
+          "Auth"
+        ],
         "operationId": "get_auth_my_companies",
         "summary": "GET /api/auth/my-companies",
         "description": "Handler: `auth::my_companies` (auth.rs)",
@@ -2715,7 +2967,9 @@
     },
     "/api/auth/oauth2/accounts": {
       "get": {
-        "tags": ["Auth"],
+        "tags": [
+          "Auth"
+        ],
         "operationId": "get_auth_oauth2_accounts",
         "summary": "GET /api/auth/oauth2/accounts",
         "description": "Handler: `oauth2::my_linked_accounts` (auth.rs)",
@@ -2729,7 +2983,9 @@
     },
     "/api/auth/oauth2/accounts/{provider}": {
       "delete": {
-        "tags": ["Auth"],
+        "tags": [
+          "Auth"
+        ],
         "operationId": "delete_auth_oauth2_accounts_provider",
         "summary": "DELETE /api/auth/oauth2/accounts/{provider}",
         "description": "Handler: `oauth2::unlink_provider` (auth.rs)",
@@ -2753,7 +3009,9 @@
     },
     "/api/auth/oauth2/google/authorize": {
       "post": {
-        "tags": ["Auth"],
+        "tags": [
+          "Auth"
+        ],
         "operationId": "post_auth_oauth2_google_authorize",
         "summary": "POST /api/auth/oauth2/google/authorize",
         "description": "Handler: `oauth2::google_authorize` (auth.rs)",
@@ -2767,7 +3025,9 @@
     },
     "/api/auth/oauth2/google/callback": {
       "get": {
-        "tags": ["Auth"],
+        "tags": [
+          "Auth"
+        ],
         "operationId": "get_auth_oauth2_google_callback",
         "summary": "GET /api/auth/oauth2/google/callback",
         "description": "Handler: `oauth2::google_callback` (auth.rs)",
@@ -2781,7 +3041,9 @@
     },
     "/api/auth/oauth2/google/link": {
       "post": {
-        "tags": ["Auth"],
+        "tags": [
+          "Auth"
+        ],
         "operationId": "post_auth_oauth2_google_link",
         "summary": "POST /api/auth/oauth2/google/link",
         "description": "Handler: `oauth2::link_google` (auth.rs)",
@@ -2795,7 +3057,9 @@
     },
     "/api/auth/oauth2/providers": {
       "get": {
-        "tags": ["Auth"],
+        "tags": [
+          "Auth"
+        ],
         "operationId": "get_auth_oauth2_providers",
         "summary": "GET /api/auth/oauth2/providers",
         "description": "Handler: `oauth2::list_providers` (auth.rs)",
@@ -2809,7 +3073,9 @@
     },
     "/api/auth/passkey/check": {
       "post": {
-        "tags": ["Auth"],
+        "tags": [
+          "Auth"
+        ],
         "operationId": "post_auth_passkey_check",
         "summary": "POST /api/auth/passkey/check",
         "description": "Handler: `passkey::check_passkey` (auth.rs)",
@@ -2823,7 +3089,9 @@
     },
     "/api/auth/passkey/discoverable/begin": {
       "post": {
-        "tags": ["Auth"],
+        "tags": [
+          "Auth"
+        ],
         "operationId": "post_auth_passkey_discoverable_begin",
         "summary": "POST /api/auth/passkey/discoverable/begin",
         "description": "Handler: `passkey::discoverable_auth_begin` (auth.rs)",
@@ -2837,7 +3105,9 @@
     },
     "/api/auth/passkey/discoverable/complete": {
       "post": {
-        "tags": ["Auth"],
+        "tags": [
+          "Auth"
+        ],
         "operationId": "post_auth_passkey_discoverable_complete",
         "summary": "POST /api/auth/passkey/discoverable/complete",
         "description": "Handler: `passkey::discoverable_auth_complete` (auth.rs)",
@@ -2851,7 +3121,9 @@
     },
     "/api/auth/passkey/register/begin": {
       "post": {
-        "tags": ["Auth"],
+        "tags": [
+          "Auth"
+        ],
         "operationId": "post_auth_passkey_register_begin",
         "summary": "POST /api/auth/passkey/register/begin",
         "description": "Handler: `passkey::registration_begin` (auth.rs)",
@@ -2870,7 +3142,9 @@
     },
     "/api/auth/passkey/register/complete": {
       "post": {
-        "tags": ["Auth"],
+        "tags": [
+          "Auth"
+        ],
         "operationId": "post_auth_passkey_register_complete",
         "summary": "POST /api/auth/passkey/register/complete",
         "description": "Handler: `passkey::registration_complete` (auth.rs)",
@@ -2889,7 +3163,9 @@
     },
     "/api/auth/passkeys": {
       "get": {
-        "tags": ["Auth"],
+        "tags": [
+          "Auth"
+        ],
         "operationId": "get_auth_passkeys",
         "summary": "GET /api/auth/passkeys",
         "description": "Handler: `passkey::list_passkeys` (auth.rs)",
@@ -2908,7 +3184,9 @@
     },
     "/api/auth/passkeys/{id}": {
       "put": {
-        "tags": ["Auth"],
+        "tags": [
+          "Auth"
+        ],
         "operationId": "put_auth_passkeys_id",
         "summary": "PUT /api/auth/passkeys/{id}",
         "description": "Handler: `passkey::rename_passkey` (auth.rs)",
@@ -2935,7 +3213,9 @@
         ]
       },
       "delete": {
-        "tags": ["Auth"],
+        "tags": [
+          "Auth"
+        ],
         "operationId": "delete_auth_passkeys_id",
         "summary": "DELETE /api/auth/passkeys/{id}",
         "description": "Handler: `passkey::delete_passkey` (auth.rs)",
@@ -2964,7 +3244,9 @@
     },
     "/api/auth/permissions/matrix": {
       "get": {
-        "tags": ["Auth"],
+        "tags": [
+          "Auth"
+        ],
         "operationId": "get_auth_permissions_matrix",
         "summary": "GET /api/auth/permissions/matrix",
         "description": "Handler: `permission::matrix` (auth.rs)",
@@ -2983,7 +3265,9 @@
     },
     "/api/auth/refresh": {
       "post": {
-        "tags": ["Auth"],
+        "tags": [
+          "Auth"
+        ],
         "operationId": "post_auth_refresh",
         "summary": "POST /api/auth/refresh",
         "description": "Handler: `auth::refresh_token` (auth.rs)",
@@ -2997,7 +3281,9 @@
     },
     "/api/auth/reset-password": {
       "post": {
-        "tags": ["Auth"],
+        "tags": [
+          "Auth"
+        ],
         "operationId": "post_auth_reset_password",
         "summary": "POST /api/auth/reset-password",
         "description": "Handler: `auth::reset_password` (auth.rs)",
@@ -3011,7 +3297,9 @@
     },
     "/api/auth/sessions": {
       "get": {
-        "tags": ["Auth"],
+        "tags": [
+          "Auth"
+        ],
         "operationId": "get_auth_sessions",
         "summary": "GET /api/auth/sessions",
         "description": "Handler: `auth::list_sessions` (auth.rs)",
@@ -3030,7 +3318,9 @@
     },
     "/api/auth/sessions/others": {
       "delete": {
-        "tags": ["Auth"],
+        "tags": [
+          "Auth"
+        ],
         "operationId": "delete_auth_sessions_others",
         "summary": "DELETE /api/auth/sessions/others",
         "description": "Handler: `auth::revoke_other_sessions` (auth.rs)",
@@ -3049,7 +3339,9 @@
     },
     "/api/auth/sessions/{session_id}": {
       "delete": {
-        "tags": ["Auth"],
+        "tags": [
+          "Auth"
+        ],
         "operationId": "delete_auth_sessions_session_id",
         "summary": "DELETE /api/auth/sessions/{session_id}",
         "description": "Handler: `auth::revoke_session` (auth.rs)",
@@ -3078,7 +3370,9 @@
     },
     "/api/auth/switch-company": {
       "put": {
-        "tags": ["Auth"],
+        "tags": [
+          "Auth"
+        ],
         "operationId": "put_auth_switch_company",
         "summary": "PUT /api/auth/switch-company",
         "description": "Handler: `auth::switch_company` (auth.rs)",
@@ -3097,7 +3391,9 @@
     },
     "/api/auth/validate-reset-token": {
       "post": {
-        "tags": ["Auth"],
+        "tags": [
+          "Auth"
+        ],
         "operationId": "post_auth_validate_reset_token",
         "summary": "POST /api/auth/validate-reset-token",
         "description": "Handler: `auth::validate_reset_token` (auth.rs)",
@@ -3116,7 +3412,9 @@
     },
     "/api/calendar/holidays": {
       "get": {
-        "tags": ["Calendar"],
+        "tags": [
+          "Calendar"
+        ],
         "operationId": "get_calendar_holidays",
         "summary": "GET /api/calendar/holidays",
         "description": "Handler: `calendar::list_holidays` (approvals.rs)",
@@ -3133,7 +3431,9 @@
         }
       },
       "post": {
-        "tags": ["Calendar"],
+        "tags": [
+          "Calendar"
+        ],
         "operationId": "post_calendar_holidays",
         "summary": "POST /api/calendar/holidays",
         "description": "Handler: `calendar::create_holiday` (approvals.rs)",
@@ -3152,7 +3452,9 @@
     },
     "/api/calendar/holidays/{id}": {
       "get": {
-        "tags": ["Calendar"],
+        "tags": [
+          "Calendar"
+        ],
         "operationId": "get_calendar_holidays_id",
         "summary": "GET /api/calendar/holidays/{id}",
         "description": "Handler: `calendar::get_holiday` (approvals.rs)",
@@ -3179,7 +3481,9 @@
         ]
       },
       "put": {
-        "tags": ["Calendar"],
+        "tags": [
+          "Calendar"
+        ],
         "operationId": "put_calendar_holidays_id",
         "summary": "PUT /api/calendar/holidays/{id}",
         "description": "Handler: `calendar::update_holiday` (approvals.rs)",
@@ -3206,7 +3510,9 @@
         ]
       },
       "delete": {
-        "tags": ["Calendar"],
+        "tags": [
+          "Calendar"
+        ],
         "operationId": "delete_calendar_holidays_id",
         "summary": "DELETE /api/calendar/holidays/{id}",
         "description": "Handler: `calendar::delete_holiday` (approvals.rs)",
@@ -3235,7 +3541,9 @@
     },
     "/api/calendar/import-ics": {
       "post": {
-        "tags": ["Calendar"],
+        "tags": [
+          "Calendar"
+        ],
         "operationId": "post_calendar_import_ics",
         "summary": "POST /api/calendar/import-ics",
         "description": "Handler: `calendar::import_ics` (approvals.rs)",
@@ -3254,7 +3562,9 @@
     },
     "/api/calendar/import-ics-file": {
       "post": {
-        "tags": ["Calendar"],
+        "tags": [
+          "Calendar"
+        ],
         "operationId": "post_calendar_import_ics_file",
         "summary": "POST /api/calendar/import-ics-file",
         "description": "Handler: `calendar::import_ics_file` (approvals.rs)",
@@ -3273,7 +3583,9 @@
     },
     "/api/calendar/month": {
       "get": {
-        "tags": ["Calendar"],
+        "tags": [
+          "Calendar"
+        ],
         "operationId": "get_calendar_month",
         "summary": "GET /api/calendar/month",
         "description": "Handler: `calendar::get_month_calendar` (approvals.rs)",
@@ -3292,7 +3604,9 @@
     },
     "/api/calendar/working-days": {
       "get": {
-        "tags": ["Calendar"],
+        "tags": [
+          "Calendar"
+        ],
         "operationId": "get_calendar_working_days",
         "summary": "GET /api/calendar/working-days",
         "description": "Handler: `calendar::get_working_days` (approvals.rs)",
@@ -3309,7 +3623,9 @@
         }
       },
       "put": {
-        "tags": ["Calendar"],
+        "tags": [
+          "Calendar"
+        ],
         "operationId": "put_calendar_working_days",
         "summary": "PUT /api/calendar/working-days",
         "description": "Handler: `calendar::update_working_days` (approvals.rs)",
@@ -3328,7 +3644,9 @@
     },
     "/api/codes": {
       "get": {
-        "tags": ["Codes"],
+        "tags": [
+          "Codes"
+        ],
         "operationId": "get_codes",
         "summary": "GET /api/codes",
         "description": "Handler: `code_setup::list_items` (admin.rs)",
@@ -3345,7 +3663,9 @@
         }
       },
       "post": {
-        "tags": ["Codes"],
+        "tags": [
+          "Codes"
+        ],
         "operationId": "post_codes",
         "summary": "POST /api/codes",
         "description": "Handler: `code_setup::create` (admin.rs)",
@@ -3364,7 +3684,9 @@
     },
     "/api/codes/groups": {
       "get": {
-        "tags": ["Codes"],
+        "tags": [
+          "Codes"
+        ],
         "operationId": "get_codes_groups",
         "summary": "GET /api/codes/groups",
         "description": "Handler: `code_setup::list_groups` (admin.rs)",
@@ -3383,7 +3705,9 @@
     },
     "/api/codes/{id}": {
       "put": {
-        "tags": ["Codes"],
+        "tags": [
+          "Codes"
+        ],
         "operationId": "put_codes_id",
         "summary": "PUT /api/codes/{id}",
         "description": "Handler: `code_setup::update` (admin.rs)",
@@ -3410,7 +3734,9 @@
         ]
       },
       "delete": {
-        "tags": ["Codes"],
+        "tags": [
+          "Codes"
+        ],
         "operationId": "delete_codes_id",
         "summary": "DELETE /api/codes/{id}",
         "description": "Handler: `code_setup::remove` (admin.rs)",
@@ -3439,7 +3765,9 @@
     },
     "/api/company": {
       "get": {
-        "tags": ["Company"],
+        "tags": [
+          "Company"
+        ],
         "operationId": "get_company",
         "summary": "GET /api/company",
         "description": "Handler: `company::get` (admin.rs)",
@@ -3456,7 +3784,9 @@
         }
       },
       "put": {
-        "tags": ["Company"],
+        "tags": [
+          "Company"
+        ],
         "operationId": "put_company",
         "summary": "PUT /api/company",
         "description": "Handler: `company::update` (admin.rs)",
@@ -3475,7 +3805,9 @@
     },
     "/api/company/stats": {
       "get": {
-        "tags": ["Company"],
+        "tags": [
+          "Company"
+        ],
         "operationId": "get_company_stats",
         "summary": "GET /api/company/stats",
         "description": "Handler: `company::stats` (admin.rs)",
@@ -3494,7 +3826,9 @@
     },
     "/api/dashboard/hr-alerts": {
       "get": {
-        "tags": ["Portal & Notifications"],
+        "tags": [
+          "Portal & Notifications"
+        ],
         "operationId": "get_dashboard_hr_alerts",
         "summary": "GET /api/dashboard/hr-alerts",
         "description": "Handler: `dashboard::hr_alerts` (portal.rs)",
@@ -3513,7 +3847,9 @@
     },
     "/api/dashboard/summary": {
       "get": {
-        "tags": ["Portal & Notifications"],
+        "tags": [
+          "Portal & Notifications"
+        ],
         "operationId": "get_dashboard_summary",
         "summary": "GET /api/dashboard/summary",
         "description": "Handler: `dashboard::summary` (portal.rs)",
@@ -3532,7 +3868,9 @@
     },
     "/api/documents": {
       "get": {
-        "tags": ["Documents & Letters"],
+        "tags": [
+          "Documents & Letters"
+        ],
         "operationId": "get_documents",
         "summary": "GET /api/documents",
         "description": "Handler: `document::list` (employees.rs)",
@@ -3549,7 +3887,9 @@
         }
       },
       "post": {
-        "tags": ["Documents & Letters"],
+        "tags": [
+          "Documents & Letters"
+        ],
         "operationId": "post_documents",
         "summary": "POST /api/documents",
         "description": "Handler: `document::create` (employees.rs)",
@@ -3568,7 +3908,9 @@
     },
     "/api/documents/categories": {
       "get": {
-        "tags": ["Documents & Letters"],
+        "tags": [
+          "Documents & Letters"
+        ],
         "operationId": "get_documents_categories",
         "summary": "GET /api/documents/categories",
         "description": "Handler: `document::list_categories` (employees.rs)",
@@ -3585,7 +3927,9 @@
         }
       },
       "post": {
-        "tags": ["Documents & Letters"],
+        "tags": [
+          "Documents & Letters"
+        ],
         "operationId": "post_documents_categories",
         "summary": "POST /api/documents/categories",
         "description": "Handler: `document::create_category` (employees.rs)",
@@ -3604,7 +3948,9 @@
     },
     "/api/documents/categories/{id}": {
       "put": {
-        "tags": ["Documents & Letters"],
+        "tags": [
+          "Documents & Letters"
+        ],
         "operationId": "put_documents_categories_id",
         "summary": "PUT /api/documents/categories/{id}",
         "description": "Handler: `document::update_category` (employees.rs)",
@@ -3631,7 +3977,9 @@
         ]
       },
       "delete": {
-        "tags": ["Documents & Letters"],
+        "tags": [
+          "Documents & Letters"
+        ],
         "operationId": "delete_documents_categories_id",
         "summary": "DELETE /api/documents/categories/{id}",
         "description": "Handler: `document::delete_category` (employees.rs)",
@@ -3660,7 +4008,9 @@
     },
     "/api/documents/expiring": {
       "get": {
-        "tags": ["Documents & Letters"],
+        "tags": [
+          "Documents & Letters"
+        ],
         "operationId": "get_documents_expiring",
         "summary": "GET /api/documents/expiring",
         "description": "Handler: `document::expiring` (employees.rs)",
@@ -3679,7 +4029,9 @@
     },
     "/api/documents/{id}": {
       "get": {
-        "tags": ["Documents & Letters"],
+        "tags": [
+          "Documents & Letters"
+        ],
         "operationId": "get_documents_id",
         "summary": "GET /api/documents/{id}",
         "description": "Handler: `document::get` (employees.rs)",
@@ -3706,7 +4058,9 @@
         ]
       },
       "put": {
-        "tags": ["Documents & Letters"],
+        "tags": [
+          "Documents & Letters"
+        ],
         "operationId": "put_documents_id",
         "summary": "PUT /api/documents/{id}",
         "description": "Handler: `document::update` (employees.rs)",
@@ -3733,7 +4087,9 @@
         ]
       },
       "delete": {
-        "tags": ["Documents & Letters"],
+        "tags": [
+          "Documents & Letters"
+        ],
         "operationId": "delete_documents_id",
         "summary": "DELETE /api/documents/{id}",
         "description": "Handler: `document::delete` (employees.rs)",
@@ -3762,7 +4118,9 @@
     },
     "/api/email/logs": {
       "get": {
-        "tags": ["Email"],
+        "tags": [
+          "Email"
+        ],
         "operationId": "get_email_logs",
         "summary": "GET /api/email/logs",
         "description": "Handler: `email::list_email_logs` (admin.rs)",
@@ -3781,7 +4139,9 @@
     },
     "/api/email/logs/{id}/retry": {
       "post": {
-        "tags": ["Email"],
+        "tags": [
+          "Email"
+        ],
         "operationId": "post_email_logs_id_retry",
         "summary": "POST /api/email/logs/{id}/retry",
         "description": "Handler: `email::retry_email_log` (admin.rs)",
@@ -3810,7 +4170,9 @@
     },
     "/api/email/preview": {
       "post": {
-        "tags": ["Email"],
+        "tags": [
+          "Email"
+        ],
         "operationId": "post_email_preview",
         "summary": "POST /api/email/preview",
         "description": "Handler: `email::preview_letter` (admin.rs)",
@@ -3829,7 +4191,9 @@
     },
     "/api/email/send": {
       "post": {
-        "tags": ["Email"],
+        "tags": [
+          "Email"
+        ],
         "operationId": "post_email_send",
         "summary": "POST /api/email/send",
         "description": "Handler: `email::send_letter` (admin.rs)",
@@ -3848,7 +4212,9 @@
     },
     "/api/email/send-bulk": {
       "post": {
-        "tags": ["Email"],
+        "tags": [
+          "Email"
+        ],
         "operationId": "post_email_send_bulk",
         "summary": "POST /api/email/send-bulk",
         "description": "Handler: `email::send_bulk_letters` (admin.rs)",
@@ -3867,7 +4233,9 @@
     },
     "/api/email/templates": {
       "get": {
-        "tags": ["Email"],
+        "tags": [
+          "Email"
+        ],
         "operationId": "get_email_templates",
         "summary": "GET /api/email/templates",
         "description": "Handler: `email::list_templates` (admin.rs)",
@@ -3884,7 +4252,9 @@
         }
       },
       "post": {
-        "tags": ["Email"],
+        "tags": [
+          "Email"
+        ],
         "operationId": "post_email_templates",
         "summary": "POST /api/email/templates",
         "description": "Handler: `email::create_template` (admin.rs)",
@@ -3903,7 +4273,9 @@
     },
     "/api/email/templates/{id}": {
       "get": {
-        "tags": ["Email"],
+        "tags": [
+          "Email"
+        ],
         "operationId": "get_email_templates_id",
         "summary": "GET /api/email/templates/{id}",
         "description": "Handler: `email::get_template` (admin.rs)",
@@ -3930,7 +4302,9 @@
         ]
       },
       "put": {
-        "tags": ["Email"],
+        "tags": [
+          "Email"
+        ],
         "operationId": "put_email_templates_id",
         "summary": "PUT /api/email/templates/{id}",
         "description": "Handler: `email::update_template` (admin.rs)",
@@ -3957,7 +4331,9 @@
         ]
       },
       "delete": {
-        "tags": ["Email"],
+        "tags": [
+          "Email"
+        ],
         "operationId": "delete_email_templates_id",
         "summary": "DELETE /api/email/templates/{id}",
         "description": "Handler: `email::delete_template` (admin.rs)",
@@ -3986,7 +4362,9 @@
     },
     "/api/employee-shifts": {
       "get": {
-        "tags": ["Attendance & Shifts"],
+        "tags": [
+          "Attendance & Shifts"
+        ],
         "operationId": "get_employee_shifts",
         "summary": "GET /api/employee-shifts",
         "description": "Handler: `shift::overview` (attendance.rs)",
@@ -4005,7 +4383,9 @@
     },
     "/api/employee-shifts/bulk/preview": {
       "post": {
-        "tags": ["Attendance & Shifts"],
+        "tags": [
+          "Attendance & Shifts"
+        ],
         "operationId": "post_employee_shifts_bulk_preview",
         "summary": "POST /api/employee-shifts/bulk/preview",
         "description": "Handler: `shift::preview_bulk` (attendance.rs)",
@@ -4024,7 +4404,9 @@
     },
     "/api/employee-shifts/bulk/publish": {
       "post": {
-        "tags": ["Attendance & Shifts"],
+        "tags": [
+          "Attendance & Shifts"
+        ],
         "operationId": "post_employee_shifts_bulk_publish",
         "summary": "POST /api/employee-shifts/bulk/publish",
         "description": "Handler: `shift::publish_bulk` (attendance.rs)",
@@ -4043,7 +4425,9 @@
     },
     "/api/employee-shifts/copy-week": {
       "post": {
-        "tags": ["Attendance & Shifts"],
+        "tags": [
+          "Attendance & Shifts"
+        ],
         "operationId": "post_employee_shifts_copy_week",
         "summary": "POST /api/employee-shifts/copy-week",
         "description": "Handler: `shift::copy_week` (attendance.rs)",
@@ -4062,7 +4446,9 @@
     },
     "/api/employee-shifts/dated": {
       "put": {
-        "tags": ["Attendance & Shifts"],
+        "tags": [
+          "Attendance & Shifts"
+        ],
         "operationId": "put_employee_shifts_dated",
         "summary": "PUT /api/employee-shifts/dated",
         "description": "Handler: `shift::set_dated_shifts` (attendance.rs)",
@@ -4081,7 +4467,9 @@
     },
     "/api/employee-shifts/import/preview": {
       "post": {
-        "tags": ["Attendance & Shifts"],
+        "tags": [
+          "Attendance & Shifts"
+        ],
         "operationId": "post_employee_shifts_import_preview",
         "summary": "POST /api/employee-shifts/import/preview",
         "description": "Handler: `shift::preview_roster_import` (attendance.rs)",
@@ -4100,7 +4488,9 @@
     },
     "/api/employee-shifts/import/publish": {
       "post": {
-        "tags": ["Attendance & Shifts"],
+        "tags": [
+          "Attendance & Shifts"
+        ],
         "operationId": "post_employee_shifts_import_publish",
         "summary": "POST /api/employee-shifts/import/publish",
         "description": "Handler: `shift::publish_roster_import` (attendance.rs)",
@@ -4119,7 +4509,9 @@
     },
     "/api/employee-shifts/import/template": {
       "get": {
-        "tags": ["Attendance & Shifts"],
+        "tags": [
+          "Attendance & Shifts"
+        ],
         "operationId": "get_employee_shifts_import_template",
         "summary": "GET /api/employee-shifts/import/template",
         "description": "Handler: `shift::download_roster_template` (attendance.rs)",
@@ -4138,7 +4530,9 @@
     },
     "/api/employee-shifts/off-days": {
       "put": {
-        "tags": ["Attendance & Shifts"],
+        "tags": [
+          "Attendance & Shifts"
+        ],
         "operationId": "put_employee_shifts_off_days",
         "summary": "PUT /api/employee-shifts/off-days",
         "description": "Handler: `shift::set_off_days` (attendance.rs)",
@@ -4157,7 +4551,9 @@
     },
     "/api/employee-shifts/swaps": {
       "get": {
-        "tags": ["Attendance & Shifts"],
+        "tags": [
+          "Attendance & Shifts"
+        ],
         "operationId": "get_employee_shifts_swaps",
         "summary": "GET /api/employee-shifts/swaps",
         "description": "Handler: `shift::list_shift_swaps` (attendance.rs)",
@@ -4176,7 +4572,9 @@
     },
     "/api/employee-shifts/swaps/{id}/approve": {
       "post": {
-        "tags": ["Attendance & Shifts"],
+        "tags": [
+          "Attendance & Shifts"
+        ],
         "operationId": "post_employee_shifts_swaps_id_approve",
         "summary": "POST /api/employee-shifts/swaps/{id}/approve",
         "description": "Handler: `shift::approve_shift_swap` (attendance.rs)",
@@ -4205,7 +4603,9 @@
     },
     "/api/employee-shifts/swaps/{id}/reject": {
       "post": {
-        "tags": ["Attendance & Shifts"],
+        "tags": [
+          "Attendance & Shifts"
+        ],
         "operationId": "post_employee_shifts_swaps_id_reject",
         "summary": "POST /api/employee-shifts/swaps/{id}/reject",
         "description": "Handler: `shift::reject_shift_swap` (attendance.rs)",
@@ -4234,7 +4634,9 @@
     },
     "/api/employee-shifts/week": {
       "get": {
-        "tags": ["Attendance & Shifts"],
+        "tags": [
+          "Attendance & Shifts"
+        ],
         "operationId": "get_employee_shifts_week",
         "summary": "GET /api/employee-shifts/week",
         "description": "Handler: `shift::week_roster` (attendance.rs)",
@@ -4253,7 +4655,9 @@
     },
     "/api/employee-shifts/{employee_id}": {
       "get": {
-        "tags": ["Attendance & Shifts"],
+        "tags": [
+          "Attendance & Shifts"
+        ],
         "operationId": "get_employee_shifts_employee_id",
         "summary": "GET /api/employee-shifts/{employee_id}",
         "description": "Handler: `shift::get_employee` (attendance.rs)",
@@ -4280,7 +4684,9 @@
         ]
       },
       "put": {
-        "tags": ["Attendance & Shifts"],
+        "tags": [
+          "Attendance & Shifts"
+        ],
         "operationId": "put_employee_shifts_employee_id",
         "summary": "PUT /api/employee-shifts/{employee_id}",
         "description": "Handler: `shift::save_employee` (attendance.rs)",
@@ -4309,7 +4715,9 @@
     },
     "/api/employee-shifts/{employee_id}/versions/{effective_from}": {
       "delete": {
-        "tags": ["Attendance & Shifts"],
+        "tags": [
+          "Attendance & Shifts"
+        ],
         "operationId": "delete_employee_shifts_employee_id_versions_effective_from",
         "summary": "DELETE /api/employee-shifts/{employee_id}/versions/{effective_from}",
         "description": "Handler: `shift::delete_employee_version` (attendance.rs)",
@@ -4346,7 +4754,9 @@
     },
     "/api/employees": {
       "get": {
-        "tags": ["Employees"],
+        "tags": [
+          "Employees"
+        ],
         "operationId": "get_employees",
         "summary": "GET /api/employees",
         "description": "Handler: `employee::list` (employees.rs)",
@@ -4363,7 +4773,9 @@
         }
       },
       "post": {
-        "tags": ["Employees"],
+        "tags": [
+          "Employees"
+        ],
         "operationId": "post_employees",
         "summary": "POST /api/employees",
         "description": "Handler: `employee::create` (employees.rs)",
@@ -4382,7 +4794,9 @@
     },
     "/api/employees/import/confirm": {
       "post": {
-        "tags": ["Employees"],
+        "tags": [
+          "Employees"
+        ],
         "operationId": "post_employees_import_confirm",
         "summary": "POST /api/employees/import/confirm",
         "description": "Handler: `employee_import::confirm_import` (employees.rs)",
@@ -4401,7 +4815,9 @@
     },
     "/api/employees/import/jobs/{id}/credentials": {
       "get": {
-        "tags": ["Employees"],
+        "tags": [
+          "Employees"
+        ],
         "operationId": "get_employees_import_jobs_id_credentials",
         "summary": "GET /api/employees/import/jobs/{id}/credentials",
         "description": "Handler: `employee_import::download_credentials` (employees.rs)",
@@ -4430,7 +4846,9 @@
     },
     "/api/employees/import/template": {
       "get": {
-        "tags": ["Employees"],
+        "tags": [
+          "Employees"
+        ],
         "operationId": "get_employees_import_template",
         "summary": "GET /api/employees/import/template",
         "description": "Handler: `employee_import::download_template` (employees.rs)",
@@ -4449,7 +4867,9 @@
     },
     "/api/employees/import/validate": {
       "post": {
-        "tags": ["Employees"],
+        "tags": [
+          "Employees"
+        ],
         "operationId": "post_employees_import_validate",
         "summary": "POST /api/employees/import/validate",
         "description": "Handler: `employee_import::validate_import` (employees.rs)",
@@ -4468,7 +4888,9 @@
     },
     "/api/employees/{id}": {
       "get": {
-        "tags": ["Employees"],
+        "tags": [
+          "Employees"
+        ],
         "operationId": "get_employees_id",
         "summary": "GET /api/employees/{id}",
         "description": "Handler: `employee::get` (employees.rs)",
@@ -4495,7 +4917,9 @@
         ]
       },
       "put": {
-        "tags": ["Employees"],
+        "tags": [
+          "Employees"
+        ],
         "operationId": "put_employees_id",
         "summary": "PUT /api/employees/{id}",
         "description": "Handler: `employee::update` (employees.rs)",
@@ -4522,7 +4946,9 @@
         ]
       },
       "delete": {
-        "tags": ["Employees"],
+        "tags": [
+          "Employees"
+        ],
         "operationId": "delete_employees_id",
         "summary": "DELETE /api/employees/{id}",
         "description": "Handler: `employee::delete` (employees.rs)",
@@ -4551,7 +4977,9 @@
     },
     "/api/employees/{id}/allowances": {
       "get": {
-        "tags": ["Employees"],
+        "tags": [
+          "Employees"
+        ],
         "operationId": "get_employees_id_allowances",
         "summary": "GET /api/employees/{id}/allowances",
         "description": "Handler: `employee::list_allowances` (employees.rs)",
@@ -4578,7 +5006,9 @@
         ]
       },
       "post": {
-        "tags": ["Employees"],
+        "tags": [
+          "Employees"
+        ],
         "operationId": "post_employees_id_allowances",
         "summary": "POST /api/employees/{id}/allowances",
         "description": "Handler: `employee::create_allowance` (employees.rs)",
@@ -4607,7 +5037,9 @@
     },
     "/api/employees/{id}/allowances/{allowance_id}": {
       "put": {
-        "tags": ["Employees"],
+        "tags": [
+          "Employees"
+        ],
         "operationId": "put_employees_id_allowances_allowance_id",
         "summary": "PUT /api/employees/{id}/allowances/{allowance_id}",
         "description": "Handler: `employee::update_allowance` (employees.rs)",
@@ -4642,7 +5074,9 @@
         ]
       },
       "delete": {
-        "tags": ["Employees"],
+        "tags": [
+          "Employees"
+        ],
         "operationId": "delete_employees_id_allowances_allowance_id",
         "summary": "DELETE /api/employees/{id}/allowances/{allowance_id}",
         "description": "Handler: `employee::delete_allowance` (employees.rs)",
@@ -4679,7 +5113,9 @@
     },
     "/api/employees/{id}/archive": {
       "post": {
-        "tags": ["Employees"],
+        "tags": [
+          "Employees"
+        ],
         "operationId": "post_employees_id_archive",
         "summary": "POST /api/employees/{id}/archive",
         "description": "Handler: `employee::archive` (employees.rs)",
@@ -4708,7 +5144,9 @@
     },
     "/api/employees/{id}/cp38-directives": {
       "get": {
-        "tags": ["Employees"],
+        "tags": [
+          "Employees"
+        ],
         "operationId": "get_employees_id_cp38_directives",
         "summary": "GET /api/employees/{id}/cp38-directives",
         "description": "Handler: `opening_balance::list_cp38_directives` (payroll.rs)",
@@ -4735,7 +5173,9 @@
         ]
       },
       "post": {
-        "tags": ["Employees"],
+        "tags": [
+          "Employees"
+        ],
         "operationId": "post_employees_id_cp38_directives",
         "summary": "POST /api/employees/{id}/cp38-directives",
         "description": "Handler: `opening_balance::create_cp38_directive` (payroll.rs)",
@@ -4764,7 +5204,9 @@
     },
     "/api/employees/{id}/cp38-directives/{directive_id}/deactivate": {
       "post": {
-        "tags": ["Employees"],
+        "tags": [
+          "Employees"
+        ],
         "operationId": "post_employees_id_cp38_directives_directive_id_deactivate",
         "summary": "POST /api/employees/{id}/cp38-directives/{directive_id}/deactivate",
         "description": "Handler: `opening_balance::deactivate_cp38_directive` (payroll.rs)",
@@ -4801,7 +5243,9 @@
     },
     "/api/employees/{id}/final-settlement": {
       "get": {
-        "tags": ["Employees"],
+        "tags": [
+          "Employees"
+        ],
         "operationId": "get_employees_id_final_settlement",
         "summary": "GET /api/employees/{id}/final-settlement",
         "description": "Handler: `employee::final_settlement_preview` (employees.rs)",
@@ -4830,7 +5274,9 @@
     },
     "/api/employees/{id}/final-settlement/stage": {
       "post": {
-        "tags": ["Employees"],
+        "tags": [
+          "Employees"
+        ],
         "operationId": "post_employees_id_final_settlement_stage",
         "summary": "POST /api/employees/{id}/final-settlement/stage",
         "description": "Handler: `employee::stage_final_settlement` (employees.rs)",
@@ -4859,7 +5305,9 @@
     },
     "/api/employees/{id}/leave-balances/initialize": {
       "post": {
-        "tags": ["Employees"],
+        "tags": [
+          "Employees"
+        ],
         "operationId": "post_employees_id_leave_balances_initialize",
         "summary": "POST /api/employees/{id}/leave-balances/initialize",
         "description": "Handler: `employee::initialize_balances` (employees.rs)",
@@ -4888,7 +5336,9 @@
     },
     "/api/employees/{id}/provision-account": {
       "post": {
-        "tags": ["Employees"],
+        "tags": [
+          "Employees"
+        ],
         "operationId": "post_employees_id_provision_account",
         "summary": "POST /api/employees/{id}/provision-account",
         "description": "Handler: `employee::provision_account` (employees.rs)",
@@ -4917,7 +5367,9 @@
     },
     "/api/employees/{id}/salary-history": {
       "get": {
-        "tags": ["Employees"],
+        "tags": [
+          "Employees"
+        ],
         "operationId": "get_employees_id_salary_history",
         "summary": "GET /api/employees/{id}/salary-history",
         "description": "Handler: `employee::salary_history` (employees.rs)",
@@ -4946,7 +5398,9 @@
     },
     "/api/employees/{id}/tp1-claims": {
       "get": {
-        "tags": ["Employees"],
+        "tags": [
+          "Employees"
+        ],
         "operationId": "get_employees_id_tp1_claims",
         "summary": "GET /api/employees/{id}/tp1-claims",
         "description": "Handler: `opening_balance::list_tp1_claims` (payroll.rs)",
@@ -4973,7 +5427,9 @@
         ]
       },
       "post": {
-        "tags": ["Employees"],
+        "tags": [
+          "Employees"
+        ],
         "operationId": "post_employees_id_tp1_claims",
         "summary": "POST /api/employees/{id}/tp1-claims",
         "description": "Handler: `opening_balance::create_tp1_claim` (payroll.rs)",
@@ -5002,7 +5458,9 @@
     },
     "/api/employees/{id}/tp1-claims/{claim_id}": {
       "delete": {
-        "tags": ["Employees"],
+        "tags": [
+          "Employees"
+        ],
         "operationId": "delete_employees_id_tp1_claims_claim_id",
         "summary": "DELETE /api/employees/{id}/tp1-claims/{claim_id}",
         "description": "Handler: `opening_balance::delete_tp1_claim` (payroll.rs)",
@@ -5039,7 +5497,9 @@
     },
     "/api/employees/{id}/tp3": {
       "get": {
-        "tags": ["Employees"],
+        "tags": [
+          "Employees"
+        ],
         "operationId": "get_employees_id_tp3",
         "summary": "GET /api/employees/{id}/tp3",
         "description": "Handler: `employee::list_tp3` (employees.rs)",
@@ -5066,7 +5526,9 @@
         ]
       },
       "post": {
-        "tags": ["Employees"],
+        "tags": [
+          "Employees"
+        ],
         "operationId": "post_employees_id_tp3",
         "summary": "POST /api/employees/{id}/tp3",
         "description": "Handler: `employee::create_tp3` (employees.rs)",
@@ -5095,7 +5557,9 @@
     },
     "/api/employees/{id}/unarchive": {
       "post": {
-        "tags": ["Employees"],
+        "tags": [
+          "Employees"
+        ],
         "operationId": "post_employees_id_unarchive",
         "summary": "POST /api/employees/{id}/unarchive",
         "description": "Handler: `employee::unarchive` (employees.rs)",
@@ -5124,7 +5588,9 @@
     },
     "/api/geofence/locations": {
       "get": {
-        "tags": ["Attendance & Shifts"],
+        "tags": [
+          "Attendance & Shifts"
+        ],
         "operationId": "get_geofence_locations",
         "summary": "GET /api/geofence/locations",
         "description": "Handler: `geofence::list_locations` (attendance.rs)",
@@ -5141,7 +5607,9 @@
         }
       },
       "post": {
-        "tags": ["Attendance & Shifts"],
+        "tags": [
+          "Attendance & Shifts"
+        ],
         "operationId": "post_geofence_locations",
         "summary": "POST /api/geofence/locations",
         "description": "Handler: `geofence::create_location` (attendance.rs)",
@@ -5160,7 +5628,9 @@
     },
     "/api/geofence/locations/{id}": {
       "put": {
-        "tags": ["Attendance & Shifts"],
+        "tags": [
+          "Attendance & Shifts"
+        ],
         "operationId": "put_geofence_locations_id",
         "summary": "PUT /api/geofence/locations/{id}",
         "description": "Handler: `geofence::update_location` (attendance.rs)",
@@ -5187,7 +5657,9 @@
         ]
       },
       "delete": {
-        "tags": ["Attendance & Shifts"],
+        "tags": [
+          "Attendance & Shifts"
+        ],
         "operationId": "delete_geofence_locations_id",
         "summary": "DELETE /api/geofence/locations/{id}",
         "description": "Handler: `geofence::delete_location` (attendance.rs)",
@@ -5216,7 +5688,9 @@
     },
     "/api/geofence/mode": {
       "get": {
-        "tags": ["Attendance & Shifts"],
+        "tags": [
+          "Attendance & Shifts"
+        ],
         "operationId": "get_geofence_mode",
         "summary": "GET /api/geofence/mode",
         "description": "Handler: `geofence::get_mode` (attendance.rs)",
@@ -5233,7 +5707,9 @@
         }
       },
       "put": {
-        "tags": ["Attendance & Shifts"],
+        "tags": [
+          "Attendance & Shifts"
+        ],
         "operationId": "put_geofence_mode",
         "summary": "PUT /api/geofence/mode",
         "description": "Handler: `geofence::set_mode` (attendance.rs)",
@@ -5252,7 +5728,9 @@
     },
     "/api/health": {
       "get": {
-        "tags": ["Health"],
+        "tags": [
+          "Health"
+        ],
         "operationId": "get_health",
         "summary": "GET /api/health",
         "description": "Handler: `healthCheck` (mod.rs)",
@@ -5266,7 +5744,9 @@
     },
     "/api/health/ready": {
       "get": {
-        "tags": ["Health"],
+        "tags": [
+          "Health"
+        ],
         "operationId": "get_health_ready",
         "summary": "GET /api/health/ready",
         "description": "Handler: `health::ready` (mod.rs)",
@@ -5280,7 +5760,9 @@
     },
     "/api/jobs/{id}": {
       "get": {
-        "tags": ["Jobs"],
+        "tags": [
+          "Jobs"
+        ],
         "operationId": "get_jobs_id",
         "summary": "GET /api/jobs/{id}",
         "description": "Handler: `job::status` (payroll.rs)",
@@ -5309,7 +5791,9 @@
     },
     "/api/leave-types": {
       "get": {
-        "tags": ["Leave-types"],
+        "tags": [
+          "Leave-types"
+        ],
         "operationId": "get_leave_types",
         "summary": "GET /api/leave-types",
         "description": "Handler: `leave_type::list` (admin.rs)",
@@ -5326,7 +5810,9 @@
         }
       },
       "post": {
-        "tags": ["Leave-types"],
+        "tags": [
+          "Leave-types"
+        ],
         "operationId": "post_leave_types",
         "summary": "POST /api/leave-types",
         "description": "Handler: `leave_type::create` (admin.rs)",
@@ -5345,7 +5831,9 @@
     },
     "/api/leave-types/{id}": {
       "put": {
-        "tags": ["Leave-types"],
+        "tags": [
+          "Leave-types"
+        ],
         "operationId": "put_leave_types_id",
         "summary": "PUT /api/leave-types/{id}",
         "description": "Handler: `leave_type::update` (admin.rs)",
@@ -5372,7 +5860,9 @@
         ]
       },
       "delete": {
-        "tags": ["Leave-types"],
+        "tags": [
+          "Leave-types"
+        ],
         "operationId": "delete_leave_types_id",
         "summary": "DELETE /api/leave-types/{id}",
         "description": "Handler: `leave_type::remove` (admin.rs)",
@@ -5401,7 +5891,9 @@
     },
     "/api/leave/year-end": {
       "post": {
-        "tags": ["Leave"],
+        "tags": [
+          "Leave"
+        ],
         "operationId": "post_leave_year_end",
         "summary": "POST /api/leave/year-end",
         "description": "Handler: `employee::process_carry_forward` (employees.rs)",
@@ -5420,7 +5912,9 @@
     },
     "/api/merit/entries": {
       "get": {
-        "tags": ["Merit"],
+        "tags": [
+          "Merit"
+        ],
         "operationId": "get_merit_entries",
         "summary": "GET /api/merit/entries",
         "description": "Handler: `merit::list_entries` (merit.rs)",
@@ -5437,7 +5931,9 @@
         }
       },
       "post": {
-        "tags": ["Merit"],
+        "tags": [
+          "Merit"
+        ],
         "operationId": "post_merit_entries",
         "summary": "POST /api/merit/entries",
         "description": "Handler: `merit::record_entry` (merit.rs)",
@@ -5456,7 +5952,9 @@
     },
     "/api/merit/entries/bulk": {
       "post": {
-        "tags": ["Merit"],
+        "tags": [
+          "Merit"
+        ],
         "operationId": "post_merit_entries_bulk",
         "summary": "POST /api/merit/entries/bulk",
         "description": "Handler: `merit::bulk_record_entries` (merit.rs)",
@@ -5475,7 +5973,9 @@
     },
     "/api/merit/entries/{id}": {
       "delete": {
-        "tags": ["Merit"],
+        "tags": [
+          "Merit"
+        ],
         "operationId": "delete_merit_entries_id",
         "summary": "DELETE /api/merit/entries/{id}",
         "description": "Handler: `merit::delete_entry` (merit.rs)",
@@ -5504,7 +6004,9 @@
     },
     "/api/merit/export": {
       "get": {
-        "tags": ["Merit"],
+        "tags": [
+          "Merit"
+        ],
         "operationId": "get_merit_export",
         "summary": "GET /api/merit/export",
         "description": "Handler: `merit::export_csv` (merit.rs)",
@@ -5523,7 +6025,9 @@
     },
     "/api/merit/items": {
       "get": {
-        "tags": ["Merit"],
+        "tags": [
+          "Merit"
+        ],
         "operationId": "get_merit_items",
         "summary": "GET /api/merit/items",
         "description": "Handler: `merit::list_items` (merit.rs)",
@@ -5540,7 +6044,9 @@
         }
       },
       "post": {
-        "tags": ["Merit"],
+        "tags": [
+          "Merit"
+        ],
         "operationId": "post_merit_items",
         "summary": "POST /api/merit/items",
         "description": "Handler: `merit::create_item` (merit.rs)",
@@ -5559,7 +6065,9 @@
     },
     "/api/merit/items/{id}": {
       "put": {
-        "tags": ["Merit"],
+        "tags": [
+          "Merit"
+        ],
         "operationId": "put_merit_items_id",
         "summary": "PUT /api/merit/items/{id}",
         "description": "Handler: `merit::update_item` (merit.rs)",
@@ -5586,7 +6094,9 @@
         ]
       },
       "delete": {
-        "tags": ["Merit"],
+        "tags": [
+          "Merit"
+        ],
         "operationId": "delete_merit_items_id",
         "summary": "DELETE /api/merit/items/{id}",
         "description": "Handler: `merit::remove_item` (merit.rs)",
@@ -5615,7 +6125,9 @@
     },
     "/api/merit/late-suggestions": {
       "get": {
-        "tags": ["Merit"],
+        "tags": [
+          "Merit"
+        ],
         "operationId": "get_merit_late_suggestions",
         "summary": "GET /api/merit/late-suggestions",
         "description": "Handler: `merit::late_suggestions` (merit.rs)",
@@ -5634,7 +6146,9 @@
     },
     "/api/merit/summary": {
       "get": {
-        "tags": ["Merit"],
+        "tags": [
+          "Merit"
+        ],
         "operationId": "get_merit_summary",
         "summary": "GET /api/merit/summary",
         "description": "Handler: `merit::summary` (merit.rs)",
@@ -5653,7 +6167,9 @@
     },
     "/api/merit/template": {
       "post": {
-        "tags": ["Merit"],
+        "tags": [
+          "Merit"
+        ],
         "operationId": "post_merit_template",
         "summary": "POST /api/merit/template",
         "description": "Handler: `merit::apply_template` (merit.rs)",
@@ -5672,7 +6188,9 @@
     },
     "/api/notifications": {
       "get": {
-        "tags": ["Portal & Notifications"],
+        "tags": [
+          "Portal & Notifications"
+        ],
         "operationId": "get_notifications",
         "summary": "GET /api/notifications",
         "description": "Handler: `notification::list` (portal.rs)",
@@ -5691,7 +6209,9 @@
     },
     "/api/notifications/count": {
       "get": {
-        "tags": ["Portal & Notifications"],
+        "tags": [
+          "Portal & Notifications"
+        ],
         "operationId": "get_notifications_count",
         "summary": "GET /api/notifications/count",
         "description": "Handler: `notification::count` (portal.rs)",
@@ -5710,7 +6230,9 @@
     },
     "/api/notifications/preferences": {
       "get": {
-        "tags": ["Portal & Notifications"],
+        "tags": [
+          "Portal & Notifications"
+        ],
         "operationId": "get_notifications_preferences",
         "summary": "GET /api/notifications/preferences",
         "description": "Handler: `notification::get_preferences` (portal.rs)",
@@ -5727,7 +6249,9 @@
         }
       },
       "put": {
-        "tags": ["Portal & Notifications"],
+        "tags": [
+          "Portal & Notifications"
+        ],
         "operationId": "put_notifications_preferences",
         "summary": "PUT /api/notifications/preferences",
         "description": "Handler: `notification::update_preferences` (portal.rs)",
@@ -5746,7 +6270,9 @@
     },
     "/api/notifications/push-config": {
       "get": {
-        "tags": ["Portal & Notifications"],
+        "tags": [
+          "Portal & Notifications"
+        ],
         "operationId": "get_notifications_push_config",
         "summary": "GET /api/notifications/push-config",
         "description": "Handler: `notification::push_config` (portal.rs)",
@@ -5765,7 +6291,9 @@
     },
     "/api/notifications/read-all": {
       "put": {
-        "tags": ["Portal & Notifications"],
+        "tags": [
+          "Portal & Notifications"
+        ],
         "operationId": "put_notifications_read_all",
         "summary": "PUT /api/notifications/read-all",
         "description": "Handler: `notification::mark_all_read` (portal.rs)",
@@ -5784,7 +6312,9 @@
     },
     "/api/notifications/stream": {
       "get": {
-        "tags": ["Portal & Notifications"],
+        "tags": [
+          "Portal & Notifications"
+        ],
         "operationId": "get_notifications_stream",
         "summary": "GET /api/notifications/stream",
         "description": "Handler: `notification::stream` (portal.rs)",
@@ -5803,7 +6333,9 @@
     },
     "/api/notifications/subscriptions": {
       "get": {
-        "tags": ["Portal & Notifications"],
+        "tags": [
+          "Portal & Notifications"
+        ],
         "operationId": "get_notifications_subscriptions",
         "summary": "GET /api/notifications/subscriptions",
         "description": "Handler: `notification::list_subscriptions` (portal.rs)",
@@ -5820,7 +6352,9 @@
         }
       },
       "post": {
-        "tags": ["Portal & Notifications"],
+        "tags": [
+          "Portal & Notifications"
+        ],
         "operationId": "post_notifications_subscriptions",
         "summary": "POST /api/notifications/subscriptions",
         "description": "Handler: `notification::upsert_subscription` (portal.rs)",
@@ -5837,7 +6371,9 @@
         }
       },
       "delete": {
-        "tags": ["Portal & Notifications"],
+        "tags": [
+          "Portal & Notifications"
+        ],
         "operationId": "delete_notifications_subscriptions",
         "summary": "DELETE /api/notifications/subscriptions",
         "description": "Handler: `notification::delete_subscription` (portal.rs)",
@@ -5856,7 +6392,9 @@
     },
     "/api/notifications/subscriptions/{id}": {
       "delete": {
-        "tags": ["Portal & Notifications"],
+        "tags": [
+          "Portal & Notifications"
+        ],
         "operationId": "delete_notifications_subscriptions_id",
         "summary": "DELETE /api/notifications/subscriptions/{id}",
         "description": "Handler: `notification::delete_subscription_by_id` (portal.rs)",
@@ -5885,7 +6423,9 @@
     },
     "/api/notifications/test-push": {
       "post": {
-        "tags": ["Portal & Notifications"],
+        "tags": [
+          "Portal & Notifications"
+        ],
         "operationId": "post_notifications_test_push",
         "summary": "POST /api/notifications/test-push",
         "description": "Handler: `notification::test_push` (portal.rs)",
@@ -5904,7 +6444,9 @@
     },
     "/api/notifications/{id}": {
       "delete": {
-        "tags": ["Portal & Notifications"],
+        "tags": [
+          "Portal & Notifications"
+        ],
         "operationId": "delete_notifications_id",
         "summary": "DELETE /api/notifications/{id}",
         "description": "Handler: `notification::delete_one` (portal.rs)",
@@ -5933,7 +6475,9 @@
     },
     "/api/notifications/{id}/read": {
       "put": {
-        "tags": ["Portal & Notifications"],
+        "tags": [
+          "Portal & Notifications"
+        ],
         "operationId": "put_notifications_id_read",
         "summary": "PUT /api/notifications/{id}/read",
         "description": "Handler: `notification::mark_read` (portal.rs)",
@@ -5962,7 +6506,9 @@
     },
     "/api/pay-components": {
       "get": {
-        "tags": ["Employees"],
+        "tags": [
+          "Employees"
+        ],
         "operationId": "get_pay_components",
         "summary": "GET /api/pay-components",
         "description": "Handler: `pay_component::list` (payroll.rs)",
@@ -5979,7 +6525,9 @@
         }
       },
       "post": {
-        "tags": ["Employees"],
+        "tags": [
+          "Employees"
+        ],
         "operationId": "post_pay_components",
         "summary": "POST /api/pay-components",
         "description": "Handler: `pay_component::create` (payroll.rs)",
@@ -5998,7 +6546,9 @@
     },
     "/api/pay-components/{id}": {
       "put": {
-        "tags": ["Employees"],
+        "tags": [
+          "Employees"
+        ],
         "operationId": "put_pay_components_id",
         "summary": "PUT /api/pay-components/{id}",
         "description": "Handler: `pay_component::update` (payroll.rs)",
@@ -6025,7 +6575,9 @@
         ]
       },
       "delete": {
-        "tags": ["Employees"],
+        "tags": [
+          "Employees"
+        ],
         "operationId": "delete_pay_components_id",
         "summary": "DELETE /api/pay-components/{id}",
         "description": "Handler: `pay_component::remove` (payroll.rs)",
@@ -6054,7 +6606,9 @@
     },
     "/api/payroll-groups": {
       "get": {
-        "tags": ["Payroll-groups"],
+        "tags": [
+          "Payroll-groups"
+        ],
         "operationId": "get_payroll_groups",
         "summary": "GET /api/payroll-groups",
         "description": "Handler: `payroll::list_groups` (payroll.rs)",
@@ -6071,7 +6625,9 @@
         }
       },
       "post": {
-        "tags": ["Payroll-groups"],
+        "tags": [
+          "Payroll-groups"
+        ],
         "operationId": "post_payroll_groups",
         "summary": "POST /api/payroll-groups",
         "description": "Handler: `payroll::create_group` (payroll.rs)",
@@ -6090,7 +6646,9 @@
     },
     "/api/payroll-groups/{id}": {
       "put": {
-        "tags": ["Payroll-groups"],
+        "tags": [
+          "Payroll-groups"
+        ],
         "operationId": "put_payroll_groups_id",
         "summary": "PUT /api/payroll-groups/{id}",
         "description": "Handler: `payroll::update_group` (payroll.rs)",
@@ -6117,7 +6675,9 @@
         ]
       },
       "delete": {
-        "tags": ["Payroll-groups"],
+        "tags": [
+          "Payroll-groups"
+        ],
         "operationId": "delete_payroll_groups_id",
         "summary": "DELETE /api/payroll-groups/{id}",
         "description": "Handler: `payroll::delete_group` (payroll.rs)",
@@ -6146,7 +6706,9 @@
     },
     "/api/payroll/attendance-staging": {
       "get": {
-        "tags": ["Payroll"],
+        "tags": [
+          "Payroll"
+        ],
         "operationId": "get_payroll_attendance_staging",
         "summary": "GET /api/payroll/attendance-staging",
         "description": "Handler: `payroll::attendance_staging_preview` (payroll.rs)",
@@ -6165,7 +6727,9 @@
     },
     "/api/payroll/attendance-staging/apply": {
       "post": {
-        "tags": ["Payroll"],
+        "tags": [
+          "Payroll"
+        ],
         "operationId": "post_payroll_attendance_staging_apply",
         "summary": "POST /api/payroll/attendance-staging/apply",
         "description": "Handler: `payroll::apply_attendance_staging` (payroll.rs)",
@@ -6184,7 +6748,9 @@
     },
     "/api/payroll/entries": {
       "get": {
-        "tags": ["Payroll"],
+        "tags": [
+          "Payroll"
+        ],
         "operationId": "get_payroll_entries",
         "summary": "GET /api/payroll/entries",
         "description": "Handler: `payroll::list_entries` (payroll.rs)",
@@ -6201,7 +6767,9 @@
         }
       },
       "post": {
-        "tags": ["Payroll"],
+        "tags": [
+          "Payroll"
+        ],
         "operationId": "post_payroll_entries",
         "summary": "POST /api/payroll/entries",
         "description": "Handler: `payroll::create_entry` (payroll.rs)",
@@ -6220,7 +6788,9 @@
     },
     "/api/payroll/entries/{id}": {
       "put": {
-        "tags": ["Payroll"],
+        "tags": [
+          "Payroll"
+        ],
         "operationId": "put_payroll_entries_id",
         "summary": "PUT /api/payroll/entries/{id}",
         "description": "Handler: `payroll::update_entry` (payroll.rs)",
@@ -6247,7 +6817,9 @@
         ]
       },
       "delete": {
-        "tags": ["Payroll"],
+        "tags": [
+          "Payroll"
+        ],
         "operationId": "delete_payroll_entries_id",
         "summary": "DELETE /api/payroll/entries/{id}",
         "description": "Handler: `payroll::delete_entry` (payroll.rs)",
@@ -6276,7 +6848,9 @@
     },
     "/api/payroll/opening-balances": {
       "get": {
-        "tags": ["Payroll"],
+        "tags": [
+          "Payroll"
+        ],
         "operationId": "get_payroll_opening_balances",
         "summary": "GET /api/payroll/opening-balances",
         "description": "Handler: `opening_balance::list_batches` (payroll.rs)",
@@ -6293,7 +6867,9 @@
         }
       },
       "post": {
-        "tags": ["Payroll"],
+        "tags": [
+          "Payroll"
+        ],
         "operationId": "post_payroll_opening_balances",
         "summary": "POST /api/payroll/opening-balances",
         "description": "Handler: `opening_balance::import_batch` (payroll.rs)",
@@ -6312,7 +6888,9 @@
     },
     "/api/payroll/opening-balances/{id}": {
       "get": {
-        "tags": ["Payroll"],
+        "tags": [
+          "Payroll"
+        ],
         "operationId": "get_payroll_opening_balances_id",
         "summary": "GET /api/payroll/opening-balances/{id}",
         "description": "Handler: `opening_balance::get_batch` (payroll.rs)",
@@ -6339,7 +6917,9 @@
         ]
       },
       "delete": {
-        "tags": ["Payroll"],
+        "tags": [
+          "Payroll"
+        ],
         "operationId": "delete_payroll_opening_balances_id",
         "summary": "DELETE /api/payroll/opening-balances/{id}",
         "description": "Handler: `opening_balance::discard_batch` (payroll.rs)",
@@ -6368,7 +6948,9 @@
     },
     "/api/payroll/opening-balances/{id}/reconcile": {
       "post": {
-        "tags": ["Payroll"],
+        "tags": [
+          "Payroll"
+        ],
         "operationId": "post_payroll_opening_balances_id_reconcile",
         "summary": "POST /api/payroll/opening-balances/{id}/reconcile",
         "description": "Handler: `opening_balance::reconcile_batch` (payroll.rs)",
@@ -6397,7 +6979,9 @@
     },
     "/api/payroll/overview": {
       "get": {
-        "tags": ["Payroll"],
+        "tags": [
+          "Payroll"
+        ],
         "operationId": "get_payroll_overview",
         "summary": "GET /api/payroll/overview",
         "description": "Handler: `payroll::overview` (payroll.rs)",
@@ -6416,7 +7000,9 @@
     },
     "/api/payroll/preview": {
       "post": {
-        "tags": ["Payroll"],
+        "tags": [
+          "Payroll"
+        ],
         "operationId": "post_payroll_preview",
         "summary": "POST /api/payroll/preview",
         "description": "Handler: `payroll::preview` (payroll.rs)",
@@ -6435,7 +7021,9 @@
     },
     "/api/payroll/run": {
       "post": {
-        "tags": ["Payroll"],
+        "tags": [
+          "Payroll"
+        ],
         "operationId": "post_payroll_run",
         "summary": "POST /api/payroll/run",
         "description": "Handler: `payroll::process` (payroll.rs)",
@@ -6454,7 +7042,9 @@
     },
     "/api/payroll/runs": {
       "get": {
-        "tags": ["Payroll"],
+        "tags": [
+          "Payroll"
+        ],
         "operationId": "get_payroll_runs",
         "summary": "GET /api/payroll/runs",
         "description": "Handler: `payroll::list_runs` (payroll.rs)",
@@ -6473,7 +7063,9 @@
     },
     "/api/payroll/runs/import-external": {
       "post": {
-        "tags": ["Payroll"],
+        "tags": [
+          "Payroll"
+        ],
         "operationId": "post_payroll_runs_import_external",
         "summary": "POST /api/payroll/runs/import-external",
         "description": "Handler: `payroll::import_external_verified` (payroll.rs)",
@@ -6492,7 +7084,9 @@
     },
     "/api/payroll/runs/{id}": {
       "get": {
-        "tags": ["Payroll"],
+        "tags": [
+          "Payroll"
+        ],
         "operationId": "get_payroll_runs_id",
         "summary": "GET /api/payroll/runs/{id}",
         "description": "Handler: `payroll::get_run` (payroll.rs)",
@@ -6519,7 +7113,9 @@
         ]
       },
       "delete": {
-        "tags": ["Payroll"],
+        "tags": [
+          "Payroll"
+        ],
         "operationId": "delete_payroll_runs_id",
         "summary": "DELETE /api/payroll/runs/{id}",
         "description": "Handler: `payroll::delete_run` (payroll.rs)",
@@ -6548,7 +7144,9 @@
     },
     "/api/payroll/runs/{id}/approve": {
       "put": {
-        "tags": ["Payroll"],
+        "tags": [
+          "Payroll"
+        ],
         "operationId": "put_payroll_runs_id_approve",
         "summary": "PUT /api/payroll/runs/{id}/approve",
         "description": "Handler: `payroll::approve_run` (payroll.rs)",
@@ -6577,7 +7175,9 @@
     },
     "/api/payroll/runs/{id}/audit-logs": {
       "get": {
-        "tags": ["Payroll"],
+        "tags": [
+          "Payroll"
+        ],
         "operationId": "get_payroll_runs_id_audit_logs",
         "summary": "GET /api/payroll/runs/{id}/audit-logs",
         "description": "Handler: `payroll::list_run_audit_logs` (payroll.rs)",
@@ -6606,7 +7206,9 @@
     },
     "/api/payroll/runs/{id}/cancel": {
       "put": {
-        "tags": ["Payroll"],
+        "tags": [
+          "Payroll"
+        ],
         "operationId": "put_payroll_runs_id_cancel",
         "summary": "PUT /api/payroll/runs/{id}/cancel",
         "description": "Handler: `payroll::cancel_run` (payroll.rs)",
@@ -6635,7 +7237,9 @@
     },
     "/api/payroll/runs/{id}/email-payslips": {
       "post": {
-        "tags": ["Payroll"],
+        "tags": [
+          "Payroll"
+        ],
         "operationId": "post_payroll_runs_id_email_payslips",
         "summary": "POST /api/payroll/runs/{id}/email-payslips",
         "description": "Handler: `payroll::email_run_payslips` (payroll.rs)",
@@ -6664,7 +7268,9 @@
     },
     "/api/payroll/runs/{id}/gl-export": {
       "get": {
-        "tags": ["Payroll"],
+        "tags": [
+          "Payroll"
+        ],
         "operationId": "get_payroll_runs_id_gl_export",
         "summary": "GET /api/payroll/runs/{id}/gl-export",
         "description": "Handler: `payroll::download_gl_export` (payroll.rs)",
@@ -6693,7 +7299,9 @@
     },
     "/api/payroll/runs/{id}/items": {
       "get": {
-        "tags": ["Payroll"],
+        "tags": [
+          "Payroll"
+        ],
         "operationId": "get_payroll_runs_id_items",
         "summary": "GET /api/payroll/runs/{id}/items",
         "description": "Handler: `payroll::get_items` (payroll.rs)",
@@ -6722,7 +7330,9 @@
     },
     "/api/payroll/runs/{id}/journal-preview": {
       "get": {
-        "tags": ["Payroll"],
+        "tags": [
+          "Payroll"
+        ],
         "operationId": "get_payroll_runs_id_journal_preview",
         "summary": "GET /api/payroll/runs/{id}/journal-preview",
         "description": "Handler: `payroll::journal_preview` (payroll.rs)",
@@ -6751,7 +7361,9 @@
     },
     "/api/payroll/runs/{id}/lock": {
       "put": {
-        "tags": ["Payroll"],
+        "tags": [
+          "Payroll"
+        ],
         "operationId": "put_payroll_runs_id_lock",
         "summary": "PUT /api/payroll/runs/{id}/lock",
         "description": "Handler: `payroll::lock_run` (payroll.rs)",
@@ -6780,7 +7392,9 @@
     },
     "/api/payroll/runs/{id}/parallel-validate": {
       "get": {
-        "tags": ["Payroll"],
+        "tags": [
+          "Payroll"
+        ],
         "operationId": "get_payroll_runs_id_parallel_validate",
         "summary": "GET /api/payroll/runs/{id}/parallel-validate",
         "description": "Handler: `payroll::parallel_validate` (payroll.rs)",
@@ -6809,7 +7423,9 @@
     },
     "/api/payroll/runs/{id}/payment-file": {
       "get": {
-        "tags": ["Payroll"],
+        "tags": [
+          "Payroll"
+        ],
         "operationId": "get_payroll_runs_id_payment_file",
         "summary": "GET /api/payroll/runs/{id}/payment-file",
         "description": "Handler: `payroll::download_payment_file` (payroll.rs)",
@@ -6838,7 +7454,9 @@
     },
     "/api/payroll/runs/{id}/return": {
       "put": {
-        "tags": ["Payroll"],
+        "tags": [
+          "Payroll"
+        ],
         "operationId": "put_payroll_runs_id_return",
         "summary": "PUT /api/payroll/runs/{id}/return",
         "description": "Handler: `payroll::return_run_for_changes` (payroll.rs)",
@@ -6867,7 +7485,9 @@
     },
     "/api/payroll/runs/{id}/reverse": {
       "put": {
-        "tags": ["Payroll"],
+        "tags": [
+          "Payroll"
+        ],
         "operationId": "put_payroll_runs_id_reverse",
         "summary": "PUT /api/payroll/runs/{id}/reverse",
         "description": "Handler: `payroll::reverse_run` (payroll.rs)",
@@ -6896,7 +7516,9 @@
     },
     "/api/payroll/runs/{id}/submit-approval": {
       "put": {
-        "tags": ["Payroll"],
+        "tags": [
+          "Payroll"
+        ],
         "operationId": "put_payroll_runs_id_submit_approval",
         "summary": "PUT /api/payroll/runs/{id}/submit-approval",
         "description": "Handler: `payroll::submit_run_for_approval` (payroll.rs)",
@@ -6925,7 +7547,9 @@
     },
     "/api/payroll/runs/{run_id}/items/{employee_id}/breakdown": {
       "get": {
-        "tags": ["Payroll"],
+        "tags": [
+          "Payroll"
+        ],
         "operationId": "get_payroll_runs_run_id_items_employee_id_breakdown",
         "summary": "GET /api/payroll/runs/{run_id}/items/{employee_id}/breakdown",
         "description": "Handler: `payroll::get_payslip_breakdown` (payroll.rs)",
@@ -6962,7 +7586,9 @@
     },
     "/api/payroll/runs/{run_id}/items/{employee_id}/payslip-render-data": {
       "get": {
-        "tags": ["Payroll"],
+        "tags": [
+          "Payroll"
+        ],
         "operationId": "get_payroll_runs_run_id_items_employee_id_payslip_render_data",
         "summary": "GET /api/payroll/runs/{run_id}/items/{employee_id}/payslip-render-data",
         "description": "Handler: `payroll::get_employee_payslip_render_data` (payroll.rs)",
@@ -6999,7 +7625,9 @@
     },
     "/api/payroll/runs/{run_id}/items/{employee_id}/payslip.pdf": {
       "get": {
-        "tags": ["Payroll"],
+        "tags": [
+          "Payroll"
+        ],
         "operationId": "get_payroll_runs_run_id_items_employee_id_payslip_pdf",
         "summary": "GET /api/payroll/runs/{run_id}/items/{employee_id}/payslip.pdf",
         "description": "Handler: `payroll::download_employee_payslip_pdf` (payroll.rs)",
@@ -7036,7 +7664,9 @@
     },
     "/api/payroll/runs/{run_id}/items/{employee_id}/pcb": {
       "put": {
-        "tags": ["Payroll"],
+        "tags": [
+          "Payroll"
+        ],
         "operationId": "put_payroll_runs_run_id_items_employee_id_pcb",
         "summary": "PUT /api/payroll/runs/{run_id}/items/{employee_id}/pcb",
         "description": "Handler: `payroll::update_item_pcb` (payroll.rs)",
@@ -7073,7 +7703,9 @@
     },
     "/api/payroll/runs/{run_id}/payslips/pdf": {
       "get": {
-        "tags": ["Payroll"],
+        "tags": [
+          "Payroll"
+        ],
         "operationId": "get_payroll_runs_run_id_payslips_pdf",
         "summary": "GET /api/payroll/runs/{run_id}/payslips/pdf",
         "description": "Handler: `payroll::download_run_payslips_pdf` (payroll.rs)",
@@ -7102,7 +7734,9 @@
     },
     "/api/payroll/runs/{run_id}/payslips/render-data": {
       "get": {
-        "tags": ["Payroll"],
+        "tags": [
+          "Payroll"
+        ],
         "operationId": "get_payroll_runs_run_id_payslips_render_data",
         "summary": "GET /api/payroll/runs/{run_id}/payslips/render-data",
         "description": "Handler: `payroll::get_run_payslips_render_data` (payroll.rs)",
@@ -7131,7 +7765,9 @@
     },
     "/api/payroll/tp1-catalog": {
       "get": {
-        "tags": ["Payroll"],
+        "tags": [
+          "Payroll"
+        ],
         "operationId": "get_payroll_tp1_catalog",
         "summary": "GET /api/payroll/tp1-catalog",
         "description": "Handler: `opening_balance::get_tp1_catalog` (payroll.rs)",
@@ -7150,7 +7786,9 @@
     },
     "/api/portal/claims": {
       "get": {
-        "tags": ["Portal & Notifications"],
+        "tags": [
+          "Portal & Notifications"
+        ],
         "operationId": "get_portal_claims",
         "summary": "GET /api/portal/claims",
         "description": "Handler: `portal::list_claims` (portal.rs)",
@@ -7167,7 +7805,9 @@
         }
       },
       "post": {
-        "tags": ["Portal & Notifications"],
+        "tags": [
+          "Portal & Notifications"
+        ],
         "operationId": "post_portal_claims",
         "summary": "POST /api/portal/claims",
         "description": "Handler: `portal::create_claim` (portal.rs)",
@@ -7186,7 +7826,9 @@
     },
     "/api/portal/claims/{id}": {
       "delete": {
-        "tags": ["Portal & Notifications"],
+        "tags": [
+          "Portal & Notifications"
+        ],
         "operationId": "delete_portal_claims_id",
         "summary": "DELETE /api/portal/claims/{id}",
         "description": "Handler: `portal::delete_claim` (portal.rs)",
@@ -7215,7 +7857,9 @@
     },
     "/api/portal/claims/{id}/cancel": {
       "put": {
-        "tags": ["Portal & Notifications"],
+        "tags": [
+          "Portal & Notifications"
+        ],
         "operationId": "put_portal_claims_id_cancel",
         "summary": "PUT /api/portal/claims/{id}/cancel",
         "description": "Handler: `portal::cancel_claim` (portal.rs)",
@@ -7244,7 +7888,9 @@
     },
     "/api/portal/claims/{id}/submit": {
       "put": {
-        "tags": ["Portal & Notifications"],
+        "tags": [
+          "Portal & Notifications"
+        ],
         "operationId": "put_portal_claims_id_submit",
         "summary": "PUT /api/portal/claims/{id}/submit",
         "description": "Handler: `portal::submit_claim` (portal.rs)",
@@ -7273,7 +7919,9 @@
     },
     "/api/portal/colleagues": {
       "get": {
-        "tags": ["Portal & Notifications"],
+        "tags": [
+          "Portal & Notifications"
+        ],
         "operationId": "get_portal_colleagues",
         "summary": "GET /api/portal/colleagues",
         "description": "Handler: `portal::list_colleagues` (portal.rs)",
@@ -7292,7 +7940,9 @@
     },
     "/api/portal/documents": {
       "get": {
-        "tags": ["Portal & Notifications"],
+        "tags": [
+          "Portal & Notifications"
+        ],
         "operationId": "get_portal_documents",
         "summary": "GET /api/portal/documents",
         "description": "Handler: `portal::my_documents` (portal.rs)",
@@ -7311,7 +7961,9 @@
     },
     "/api/portal/ea-form": {
       "get": {
-        "tags": ["Portal & Notifications"],
+        "tags": [
+          "Portal & Notifications"
+        ],
         "operationId": "get_portal_ea_form",
         "summary": "GET /api/portal/ea-form",
         "description": "Handler: `portal::download_my_ea_form` (portal.rs)",
@@ -7330,7 +7982,9 @@
     },
     "/api/portal/ea-form/render-data": {
       "get": {
-        "tags": ["Portal & Notifications"],
+        "tags": [
+          "Portal & Notifications"
+        ],
         "operationId": "get_portal_ea_form_render_data",
         "summary": "GET /api/portal/ea-form/render-data",
         "description": "Handler: `portal::get_my_ea_form_render_data` (portal.rs)",
@@ -7349,7 +8003,9 @@
     },
     "/api/portal/ea-forms": {
       "get": {
-        "tags": ["Portal & Notifications"],
+        "tags": [
+          "Portal & Notifications"
+        ],
         "operationId": "get_portal_ea_forms",
         "summary": "GET /api/portal/ea-forms",
         "description": "Handler: `portal::list_my_ea_years` (portal.rs)",
@@ -7368,7 +8024,9 @@
     },
     "/api/portal/holidays": {
       "get": {
-        "tags": ["Portal & Notifications"],
+        "tags": [
+          "Portal & Notifications"
+        ],
         "operationId": "get_portal_holidays",
         "summary": "GET /api/portal/holidays",
         "description": "Handler: `portal::portal_holidays` (portal.rs)",
@@ -7387,7 +8045,9 @@
     },
     "/api/portal/leave/balances": {
       "get": {
-        "tags": ["Portal & Notifications"],
+        "tags": [
+          "Portal & Notifications"
+        ],
         "operationId": "get_portal_leave_balances",
         "summary": "GET /api/portal/leave/balances",
         "description": "Handler: `portal::leave_balances` (portal.rs)",
@@ -7406,7 +8066,9 @@
     },
     "/api/portal/leave/export-ics": {
       "get": {
-        "tags": ["Portal & Notifications"],
+        "tags": [
+          "Portal & Notifications"
+        ],
         "operationId": "get_portal_leave_export_ics",
         "summary": "GET /api/portal/leave/export-ics",
         "description": "Handler: `portal::export_leave_ics` (portal.rs)",
@@ -7425,7 +8087,9 @@
     },
     "/api/portal/leave/requests": {
       "get": {
-        "tags": ["Portal & Notifications"],
+        "tags": [
+          "Portal & Notifications"
+        ],
         "operationId": "get_portal_leave_requests",
         "summary": "GET /api/portal/leave/requests",
         "description": "Handler: `portal::leave_requests` (portal.rs)",
@@ -7442,7 +8106,9 @@
         }
       },
       "post": {
-        "tags": ["Portal & Notifications"],
+        "tags": [
+          "Portal & Notifications"
+        ],
         "operationId": "post_portal_leave_requests",
         "summary": "POST /api/portal/leave/requests",
         "description": "Handler: `portal::create_leave` (portal.rs)",
@@ -7461,7 +8127,9 @@
     },
     "/api/portal/leave/requests/{id}": {
       "delete": {
-        "tags": ["Portal & Notifications"],
+        "tags": [
+          "Portal & Notifications"
+        ],
         "operationId": "delete_portal_leave_requests_id",
         "summary": "DELETE /api/portal/leave/requests/{id}",
         "description": "Handler: `portal::delete_leave` (portal.rs)",
@@ -7490,7 +8158,9 @@
     },
     "/api/portal/leave/requests/{id}/cancel": {
       "put": {
-        "tags": ["Portal & Notifications"],
+        "tags": [
+          "Portal & Notifications"
+        ],
         "operationId": "put_portal_leave_requests_id_cancel",
         "summary": "PUT /api/portal/leave/requests/{id}/cancel",
         "description": "Handler: `portal::cancel_leave` (portal.rs)",
@@ -7519,7 +8189,9 @@
     },
     "/api/portal/leave/types": {
       "get": {
-        "tags": ["Portal & Notifications"],
+        "tags": [
+          "Portal & Notifications"
+        ],
         "operationId": "get_portal_leave_types",
         "summary": "GET /api/portal/leave/types",
         "description": "Handler: `portal::leave_types` (portal.rs)",
@@ -7538,7 +8210,9 @@
     },
     "/api/portal/overtime": {
       "get": {
-        "tags": ["Portal & Notifications"],
+        "tags": [
+          "Portal & Notifications"
+        ],
         "operationId": "get_portal_overtime",
         "summary": "GET /api/portal/overtime",
         "description": "Handler: `portal::list_overtime` (portal.rs)",
@@ -7555,7 +8229,9 @@
         }
       },
       "post": {
-        "tags": ["Portal & Notifications"],
+        "tags": [
+          "Portal & Notifications"
+        ],
         "operationId": "post_portal_overtime",
         "summary": "POST /api/portal/overtime",
         "description": "Handler: `portal::create_overtime` (portal.rs)",
@@ -7574,7 +8250,9 @@
     },
     "/api/portal/overtime/{id}": {
       "delete": {
-        "tags": ["Portal & Notifications"],
+        "tags": [
+          "Portal & Notifications"
+        ],
         "operationId": "delete_portal_overtime_id",
         "summary": "DELETE /api/portal/overtime/{id}",
         "description": "Handler: `portal::delete_overtime` (portal.rs)",
@@ -7603,7 +8281,9 @@
     },
     "/api/portal/overtime/{id}/cancel": {
       "put": {
-        "tags": ["Portal & Notifications"],
+        "tags": [
+          "Portal & Notifications"
+        ],
         "operationId": "put_portal_overtime_id_cancel",
         "summary": "PUT /api/portal/overtime/{id}/cancel",
         "description": "Handler: `portal::cancel_overtime` (portal.rs)",
@@ -7632,7 +8312,9 @@
     },
     "/api/portal/payslips": {
       "get": {
-        "tags": ["Portal & Notifications"],
+        "tags": [
+          "Portal & Notifications"
+        ],
         "operationId": "get_portal_payslips",
         "summary": "GET /api/portal/payslips",
         "description": "Handler: `portal::list_payslips` (portal.rs)",
@@ -7651,7 +8333,9 @@
     },
     "/api/portal/payslips/{id}/pdf": {
       "get": {
-        "tags": ["Portal & Notifications"],
+        "tags": [
+          "Portal & Notifications"
+        ],
         "operationId": "get_portal_payslips_id_pdf",
         "summary": "GET /api/portal/payslips/{id}/pdf",
         "description": "Handler: `portal::download_payslip_pdf` (portal.rs)",
@@ -7680,7 +8364,9 @@
     },
     "/api/portal/payslips/{id}/render-data": {
       "get": {
-        "tags": ["Portal & Notifications"],
+        "tags": [
+          "Portal & Notifications"
+        ],
         "operationId": "get_portal_payslips_id_render_data",
         "summary": "GET /api/portal/payslips/{id}/render-data",
         "description": "Handler: `portal::get_payslip_render_data` (portal.rs)",
@@ -7709,7 +8395,9 @@
     },
     "/api/portal/profile": {
       "get": {
-        "tags": ["Portal & Notifications"],
+        "tags": [
+          "Portal & Notifications"
+        ],
         "operationId": "get_portal_profile",
         "summary": "GET /api/portal/profile",
         "description": "Handler: `portal::get_profile` (portal.rs)",
@@ -7728,7 +8416,9 @@
     },
     "/api/portal/profile/change-requests": {
       "get": {
-        "tags": ["Portal & Notifications"],
+        "tags": [
+          "Portal & Notifications"
+        ],
         "operationId": "get_portal_profile_change_requests",
         "summary": "GET /api/portal/profile/change-requests",
         "description": "Handler: `portal::list_profile_change_requests` (portal.rs)",
@@ -7745,7 +8435,9 @@
         }
       },
       "post": {
-        "tags": ["Portal & Notifications"],
+        "tags": [
+          "Portal & Notifications"
+        ],
         "operationId": "post_portal_profile_change_requests",
         "summary": "POST /api/portal/profile/change-requests",
         "description": "Handler: `portal::create_profile_change_request` (portal.rs)",
@@ -7764,7 +8456,9 @@
     },
     "/api/portal/profile/change-requests/{id}": {
       "delete": {
-        "tags": ["Portal & Notifications"],
+        "tags": [
+          "Portal & Notifications"
+        ],
         "operationId": "delete_portal_profile_change_requests_id",
         "summary": "DELETE /api/portal/profile/change-requests/{id}",
         "description": "Handler: `portal::cancel_profile_change_request` (portal.rs)",
@@ -7793,7 +8487,9 @@
     },
     "/api/portal/shift-swaps": {
       "get": {
-        "tags": ["Portal & Notifications"],
+        "tags": [
+          "Portal & Notifications"
+        ],
         "operationId": "get_portal_shift_swaps",
         "summary": "GET /api/portal/shift-swaps",
         "description": "Handler: `portal::list_my_shift_swaps` (portal.rs)",
@@ -7810,7 +8506,9 @@
         }
       },
       "post": {
-        "tags": ["Portal & Notifications"],
+        "tags": [
+          "Portal & Notifications"
+        ],
         "operationId": "post_portal_shift_swaps",
         "summary": "POST /api/portal/shift-swaps",
         "description": "Handler: `portal::create_shift_swap` (portal.rs)",
@@ -7829,7 +8527,9 @@
     },
     "/api/portal/shift-swaps/{id}/cancel": {
       "post": {
-        "tags": ["Portal & Notifications"],
+        "tags": [
+          "Portal & Notifications"
+        ],
         "operationId": "post_portal_shift_swaps_id_cancel",
         "summary": "POST /api/portal/shift-swaps/{id}/cancel",
         "description": "Handler: `portal::cancel_shift_swap` (portal.rs)",
@@ -7858,7 +8558,9 @@
     },
     "/api/portal/shift-swaps/{id}/peer-respond": {
       "post": {
-        "tags": ["Portal & Notifications"],
+        "tags": [
+          "Portal & Notifications"
+        ],
         "operationId": "post_portal_shift_swaps_id_peer_respond",
         "summary": "POST /api/portal/shift-swaps/{id}/peer-respond",
         "description": "Handler: `portal::peer_respond_shift_swap` (portal.rs)",
@@ -7887,7 +8589,9 @@
     },
     "/api/portal/shifts": {
       "get": {
-        "tags": ["Portal & Notifications"],
+        "tags": [
+          "Portal & Notifications"
+        ],
         "operationId": "get_portal_shifts",
         "summary": "GET /api/portal/shifts",
         "description": "Handler: `portal::my_shifts` (portal.rs)",
@@ -7906,7 +8610,9 @@
     },
     "/api/portal/shifts/ics": {
       "get": {
-        "tags": ["Portal & Notifications"],
+        "tags": [
+          "Portal & Notifications"
+        ],
         "operationId": "get_portal_shifts_ics",
         "summary": "GET /api/portal/shifts/ics",
         "description": "Handler: `portal::export_shifts_ics` (portal.rs)",
@@ -7925,7 +8631,9 @@
     },
     "/api/portal/team-calendar": {
       "get": {
-        "tags": ["Portal & Notifications"],
+        "tags": [
+          "Portal & Notifications"
+        ],
         "operationId": "get_portal_team_calendar",
         "summary": "GET /api/portal/team-calendar",
         "description": "Handler: `portal::team_calendar` (portal.rs)",
@@ -7944,7 +8652,9 @@
     },
     "/api/portal/teams": {
       "get": {
-        "tags": ["Portal & Notifications"],
+        "tags": [
+          "Portal & Notifications"
+        ],
         "operationId": "get_portal_teams",
         "summary": "GET /api/portal/teams",
         "description": "Handler: `portal::my_teams` (portal.rs)",
@@ -7963,7 +8673,9 @@
     },
     "/api/portal/working-days": {
       "get": {
-        "tags": ["Portal & Notifications"],
+        "tags": [
+          "Portal & Notifications"
+        ],
         "operationId": "get_portal_working_days",
         "summary": "GET /api/portal/working-days",
         "description": "Handler: `portal::portal_working_days` (portal.rs)",
@@ -7982,7 +8694,9 @@
     },
     "/api/reports/claims": {
       "get": {
-        "tags": ["Reports"],
+        "tags": [
+          "Reports"
+        ],
         "operationId": "get_reports_claims",
         "summary": "GET /api/reports/claims",
         "description": "Handler: `report::claims_report` (payroll.rs)",
@@ -8001,7 +8715,9 @@
     },
     "/api/reports/cp22-queue": {
       "get": {
-        "tags": ["Reports"],
+        "tags": [
+          "Reports"
+        ],
         "operationId": "get_reports_cp22_queue",
         "summary": "GET /api/reports/cp22-queue",
         "description": "Handler: `report::list_cp22_queue` (payroll.rs)",
@@ -8020,7 +8736,9 @@
     },
     "/api/reports/cp22/{employee_id}": {
       "get": {
-        "tags": ["Reports"],
+        "tags": [
+          "Reports"
+        ],
         "operationId": "get_reports_cp22_employee_id",
         "summary": "GET /api/reports/cp22/{employee_id}",
         "description": "Handler: `report::get_cp22_form` (payroll.rs)",
@@ -8049,7 +8767,9 @@
     },
     "/api/reports/cp22/{employee_id}/render-data": {
       "get": {
-        "tags": ["Reports"],
+        "tags": [
+          "Reports"
+        ],
         "operationId": "get_reports_cp22_employee_id_render_data",
         "summary": "GET /api/reports/cp22/{employee_id}/render-data",
         "description": "Handler: `report::get_cp22_render_data` (payroll.rs)",
@@ -8078,7 +8798,9 @@
     },
     "/api/reports/cp22a/{employee_id}": {
       "get": {
-        "tags": ["Reports"],
+        "tags": [
+          "Reports"
+        ],
         "operationId": "get_reports_cp22a_employee_id",
         "summary": "GET /api/reports/cp22a/{employee_id}",
         "description": "Handler: `report::get_cp22a_form` (payroll.rs)",
@@ -8107,7 +8829,9 @@
     },
     "/api/reports/cp22a/{employee_id}/render-data": {
       "get": {
-        "tags": ["Reports"],
+        "tags": [
+          "Reports"
+        ],
         "operationId": "get_reports_cp22a_employee_id_render_data",
         "summary": "GET /api/reports/cp22a/{employee_id}/render-data",
         "description": "Handler: `report::get_cp22a_render_data` (payroll.rs)",
@@ -8136,7 +8860,9 @@
     },
     "/api/reports/ea-form": {
       "get": {
-        "tags": ["Reports"],
+        "tags": [
+          "Reports"
+        ],
         "operationId": "get_reports_ea_form",
         "summary": "GET /api/reports/ea-form",
         "description": "Handler: `report::get_ea_form` (payroll.rs)",
@@ -8155,7 +8881,9 @@
     },
     "/api/reports/ea-form/batch": {
       "get": {
-        "tags": ["Reports"],
+        "tags": [
+          "Reports"
+        ],
         "operationId": "get_reports_ea_form_batch",
         "summary": "GET /api/reports/ea-form/batch",
         "description": "Handler: `report::get_ea_form_batch` (payroll.rs)",
@@ -8174,7 +8902,9 @@
     },
     "/api/reports/ea-form/batch-render-data": {
       "get": {
-        "tags": ["Reports"],
+        "tags": [
+          "Reports"
+        ],
         "operationId": "get_reports_ea_form_batch_render_data",
         "summary": "GET /api/reports/ea-form/batch-render-data",
         "description": "Handler: `report::get_ea_form_batch_render_data` (payroll.rs)",
@@ -8193,7 +8923,9 @@
     },
     "/api/reports/ea-form/employees": {
       "get": {
-        "tags": ["Reports"],
+        "tags": [
+          "Reports"
+        ],
         "operationId": "get_reports_ea_form_employees",
         "summary": "GET /api/reports/ea-form/employees",
         "description": "Handler: `report::list_ea_employees` (payroll.rs)",
@@ -8212,7 +8944,9 @@
     },
     "/api/reports/ea-form/render-data": {
       "get": {
-        "tags": ["Reports"],
+        "tags": [
+          "Reports"
+        ],
         "operationId": "get_reports_ea_form_render_data",
         "summary": "GET /api/reports/ea-form/render-data",
         "description": "Handler: `report::get_ea_form_render_data` (payroll.rs)",
@@ -8231,7 +8965,9 @@
     },
     "/api/reports/form-e": {
       "get": {
-        "tags": ["Reports"],
+        "tags": [
+          "Reports"
+        ],
         "operationId": "get_reports_form_e",
         "summary": "GET /api/reports/form-e",
         "description": "Handler: `report::form_e_summary` (payroll.rs)",
@@ -8250,7 +8986,9 @@
     },
     "/api/reports/form-e-pdf": {
       "get": {
-        "tags": ["Reports"],
+        "tags": [
+          "Reports"
+        ],
         "operationId": "get_reports_form_e_pdf",
         "summary": "GET /api/reports/form-e-pdf",
         "description": "Handler: `report::get_form_e_pdf` (payroll.rs)",
@@ -8269,7 +9007,9 @@
     },
     "/api/reports/form-e/render-data": {
       "get": {
-        "tags": ["Reports"],
+        "tags": [
+          "Reports"
+        ],
         "operationId": "get_reports_form_e_render_data",
         "summary": "GET /api/reports/form-e/render-data",
         "description": "Handler: `report::get_form_e_render_data` (payroll.rs)",
@@ -8288,7 +9028,9 @@
     },
     "/api/reports/hrdf": {
       "get": {
-        "tags": ["Reports"],
+        "tags": [
+          "Reports"
+        ],
         "operationId": "get_reports_hrdf",
         "summary": "GET /api/reports/hrdf",
         "description": "Handler: `report::hrdf_summary` (payroll.rs)",
@@ -8307,7 +9049,9 @@
     },
     "/api/reports/leave": {
       "get": {
-        "tags": ["Reports"],
+        "tags": [
+          "Reports"
+        ],
         "operationId": "get_reports_leave",
         "summary": "GET /api/reports/leave",
         "description": "Handler: `report::leave_report` (payroll.rs)",
@@ -8326,7 +9070,9 @@
     },
     "/api/reports/payroll-department": {
       "get": {
-        "tags": ["Reports"],
+        "tags": [
+          "Reports"
+        ],
         "operationId": "get_reports_payroll_department",
         "summary": "GET /api/reports/payroll-department",
         "description": "Handler: `report::payroll_by_department` (payroll.rs)",
@@ -8345,7 +9091,9 @@
     },
     "/api/reports/payroll-summary": {
       "get": {
-        "tags": ["Reports"],
+        "tags": [
+          "Reports"
+        ],
         "operationId": "get_reports_payroll_summary",
         "summary": "GET /api/reports/payroll-summary",
         "description": "Handler: `report::payroll_summary` (payroll.rs)",
@@ -8364,7 +9112,9 @@
     },
     "/api/reports/periods": {
       "get": {
-        "tags": ["Reports"],
+        "tags": [
+          "Reports"
+        ],
         "operationId": "get_reports_periods",
         "summary": "GET /api/reports/periods",
         "description": "Handler: `report::report_periods` (payroll.rs)",
@@ -8383,7 +9133,9 @@
     },
     "/api/reports/statutory": {
       "get": {
-        "tags": ["Reports"],
+        "tags": [
+          "Reports"
+        ],
         "operationId": "get_reports_statutory",
         "summary": "GET /api/reports/statutory",
         "description": "Handler: `report::statutory_report` (payroll.rs)",
@@ -8402,7 +9154,9 @@
     },
     "/api/reports/statutory/cp8d-export": {
       "get": {
-        "tags": ["Reports"],
+        "tags": [
+          "Reports"
+        ],
         "operationId": "get_reports_statutory_cp8d_export",
         "summary": "GET /api/reports/statutory/cp8d-export",
         "description": "Handler: `report::export_cp8d` (payroll.rs)",
@@ -8421,7 +9175,9 @@
     },
     "/api/reports/statutory/eis-export": {
       "get": {
-        "tags": ["Reports"],
+        "tags": [
+          "Reports"
+        ],
         "operationId": "get_reports_statutory_eis_export",
         "summary": "GET /api/reports/statutory/eis-export",
         "description": "Handler: `report::export_eis` (payroll.rs)",
@@ -8440,7 +9196,9 @@
     },
     "/api/reports/statutory/epf-export": {
       "get": {
-        "tags": ["Reports"],
+        "tags": [
+          "Reports"
+        ],
         "operationId": "get_reports_statutory_epf_export",
         "summary": "GET /api/reports/statutory/epf-export",
         "description": "Handler: `report::export_epf` (payroll.rs)",
@@ -8459,7 +9217,9 @@
     },
     "/api/reports/statutory/hrdf-export": {
       "get": {
-        "tags": ["Reports"],
+        "tags": [
+          "Reports"
+        ],
         "operationId": "get_reports_statutory_hrdf_export",
         "summary": "GET /api/reports/statutory/hrdf-export",
         "description": "Handler: `report::export_hrdf` (payroll.rs)",
@@ -8478,7 +9238,9 @@
     },
     "/api/reports/statutory/lindung-24h-export": {
       "get": {
-        "tags": ["Reports"],
+        "tags": [
+          "Reports"
+        ],
         "operationId": "get_reports_statutory_lindung_24h_export",
         "summary": "GET /api/reports/statutory/lindung-24h-export",
         "description": "Handler: `report::export_lindung_24h` (payroll.rs)",
@@ -8497,7 +9259,9 @@
     },
     "/api/reports/statutory/pcb-export": {
       "get": {
-        "tags": ["Reports"],
+        "tags": [
+          "Reports"
+        ],
         "operationId": "get_reports_statutory_pcb_export",
         "summary": "GET /api/reports/statutory/pcb-export",
         "description": "Handler: `report::export_pcb` (payroll.rs)",
@@ -8516,7 +9280,9 @@
     },
     "/api/reports/statutory/preflight": {
       "get": {
-        "tags": ["Reports"],
+        "tags": [
+          "Reports"
+        ],
         "operationId": "get_reports_statutory_preflight",
         "summary": "GET /api/reports/statutory/preflight",
         "description": "Handler: `report::statutory_preflight` (payroll.rs)",
@@ -8535,7 +9301,9 @@
     },
     "/api/reports/statutory/socso-export": {
       "get": {
-        "tags": ["Reports"],
+        "tags": [
+          "Reports"
+        ],
         "operationId": "get_reports_statutory_socso_export",
         "summary": "GET /api/reports/statutory/socso-export",
         "description": "Handler: `report::export_socso` (payroll.rs)",
@@ -8554,7 +9322,9 @@
     },
     "/api/settings": {
       "get": {
-        "tags": ["Settings"],
+        "tags": [
+          "Settings"
+        ],
         "operationId": "get_settings",
         "summary": "GET /api/settings",
         "description": "Handler: `settings::list` (admin.rs)",
@@ -8571,7 +9341,9 @@
         }
       },
       "put": {
-        "tags": ["Settings"],
+        "tags": [
+          "Settings"
+        ],
         "operationId": "put_settings",
         "summary": "PUT /api/settings",
         "description": "Handler: `settings::bulk_update` (admin.rs)",
@@ -8590,7 +9362,9 @@
     },
     "/api/settings/{category}/{key}": {
       "get": {
-        "tags": ["Settings"],
+        "tags": [
+          "Settings"
+        ],
         "operationId": "get_settings_category_key",
         "summary": "GET /api/settings/{category}/{key}",
         "description": "Handler: `settings::get` (admin.rs)",
@@ -8625,7 +9399,9 @@
         ]
       },
       "put": {
-        "tags": ["Settings"],
+        "tags": [
+          "Settings"
+        ],
         "operationId": "put_settings_category_key",
         "summary": "PUT /api/settings/{category}/{key}",
         "description": "Handler: `settings::update` (admin.rs)",
@@ -8662,7 +9438,9 @@
     },
     "/api/shift-templates": {
       "get": {
-        "tags": ["Attendance & Shifts"],
+        "tags": [
+          "Attendance & Shifts"
+        ],
         "operationId": "get_shift_templates",
         "summary": "GET /api/shift-templates",
         "description": "Handler: `shift::list_templates` (attendance.rs)",
@@ -8679,7 +9457,9 @@
         }
       },
       "post": {
-        "tags": ["Attendance & Shifts"],
+        "tags": [
+          "Attendance & Shifts"
+        ],
         "operationId": "post_shift_templates",
         "summary": "POST /api/shift-templates",
         "description": "Handler: `shift::create_template` (attendance.rs)",
@@ -8698,7 +9478,9 @@
     },
     "/api/shift-templates/{id}": {
       "put": {
-        "tags": ["Attendance & Shifts"],
+        "tags": [
+          "Attendance & Shifts"
+        ],
         "operationId": "put_shift_templates_id",
         "summary": "PUT /api/shift-templates/{id}",
         "description": "Handler: `shift::update_template` (attendance.rs)",
@@ -8725,7 +9507,9 @@
         ]
       },
       "delete": {
-        "tags": ["Attendance & Shifts"],
+        "tags": [
+          "Attendance & Shifts"
+        ],
         "operationId": "delete_shift_templates_id",
         "summary": "DELETE /api/shift-templates/{id}",
         "description": "Handler: `shift::delete_template` (attendance.rs)",
@@ -8754,7 +9538,9 @@
     },
     "/api/teams": {
       "get": {
-        "tags": ["Teams"],
+        "tags": [
+          "Teams"
+        ],
         "operationId": "get_teams",
         "summary": "GET /api/teams",
         "description": "Handler: `team::list_teams` (employees.rs)",
@@ -8771,7 +9557,9 @@
         }
       },
       "post": {
-        "tags": ["Teams"],
+        "tags": [
+          "Teams"
+        ],
         "operationId": "post_teams",
         "summary": "POST /api/teams",
         "description": "Handler: `team::create_team` (employees.rs)",
@@ -8790,7 +9578,9 @@
     },
     "/api/teams/{id}": {
       "get": {
-        "tags": ["Teams"],
+        "tags": [
+          "Teams"
+        ],
         "operationId": "get_teams_id",
         "summary": "GET /api/teams/{id}",
         "description": "Handler: `team::get_team` (employees.rs)",
@@ -8817,7 +9607,9 @@
         ]
       },
       "put": {
-        "tags": ["Teams"],
+        "tags": [
+          "Teams"
+        ],
         "operationId": "put_teams_id",
         "summary": "PUT /api/teams/{id}",
         "description": "Handler: `team::update_team` (employees.rs)",
@@ -8844,7 +9636,9 @@
         ]
       },
       "delete": {
-        "tags": ["Teams"],
+        "tags": [
+          "Teams"
+        ],
         "operationId": "delete_teams_id",
         "summary": "DELETE /api/teams/{id}",
         "description": "Handler: `team::delete_team` (employees.rs)",
@@ -8873,7 +9667,9 @@
     },
     "/api/teams/{id}/members": {
       "get": {
-        "tags": ["Teams"],
+        "tags": [
+          "Teams"
+        ],
         "operationId": "get_teams_id_members",
         "summary": "GET /api/teams/{id}/members",
         "description": "Handler: `team::list_members` (employees.rs)",
@@ -8900,7 +9696,9 @@
         ]
       },
       "post": {
-        "tags": ["Teams"],
+        "tags": [
+          "Teams"
+        ],
         "operationId": "post_teams_id_members",
         "summary": "POST /api/teams/{id}/members",
         "description": "Handler: `team::add_member` (employees.rs)",
@@ -8929,7 +9727,9 @@
     },
     "/api/teams/{team_id}/members/{employee_id}": {
       "delete": {
-        "tags": ["Teams"],
+        "tags": [
+          "Teams"
+        ],
         "operationId": "delete_teams_team_id_members_employee_id",
         "summary": "DELETE /api/teams/{team_id}/members/{employee_id}",
         "description": "Handler: `team::remove_member` (employees.rs)",
@@ -8966,7 +9766,9 @@
     },
     "/api/uploads": {
       "post": {
-        "tags": ["Portal & Notifications"],
+        "tags": [
+          "Portal & Notifications"
+        ],
         "operationId": "post_uploads",
         "summary": "POST /api/uploads",
         "description": "Handler: `portal::upload_file` (portal.rs)",
@@ -8985,7 +9787,9 @@
     },
     "/api/uploads/{filename}": {
       "get": {
-        "tags": ["Portal & Notifications"],
+        "tags": [
+          "Portal & Notifications"
+        ],
         "operationId": "get_uploads_filename",
         "summary": "GET /api/uploads/{filename}",
         "description": "Handler: `portal::serve_upload` (portal.rs)",
@@ -9014,7 +9818,9 @@
     },
     "/api/user-groups": {
       "get": {
-        "tags": ["User-groups"],
+        "tags": [
+          "User-groups"
+        ],
         "operationId": "get_user_groups",
         "summary": "GET /api/user-groups",
         "description": "Handler: `user_group::list_groups` (admin.rs)",
@@ -9031,7 +9837,9 @@
         }
       },
       "post": {
-        "tags": ["User-groups"],
+        "tags": [
+          "User-groups"
+        ],
         "operationId": "post_user_groups",
         "summary": "POST /api/user-groups",
         "description": "Handler: `user_group::create_group` (admin.rs)",
@@ -9050,7 +9858,9 @@
     },
     "/api/user-groups/{group_id}/members/{user_id}": {
       "delete": {
-        "tags": ["User-groups"],
+        "tags": [
+          "User-groups"
+        ],
         "operationId": "delete_user_groups_group_id_members_user_id",
         "summary": "DELETE /api/user-groups/{group_id}/members/{user_id}",
         "description": "Handler: `user_group::remove_member` (admin.rs)",
@@ -9087,7 +9897,9 @@
     },
     "/api/user-groups/{id}": {
       "get": {
-        "tags": ["User-groups"],
+        "tags": [
+          "User-groups"
+        ],
         "operationId": "get_user_groups_id",
         "summary": "GET /api/user-groups/{id}",
         "description": "Handler: `user_group::get_group` (admin.rs)",
@@ -9114,7 +9926,9 @@
         ]
       },
       "put": {
-        "tags": ["User-groups"],
+        "tags": [
+          "User-groups"
+        ],
         "operationId": "put_user_groups_id",
         "summary": "PUT /api/user-groups/{id}",
         "description": "Handler: `user_group::update_group` (admin.rs)",
@@ -9141,7 +9955,9 @@
         ]
       },
       "delete": {
-        "tags": ["User-groups"],
+        "tags": [
+          "User-groups"
+        ],
         "operationId": "delete_user_groups_id",
         "summary": "DELETE /api/user-groups/{id}",
         "description": "Handler: `user_group::delete_group` (admin.rs)",
@@ -9170,7 +9986,9 @@
     },
     "/api/user-groups/{id}/members": {
       "get": {
-        "tags": ["User-groups"],
+        "tags": [
+          "User-groups"
+        ],
         "operationId": "get_user_groups_id_members",
         "summary": "GET /api/user-groups/{id}/members",
         "description": "Handler: `user_group::list_members` (admin.rs)",
@@ -9197,7 +10015,9 @@
         ]
       },
       "post": {
-        "tags": ["User-groups"],
+        "tags": [
+          "User-groups"
+        ],
         "operationId": "post_user_groups_id_members",
         "summary": "POST /api/user-groups/{id}/members",
         "description": "Handler: `user_group::add_member` (admin.rs)",
@@ -9226,7 +10046,9 @@
     },
     "/api/work-schedules": {
       "get": {
-        "tags": ["Attendance & Shifts"],
+        "tags": [
+          "Attendance & Shifts"
+        ],
         "operationId": "get_work_schedules",
         "summary": "GET /api/work-schedules",
         "description": "Handler: `work_schedule::list_schedules` (attendance.rs)",
@@ -9245,7 +10067,9 @@
     },
     "/api/work-schedules/default": {
       "get": {
-        "tags": ["Attendance & Shifts"],
+        "tags": [
+          "Attendance & Shifts"
+        ],
         "operationId": "get_work_schedules_default",
         "summary": "GET /api/work-schedules/default",
         "description": "Handler: `work_schedule::get_default_schedule` (attendance.rs)",
@@ -9262,7 +10086,9 @@
         }
       },
       "put": {
-        "tags": ["Attendance & Shifts"],
+        "tags": [
+          "Attendance & Shifts"
+        ],
         "operationId": "put_work_schedules_default",
         "summary": "PUT /api/work-schedules/default",
         "description": "Handler: `work_schedule::upsert_default_schedule` (attendance.rs)",
@@ -9281,7 +10107,9 @@
     },
     "/api/work-schedules/{id}": {
       "put": {
-        "tags": ["Attendance & Shifts"],
+        "tags": [
+          "Attendance & Shifts"
+        ],
         "operationId": "put_work_schedules_id",
         "summary": "PUT /api/work-schedules/{id}",
         "description": "Handler: `work_schedule::update_schedule` (attendance.rs)",

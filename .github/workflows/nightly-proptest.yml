@@ -1,0 +1,72 @@
+name: Nightly Property & Fuzz Suite
+
+on:
+  schedule:
+    - cron: '0 19 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: '0'
+  RUST_BACKTRACE: 1
+  SQLX_OFFLINE: 'true'
+
+jobs:
+  backend-proptest:
+    name: Backend High-Case Property Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master (2026-07)
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: backend
+
+      - name: Run pure-Rust and WASM property suites at 10,000 cases
+        working-directory: backend
+        env:
+          PROPTEST_CASES: '10000'
+        run: |
+          cargo test --lib property_invariants_tests
+          cargo test --lib state_machine_proptests
+          cargo test --lib payroll_engine::tests
+          cargo test -p payroll-qr-wasm
+
+      - name: Upload proptest regression files on failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: proptest-regressions
+          path: backend/**/proptest-regressions/**
+          if-no-files-found: ignore
+
+  frontend-fast-check:
+    name: Frontend High-Case Property Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: frontend/package.json
+
+      - name: Install dependencies
+        working-directory: frontend
+        run: bun ci --ignore-scripts
+
+      - name: Run frontend property suite at 5,000 cases
+        working-directory: frontend
+        env:
+          FAST_CHECK_NUM_RUNS: '5000'
+        run: bunx vitest run src/tests/PropertyInvariants.test.ts

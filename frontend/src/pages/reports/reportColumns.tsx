@@ -11,7 +11,7 @@ export const payrollColumns = (t: TFunction): Column<PayrollSummaryRow>[] => [
     primary: true,
     sortValue: (r) => r.period,
     render: (r) => (
-      <span className="font-semibold text-gray-900 dark:text-slate-100 whitespace-nowrap">{r.period}</span>
+      <span className="font-semibold text-[var(--foreground)] whitespace-nowrap">{r.period}</span>
     ),
   },
   {
@@ -95,7 +95,7 @@ export const payrollColumns = (t: TFunction): Column<PayrollSummaryRow>[] => [
     align: 'right',
     sortValue: (r) => r.total_employer_cost,
     render: (r) => (
-      <span className="font-semibold tabular-nums whitespace-nowrap text-gray-900 dark:text-slate-100">
+      <span className="font-semibold tabular-nums whitespace-nowrap text-[var(--foreground)]">
         {fmt(r.total_employer_cost)}
       </span>
     ),
@@ -109,7 +109,7 @@ export const deptColumns = (t: TFunction): Column<DepartmentPayrollRow>[] => [
     primary: true,
     sortValue: (r) => r.department || t('common.unassigned'),
     render: (r) => (
-      <span className="font-semibold text-gray-900 dark:text-slate-100">
+      <span className="font-semibold text-[var(--foreground)]">
         {r.department || t('common.unassigned')}
       </span>
     ),
@@ -141,7 +141,7 @@ export const deptColumns = (t: TFunction): Column<DepartmentPayrollRow>[] => [
     align: 'right',
     sortValue: (r) => r.total_employer_cost,
     render: (r) => (
-      <span className="font-semibold tabular-nums whitespace-nowrap text-gray-900 dark:text-slate-100">
+      <span className="font-semibold tabular-nums whitespace-nowrap text-[var(--foreground)]">
         {fmt(r.total_employer_cost)}
       </span>
     ),
@@ -156,8 +156,8 @@ export const statutoryColumns = (t: TFunction): Column<StatutoryReportRow>[] => 
     sortValue: (r) => r.employee_name,
     render: (r) => (
       <div>
-        <div className="font-semibold text-gray-900 dark:text-slate-100">{r.employee_name}</div>
-        <div className="text-xs text-gray-500 dark:text-slate-400">{r.employee_number}</div>
+        <div className="font-semibold text-[var(--foreground)]">{r.employee_name}</div>
+        <div className="text-xs text-[var(--muted-foreground)]">{r.employee_number}</div>
       </div>
     ),
   },
@@ -167,7 +167,7 @@ export const statutoryColumns = (t: TFunction): Column<StatutoryReportRow>[] => 
     header: t('reports.cols.epfNo'),
     sortValue: (r) => r.epf_number ?? '',
     render: (r) => (
-      <span className="text-gray-600 dark:text-slate-300 tabular-nums whitespace-nowrap">
+      <span className="text-[var(--muted-foreground)] tabular-nums whitespace-nowrap">
         {r.epf_number || '\u2014'}
       </span>
     ),

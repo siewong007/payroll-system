@@ -90,6 +90,12 @@ pub async fn user_unreferenced_stats(
                        ar.check_in_photo_url = '/api/uploads/' || uf.stored_name
                        OR ar.check_out_photo_url = '/api/uploads/' || uf.stored_name
                    )
+             )
+             AND NOT EXISTS (
+                 SELECT 1 FROM email_logs el
+                 WHERE el.company_id = uf.company_id
+                   AND el.attachment_upload_url = '/api/uploads/' || uf.stored_name
+                   AND (el.status = 'pending' OR el.created_at > NOW() - INTERVAL '7 days')
              )"#,
         company_id,
         user_id,
@@ -183,6 +189,12 @@ pub async fn purge_unreferenced_older_than_hours(
                        ar.check_in_photo_url = '/api/uploads/' || uf.stored_name
                        OR ar.check_out_photo_url = '/api/uploads/' || uf.stored_name
                    )
+             )
+             AND NOT EXISTS (
+                 SELECT 1 FROM email_logs el
+                 WHERE el.company_id = uf.company_id
+                   AND el.attachment_upload_url = '/api/uploads/' || uf.stored_name
+                   AND (el.status = 'pending' OR el.created_at > NOW() - INTERVAL '7 days')
              )
            RETURNING uf.stored_name"#,
         hours,

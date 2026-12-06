@@ -840,6 +840,12 @@ pub struct PayrollRunExport {
     #[serde(default)]
     pub total_cp38: i64,
     #[serde(default)]
+    pub run_type: Option<String>,
+    #[serde(default)]
+    pub run_sequence: Option<i32>,
+    #[serde(default)]
+    pub employee_ids: Option<Vec<Uuid>>,
+    #[serde(default)]
     pub calculation_mode: Option<String>,
     #[serde(default)]
     pub external_source_system: Option<String>,

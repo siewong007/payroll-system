@@ -5,8 +5,8 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use super::mailer::{
-    EmailOptions, SharedMailer, load_company_attachment, mailbox, normalize_address_list,
-    normalize_reply_to, store_outbox_attachment, take_outbox_attachment,
+    EmailOptions, SharedMailer, get_outbox_attachment, load_company_attachment, mailbox,
+    normalize_address_list, normalize_reply_to, remove_outbox_attachment, store_outbox_attachment,
 };
 use super::templates::{
     LetterVariables, employee_letter_variables, redact_smtp_error, sanitize_header_text,
@@ -150,25 +150,44 @@ pub async fn process_outbox_batch(
                 Err(e) => Err(format!("Payslip PDF render error: {e}")),
             }
         } else {
-            let cached_att = take_outbox_attachment(row.id);
-            let opts = EmailOptions {
-                cc_emails: row.cc_emails.as_deref(),
-                bcc_emails: row.bcc_emails.as_deref(),
-                reply_to: row.reply_to.as_deref(),
-                attachment: cached_att,
+            let att_res = match get_outbox_attachment(row.id) {
+                Some(att) => Ok(Some(att)),
+                None => match row.attachment_upload_url.as_deref() {
+                    Some(url) => load_company_attachment(
+                        pool,
+                        row.company_id,
+                        Some(url),
+                        row.attachment_filename.as_deref(),
+                    )
+                    .await
+                    .map_err(|e| format!("Attachment reload failed: {}", e.client_response().1)),
+                    None => Ok(None),
+                },
             };
-            mailer
-                .send_raw_with_options(
-                    recipient_name,
-                    &row.recipient_email,
-                    &row.subject,
-                    &row.body_html,
-                    &opts,
-                )
-                .await
+            match att_res {
+                Ok(att) => {
+                    let opts = EmailOptions {
+                        cc_emails: row.cc_emails.as_deref(),
+                        bcc_emails: row.bcc_emails.as_deref(),
+                        reply_to: row.reply_to.as_deref(),
+                        attachment: att,
+                    };
+                    mailer
+                        .send_raw_with_options(
+                            recipient_name,
+                            &row.recipient_email,
+                            &row.subject,
+                            &row.body_html,
+                            &opts,
+                        )
+                        .await
+                }
+                Err(err) => Err(err),
+            }
         };
         match send_res {
             Ok(()) => {
+                remove_outbox_attachment(row.id);
                 email_logs::mark_sent(pool, row.id).await?;
                 sent += 1;
             }
@@ -176,6 +195,7 @@ pub async fn process_outbox_batch(
                 failed += 1;
                 let safe_err = redact_smtp_error(&err);
                 if row.attempts >= row.max_attempts {
+                    remove_outbox_attachment(row.id);
                     email_logs::mark_failed(pool, row.id, safe_err).await?;
                     tracing::error!(
                         email_id = %row.id,
@@ -244,6 +264,12 @@ pub async fn send_bulk_letters(
     )
     .await?;
     let attachment_filename = attachment.as_ref().map(|a| a.filename.clone());
+    let normalized_attachment_url = attachment.as_ref().and_then(|_| {
+        req.attachment_url
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+    });
 
     let company = crate::services::company_service::get_company(pool, company_id).await?;
     let today = crate::services::attendance_service::company_today(pool, company_id).await;
@@ -271,6 +297,13 @@ pub async fn send_bulk_letters(
                 continue;
             }
         };
+        if emp.archived_at.is_some() {
+            errors.push(BulkLetterFailure {
+                employee_id: emp_id,
+                error: "Cannot send bulk letters to an archived employee".into(),
+            });
+            continue;
+        }
 
         let Some(recipient_email) = emp
             .email
@@ -326,6 +359,7 @@ pub async fn send_bulk_letters(
                 bcc_norm.as_deref(),
                 reply_to_norm.as_deref(),
                 attachment_filename.as_deref(),
+                normalized_attachment_url,
                 actor_id,
             )
             .await
@@ -349,6 +383,7 @@ pub async fn send_bulk_letters(
                 bcc_norm.as_deref(),
                 reply_to_norm.as_deref(),
                 attachment_filename.as_deref(),
+                normalized_attachment_url,
                 actor_id,
             )
             .await

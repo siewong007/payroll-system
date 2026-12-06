@@ -455,12 +455,16 @@ pub async fn deduct_annual_leave_for_encashment(
     company_id: Uuid,
     employee_id: Uuid,
     year: i32,
+    encashed_days: rust_decimal::Decimal,
 ) -> AppResult<u64> {
+    if encashed_days <= rust_decimal::Decimal::ZERO {
+        return Ok(0);
+    }
     let res = sqlx::query!(
         r#"UPDATE leave_balances lb
-           SET taken_days = GREATEST(
-                   lb.taken_days,
-                   lb.entitled_days + lb.carried_forward - lb.pending_days
+           SET taken_days = lb.taken_days + LEAST(
+                   $4::numeric,
+                   GREATEST(0::numeric, lb.entitled_days + lb.carried_forward - lb.taken_days - lb.pending_days)
                ),
                updated_at = NOW()
            FROM leave_types lt
@@ -473,6 +477,7 @@ pub async fn deduct_annual_leave_for_encashment(
         company_id,
         employee_id,
         year,
+        encashed_days,
     )
     .execute(executor)
     .await?;

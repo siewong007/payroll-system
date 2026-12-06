@@ -124,7 +124,7 @@ This catalogue distinguishes capabilities usable end to end from those gated by 
 | Audit trail & automated daily PDPA retention purges             | End to end  | 7-year (`2,555`-day) audit retention alongside daily operational & photo/device purges                                                              |
 | Company JSON backup/export and restore/import                   | End to end  | `REPEATABLE READ READ ONLY` snapshot export; filename-contained & magic-byte validated restore                                                      |
 | Readiness & health telemetry (`/api/health/ready`)              | End to end  | Reports DB, build `revision`, and background-worker heartbeats (`workers.rs`, incl. durable job lease reaper); `deploy/payroll-watchdog.sh`         |
-| OpenAPI 3.1 API specification (`docs/openapi.json`)             | End to end  | Generated directly from backend Axum route modules via `node scripts/generate-openapi.mjs`                                                          |
+| OpenAPI 3.1 API specification (`docs/openapi.json`)             | End to end  | Generated directly from backend Axum route modules via `bun scripts/generate-openapi.mjs`                                                           |
 | Host ops, off-host encrypted backups & external uptime          | Conditional | `ops/host/` (`host-ops.yml`, `uptime.yml`): `rclone crypt` off-host sync, monthly restore drills, Grafana Alloy, fail2ban & staging pause           |
 | PostgreSQL 19 Beta 2 migrations & CI gates                      | End to end  | Clean baseline `0001`–`0002` + forward `1043`–`1058`; CI tests migrations, SQLx cache, clippy, Vitest, Playwright E2E, DR drill, Docker, and audits |
 

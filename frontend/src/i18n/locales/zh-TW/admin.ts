@@ -534,6 +534,7 @@ export const zhTWAdmin: typeof enAdmin = {
       addTier: '新增階梯',
       tierMinYears: '最低年資 ≥',
       tierDays: '天數',
+      monthsShort: '{{count}}個月',
     },
     payrollGroups: {
       add: '新增薪資群組',
@@ -600,6 +601,7 @@ export const zhTWAdmin: typeof enAdmin = {
         bic: 'SWIFT / BIC 代碼',
         ibgCode: 'IBG 銀行代碼',
         color: '徽章顏色',
+        colorPlaceholder: '例如：blue',
         effectiveFrom: '生效起始日（選填）',
         effectiveTo: '生效截止日（選填）',
       },

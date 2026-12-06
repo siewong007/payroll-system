@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO employee_dated_shifts\n                 (company_id, employee_id, work_date, is_active, is_open, start_time, end_time,\n                  grace_minutes, shift_template_id, created_by)\n             SELECT $1, t.employee_id, t.work_date, t.is_active, t.is_open, t.start_time,\n                    t.end_time, t.grace_minutes, t.shift_template_id, $2\n             FROM UNNEST(\n                 $3::uuid[], $4::date[], $5::bool[], $6::bool[],\n                 $7::time[], $8::time[], $9::int4[], $10::uuid[]\n             ) AS t(employee_id, work_date, is_active, is_open, start_time,\n                    end_time, grace_minutes, shift_template_id)\n             ON CONFLICT (employee_id, work_date) DO UPDATE\n             SET is_active = EXCLUDED.is_active, is_open = EXCLUDED.is_open,\n                 start_time = EXCLUDED.start_time, end_time = EXCLUDED.end_time,\n                 grace_minutes = EXCLUDED.grace_minutes, shift_template_id = EXCLUDED.shift_template_id,\n                 created_by = EXCLUDED.created_by",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "UuidArray",
+        "DateArray",
+        "BoolArray",
+        "BoolArray",
+        "TimeArray",
+        "TimeArray",
+        "Int4Array",
+        "UuidArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a39b2ad44bee85304aad41b7a6d374763bcf11a7654d8e3c2007e39f40b778f9"
+}

@@ -237,8 +237,8 @@ export function OAuth2Link() {
         className="bg-[var(--card)] border border-[var(--border)] rounded-xl shadow-sm p-4 sm:p-7 text-center space-y-4"
       >
         <BrandLogo variant="lockup-auto" className="h-10 w-auto mx-auto rounded-lg" />
-        <div className="py-2">
-          <div className="spinner mx-auto" />
+        <div className="py-2 flex justify-center">
+          <Loader2 className="w-7 h-7 animate-spin text-[var(--accent-1)]" aria-hidden="true" />
         </div>
         <p className="text-sm text-[var(--muted-foreground)]">{t('auth.oauthLink.linking')}</p>
       </div>

@@ -259,88 +259,114 @@ pub async fn claim_pending_batch(pool: &PgPool, limit: i64) -> AppResult<Vec<Pus
     Ok(rows)
 }
 
-pub async fn mark_sent(
+pub async fn mark_sent_batch(
     executor: impl Executor<'_, Database = Postgres>,
-    id: Uuid,
+    ids: &[Uuid],
 ) -> AppResult<()> {
+    if ids.is_empty() {
+        return Ok(());
+    }
     sqlx::query!(
         "UPDATE push_outbox
          SET status = 'sent', attempts = attempts + 1, sent_at = NOW(), last_error = NULL
-         WHERE id = $1",
-        id,
+         WHERE id = ANY($1)",
+        ids,
     )
     .execute(executor)
     .await?;
     Ok(())
 }
 
-pub async fn mark_gone(
+pub async fn mark_gone_batch(
     executor: impl Executor<'_, Database = Postgres>,
-    id: Uuid,
-    error: &str,
+    ids: &[Uuid],
+    errors: &[String],
 ) -> AppResult<()> {
+    if ids.is_empty() {
+        return Ok(());
+    }
     sqlx::query!(
-        "UPDATE push_outbox
-         SET status = 'gone', attempts = attempts + 1, last_error = $2
-         WHERE id = $1",
-        id,
-        error,
+        "UPDATE push_outbox po
+         SET status = 'gone', attempts = po.attempts + 1, last_error = v.err
+         FROM UNNEST($1::uuid[], $2::text[]) AS v(id, err)
+         WHERE po.id = v.id",
+        ids,
+        errors,
     )
     .execute(executor)
     .await?;
     Ok(())
 }
 
-pub async fn mark_retry(
+pub async fn mark_retry_batch(
     executor: impl Executor<'_, Database = Postgres>,
-    id: Uuid,
-    attempts: i32,
-    next_retry_at: OffsetDateTime,
-    error: &str,
+    ids: &[Uuid],
+    attempts: &[i32],
+    next_retry_at: &[OffsetDateTime],
+    errors: &[String],
 ) -> AppResult<()> {
+    if ids.is_empty() {
+        return Ok(());
+    }
     sqlx::query!(
-        "UPDATE push_outbox
-         SET status = 'pending', attempts = $2, next_retry_at = $3, last_error = $4
-         WHERE id = $1",
-        id,
+        "UPDATE push_outbox po
+         SET status = 'pending', attempts = v.attempts, next_retry_at = v.next_retry_at, last_error = v.err
+         FROM UNNEST($1::uuid[], $2::int4[], $3::timestamptz[], $4::text[])
+             AS v(id, attempts, next_retry_at, err)
+         WHERE po.id = v.id",
+        ids,
         attempts,
         next_retry_at,
-        error,
+        errors,
     )
     .execute(executor)
     .await?;
     Ok(())
 }
 
-pub async fn mark_failed(
+pub async fn mark_failed_batch(
     executor: impl Executor<'_, Database = Postgres>,
-    id: Uuid,
-    attempts: i32,
-    error: &str,
+    ids: &[Uuid],
+    attempts: &[i32],
+    errors: &[String],
 ) -> AppResult<()> {
+    if ids.is_empty() {
+        return Ok(());
+    }
     sqlx::query!(
-        "UPDATE push_outbox
-         SET status = 'failed', attempts = $2, last_error = $3
-         WHERE id = $1",
-        id,
+        "UPDATE push_outbox po
+         SET status = 'failed', attempts = v.attempts, last_error = v.err
+         FROM UNNEST($1::uuid[], $2::int4[], $3::text[]) AS v(id, attempts, err)
+         WHERE po.id = v.id",
+        ids,
         attempts,
-        error,
+        errors,
     )
     .execute(executor)
     .await?;
     Ok(())
 }
 
-pub async fn purge_old(
-    executor: impl Executor<'_, Database = Postgres>,
-    retention_days: i32,
-) -> AppResult<u64> {
-    let res = sqlx::query(
-        r#"DELETE FROM push_outbox
-           WHERE created_at < NOW() - ($1 || ' days')::interval"#,
-    )
-    .bind(retention_days.to_string())
-    .execute(executor)
-    .await?;
-    Ok(res.rows_affected())
+pub async fn purge_old(pool: &PgPool, retention_days: i32) -> AppResult<u64> {
+    let mut total = 0u64;
+    let days_str = retention_days.to_string();
+    loop {
+        let res = sqlx::query(
+            r#"DELETE FROM push_outbox
+               WHERE ctid IN (
+                   SELECT ctid FROM push_outbox
+                   WHERE created_at < NOW() - ($1 || ' days')::interval
+                   LIMIT 1000
+               )"#,
+        )
+        .bind(&days_str)
+        .execute(pool)
+        .await?;
+        let deleted = res.rows_affected();
+        total += deleted;
+        if deleted < 1000 {
+            break;
+        }
+    }
+    Ok(total)
 }

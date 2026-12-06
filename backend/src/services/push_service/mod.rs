@@ -292,79 +292,156 @@ pub async fn send_encrypted_push(
     }
 }
 
-enum DeliveryResult {
-    Sent,
-    SkippedOrGone,
-    Failed,
-}
-
-async fn apply_delivery_outcome(
+async fn apply_delivery_outcomes_batch(
     pool: &PgPool,
-    row: &PushOutboxBatchRow,
-    outcome: PushDeliveryOutcome,
-) -> Result<DeliveryResult, String> {
-    match outcome {
-        PushDeliveryOutcome::Sent => {
-            if let Err(e) = push_outbox::mark_sent(pool, row.id).await {
-                return Err(format!("mark_sent failed: {e}"));
+    outcomes: Vec<(PushOutboxBatchRow, PushDeliveryOutcome)>,
+) -> (usize, usize) {
+    use std::collections::{HashMap, HashSet};
+
+    let mut sent_outbox_ids: Vec<Uuid> = Vec::new();
+    let mut sent_sub_set: HashSet<Uuid> = HashSet::new();
+
+    let mut gone_outbox_ids: Vec<Uuid> = Vec::new();
+    let mut gone_outbox_errs: Vec<String> = Vec::new();
+    let mut revoke_sub_map: HashMap<Uuid, String> = HashMap::new();
+
+    let mut retry_outbox_ids: Vec<Uuid> = Vec::new();
+    let mut retry_attempts: Vec<i32> = Vec::new();
+    let mut retry_next_at: Vec<OffsetDateTime> = Vec::new();
+    let mut retry_errs: Vec<String> = Vec::new();
+
+    let mut failed_outbox_ids: Vec<Uuid> = Vec::new();
+    let mut failed_attempts: Vec<i32> = Vec::new();
+    let mut failed_errs: Vec<String> = Vec::new();
+    let mut sub_failures: HashMap<Uuid, (i32, String)> = HashMap::new();
+
+    let mut sent_count = 0usize;
+    let mut failed_count = 0usize;
+    let now = OffsetDateTime::now_utc();
+
+    for (row, outcome) in outcomes {
+        match outcome {
+            PushDeliveryOutcome::Sent => {
+                sent_count += 1;
+                sent_outbox_ids.push(row.id);
+                sent_sub_set.insert(row.subscription_id);
             }
-            if let Err(e) =
-                push_subscriptions::record_delivery_success(pool, row.subscription_id).await
-            {
-                tracing::warn!(subscription_id = %row.subscription_id, error = %e, "Failed to update push subscription success timestamp");
+            PushDeliveryOutcome::Gone(reason) => {
+                gone_outbox_ids.push(row.id);
+                gone_outbox_errs.push(reason.clone());
+                revoke_sub_map.insert(row.subscription_id, reason);
             }
-            Ok(DeliveryResult::Sent)
-        }
-        PushDeliveryOutcome::Gone(reason) => {
-            if let Err(e) = push_outbox::mark_gone(pool, row.id, &reason).await {
-                return Err(format!("mark_gone failed: {e}"));
-            }
-            if let Err(e) =
-                push_subscriptions::revoke_by_id(pool, row.subscription_id, &reason).await
-            {
-                tracing::warn!(subscription_id = %row.subscription_id, error = %e, "Failed to revoke gone push subscription");
-            }
-            Ok(DeliveryResult::SkippedOrGone)
-        }
-        PushDeliveryOutcome::Retryable(err) => {
-            let next_attempts = row.attempts + 1;
-            if next_attempts >= row.max_attempts {
-                if let Err(e) = push_outbox::mark_failed(pool, row.id, next_attempts, &err).await {
-                    return Err(format!("mark_failed failed: {e}"));
+            PushDeliveryOutcome::Retryable(err) => {
+                failed_count += 1;
+                let next_attempts = row.attempts + 1;
+                if next_attempts >= row.max_attempts {
+                    failed_outbox_ids.push(row.id);
+                    failed_attempts.push(next_attempts);
+                    failed_errs.push(err.clone());
+                    let entry = sub_failures
+                        .entry(row.subscription_id)
+                        .or_insert_with(|| (0, err.clone()));
+                    entry.0 += 1;
+                    entry.1 = err;
+                } else {
+                    let backoff_idx = (next_attempts as usize)
+                        .saturating_sub(1)
+                        .min(RETRY_BACKOFF_SECS.len() - 1);
+                    let next_retry = now + TimeDuration::seconds(RETRY_BACKOFF_SECS[backoff_idx]);
+                    retry_outbox_ids.push(row.id);
+                    retry_attempts.push(next_attempts);
+                    retry_next_at.push(next_retry);
+                    retry_errs.push(err);
                 }
-                if let Err(e) =
-                    push_subscriptions::record_delivery_failure(pool, row.subscription_id, &err)
-                        .await
-                {
-                    tracing::warn!(subscription_id = %row.subscription_id, error = %e, "Failed to record push subscription failure");
-                }
-            } else {
-                let backoff_idx = (next_attempts as usize)
-                    .saturating_sub(1)
-                    .min(RETRY_BACKOFF_SECS.len() - 1);
-                let next_retry = OffsetDateTime::now_utc()
-                    + TimeDuration::seconds(RETRY_BACKOFF_SECS[backoff_idx]);
-                if let Err(e) =
-                    push_outbox::mark_retry(pool, row.id, next_attempts, next_retry, &err).await
-                {
-                    return Err(format!("mark_retry failed: {e}"));
-                }
             }
-            Ok(DeliveryResult::Failed)
-        }
-        PushDeliveryOutcome::Failed(err) => {
-            let next_attempts = row.attempts + 1;
-            if let Err(e) = push_outbox::mark_failed(pool, row.id, next_attempts, &err).await {
-                return Err(format!("mark_failed failed: {e}"));
+            PushDeliveryOutcome::Failed(err) => {
+                failed_count += 1;
+                let next_attempts = row.attempts + 1;
+                failed_outbox_ids.push(row.id);
+                failed_attempts.push(next_attempts);
+                failed_errs.push(err.clone());
+                let entry = sub_failures
+                    .entry(row.subscription_id)
+                    .or_insert_with(|| (0, err.clone()));
+                entry.0 += 1;
+                entry.1 = err;
             }
-            if let Err(e) =
-                push_subscriptions::record_delivery_failure(pool, row.subscription_id, &err).await
-            {
-                tracing::warn!(subscription_id = %row.subscription_id, error = %e, "Failed to record push subscription failure");
-            }
-            Ok(DeliveryResult::Failed)
         }
     }
+
+    if !sent_outbox_ids.is_empty() {
+        if let Err(e) = push_outbox::mark_sent_batch(pool, &sent_outbox_ids).await {
+            tracing::error!(error = %e, "Batch push mark_sent failed");
+            sent_count = sent_count.saturating_sub(sent_outbox_ids.len());
+            failed_count += sent_outbox_ids.len();
+        } else {
+            let sub_ids: Vec<Uuid> = sent_sub_set.into_iter().collect();
+            if let Err(e) = push_subscriptions::record_delivery_success_batch(pool, &sub_ids).await
+            {
+                tracing::warn!(error = %e, "Failed to update batch push subscription success timestamps");
+            }
+        }
+    }
+
+    if !gone_outbox_ids.is_empty() {
+        if let Err(e) =
+            push_outbox::mark_gone_batch(pool, &gone_outbox_ids, &gone_outbox_errs).await
+        {
+            tracing::error!(error = %e, "Batch push mark_gone failed");
+            failed_count += gone_outbox_ids.len();
+        } else {
+            let (revoke_ids, revoke_reasons): (Vec<Uuid>, Vec<String>) =
+                revoke_sub_map.into_iter().unzip();
+            if let Err(e) =
+                push_subscriptions::revoke_many(pool, &revoke_ids, &revoke_reasons).await
+            {
+                tracing::warn!(error = %e, "Failed to revoke gone push subscriptions in batch");
+            }
+        }
+    }
+
+    if !retry_outbox_ids.is_empty()
+        && let Err(e) = push_outbox::mark_retry_batch(
+            pool,
+            &retry_outbox_ids,
+            &retry_attempts,
+            &retry_next_at,
+            &retry_errs,
+        )
+        .await
+    {
+        tracing::error!(error = %e, "Batch push mark_retry failed");
+    }
+
+    if !failed_outbox_ids.is_empty() {
+        if let Err(e) =
+            push_outbox::mark_failed_batch(pool, &failed_outbox_ids, &failed_attempts, &failed_errs)
+                .await
+        {
+            tracing::error!(error = %e, "Batch push mark_failed failed");
+        } else {
+            let mut fail_sub_ids = Vec::with_capacity(sub_failures.len());
+            let mut fail_incs = Vec::with_capacity(sub_failures.len());
+            let mut fail_errs = Vec::with_capacity(sub_failures.len());
+            for (sub_id, (inc, err)) in sub_failures {
+                fail_sub_ids.push(sub_id);
+                fail_incs.push(inc);
+                fail_errs.push(err);
+            }
+            if let Err(e) = push_subscriptions::record_delivery_failure_batch(
+                pool,
+                &fail_sub_ids,
+                &fail_incs,
+                &fail_errs,
+            )
+            .await
+            {
+                tracing::warn!(error = %e, "Failed to record batch push subscription failures");
+            }
+        }
+    }
+
+    (sent_count, failed_count)
 }
 
 /// Processes up to `batch_size` due rows in `push_outbox`.
@@ -385,17 +462,17 @@ pub async fn process_outbox_batch(
     let mut sent = 0usize;
     let mut failed = 0usize;
 
-    // Bound concurrency to 8 concurrent HTTP deliveries per batch.
+    // Bound concurrency to 8 concurrent HTTP deliveries per chunk, then flush all outcomes in batch.
     for chunk in rows.chunks(8) {
         let mut set = tokio::task::JoinSet::new();
         for row in chunk.iter().cloned() {
             let push = client.clone();
-            let db = pool.clone();
             set.spawn(async move {
                 if row.is_revoked {
-                    let _ = push_outbox::mark_gone(&db, row.id, "Subscription or session revoked")
-                        .await;
-                    return Ok(DeliveryResult::SkippedOrGone);
+                    return (
+                        row,
+                        PushDeliveryOutcome::Gone("Subscription or session revoked".into()),
+                    );
                 }
                 let payload = WebPushPayload {
                     title: &row.title,
@@ -415,25 +492,24 @@ pub async fn process_outbox_batch(
                     "normal",
                 )
                 .await;
-                apply_delivery_outcome(&db, &row, outcome).await
+                (row, outcome)
             });
         }
 
+        let mut chunk_outcomes = Vec::with_capacity(chunk.len());
         while let Some(joined) = set.join_next().await {
             match joined {
-                Ok(Ok(DeliveryResult::Sent)) => sent += 1,
-                Ok(Ok(DeliveryResult::SkippedOrGone)) => {}
-                Ok(Ok(DeliveryResult::Failed)) => failed += 1,
-                Ok(Err(err)) => {
-                    tracing::error!(error = %err, "Failed to persist push delivery outcome");
-                    failed += 1;
-                }
+                Ok(pair) => chunk_outcomes.push(pair),
                 Err(err) => {
                     tracing::error!(error = %err, "Push worker task panicked");
                     failed += 1;
                 }
             }
         }
+
+        let (chunk_sent, chunk_failed) = apply_delivery_outcomes_batch(pool, chunk_outcomes).await;
+        sent += chunk_sent;
+        failed += chunk_failed;
     }
 
     Ok((sent, failed))
@@ -494,15 +570,21 @@ pub async fn send_test_push(
         {
             PushDeliveryOutcome::Sent => {
                 sent += 1;
-                let _ = push_subscriptions::record_delivery_success(pool, sub.id).await;
+                let _ = push_subscriptions::record_delivery_success_batch(pool, &[sub.id]).await;
             }
             PushDeliveryOutcome::Gone(reason) => {
                 gone += 1;
-                let _ = push_subscriptions::revoke_by_id(pool, sub.id, &reason).await;
+                let _ = push_subscriptions::revoke_many(pool, &[sub.id], &[reason]).await;
             }
             PushDeliveryOutcome::Retryable(err) | PushDeliveryOutcome::Failed(err) => {
                 failed += 1;
-                let _ = push_subscriptions::record_delivery_failure(pool, sub.id, &err).await;
+                let _ = push_subscriptions::record_delivery_failure_batch(
+                    pool,
+                    &[sub.id],
+                    &[1],
+                    &[err],
+                )
+                .await;
             }
         }
     }

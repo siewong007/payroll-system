@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import QRCode from 'qrcode';
 import { AlertCircle, QrCode, RefreshCw } from 'lucide-react';
 import { Modal } from '@/components/ui/Modal';
+import { Skeleton } from '@/components/ui/Skeleton';
 import {
   createPersonalQr, issueDeviceChallenge, type DeviceBindingMode, type PersonalQrResponse,
 } from '@/api/attendance';
@@ -99,14 +100,25 @@ export function PersonalKioskPassModal({
 
   useEffect(() => {
     if (!open || !pass) return;
-    const id = window.setInterval(() => {
+    const updateRemaining = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       const remain = Math.max(0, Math.ceil((expiresAtMonoRef.current - performance.now()) / 1000));
       setSecondsLeft(remain);
       if (remain <= 0) {
         void generatePass();
       }
-    }, 1000);
-    return () => window.clearInterval(id);
+    };
+    const id = window.setInterval(updateRemaining, 1000);
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        updateRemaining();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
   }, [open, pass, generatePass]);
 
   const ttl = pass?.ttl_seconds || 60;
@@ -151,24 +163,24 @@ export function PersonalKioskPassModal({
             <img src={qrDataUrl} alt={t('attendance.kioskPass.title')} className="w-60 h-60 max-w-full aspect-square" />
           </div>
         ) : (
-          <div className="w-60 h-60 max-w-full aspect-square rounded-xl bg-[var(--surface-subtle)] animate-pulse" />
+          <Skeleton className="w-60 h-60 max-w-full aspect-square rounded-xl" />
         )}
 
         {pass && !error && (
           <div className="w-full space-y-1.5">
             <div className="w-full h-1.5 rounded-full bg-[var(--surface-subtle)] overflow-hidden">
               <div
-                className="h-full bg-[var(--accent-1)] transition-all duration-1000"
-                style={{ width: `${pct}%` }}
+                className="h-full bg-[var(--accent-1)] origin-left transition-transform duration-1000"
+                style={{ transform: `scaleX(${pct / 100})` }}
               />
             </div>
-            <p className="text-xs text-gray-500 dark:text-slate-400 tabular-nums">
+            <p className="text-xs text-[var(--muted-foreground)] tabular-nums">
               {t('attendance.kioskPass.expiresIn', { seconds: secondsLeft })}
             </p>
           </div>
         )}
 
-        <p className="text-xs text-gray-500 dark:text-slate-400">
+        <p className="text-xs text-[var(--muted-foreground)]">
           {t('attendance.kioskPass.instruction')}
         </p>
       </div>

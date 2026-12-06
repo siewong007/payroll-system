@@ -13,7 +13,7 @@ version = "0.2.0"
 edition = "2024"
 
 [features]
-dev-seed = []
+dev-seed = ["dep:rust_decimal_macros"]
 
 [[bin]]
 name = "payroll-system"
@@ -29,9 +29,9 @@ required-features = ["dev-seed"]
 axum = { version = "0.8", features = ["macros", "multipart"] }
 tokio-stream = { version = "0.1", features = ["sync"] }
 http-body = "1"
-tokio = { version = "1", features = ["full"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "sync", "signal", "fs", "io-util"] }
 tower = "0.5"
-tower-http = { version = "0.6", features = ["cors", "trace", "compression-gzip", "catch-panic", "timeout", "request-id", "set-header"] }
+tower-http = { version = "0.6", features = ["cors", "trace", "compression-gzip", "compression-br", "catch-panic", "timeout", "request-id", "set-header"] }
 
 # Database
 sqlx = { version = "0.9", default-features = false, features = [
@@ -66,7 +66,7 @@ time = { version = "0.3", features = ["serde-human-readable", "formatting", "par
 # runtime images self-contained without host zoneinfo files.
 jiff = { version = "1.0", features = ["tzdb-bundle-always"] }
 rust_decimal = { version = "1", features = ["serde", "serde-with-str"] }
-rust_decimal_macros = "1"
+rust_decimal_macros = { version = "1", optional = true }
 
 # Validation
 validator = { version = "0.20", features = ["derive"] }
@@ -84,7 +84,6 @@ tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 
 # PDF generation
 payroll-pdf = { path = "crates/payroll-pdf" }
-lopdf = { version = "0.47.0", default-features = false }
 
 # Excel
 calamine = "0.39"
@@ -99,7 +98,7 @@ lettre = { version = "0.11", default-features = false, features = ["tokio1-rustl
 ammonia = "4.2.5"
 
 # HTTP client
-reqwest = { version = "0.13", default-features = false, features = ["rustls", "json", "form"] }
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "json", "form", "http2"] }
 sha2 = "0.11.0"
 
 # Rate limiting
@@ -109,4 +108,14 @@ base64 = "0.23.0"
 url = "2.5.9"
 
 [dev-dependencies]
+lopdf = { version = "0.47.0", default-features = false }
 proptest = "1"
+rust_decimal_macros = "1"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(kani)"] }

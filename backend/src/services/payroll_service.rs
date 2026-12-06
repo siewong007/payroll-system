@@ -489,6 +489,7 @@ pub async fn update_item_pcb(
         &mut *tx,
         employee_id,
         company_id,
+        run_id,
         run_row.tax_year,
         run_row.period_year,
         run_row.period_month,

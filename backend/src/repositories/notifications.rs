@@ -484,20 +484,34 @@ pub async fn insert_for_employees_structured(
 /// ones past a longer one (plan item 26). A notification nobody acted on for
 /// a year is not actionable any more either.
 pub async fn purge_stale(
-    executor: impl Executor<'_, Database = Postgres>,
+    pool: &sqlx::PgPool,
     read_retention_days: i32,
     unread_retention_days: i32,
 ) -> AppResult<u64> {
-    let result = sqlx::query(
-        r#"DELETE FROM notifications
-           WHERE (read_at IS NOT NULL AND created_at < NOW() - ($1 || ' days')::interval)
-              OR created_at < NOW() - ($2 || ' days')::interval"#,
-    )
-    .bind(read_retention_days.to_string())
-    .bind(unread_retention_days.to_string())
-    .execute(executor)
-    .await?;
-    Ok(result.rows_affected())
+    let mut total = 0u64;
+    let read_str = read_retention_days.to_string();
+    let unread_str = unread_retention_days.to_string();
+    loop {
+        let result = sqlx::query(
+            r#"DELETE FROM notifications
+               WHERE ctid IN (
+                   SELECT ctid FROM notifications
+                   WHERE (read_at IS NOT NULL AND created_at < NOW() - ($1 || ' days')::interval)
+                      OR created_at < NOW() - ($2 || ' days')::interval
+                   LIMIT 1000
+               )"#,
+        )
+        .bind(&read_str)
+        .bind(&unread_str)
+        .execute(pool)
+        .await?;
+        let deleted = result.rows_affected();
+        total += deleted;
+        if deleted < 1000 {
+            break;
+        }
+    }
+    Ok(total)
 }
 
 pub async fn exists_recent_by_type_and_entity(

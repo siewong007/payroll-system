@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 /**
  * Unified monorepo SemVer manager (`check`, `current`, `bump`).
  *
@@ -393,7 +393,7 @@ function main() {
   } else if (subcommand === 'bump') {
     runBump(rest);
   } else {
-    console.error('Usage: node scripts/version.mjs <check|current|bump <patch|minor|major|x.y.z> [--release] [--dry-run]>');
+    console.error('Usage: bun scripts/version.mjs <check|current|bump <patch|minor|major|x.y.z> [--release] [--dry-run]>');
     process.exit(1);
   }
 }

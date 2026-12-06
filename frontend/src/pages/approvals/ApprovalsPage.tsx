@@ -428,16 +428,16 @@ export function ApprovalsPage() {
       header: t('common.employee'),
       render: (request) => (
         <div className="min-w-0">
-          <div className="font-semibold text-gray-900 dark:text-slate-100">{request.employee_name}</div>
-          <div className="text-xs text-gray-500 dark:text-slate-400">{request.employee_number}</div>
+          <div className="font-semibold text-[var(--foreground)]">{request.employee_name}</div>
+          <div className="text-xs text-[var(--muted-foreground)]">{request.employee_number}</div>
         </div>
       ),
       primary: true,
     },
     { key: 'type', header: t('approvals.leaveType'), render: (request) => request.leave_type_name || '\u2014', primary: true },
-    { key: 'period', header: t('approvals.period'), render: (request) => <span className="text-gray-600 dark:text-slate-300 whitespace-nowrap">{request.start_date} {'\u2192'} {request.end_date}</span> },
+    { key: 'period', header: t('approvals.period'), render: (request) => <span className="text-[var(--muted-foreground)] whitespace-nowrap">{request.start_date} {'\u2192'} {request.end_date}</span> },
     { key: 'days', header: t('approvals.days'), align: 'right', render: (request) => <span className="tabular-nums">{Number(request.days)}</span> },
-    { key: 'reason', header: t('common.reason'), render: (request) => <span className="text-gray-500 dark:text-slate-400 max-w-[180px] truncate block">{request.reason || '\u2014'}</span> },
+    { key: 'reason', header: t('common.reason'), render: (request) => <span className="text-[var(--muted-foreground)] max-w-[180px] truncate block">{request.reason || '\u2014'}</span> },
     {
       key: 'attachment',
       header: t('approvals.attachment'),
@@ -445,14 +445,14 @@ export function ApprovalsPage() {
         request.attachment_url ? (
           <AttachmentLink
             url={request.attachment_url}
-            className="min-h-11 sm:min-h-0 inline-flex items-center gap-1 text-gray-900 dark:text-slate-100 hover:underline text-sm"
+            className="min-h-11 sm:min-h-0 inline-flex items-center gap-1 text-[var(--foreground)] hover:underline text-sm"
           >
             <Paperclip className="w-3 h-3 shrink-0" aria-hidden="true" />
             <span className="truncate max-w-[80px]">{request.attachment_name || t('approvals.file')}</span>
             <ExternalLink className="w-3 h-3 shrink-0" aria-hidden="true" />
           </AttachmentLink>
         ) : (
-          <span className="text-gray-400 dark:text-slate-500">{'\u2014'}</span>
+          <span className="text-[var(--subtle-foreground)]">{'\u2014'}</span>
         ),
     },
     {
@@ -469,8 +469,8 @@ export function ApprovalsPage() {
       header: t('common.employee'),
       render: (claim) => (
         <div className="min-w-0">
-          <div className="font-semibold text-gray-900 dark:text-slate-100">{claim.employee_name}</div>
-          <div className="text-xs text-gray-500 dark:text-slate-400">{claim.employee_number}</div>
+          <div className="font-semibold text-[var(--foreground)]">{claim.employee_name}</div>
+          <div className="text-xs text-[var(--muted-foreground)]">{claim.employee_number}</div>
         </div>
       ),
       primary: true,
@@ -480,15 +480,15 @@ export function ApprovalsPage() {
       header: t('common.title'),
       render: (claim) => (
         <div className="min-w-0">
-          <div className="font-medium text-gray-900 dark:text-slate-100">{claim.title}</div>
-          {claim.description && <div className="text-xs text-gray-500 dark:text-slate-400 truncate max-w-[180px]">{claim.description}</div>}
+          <div className="font-medium text-[var(--foreground)]">{claim.title}</div>
+          {claim.description && <div className="text-xs text-[var(--muted-foreground)] truncate max-w-[180px]">{claim.description}</div>}
         </div>
       ),
       primary: true,
     },
     { key: 'category', header: t('common.category'), render: (claim) => (claim.category ? claimCategoryLabel(claim.category) : '\u2014') },
     { key: 'amount', header: t('common.amount'), align: 'right', render: (claim) => <span className="font-semibold tabular-nums whitespace-nowrap">{fmt(claim.amount)}</span> },
-    { key: 'date', header: t('common.date'), render: (claim) => <span className="text-gray-600 dark:text-slate-300 whitespace-nowrap">{claim.expense_date}</span> },
+    { key: 'date', header: t('common.date'), render: (claim) => <span className="text-[var(--muted-foreground)] whitespace-nowrap">{claim.expense_date}</span> },
     {
       key: 'receipt',
       header: t('approvals.receipt'),
@@ -496,7 +496,7 @@ export function ApprovalsPage() {
         claim.receipt_url ? (
           <AttachmentLink
             url={claim.receipt_url}
-            className="min-h-11 sm:min-h-0 inline-flex items-center gap-1 text-gray-900 dark:text-slate-100 hover:text-black dark:hover:text-white text-sm"
+            className="min-h-11 sm:min-h-0 inline-flex items-center gap-1 text-[var(--foreground)] hover:underline text-sm"
           >
             {isImageUrl(claim.receipt_url) ? (
               <Image className="w-3 h-3 shrink-0" aria-hidden="true" />
@@ -507,7 +507,7 @@ export function ApprovalsPage() {
             <ExternalLink className="w-3 h-3 shrink-0" aria-hidden="true" />
           </AttachmentLink>
         ) : (
-          <span className="text-gray-400 dark:text-slate-500">{'\u2014'}</span>
+          <span className="text-[var(--subtle-foreground)]">{'\u2014'}</span>
         ),
     },
     {
@@ -524,13 +524,13 @@ export function ApprovalsPage() {
       header: t('common.employee'),
       render: (overtime) => (
         <div className="min-w-0">
-          <div className="font-semibold text-gray-900 dark:text-slate-100">{overtime.employee_name}</div>
-          <div className="text-xs text-gray-500 dark:text-slate-400">{overtime.employee_number}</div>
+          <div className="font-semibold text-[var(--foreground)]">{overtime.employee_name}</div>
+          <div className="text-xs text-[var(--muted-foreground)]">{overtime.employee_number}</div>
         </div>
       ),
       primary: true,
     },
-    { key: 'date', header: t('common.date'), render: (overtime) => <span className="text-gray-700 dark:text-slate-200 whitespace-nowrap">{overtime.ot_date}</span>, primary: true },
+    { key: 'date', header: t('common.date'), render: (overtime) => <span className="text-[var(--foreground)] whitespace-nowrap">{overtime.ot_date}</span>, primary: true },
     {
       key: 'type',
       header: t('common.type'),
@@ -541,7 +541,7 @@ export function ApprovalsPage() {
               ? 'bg-red-100 text-red-700 dark:bg-red-500/15 dark:text-red-300'
               : overtime.ot_type === 'rest_day'
                 ? 'bg-blue-100 text-blue-700 dark:bg-blue-500/15 dark:text-blue-300'
-                : 'bg-gray-100 text-gray-600 dark:bg-slate-800 dark:text-slate-300'
+                : 'bg-[var(--surface-subtle)] text-[var(--muted-foreground)]'
           }`}
         >
           {otTypeLabel(overtime.ot_type)} ({otTypeMultiplier(overtime.ot_type)})
@@ -551,10 +551,10 @@ export function ApprovalsPage() {
     {
       key: 'time',
       header: t('common.time'),
-      render: (overtime) => <span className="text-gray-500 dark:text-slate-400 whitespace-nowrap tabular-nums">{overtime.start_time?.slice(0, 5)} {'\u2014'} {overtime.end_time?.slice(0, 5)}</span>,
+      render: (overtime) => <span className="text-[var(--muted-foreground)] whitespace-nowrap tabular-nums">{overtime.start_time?.slice(0, 5)} {'\u2014'} {overtime.end_time?.slice(0, 5)}</span>,
     },
     { key: 'hours', header: t('common.hours'), align: 'right', render: (overtime) => <span className="font-semibold tabular-nums whitespace-nowrap">{Number(overtime.hours)}h</span> },
-    { key: 'reason', header: t('common.reason'), render: (overtime) => <span className="text-gray-500 dark:text-slate-400 max-w-[180px] truncate block">{overtime.reason || '\u2014'}</span> },
+    { key: 'reason', header: t('common.reason'), render: (overtime) => <span className="text-[var(--muted-foreground)] max-w-[180px] truncate block">{overtime.reason || '\u2014'}</span> },
     {
       key: 'status',
       header: t('common.status'),
@@ -612,7 +612,7 @@ export function ApprovalsPage() {
           }
         />
 
-        <div className="flex gap-1 border-b border-gray-200 dark:border-slate-800 overflow-x-auto">
+        <div className="flex gap-1 border-b border-[var(--border)] overflow-x-auto">
           {(
             [
               'leave',
@@ -638,8 +638,8 @@ export function ApprovalsPage() {
                 }}
                 className={`min-h-11 sm:min-h-10 px-4 sm:px-5 py-2.5 text-sm font-medium border-b-2 transition-all-fast whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] ${
                   tab === itemTab
-                    ? 'border-[var(--accent-1)] text-gray-900 dark:text-slate-100'
-                    : 'border-transparent text-gray-500 hover:text-gray-700 dark:text-slate-400 dark:hover:text-slate-200'
+                    ? 'border-[var(--accent-1)] text-[var(--foreground)]'
+                    : 'border-transparent text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
                 }`}
               >
                 {t(`approvals.tabs.${itemTab}`)}
@@ -665,7 +665,7 @@ export function ApprovalsPage() {
         ) : (
         <>
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="inline-flex rounded-lg border border-gray-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-0.5" role="group" aria-label={t('approvals.scope.label')}>
+          <div className="tab-group" role="group" aria-label={t('approvals.scope.label')}>
             {(['all', 'team'] as const).map((nextScope) => (
               <button
                 key={nextScope}
@@ -676,10 +676,8 @@ export function ApprovalsPage() {
                   setSelectedApprovalIds([]);
                   setPageState(1);
                 }}
-                className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors ${
-                  scope === nextScope
-                    ? 'bg-[var(--accent-1)] text-[var(--accent-fg)]'
-                    : 'text-gray-600 dark:text-slate-300 hover:text-gray-900 dark:hover:text-white'
+                className={`tab-item ${
+                  scope === nextScope ? 'tab-item-active' : ''
                 }`}
               >
                 {t(`approvals.scope.${nextScope}`)}
@@ -689,7 +687,7 @@ export function ApprovalsPage() {
         </div>
 
         <div className="flex items-center gap-2 overflow-x-auto pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0 scrollbar-thin">
-          <Filter className="w-4 h-4 text-gray-500 dark:text-slate-400 shrink-0" aria-hidden="true" />
+          <Filter className="w-4 h-4 text-[var(--muted-foreground)] shrink-0" aria-hidden="true" />
           {statusOptions.map((status) => (
             <button
               key={status || 'all'}
@@ -704,7 +702,7 @@ export function ApprovalsPage() {
               className={`shrink-0 min-h-11 sm:min-h-0 px-3.5 py-2 sm:py-1.5 text-xs font-medium rounded-full transition-all-fast focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] ${
                 statusFilter === status
                   ? 'bg-[var(--accent-1)] text-[var(--accent-fg)] shadow-sm'
-                  : 'bg-white dark:bg-slate-900 text-gray-600 dark:text-slate-300 border border-gray-200 dark:border-slate-700 hover:border-gray-300 dark:hover:border-slate-600'
+                  : 'bg-[var(--card)] text-[var(--muted-foreground)] border border-[var(--border)] hover:border-[var(--border-strong)] hover:text-[var(--foreground)]'
               }`}
             >
               {status ? t(`enums.requestStatus.${status}`) : t('common.all')}
@@ -715,7 +713,7 @@ export function ApprovalsPage() {
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
           <div className="relative">
             <Search
-              className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 pointer-events-none"
+              className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--subtle-foreground)] pointer-events-none"
               aria-hidden="true"
             />
             <input
@@ -765,9 +763,9 @@ export function ApprovalsPage() {
 
         {canManageApprovals && selectedApprovalIds.length > 0 && (
           <div className="space-y-2">
-            <div className="flex flex-col gap-2 rounded-xl border border-gray-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex flex-col gap-2 rounded-xl border border-[var(--border)] bg-[var(--card)] px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
               <div className="flex flex-wrap items-center gap-3">
-                <span className="text-sm font-medium text-gray-700 dark:text-slate-200 tabular-nums">
+                <span className="text-sm font-medium text-[var(--foreground)] tabular-nums">
                   {t('common.selectedCount', { count: selectedApprovalIds.length })}
                 </span>
                 <button
@@ -776,7 +774,7 @@ export function ApprovalsPage() {
                     setSelectedApprovalIds([]);
                     setBulkError('');
                   }}
-                  className="min-h-11 sm:min-h-0 px-1 text-xs text-gray-500 dark:text-slate-400 hover:text-gray-900 dark:hover:text-slate-200 underline rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+                  className="min-h-11 sm:min-h-0 px-1 text-xs text-[var(--muted-foreground)] hover:text-[var(--foreground)] underline rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
                 >
                   {t('ux.table.clearSelection')}
                 </button>
@@ -802,7 +800,7 @@ export function ApprovalsPage() {
                     }
                   }}
                   disabled={selectedApprovableIds.length === 0 || bulkPending}
-                  className="btn-primary flex-1 sm:flex-none !py-2 text-sm disabled:opacity-50"
+                  className="btn-primary flex-1 sm:flex-none disabled:opacity-50"
                 >
                   <CheckCircle className="w-4 h-4" aria-hidden="true" />
                   {t('approvals.approveSelected')}
@@ -827,7 +825,7 @@ export function ApprovalsPage() {
                     }
                   }}
                   disabled={selectedApprovableIds.length === 0 || bulkPending}
-                  className="btn-secondary flex-1 sm:flex-none !py-2 text-sm text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-500/30 disabled:opacity-50"
+                  className="btn-secondary flex-1 sm:flex-none text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-500/30 disabled:opacity-50"
                 >
                   <XCircle className="w-4 h-4" aria-hidden="true" />
                   {t('approvals.rejectSelected')}
@@ -846,7 +844,7 @@ export function ApprovalsPage() {
                     }
                   }}
                   disabled={selectedCancelableIds.length === 0 || bulkPending}
-                  className="btn-secondary flex-1 sm:flex-none !py-2 text-sm disabled:opacity-50"
+                  className="btn-secondary flex-1 sm:flex-none disabled:opacity-50"
                 >
                   {bulkCancelM.isPending ? (
                     <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
@@ -868,7 +866,7 @@ export function ApprovalsPage() {
                     }
                   }}
                   disabled={selectedDeletableIds.length === 0 || bulkPending}
-                  className="btn-secondary flex-1 sm:flex-none !py-2 text-sm text-red-600 dark:text-red-400 border-red-200 dark:border-red-500/30 hover:!bg-red-50 dark:hover:!bg-red-500/15 disabled:opacity-50"
+                  className="btn-secondary flex-1 sm:flex-none text-red-600 dark:text-red-400 border-red-200 dark:border-red-500/30 hover:!bg-red-50 dark:hover:!bg-red-500/15 disabled:opacity-50"
                 >
                   {bulkDeleteM.isPending ? (
                     <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />

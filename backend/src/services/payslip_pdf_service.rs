@@ -17,7 +17,7 @@ use crate::services::pdf_helpers::{
 pub use payroll_pdf::safe_payslip_filename;
 
 /// Limit concurrent synchronous `printpdf` renders across tokio blocking threads.
-static PDF_RENDER_SEMAPHORE: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(4);
+static PDF_RENDER_SEMAPHORE: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
 
 #[derive(Debug, Serialize)]
 pub struct BulkPayslipsRenderResponse {

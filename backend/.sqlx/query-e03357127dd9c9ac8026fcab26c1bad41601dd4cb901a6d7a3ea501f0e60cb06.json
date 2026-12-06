@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM uploaded_files uf\n           WHERE uf.created_at < NOW() - make_interval(hours => $1)\n             AND NOT EXISTS (\n                 SELECT 1 FROM claims c\n                 WHERE c.company_id = uf.company_id\n                   AND c.receipt_url = '/api/uploads/' || uf.stored_name\n             )\n             AND NOT EXISTS (\n                 SELECT 1 FROM leave_requests lr\n                 WHERE lr.company_id = uf.company_id\n                   AND lr.attachment_url = '/api/uploads/' || uf.stored_name\n             )\n             AND NOT EXISTS (\n                 SELECT 1 FROM documents d\n                 WHERE d.company_id = uf.company_id\n                   AND d.file_url = '/api/uploads/' || uf.stored_name\n                   AND d.deleted_at IS NULL\n             )\n             AND NOT EXISTS (\n                 SELECT 1 FROM companies co\n                 WHERE co.id = uf.company_id\n                   AND co.logo_url = '/api/uploads/' || uf.stored_name\n             )\n             AND NOT EXISTS (\n                 SELECT 1 FROM attendance_records ar\n                 WHERE ar.company_id = uf.company_id\n                   AND (\n                       ar.check_in_photo_url = '/api/uploads/' || uf.stored_name\n                       OR ar.check_out_photo_url = '/api/uploads/' || uf.stored_name\n                   )\n             )\n             AND NOT EXISTS (\n                 SELECT 1 FROM email_logs el\n                 WHERE el.company_id = uf.company_id\n                   AND el.attachment_upload_url = '/api/uploads/' || uf.stored_name\n                   AND (el.status = 'pending' OR el.created_at > NOW() - INTERVAL '7 days')\n             )\n           RETURNING uf.stored_name",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "stored_name",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "uploaded_files",
+            "name": "stored_name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int4"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "e03357127dd9c9ac8026fcab26c1bad41601dd4cb901a6d7a3ea501f0e60cb06"
+}

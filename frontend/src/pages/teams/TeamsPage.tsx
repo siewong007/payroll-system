@@ -383,7 +383,7 @@ export function TeamsPage() {
                         }`}>
                           {selectedTeam.is_active ? t('common.active') : t('common.inactive')}
                         </span>
-                        <span className="text-xs text-gray-500 dark:text-slate-400 tabular-nums">
+                        <span className="text-xs text-[var(--muted-foreground)] tabular-nums">
                           {t('teams.memberCount', { count: selectedTeam.member_count || 0 })}
                         </span>
                       </div>
@@ -393,7 +393,7 @@ export function TeamsPage() {
                         <button
                           type="button"
                           onClick={() => openEdit(selectedTeam)}
-                          className="btn-secondary min-h-11 sm:!min-h-9 !py-2 !px-3.5 text-sm"
+                          className="btn-secondary min-h-11 sm:min-h-9"
                         >
                           {t('common.edit')}
                         </button>
@@ -415,13 +415,13 @@ export function TeamsPage() {
 
                 {/* Members */}
                 <div className="card !p-0 overflow-hidden">
-                  <div className="px-5 sm:px-6 py-4 border-b border-gray-100 dark:border-slate-800 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                    <h3 className="text-sm font-semibold text-gray-900 dark:text-slate-100">{t('teams.members')}</h3>
+                  <div className="px-5 sm:px-6 py-4 border-b border-[var(--border)] flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                    <h3 className="text-sm font-semibold text-[var(--foreground)]">{t('teams.members')}</h3>
                     {canManageTeams && (
                       <button
                         type="button"
                         onClick={() => { setMemberSearch(''); setShowAddMemberModal(true); }}
-                        className="btn-primary min-h-11 sm:!min-h-9 !py-2 !px-3.5 text-sm w-full sm:w-auto"
+                        className="btn-primary w-full sm:w-auto"
                       >
                         <UserPlus className="w-3.5 h-3.5" aria-hidden="true" />
                         {t('teams.addMember')}

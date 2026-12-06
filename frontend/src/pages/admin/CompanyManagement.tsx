@@ -650,7 +650,7 @@ function EditCompanyModal({
         {error && <div role="alert" className="p-3 bg-red-50 dark:bg-red-500/10 text-red-700 dark:text-red-300 text-sm rounded-lg border border-red-100 dark:border-red-500/25">{error}</div>}
 
         {!isDesktop && (
-          <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-gray-100 dark:bg-slate-800/80">
+          <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-[var(--surface-subtle)] border border-[var(--border)]">
             {(
               [
                 ['basic', t('companies.basicInfo')],
@@ -666,7 +666,7 @@ function EditCompanyModal({
                 className={`min-h-11 px-2 py-2 rounded-lg text-xs font-medium transition-colors truncate focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] ${
                   sectionTab === key
                     ? 'bg-[var(--accent-1)] text-[var(--accent-fg)] shadow-sm'
-                    : 'text-gray-600 dark:text-slate-300 hover:text-gray-900 dark:hover:text-white'
+                    : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
                 }`}
               >
                 {label}

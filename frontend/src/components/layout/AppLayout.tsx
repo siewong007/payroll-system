@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, Outlet, Navigate, useLocation, useNavigate } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -59,6 +59,7 @@ export function AppLayout() {
   const prefsRef = useRef<HTMLDivElement>(null);
   const quickCreateRef = useRef<HTMLDivElement>(null);
   const mainRef = useRef<HTMLElement>(null);
+  const closeSidebar = useCallback(() => setSidebarOpen(false), []);
 
   const { data: notifCount } = useQuery({
     queryKey: ['notification-count'],
@@ -119,6 +120,7 @@ export function AppLayout() {
   }, []);
 
   useEffect(() => {
+    if (!prefsOpen && !quickCreateOpen) return;
     const handleMouseDown = (e: MouseEvent) => {
       if (prefsRef.current && !prefsRef.current.contains(e.target as Node)) {
         setPrefsOpen(false);
@@ -139,7 +141,7 @@ export function AppLayout() {
       document.removeEventListener('mousedown', handleMouseDown);
       document.removeEventListener('keydown', handleKeyDown);
     };
-  }, []);
+  }, [prefsOpen, quickCreateOpen]);
 
   if (isLoading) {
     return (
@@ -172,7 +174,7 @@ export function AppLayout() {
         {t('a11y.skipToContent')}
       </a>
 
-      <Sidebar open={sidebarOpen} onClose={() => setSidebarOpen(false)} />
+      <Sidebar open={sidebarOpen} onClose={closeSidebar} />
 
       <div className="flex-1 flex flex-col min-w-0">
         {/* Clean flat top bar */}

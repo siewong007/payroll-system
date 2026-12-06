@@ -206,7 +206,7 @@ export function PortalShiftSwapsCard() {
                         type="button"
                         disabled={peerM.isPending}
                         onClick={() => peerM.mutate({ id: sw.id, accept: false })}
-                        className="btn-secondary !py-1 !px-2.5 text-xs text-red-600 dark:text-red-400"
+                        className="btn-secondary min-h-11 sm:min-h-8 sm:!py-1 sm:!px-2.5 sm:!text-xs text-red-600 dark:text-red-400"
                       >
                         <XCircle className="w-3.5 h-3.5" aria-hidden="true" />
                         {t('portal.myAttendance.swaps.decline')}
@@ -215,7 +215,7 @@ export function PortalShiftSwapsCard() {
                         type="button"
                         disabled={peerM.isPending}
                         onClick={() => peerM.mutate({ id: sw.id, accept: true })}
-                        className="btn-primary !py-1 !px-2.5 text-xs bg-emerald-600 hover:bg-emerald-700"
+                        className="btn-primary min-h-11 sm:min-h-8 sm:!py-1 sm:!px-2.5 sm:!text-xs bg-emerald-600 hover:bg-emerald-700 text-white"
                       >
                         <CheckCircle className="w-3.5 h-3.5" aria-hidden="true" />
                         {t('portal.myAttendance.swaps.accept')}
@@ -227,7 +227,7 @@ export function PortalShiftSwapsCard() {
                       type="button"
                       disabled={cancelM.isPending}
                       onClick={() => cancelM.mutate(sw.id)}
-                      className="btn-secondary !py-1 !px-2.5 text-xs"
+                      className="btn-secondary min-h-11 sm:min-h-8 sm:!py-1 sm:!px-2.5 sm:!text-xs"
                     >
                       {t('common.cancel')}
                     </button>

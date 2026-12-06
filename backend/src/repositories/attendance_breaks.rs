@@ -28,6 +28,29 @@ pub async fn find_open_record_in_24h(
     Ok(id)
 }
 
+pub async fn lock_open_record_in_24h(
+    executor: impl Executor<'_, Database = Postgres>,
+    company_id: Uuid,
+    employee_id: Uuid,
+) -> AppResult<Option<Uuid>> {
+    let id = sqlx::query_scalar!(
+        r#"SELECT id FROM attendance_records
+           WHERE employee_id = $1
+             AND company_id = $2
+             AND check_out_at IS NULL
+             AND check_in_at > NOW() - INTERVAL '24 hours'
+             AND check_in_at <= NOW()
+           ORDER BY check_in_at DESC
+           LIMIT 1
+           FOR UPDATE"#,
+        employee_id,
+        company_id,
+    )
+    .fetch_optional(executor)
+    .await?;
+    Ok(id)
+}
+
 pub async fn find_open_break_for_record(
     executor: impl Executor<'_, Database = Postgres>,
     company_id: Uuid,

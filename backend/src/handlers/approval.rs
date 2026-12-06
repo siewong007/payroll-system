@@ -712,8 +712,8 @@ pub async fn create_approval_delegation(
     audit_meta: AuditRequestMeta,
     Json(req): Json<CreateApprovalDelegationRequest>,
 ) -> AppResult<Json<ApprovalDelegation>> {
-    let company_id = auth.authorize(Permission::ViewApprovals)?;
-    let can_manage_all = auth.can(Permission::ManageApprovals);
+    let company_id = auth.authorize(Permission::ManageApprovals)?;
+    let can_manage_all = auth.is_super_admin() || auth.can(Permission::ManageCompanySettings);
     let row = approval_routing_service::create_delegation(
         &state.pool,
         company_id,
@@ -732,8 +732,8 @@ pub async fn delete_approval_delegation(
     audit_meta: AuditRequestMeta,
     Path(id): Path<Uuid>,
 ) -> AppResult<Json<serde_json::Value>> {
-    let company_id = auth.authorize(Permission::ViewApprovals)?;
-    let can_manage_all = auth.can(Permission::ManageApprovals);
+    let company_id = auth.authorize(Permission::ManageApprovals)?;
+    let can_manage_all = auth.is_super_admin() || auth.can(Permission::ManageCompanySettings);
     approval_routing_service::delete_delegation(
         &state.pool,
         company_id,

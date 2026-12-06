@@ -1,0 +1,90 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT ar.employee_id AS \"employee_id!\",\n                  e.employee_number AS \"employee_number!\",\n                  e.full_name AS \"full_name!\",\n                  (ar.check_in_at AT TIME ZONE $4)::date AS \"local_date!\",\n                  MIN(ar.check_in_at) AS \"check_in_at!\",\n                  MAX(ar.check_out_at) AS check_out_at,\n                  (ARRAY_AGG(ar.latitude ORDER BY ar.check_in_at) FILTER (WHERE ar.latitude IS NOT NULL))[1] AS lat,\n                  (ARRAY_AGG(ar.longitude ORDER BY ar.check_in_at) FILTER (WHERE ar.longitude IS NOT NULL))[1] AS lng\n           FROM attendance_records ar\n           JOIN employees e ON e.id = ar.employee_id\n           WHERE ar.company_id = $1\n             AND e.company_id = $1\n             AND e.archived_at IS NULL\n             AND ar.status <> 'absent'\n             AND ar.method <> 'manual'\n             AND ar.check_in_at >= ($2::date)::timestamp AT TIME ZONE $4\n             AND ar.check_in_at < ($3::date + 1)::timestamp AT TIME ZONE $4\n           GROUP BY ar.employee_id, e.employee_number, e.full_name, (ar.check_in_at AT TIME ZONE $4)::date\n           ORDER BY (ar.check_in_at AT TIME ZONE $4)::date ASC, MIN(ar.check_in_at) ASC, ar.employee_id ASC",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "employee_id!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "attendance_records",
+            "name": "employee_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "employee_number!",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "employee_number"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "full_name!",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "full_name"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "local_date!",
+        "type_info": "Date",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "check_in_at!",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "check_out_at",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "lat",
+        "type_info": "Float8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "lng",
+        "type_info": "Float8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Date",
+        "Date",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "3bafb68b012cefa1d3c73f8b29136267c688369b9dc2fc31e6c2d66397078ce7"
+}

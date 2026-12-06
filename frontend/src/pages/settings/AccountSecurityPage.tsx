@@ -69,16 +69,16 @@ function PushDevicesCard() {
             <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
             {getErrorMessage(error, t('common.error'))}
           </span>
-          <button type="button" onClick={() => void refetch()} className="btn-secondary !min-h-8 !px-2.5 !py-1 text-xs">
+          <button type="button" onClick={() => void refetch()} className="btn-secondary min-h-11 sm:min-h-8 sm:!px-2.5 sm:!py-1 sm:!text-xs">
             {t('common.retry')}
           </button>
         </div>
       ) : devices.length === 0 ? (
-        <p className="text-xs text-gray-500 dark:text-slate-400">{t('settings.pushDevices.empty')}</p>
+        <p className="text-xs text-[var(--muted-foreground)]">{t('settings.pushDevices.empty')}</p>
       ) : (
-        <ul className="divide-y divide-gray-100 dark:divide-slate-800 border border-gray-200 dark:border-slate-800 rounded-xl overflow-hidden">
+        <ul className="divide-y divide-[var(--border)] border border-[var(--border)] rounded-xl overflow-hidden">
           {devices.map((device) => (
-            <li key={device.id} className="flex items-center justify-between gap-3 px-3.5 py-2.5 bg-white dark:bg-slate-900">
+            <li key={device.id} className="flex items-center justify-between gap-3 px-3.5 py-2.5 bg-[var(--card)]">
               <div className="min-w-0">
                 <p className="text-xs font-medium text-gray-900 dark:text-slate-100 break-words">
                   {formatPushUserAgent(device.user_agent, t('settings.pushDevices.unknownBrowser'))}
@@ -136,7 +136,7 @@ export function AccountSecurityPage() {
         <div
           role="tablist"
           aria-label={t('settings.accountPage.title')}
-          className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-gray-100 dark:bg-slate-800/80"
+          className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-[var(--surface-subtle)] border border-[var(--border)]"
         >
           {tabs.map((item) => {
             const active = mobileTab === item.id;
@@ -150,7 +150,7 @@ export function AccountSecurityPage() {
                 className={`min-h-11 px-2 py-2 rounded-lg text-xs font-medium transition-colors truncate focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] ${
                   active
                     ? 'bg-[var(--accent-1)] text-[var(--accent-fg)] shadow-sm'
-                    : 'text-gray-600 dark:text-slate-300 hover:text-gray-900 dark:hover:text-white'
+                    : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
                 }`}
               >
                 {item.label}

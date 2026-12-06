@@ -102,9 +102,107 @@ use uuid::Uuid;
 // failed statement Postgres rejects extended-protocol Parse with 25P02, so an
 // extended-protocol `ROLLBACK TO SAVEPOINT` could not clear the very state it
 // exists to clear.
+const SAVEPOINT_BATCH_BEGIN: &str = "SAVEPOINT import_batch";
+const SAVEPOINT_BATCH_RELEASE: &str = "RELEASE SAVEPOINT import_batch";
+const SAVEPOINT_BATCH_ROLLBACK: &str = "ROLLBACK TO SAVEPOINT import_batch";
 const SAVEPOINT_BEGIN: &str = "SAVEPOINT import_row";
 const SAVEPOINT_RELEASE: &str = "RELEASE SAVEPOINT import_row";
 const SAVEPOINT_ROLLBACK: &str = "ROLLBACK TO SAVEPOINT import_row";
+
+fn create_request_to_employee_json(
+    id: Uuid,
+    company_id: Uuid,
+    created_by: Uuid,
+    req: &CreateEmployeeRequest,
+) -> serde_json::Value {
+    use crate::core::datetime::format_ymd;
+    let mut map = serde_json::Map::with_capacity(58);
+    macro_rules! put {
+        ($k:expr, $v:expr) => {
+            map.insert($k.to_owned(), serde_json::json!($v));
+        };
+    }
+    put!("id", id);
+    put!("company_id", company_id);
+    put!("employee_number", req.employee_number);
+    put!("full_name", req.full_name);
+    put!("ic_number", req.ic_number);
+    put!("passport_number", req.passport_number);
+    put!("date_of_birth", req.date_of_birth.map(format_ymd));
+    put!("gender", req.gender);
+    put!("nationality", req.nationality);
+    put!("race", req.race);
+    put!(
+        "residency_status",
+        req.residency_status.as_deref().unwrap_or("citizen")
+    );
+    put!("marital_status", req.marital_status);
+    put!("email", req.email);
+    put!("phone", req.phone);
+    put!("address_line1", req.address_line1);
+    put!("address_line2", req.address_line2);
+    put!("city", req.city);
+    put!("state", req.state);
+    put!("postcode", req.postcode);
+    put!("department", req.department);
+    put!("designation", req.designation);
+    put!("cost_centre", req.cost_centre);
+    put!("branch", req.branch);
+    put!(
+        "employment_type",
+        req.employment_type.as_deref().unwrap_or("permanent")
+    );
+    put!("date_joined", format_ymd(req.date_joined));
+    put!("probation_start", req.probation_start.map(format_ymd));
+    put!("probation_end", req.probation_end.map(format_ymd));
+    put!("basic_salary", req.basic_salary);
+    put!("hourly_rate", req.hourly_rate);
+    put!("daily_rate", req.daily_rate);
+    put!("bank_name", req.bank_name);
+    put!("bank_account_number", req.bank_account_number);
+    put!("bank_account_type", req.bank_account_type);
+    put!("tax_identification_number", req.tax_identification_number);
+    put!("epf_number", req.epf_number);
+    put!("socso_number", req.socso_number);
+    put!("eis_number", req.eis_number);
+    put!("working_spouse", req.working_spouse);
+    put!("num_children", req.num_children);
+    put!("epf_category", req.epf_category);
+    put!(
+        "lindung_24h_opted_out",
+        req.lindung_24h_opted_out.unwrap_or(false)
+    );
+    put!(
+        "socso_prior_contributor",
+        req.socso_prior_contributor.unwrap_or(false)
+    );
+    put!(
+        "eis_prior_contributor",
+        req.eis_prior_contributor.unwrap_or(false)
+    );
+    put!("is_tax_resident", req.is_tax_resident.unwrap_or(true));
+    put!("is_disabled", req.is_disabled.unwrap_or(false));
+    put!("spouse_disabled", req.spouse_disabled.unwrap_or(false));
+    put!(
+        "num_disabled_children",
+        req.num_disabled_children.unwrap_or(0)
+    );
+    put!(
+        "num_children_18_plus_edu",
+        req.num_children_18_plus_edu.unwrap_or(0)
+    );
+    put!("bik_monthly_sen", req.bik_monthly_sen.unwrap_or(0));
+    put!("vola_monthly_sen", req.vola_monthly_sen.unwrap_or(0));
+    put!("is_muslim", req.is_muslim);
+    put!("zakat_eligible", req.zakat_eligible);
+    put!("zakat_monthly_amount", req.zakat_monthly_amount);
+    put!("ptptn_monthly_amount", req.ptptn_monthly_amount);
+    put!("tabung_haji_amount", req.tabung_haji_amount);
+    put!("payroll_group_id", req.payroll_group_id);
+    put!("salary_group", req.salary_group);
+    put!("created_by", created_by);
+    serde_json::Value::Object(map)
+}
 
 use super::values::{parse_bool, parse_date, parse_money_to_sen};
 use crate::core::error::{AppError, AppResult};
@@ -295,82 +393,130 @@ pub(crate) async fn confirm_import_inner(
     let mut imported_count = 0;
     let mut processed_count = 0i32;
     let mut failed_rows = Vec::new();
-    // Employees this import committed, held for post-commit provisioning:
-    // portal account + first-year leave balances. The realistic first act of a
-    // new tenant is importing the whole headcount — without this, nobody can
-    // log in and nobody has an entitlement (plan item 14).
     let mut to_provision: Vec<ProvisionRow> = Vec::new();
     let mut tx = pool.begin().await?;
 
-    for row_validation in &valid_rows {
-        let create_req = row_to_create_request(&row_validation.data);
-        let id = Uuid::now_v7();
+    if !valid_rows.is_empty() {
+        let mut prepared_reqs = Vec::with_capacity(valid_rows.len());
+        let mut emp_json_rows = Vec::with_capacity(valid_rows.len());
+        let mut sal_ids = Vec::with_capacity(valid_rows.len());
+        let mut sal_emp_ids = Vec::with_capacity(valid_rows.len());
+        let mut sal_amounts = Vec::with_capacity(valid_rows.len());
+        let mut sal_dates = Vec::with_capacity(valid_rows.len());
 
-        // Each row gets its own SAVEPOINT. Without one, a single failing INSERT
-        // put the connection into Postgres' aborted-transaction state (25P02):
-        // every later row failed too, and `COMMIT` on an aborted block is
-        // silently executed as ROLLBACK *and reported as success*. The import
-        // then answered `{imported_count: N}` having written nothing at all.
-        // Rolling back to the savepoint leaves the outer transaction usable, so
-        // `skip_invalid` finally means what it says.
-        (&mut *tx).execute(SAVEPOINT_BEGIN).await?;
-
-        let mut result =
-            employee_repo::insert_bulk_import(&mut *tx, id, company_id, &create_req, user_id).await;
-
-        if result.is_ok() {
-            // The initial salary-history row is part of the employee, not an
-            // optional extra. This was `let _ =`, so an employee could be
-            // created with no salary record and nothing logged anywhere — and
-            // on an already-poisoned connection it was guaranteed to fail.
-            result = salary_history::insert_bulk_import_initial(
-                &mut *tx,
-                Uuid::now_v7(),
+        for row_validation in &valid_rows {
+            let create_req = row_to_create_request(&row_validation.data);
+            let id = Uuid::now_v7();
+            emp_json_rows.push(create_request_to_employee_json(
                 id,
                 company_id,
-                create_req.basic_salary,
-                create_req.date_joined,
                 user_id,
-            )
-            .await;
+                &create_req,
+            ));
+            sal_ids.push(Uuid::now_v7());
+            sal_emp_ids.push(id);
+            sal_amounts.push(create_req.basic_salary);
+            sal_dates.push(create_req.date_joined);
+            prepared_reqs.push((row_validation.row_number, id, create_req));
         }
 
-        match result {
-            Ok(_) => {
-                (&mut *tx).execute(SAVEPOINT_RELEASE).await?;
-                imported_count += 1;
-                to_provision.push(ProvisionRow {
-                    row_number: row_validation.row_number,
-                    employee_id: id,
-                    employee_number: create_req.employee_number.clone(),
-                    email: create_req.email.clone(),
-                    full_name: create_req.full_name.clone(),
-                    ic_number: create_req.ic_number.clone(),
-                    date_joined: create_req.date_joined,
-                });
+        (&mut *tx).execute(SAVEPOINT_BATCH_BEGIN).await?;
+        let batch_res = match employee_repo::insert_bulk_import_batch(&mut tx, &emp_json_rows).await
+        {
+            Ok(()) => {
+                salary_history::insert_bulk_import_initial_batch(
+                    &mut *tx,
+                    &sal_ids,
+                    &sal_emp_ids,
+                    company_id,
+                    &sal_amounts,
+                    &sal_dates,
+                    user_id,
+                )
+                .await
             }
-            Err(e) => {
-                (&mut *tx).execute(SAVEPOINT_ROLLBACK).await?;
-                if req.skip_invalid {
-                    failed_rows.push(ImportRowValidation {
-                        row_number: row_validation.row_number,
-                        status: RowStatus::Error,
-                        errors: vec![FieldError {
-                            field: "database".into(),
-                            // Classified, never the raw Postgres text: that
-                            // carries table, column and index names straight to
-                            // the import client.
-                            message: e.client_response().1,
-                        }],
-                        data: row_validation.data.clone(),
+            Err(e) => Err(e),
+        };
+
+        match batch_res {
+            Ok(()) => {
+                (&mut *tx).execute(SAVEPOINT_BATCH_RELEASE).await?;
+                imported_count = prepared_reqs.len();
+                processed_count = prepared_reqs.len() as i32;
+                for (_, id, create_req) in prepared_reqs {
+                    to_provision.push(ProvisionRow {
+                        row_number: 0,
+                        employee_id: id,
+                        employee_number: create_req.employee_number,
+                        email: create_req.email,
+                        full_name: create_req.full_name,
+                        ic_number: create_req.ic_number,
+                        date_joined: create_req.date_joined,
                     });
-                } else {
-                    return Err(e);
+                }
+                for (slot, row_validation) in to_provision.iter_mut().zip(&valid_rows) {
+                    slot.row_number = row_validation.row_number;
+                }
+            }
+            Err(batch_err) => {
+                (&mut *tx).execute(SAVEPOINT_BATCH_ROLLBACK).await?;
+                if !req.skip_invalid {
+                    return Err(batch_err);
+                }
+                // Rare conflict inside valid rows: fall back to per-row savepoints for exact row attribution.
+                for (row_validation, (_, id, create_req)) in valid_rows.iter().zip(prepared_reqs) {
+                    (&mut *tx).execute(SAVEPOINT_BEGIN).await?;
+                    let mut result = employee_repo::insert_bulk_import(
+                        &mut *tx,
+                        id,
+                        company_id,
+                        &create_req,
+                        user_id,
+                    )
+                    .await;
+                    if result.is_ok() {
+                        result = salary_history::insert_bulk_import_initial(
+                            &mut *tx,
+                            Uuid::now_v7(),
+                            id,
+                            company_id,
+                            create_req.basic_salary,
+                            create_req.date_joined,
+                            user_id,
+                        )
+                        .await;
+                    }
+                    match result {
+                        Ok(_) => {
+                            (&mut *tx).execute(SAVEPOINT_RELEASE).await?;
+                            imported_count += 1;
+                            to_provision.push(ProvisionRow {
+                                row_number: row_validation.row_number,
+                                employee_id: id,
+                                employee_number: create_req.employee_number,
+                                email: create_req.email,
+                                full_name: create_req.full_name,
+                                ic_number: create_req.ic_number,
+                                date_joined: create_req.date_joined,
+                            });
+                        }
+                        Err(e) => {
+                            (&mut *tx).execute(SAVEPOINT_ROLLBACK).await?;
+                            failed_rows.push(ImportRowValidation {
+                                row_number: row_validation.row_number,
+                                status: RowStatus::Error,
+                                errors: vec![FieldError {
+                                    field: "database".into(),
+                                    message: e.client_response().1,
+                                }],
+                                data: row_validation.data.clone(),
+                            });
+                        }
+                    }
+                    processed_count += 1;
                 }
             }
         }
-
-        processed_count += 1;
     }
 
     // Claim the session inside the same transaction as the employees. Doing this
@@ -455,100 +601,291 @@ pub(crate) async fn confirm_import_inner(
             }
         }
     };
-    for ProvisionRow {
-        row_number,
-        employee_id: id,
-        employee_number,
-        email,
-        full_name,
-        ic_number,
-        date_joined,
-    } in &to_provision
-    {
-        // No address on the row means nothing to log in with: skip silently,
-        // matching single-employee creation.
-        if let Some(email) = email.as_deref().filter(|e| !e.trim().is_empty()) {
-            match employee_service::create_user_for_employee_fields(
-                pool,
-                *id,
-                company_id,
-                email,
-                full_name,
-                ic_number.as_deref(),
-            )
-            .await
-            {
-                Ok(Some(info)) => {
-                    portal_accounts_created += 1;
-                    let mut emailed = false;
-                    if info.created
-                        && auto_welcome_email
-                        && let Some((mailer, config)) = mail_ctx
-                        && mailer.is_enabled()
-                        && let Some(ref cname) = company_name
-                    {
-                        let default_pw = info
-                            .default_password
-                            .as_deref()
-                            .unwrap_or("(your IC number)");
-                        match crate::services::email_service::send_welcome_email(
-                            mailer, config, pool, company_id, cname, *id, full_name, email,
-                            default_pw, user_id,
-                        )
-                        .await
-                        {
-                            Ok(_) => emailed = true,
-                            Err(err) => {
-                                tracing::error!(
-                                    employee_id = %id,
-                                    error = %err,
-                                    "Failed to dispatch bulk-import welcome email"
-                                );
-                            }
-                        }
-                    }
-                    if info.created
-                        && !emailed
-                        && let Some(pw) = info.default_password
-                    {
-                        unemailed_credentials.push(ImportCredentialRow {
-                            employee_number: employee_number.clone(),
-                            full_name: full_name.clone(),
-                            email: email.to_string(),
-                            temporary_password: pw,
-                        });
-                    }
-                }
-                Ok(None) => {}
-                Err(e) => provisioning_warnings.push(format!(
-                    "Row {row_number}: portal account not created: {}",
-                    e.client_response().1
-                )),
+
+    // 1. Batched leave-balance provisioning across all committed employees.
+    if !active_leave_types.is_empty() && !to_provision.is_empty() {
+        let total_pairs = to_provision.len() * active_leave_types.len();
+        let mut lb_emp_ids = Vec::with_capacity(total_pairs);
+        let mut lb_lt_ids = Vec::with_capacity(total_pairs);
+        let mut lb_years = Vec::with_capacity(total_pairs);
+        let mut lb_entitled = Vec::with_capacity(total_pairs);
+        for row in &to_provision {
+            for lt in &active_leave_types {
+                lb_emp_ids.push(row.employee_id);
+                lb_lt_ids.push(lt.id);
+                lb_years.push(current_year);
+                lb_entitled.push(crate::services::leave_rules::resolve_entitled_days(
+                    lt,
+                    row.date_joined,
+                    current_year,
+                ));
             }
         }
 
-        if !active_leave_types.is_empty() {
-            match portal_service::initialize_leave_balances_with_types(
+        let mut bulk_lb_ok = true;
+        for start in (0..lb_emp_ids.len()).step_by(2000) {
+            let end = (start + 2000).min(lb_emp_ids.len());
+            match crate::repositories::leave_balances::upsert_entitled_batch(
                 pool,
-                *id,
-                *date_joined,
-                current_year,
-                &active_leave_types,
+                &lb_emp_ids[start..end],
+                &lb_lt_ids[start..end],
+                &lb_years[start..end],
+                &lb_entitled[start..end],
             )
             .await
             {
                 Ok(balances) => leave_balances_created += balances.len(),
-                Err(e) => provisioning_warnings.push(format!(
-                    "Row {row_number}: leave balances not initialised: {}",
-                    e.client_response().1
-                )),
+                Err(_) => {
+                    bulk_lb_ok = false;
+                    break;
+                }
             }
         }
-
-        processed_count += 1;
-        if let Some(p) = progress {
-            p.tick(processed_count).await;
+        if !bulk_lb_ok {
+            leave_balances_created = 0;
+            for row in &to_provision {
+                match portal_service::initialize_leave_balances_with_types(
+                    pool,
+                    row.employee_id,
+                    row.date_joined,
+                    current_year,
+                    &active_leave_types,
+                )
+                .await
+                {
+                    Ok(balances) => leave_balances_created += balances.len(),
+                    Err(e) => provisioning_warnings.push(format!(
+                        "Row {}: leave balances not initialised: {}",
+                        row.row_number,
+                        e.client_response().1
+                    )),
+                }
+            }
         }
+    }
+
+    // 2. Batched portal account creation: one email check, bounded parallel bcrypt, one UNNEST insert.
+    let email_rows: Vec<(usize, &ProvisionRow, &str)> = to_provision
+        .iter()
+        .enumerate()
+        .filter_map(|(idx, row)| {
+            row.email
+                .as_deref()
+                .map(str::trim)
+                .filter(|e| !e.is_empty())
+                .map(|e| (idx, row, e))
+        })
+        .collect();
+
+    if !email_rows.is_empty() {
+        let normalized_unique: Vec<String> = {
+            let mut set = std::collections::HashSet::with_capacity(email_rows.len());
+            for (_, _, email) in &email_rows {
+                set.insert(email.to_ascii_lowercase());
+            }
+            set.into_iter().collect()
+        };
+
+        let existing_emails_res =
+            crate::repositories::users::find_existing_normalized_emails(pool, &normalized_unique)
+                .await;
+
+        let mut fallback_indices: Option<Vec<usize>> = None;
+        if let Ok(existing_emails) = existing_emails_res {
+            let mut seen_new = std::collections::HashSet::new();
+            let mut new_candidates = Vec::new();
+            for &(idx, row, email) in &email_rows {
+                let norm = email.to_ascii_lowercase();
+                if !existing_emails.contains(&norm) && seen_new.insert(norm) {
+                    let pw = employee_service::generate_random_password();
+                    new_candidates.push((idx, row, email, pw));
+                }
+            }
+
+            if !new_candidates.is_empty() {
+                let mut hash_slots: Vec<Option<String>> = vec![None; new_candidates.len()];
+                let mut hash_failed = false;
+                for chunk_start in (0..new_candidates.len()).step_by(4) {
+                    let chunk_end = (chunk_start + 4).min(new_candidates.len());
+                    let mut set = tokio::task::JoinSet::new();
+                    for (local_i, candidate) in
+                        new_candidates[chunk_start..chunk_end].iter().enumerate()
+                    {
+                        let pw = candidate.3.clone();
+                        let abs_i = chunk_start + local_i;
+                        set.spawn_blocking(move || (abs_i, bcrypt::hash(&pw, 12)));
+                    }
+                    while let Some(joined) = set.join_next().await {
+                        match joined {
+                            Ok((abs_i, Ok(hashed))) => hash_slots[abs_i] = Some(hashed),
+                            _ => hash_failed = true,
+                        }
+                    }
+                    if hash_failed {
+                        break;
+                    }
+                }
+
+                if !hash_failed {
+                    let mut u_ids = Vec::with_capacity(new_candidates.len());
+                    let mut u_emails = Vec::with_capacity(new_candidates.len());
+                    let mut u_hashes = Vec::with_capacity(new_candidates.len());
+                    let mut u_names = Vec::with_capacity(new_candidates.len());
+                    let mut u_emp_ids = Vec::with_capacity(new_candidates.len());
+                    for (slot_i, (_, row, email, _)) in new_candidates.iter().enumerate() {
+                        u_ids.push(Uuid::now_v7());
+                        u_emails.push((*email).to_owned());
+                        u_hashes.push(hash_slots[slot_i].take().unwrap_or_default());
+                        u_names.push(row.full_name.clone());
+                        u_emp_ids.push(row.employee_id);
+                    }
+
+                    let batch_insert_res = async {
+                        let mut ptx = pool.begin().await?;
+                        crate::repositories::users::insert_employee_users_batch(
+                            &mut *ptx, &u_ids, &u_emails, &u_hashes, &u_names, company_id,
+                            &u_emp_ids,
+                        )
+                        .await?;
+                        crate::repositories::user_companies::insert_batch(
+                            &mut *ptx, &u_ids, company_id,
+                        )
+                        .await?;
+                        ptx.commit().await?;
+                        AppResult::Ok(())
+                    }
+                    .await;
+
+                    if batch_insert_res.is_ok() {
+                        portal_accounts_created += new_candidates.len();
+                        for (_, row, email, default_pw) in &new_candidates {
+                            let mut emailed = false;
+                            if auto_welcome_email
+                                && let Some((mailer, config)) = mail_ctx
+                                && mailer.is_enabled()
+                                && let Some(ref cname) = company_name
+                            {
+                                match crate::services::email_service::send_welcome_email(
+                                    mailer,
+                                    config,
+                                    pool,
+                                    company_id,
+                                    cname,
+                                    row.employee_id,
+                                    &row.full_name,
+                                    email,
+                                    default_pw,
+                                    user_id,
+                                )
+                                .await
+                                {
+                                    Ok(_) => emailed = true,
+                                    Err(err) => {
+                                        tracing::error!(
+                                            employee_id = %row.employee_id,
+                                            error = %err,
+                                            "Failed to dispatch bulk-import welcome email"
+                                        );
+                                    }
+                                }
+                            }
+                            if !emailed {
+                                unemailed_credentials.push(ImportCredentialRow {
+                                    employee_number: row.employee_number.clone(),
+                                    full_name: row.full_name.clone(),
+                                    email: (*email).to_owned(),
+                                    temporary_password: default_pw.clone(),
+                                });
+                            }
+                        }
+                    } else {
+                        fallback_indices = Some(email_rows.iter().map(|&(i, _, _)| i).collect());
+                    }
+                } else {
+                    fallback_indices = Some(email_rows.iter().map(|&(i, _, _)| i).collect());
+                }
+            }
+        } else {
+            fallback_indices = Some(email_rows.iter().map(|&(i, _, _)| i).collect());
+        }
+
+        if let Some(indices) = fallback_indices {
+            for idx in indices {
+                let row = &to_provision[idx];
+                if let Some(email) = row.email.as_deref().filter(|e| !e.trim().is_empty()) {
+                    match employee_service::create_user_for_employee_fields(
+                        pool,
+                        row.employee_id,
+                        company_id,
+                        email,
+                        &row.full_name,
+                        row.ic_number.as_deref(),
+                    )
+                    .await
+                    {
+                        Ok(Some(info)) => {
+                            portal_accounts_created += 1;
+                            let mut emailed = false;
+                            if info.created
+                                && auto_welcome_email
+                                && let Some((mailer, config)) = mail_ctx
+                                && mailer.is_enabled()
+                                && let Some(ref cname) = company_name
+                            {
+                                let default_pw = info
+                                    .default_password
+                                    .as_deref()
+                                    .unwrap_or("(your IC number)");
+                                match crate::services::email_service::send_welcome_email(
+                                    mailer,
+                                    config,
+                                    pool,
+                                    company_id,
+                                    cname,
+                                    row.employee_id,
+                                    &row.full_name,
+                                    email,
+                                    default_pw,
+                                    user_id,
+                                )
+                                .await
+                                {
+                                    Ok(_) => emailed = true,
+                                    Err(err) => {
+                                        tracing::error!(
+                                            employee_id = %row.employee_id,
+                                            error = %err,
+                                            "Failed to dispatch bulk-import welcome email"
+                                        );
+                                    }
+                                }
+                            }
+                            if info.created
+                                && !emailed
+                                && let Some(pw) = info.default_password
+                            {
+                                unemailed_credentials.push(ImportCredentialRow {
+                                    employee_number: row.employee_number.clone(),
+                                    full_name: row.full_name.clone(),
+                                    email: email.to_string(),
+                                    temporary_password: pw,
+                                });
+                            }
+                        }
+                        Ok(None) => {}
+                        Err(e) => provisioning_warnings.push(format!(
+                            "Row {}: portal account not created: {}",
+                            row.row_number,
+                            e.client_response().1
+                        )),
+                    }
+                }
+            }
+        }
+    }
+
+    if let Some(p) = progress {
+        p.tick(processed_count + to_provision.len() as i32).await;
     }
 
     let credentials_available = if let Some(jid) = job_id

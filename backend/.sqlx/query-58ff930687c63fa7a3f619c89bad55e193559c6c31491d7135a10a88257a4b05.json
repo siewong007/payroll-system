@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT employee_a_id, employee_b_id\n           FROM attendance_anomaly_dismissals\n           WHERE company_id = $1 AND expires_at > NOW()",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "employee_a_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "attendance_anomaly_dismissals",
+            "name": "employee_a_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "employee_b_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "attendance_anomaly_dismissals",
+            "name": "employee_b_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "58ff930687c63fa7a3f619c89bad55e193559c6c31491d7135a10a88257a4b05"
+}

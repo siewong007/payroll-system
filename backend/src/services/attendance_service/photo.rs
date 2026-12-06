@@ -223,13 +223,13 @@ pub(super) fn parse_photo_payload(raw: &str) -> AppResult<(Vec<u8>, &'static str
     Ok((sanitized, ext))
 }
 
-pub(super) async fn store_attendance_photo(
+pub(super) async fn store_attendance_photo_bytes(
     pool: &PgPool,
     company_id: Uuid,
     uploaded_by: Option<Uuid>,
-    raw_base64: &str,
+    bytes: &[u8],
+    ext: &str,
 ) -> AppResult<(String, String)> {
-    let (bytes, ext) = parse_photo_payload(raw_base64)?;
     let file_len = bytes.len() as i64;
     let company_bytes = uploaded_files::company_total_bytes(pool, company_id).await?;
     if company_bytes.saturating_add(file_len) > upload_service::MAX_COMPANY_UPLOAD_BYTES {
@@ -245,7 +245,7 @@ pub(super) async fn store_attendance_photo(
 
     let stored_name = format!("{}_att.{ext}", Uuid::new_v4());
     let file_path = upload_path::stored_path(&stored_name)?;
-    tokio::fs::write(&file_path, &bytes)
+    tokio::fs::write(&file_path, bytes)
         .await
         .map_err(|e| AppError::Internal(format!("Failed to save attendance photo: {e}")))?;
 
@@ -258,6 +258,16 @@ pub(super) async fn store_attendance_photo(
 
     let file_url = format!("{}{}", upload_path::UPLOAD_URL_PREFIX, stored_name);
     Ok((stored_name, file_url))
+}
+
+pub(super) async fn store_attendance_photo(
+    pool: &PgPool,
+    company_id: Uuid,
+    uploaded_by: Option<Uuid>,
+    raw_base64: &str,
+) -> AppResult<(String, String)> {
+    let (bytes, ext) = parse_photo_payload(raw_base64)?;
+    store_attendance_photo_bytes(pool, company_id, uploaded_by, &bytes, ext).await
 }
 
 pub(super) async fn cleanup_stored_photo(pool: &PgPool, stored_name: &str) {
