@@ -349,20 +349,30 @@ pub async fn validate_file(
 
     let import_rows = rows_to_import_rows(&headers, rows)?;
     let existing = load_existing(pool, company_id).await?;
-    let valid_group_ids: HashSet<Uuid> = payroll_groups::list_ids_for_company(pool, company_id)
-        .await?
-        .into_iter()
-        .collect();
+    let company_groups = payroll_groups::list_all(pool, company_id).await?;
+    let valid_group_ids: HashSet<Uuid> = company_groups.iter().map(|g| g.id).collect();
+    let mut group_name_to_id: HashMap<String, Uuid> = HashMap::new();
+    for g in &company_groups {
+        group_name_to_id
+            .entry(g.name.trim().to_ascii_lowercase())
+            .or_insert(g.id);
+    }
 
     let mut validated_rows = Vec::with_capacity(import_rows.len());
     let mut seen_emp_numbers: HashMap<String, usize> = HashMap::new();
     let mut seen_ic_numbers: HashMap<String, usize> = HashMap::new();
     let mut seen_emails: HashMap<String, usize> = HashMap::new();
 
-    for row in import_rows {
+    for mut row in import_rows {
+        if let Some(v) = &row.payroll_group_id
+            && Uuid::parse_str(v.trim()).is_err()
+            && let Some(gid) = group_name_to_id.get(&v.trim().to_ascii_lowercase())
+        {
+            row.payroll_group_id = Some(gid.to_string());
+        }
         let mut errors = validate_row(&row);
         if let Some(v) = &row.payroll_group_id
-            && let Ok(gid) = Uuid::parse_str(v)
+            && let Ok(gid) = Uuid::parse_str(v.trim())
             && !valid_group_ids.contains(&gid)
         {
             errors.push(FieldError {

@@ -372,6 +372,60 @@ pub async fn set_cancelled(
 }
 
 /// Approve a pending application. `None` if not found or not pending.
+pub async fn set_required_levels(
+    executor: impl Executor<'_, Database = Postgres>,
+    ot_id: Uuid,
+    company_id: Uuid,
+    required_levels: i32,
+) -> AppResult<()> {
+    sqlx::query!(
+        "UPDATE overtime_applications SET required_approval_levels = $3 WHERE id = $1 AND company_id = $2",
+        ot_id,
+        company_id,
+        required_levels,
+    )
+    .execute(executor)
+    .await?;
+    Ok(())
+}
+
+/// Advance a 2-level pending overtime application from level 1 to level 2.
+pub async fn advance_level1(
+    executor: impl Executor<'_, Database = Postgres>,
+    ot_id: Uuid,
+    company_id: Uuid,
+    reviewer_id: Uuid,
+    notes: Option<&str>,
+) -> AppResult<Option<OvertimeApplication>> {
+    let ot = sqlx::query_as!(
+        OvertimeApplication,
+        r#"UPDATE overtime_applications oa SET
+            current_approval_level = 2,
+            level1_reviewed_by = $3,
+            level1_reviewed_at = NOW(),
+            level1_review_notes = $4,
+            updated_at = NOW()
+        WHERE oa.id = $1 AND oa.company_id = $2 AND oa.status = 'pending'
+          AND oa.current_approval_level < oa.required_approval_levels
+          AND EXISTS (
+              SELECT 1 FROM employees e
+              WHERE e.id = oa.employee_id
+                AND e.company_id = $2
+                AND e.deleted_at IS NULL
+                AND e.archived_at IS NULL
+          )
+        RETURNING oa.*"#,
+        ot_id,
+        company_id,
+        reviewer_id,
+        notes,
+    )
+    .fetch_optional(executor)
+    .await?;
+    Ok(ot)
+}
+
+/// Approve a pending application. `None` if not found or not pending.
 pub async fn set_approved(
     executor: impl Executor<'_, Database = Postgres>,
     ot_id: Uuid,
@@ -385,6 +439,7 @@ pub async fn set_approved(
             status = 'approved', reviewed_by = $3, reviewed_at = NOW(),
             review_notes = $4, updated_at = NOW()
         WHERE oa.id = $1 AND oa.company_id = $2 AND oa.status = 'pending'
+          AND oa.current_approval_level = oa.required_approval_levels
           AND EXISTS (
               SELECT 1 FROM employees e
               WHERE e.id = oa.employee_id

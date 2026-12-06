@@ -62,9 +62,12 @@ pub async fn list(
             date_resigned, resignation_reason, basic_salary, hourly_rate, daily_rate,
             bank_name, bank_account_number, bank_account_type,
             tax_identification_number, epf_number, socso_number, eis_number,
-            working_spouse, num_children, epf_category, lindung_24h_opted_out, is_muslim, zakat_eligible,
+            working_spouse, num_children, epf_category, lindung_24h_opted_out,
+            socso_prior_contributor, eis_prior_contributor, is_tax_resident,
+            is_disabled, spouse_disabled, num_disabled_children, num_children_18_plus_edu,
+            bik_monthly_sen, vola_monthly_sen, is_muslim, zakat_eligible,
             zakat_monthly_amount, ptptn_monthly_amount, tabung_haji_amount,
-            hrdf_contribution, payroll_group_id, salary_group, is_active, archived_at,
+            hrdf_contribution, payroll_group_id, manager_id, salary_group, is_active, archived_at,
             deleted_at, created_at, updated_at, created_by, updated_by
         FROM employees
         WHERE company_id = $1 AND deleted_at IS NULL
@@ -102,9 +105,12 @@ pub async fn get_locked(
             date_resigned, resignation_reason, basic_salary, hourly_rate, daily_rate,
             bank_name, bank_account_number, bank_account_type,
             tax_identification_number, epf_number, socso_number, eis_number,
-            working_spouse, num_children, epf_category, lindung_24h_opted_out, is_muslim, zakat_eligible,
+            working_spouse, num_children, epf_category, lindung_24h_opted_out,
+            socso_prior_contributor, eis_prior_contributor, is_tax_resident,
+            is_disabled, spouse_disabled, num_disabled_children, num_children_18_plus_edu,
+            bik_monthly_sen, vola_monthly_sen, is_muslim, zakat_eligible,
             zakat_monthly_amount, ptptn_monthly_amount, tabung_haji_amount,
-            hrdf_contribution, payroll_group_id, salary_group, is_active, archived_at,
+            hrdf_contribution, payroll_group_id, manager_id, salary_group, is_active, archived_at,
             deleted_at, created_at, updated_at, created_by, updated_by
         FROM employees WHERE id = $1 AND company_id = $2 AND deleted_at IS NULL
         FOR UPDATE"#,
@@ -131,9 +137,12 @@ pub async fn get(
             date_resigned, resignation_reason, basic_salary, hourly_rate, daily_rate,
             bank_name, bank_account_number, bank_account_type,
             tax_identification_number, epf_number, socso_number, eis_number,
-            working_spouse, num_children, epf_category, lindung_24h_opted_out, is_muslim, zakat_eligible,
+            working_spouse, num_children, epf_category, lindung_24h_opted_out,
+            socso_prior_contributor, eis_prior_contributor, is_tax_resident,
+            is_disabled, spouse_disabled, num_disabled_children, num_children_18_plus_edu,
+            bik_monthly_sen, vola_monthly_sen, is_muslim, zakat_eligible,
             zakat_monthly_amount, ptptn_monthly_amount, tabung_haji_amount,
-            hrdf_contribution, payroll_group_id, salary_group, is_active, archived_at,
+            hrdf_contribution, payroll_group_id, manager_id, salary_group, is_active, archived_at,
             deleted_at, created_at, updated_at, created_by, updated_by
         FROM employees WHERE id = $1 AND company_id = $2 AND deleted_at IS NULL"#,
         id,
@@ -158,9 +167,12 @@ pub async fn get_profile(
             date_joined, probation_start, probation_end, confirmation_date, date_resigned,
             resignation_reason, basic_salary, hourly_rate, daily_rate, bank_name,
             bank_account_number, bank_account_type, tax_identification_number, epf_number,
-            socso_number, eis_number, working_spouse, num_children, epf_category, lindung_24h_opted_out, is_muslim,
+            socso_number, eis_number, working_spouse, num_children, epf_category, lindung_24h_opted_out,
+            socso_prior_contributor, eis_prior_contributor, is_tax_resident,
+            is_disabled, spouse_disabled, num_disabled_children, num_children_18_plus_edu,
+            bik_monthly_sen, vola_monthly_sen, is_muslim,
             zakat_eligible, zakat_monthly_amount, ptptn_monthly_amount, tabung_haji_amount,
-            hrdf_contribution, payroll_group_id, salary_group, is_active, archived_at, deleted_at,
+            hrdf_contribution, payroll_group_id, manager_id, salary_group, is_active, archived_at, deleted_at,
             created_at, updated_at, created_by, updated_by
         FROM employees WHERE id = $1 AND deleted_at IS NULL"#,
         id,
@@ -187,10 +199,27 @@ pub async fn name_and_number(
     id: Uuid,
     company_id: Uuid,
 ) -> AppResult<Option<(String, String)>> {
+    name_and_number_visible(executor, id, company_id, false).await
+}
+
+/// Display identity for an employee, optionally hiding archived leavers from
+/// non-admin callers.
+pub async fn name_and_number_visible(
+    executor: impl Executor<'_, Database = Postgres>,
+    id: Uuid,
+    company_id: Uuid,
+    hide_archived: bool,
+) -> AppResult<Option<(String, String)>> {
     let row = sqlx::query!(
-        "SELECT full_name, employee_number FROM employees WHERE id = $1 AND company_id = $2 AND deleted_at IS NULL",
+        r#"SELECT full_name, employee_number
+           FROM employees
+           WHERE id = $1
+             AND company_id = $2
+             AND deleted_at IS NULL
+             AND ($3::bool IS NOT TRUE OR archived_at IS NULL)"#,
         id,
         company_id,
+        hide_archived,
     )
     .fetch_optional(executor)
     .await?;
@@ -247,6 +276,33 @@ pub async fn lock_many_for_update(
     .fetch_all(executor)
     .await?;
     Ok(())
+}
+
+/// Lock active, non-deleted, non-archived employees in deterministic `id` order
+/// and return the locked IDs.
+pub async fn lock_pair_in_order(
+    executor: impl Executor<'_, Database = Postgres>,
+    company_id: Uuid,
+    ids: &[Uuid],
+) -> AppResult<Vec<Uuid>> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let locked = sqlx::query_scalar!(
+        r#"SELECT id FROM employees
+           WHERE company_id = $1
+             AND id = ANY($2)
+             AND is_active = TRUE
+             AND deleted_at IS NULL
+             AND archived_at IS NULL
+           ORDER BY id
+           FOR UPDATE"#,
+        company_id,
+        ids,
+    )
+    .fetch_all(executor)
+    .await?;
+    Ok(locked)
 }
 
 /// Count of active, non-deleted employees and distinct non-null departments in one scan.
@@ -314,6 +370,27 @@ pub async fn list_for_payroll_run(
     period_end: Date,
     period_start: Date,
 ) -> AppResult<Vec<Employee>> {
+    list_for_payroll_run_filtered(
+        executor,
+        company_id,
+        payroll_group_id,
+        period_end,
+        period_start,
+        None,
+        false,
+    )
+    .await
+}
+
+pub async fn list_for_payroll_run_filtered(
+    executor: impl Executor<'_, Database = Postgres>,
+    company_id: Uuid,
+    payroll_group_id: Uuid,
+    period_end: Date,
+    period_start: Date,
+    selected_employee_ids: Option<&[Uuid]>,
+    only_resigned_in_period: bool,
+) -> AppResult<Vec<Employee>> {
     let employees = sqlx::query_as!(
         Employee,
         r#"SELECT id, company_id, employee_number, full_name, ic_number, passport_number,
@@ -325,20 +402,27 @@ pub async fn list_for_payroll_run(
             date_resigned, resignation_reason, basic_salary, hourly_rate, daily_rate,
             bank_name, bank_account_number, bank_account_type,
             tax_identification_number, epf_number, socso_number, eis_number,
-            working_spouse, num_children, epf_category, lindung_24h_opted_out, is_muslim, zakat_eligible,
+            working_spouse, num_children, epf_category, lindung_24h_opted_out,
+            socso_prior_contributor, eis_prior_contributor, is_tax_resident,
+            is_disabled, spouse_disabled, num_disabled_children, num_children_18_plus_edu,
+            bik_monthly_sen, vola_monthly_sen, is_muslim, zakat_eligible,
             zakat_monthly_amount, ptptn_monthly_amount, tabung_haji_amount,
-            hrdf_contribution, payroll_group_id, salary_group, is_active, archived_at,
+            hrdf_contribution, payroll_group_id, manager_id, salary_group, is_active, archived_at,
             deleted_at, created_at, updated_at, created_by, updated_by
         FROM employees
         WHERE company_id = $1 AND payroll_group_id = $2
         AND deleted_at IS NULL
         AND (is_active = TRUE OR date_resigned IS NOT NULL)
         AND date_joined <= $3
-        AND (date_resigned IS NULL OR date_resigned >= $4)"#,
+        AND (date_resigned IS NULL OR date_resigned >= $4)
+        AND ($5::uuid[] IS NULL OR id = ANY($5))
+        AND ($6::bool = FALSE OR (date_resigned IS NOT NULL AND date_resigned >= $4 AND date_resigned <= $3))"#,
         company_id,
         payroll_group_id,
         period_end,
         period_start,
+        selected_employee_ids,
+        only_resigned_in_period,
     )
     .fetch_all(executor)
     .await?;
@@ -536,6 +620,9 @@ pub async fn insert_bulk_import(
                 bank_name, bank_account_number, bank_account_type,
                 tax_identification_number, epf_number, socso_number, eis_number,
                 working_spouse, num_children, epf_category, lindung_24h_opted_out,
+                socso_prior_contributor, eis_prior_contributor, is_tax_resident,
+                is_disabled, spouse_disabled, num_disabled_children, num_children_18_plus_edu,
+                bik_monthly_sen, vola_monthly_sen,
                 is_muslim, zakat_eligible, zakat_monthly_amount,
                 ptptn_monthly_amount, tabung_haji_amount,
                 payroll_group_id, salary_group,
@@ -546,7 +633,11 @@ pub async fn insert_bulk_import(
                 $13, $14, $15, $16, $17, $18, $19,
                 $20, $21, $22, $23, $24::text::employment_type, $25, $26, $27,
                 $28, $29, $30, $31, $32, $33, $34, $35, $36, $37,
-                $38, $39, $40, COALESCE($49, FALSE), $41, $42, $43, $44, $45, $46, $47, $48
+                $38, $39, $40, COALESCE($49, FALSE),
+                COALESCE($50, FALSE), COALESCE($51, FALSE), COALESCE($52, TRUE),
+                COALESCE($53, FALSE), COALESCE($54, FALSE), COALESCE($55, 0), COALESCE($56, 0),
+                COALESCE($57, 0::bigint), COALESCE($58, 0::bigint),
+                $41, $42, $43, $44, $45, $46, $47, $48
             )"#,
         id,
         company_id,
@@ -597,6 +688,15 @@ pub async fn insert_bulk_import(
         req.salary_group,
         created_by,
         req.lindung_24h_opted_out,
+        req.socso_prior_contributor,
+        req.eis_prior_contributor,
+        req.is_tax_resident,
+        req.is_disabled,
+        req.spouse_disabled,
+        req.num_disabled_children,
+        req.num_children_18_plus_edu,
+        req.bik_monthly_sen,
+        req.vola_monthly_sen,
     )
     .execute(executor)
     .await?;
@@ -622,16 +722,23 @@ pub async fn insert(
             bank_name, bank_account_number, bank_account_type,
             tax_identification_number, epf_number, socso_number, eis_number,
             working_spouse, num_children, epf_category, lindung_24h_opted_out,
+            socso_prior_contributor, eis_prior_contributor, is_tax_resident,
+            is_disabled, spouse_disabled, num_disabled_children, num_children_18_plus_edu,
+            bik_monthly_sen, vola_monthly_sen,
             is_muslim, zakat_eligible, zakat_monthly_amount,
             ptptn_monthly_amount, tabung_haji_amount,
-            payroll_group_id, salary_group,
+            payroll_group_id, manager_id, salary_group,
             created_by
         ) VALUES (
             $1, $2, $3, $4, $5, $6, $7, $8::text::gender_type, $9, $10::text::race_type, $11::text::residency_status, $12::text::marital_status,
             $13, $14, $15, $16, $17, $18, $19,
             $20, $21, $22, $23, $24::text::employment_type, $25, $26, $27,
             $28, $29, $30, $31, $32, $33, $34, $35, $36, $37,
-            $38, $39, $40, COALESCE($49, FALSE), $41, $42, $43, $44, $45, $46, $47, $48
+            $38, $39, $40, COALESCE($49, FALSE),
+            COALESCE($50, FALSE), COALESCE($51, FALSE), COALESCE($52, TRUE),
+            COALESCE($53, FALSE), COALESCE($54, FALSE), COALESCE($55, 0), COALESCE($56, 0),
+            COALESCE($57, 0::bigint), COALESCE($58, 0::bigint),
+            $41, $42, $43, $44, $45, $46, $59, $47, $48
         ) RETURNING id, company_id, employee_number, full_name, ic_number, passport_number,
             date_of_birth, gender::text AS "gender?", nationality, race::text AS "race?", residency_status::text AS "residency_status!",
             marital_status::text AS "marital_status?", email, phone, address_line1, address_line2, city, state, postcode,
@@ -640,9 +747,12 @@ pub async fn insert(
             date_resigned, resignation_reason, basic_salary, hourly_rate, daily_rate,
             bank_name, bank_account_number, bank_account_type,
             tax_identification_number, epf_number, socso_number, eis_number,
-            working_spouse, num_children, epf_category, lindung_24h_opted_out, is_muslim, zakat_eligible,
+            working_spouse, num_children, epf_category, lindung_24h_opted_out,
+            socso_prior_contributor, eis_prior_contributor, is_tax_resident,
+            is_disabled, spouse_disabled, num_disabled_children, num_children_18_plus_edu,
+            bik_monthly_sen, vola_monthly_sen, is_muslim, zakat_eligible,
             zakat_monthly_amount, ptptn_monthly_amount, tabung_haji_amount,
-            hrdf_contribution, payroll_group_id, salary_group, is_active, archived_at,
+            hrdf_contribution, payroll_group_id, manager_id, salary_group, is_active, archived_at,
             deleted_at, created_at, updated_at, created_by, updated_by"#,
         id,
         company_id,
@@ -693,6 +803,16 @@ pub async fn insert(
         req.salary_group,
         created_by,
         req.lindung_24h_opted_out,
+        req.socso_prior_contributor,
+        req.eis_prior_contributor,
+        req.is_tax_resident,
+        req.is_disabled,
+        req.spouse_disabled,
+        req.num_disabled_children,
+        req.num_children_18_plus_edu,
+        req.bik_monthly_sen,
+        req.vola_monthly_sen,
+        req.manager_id,
     )
     .fetch_one(executor)
     .await?;
@@ -756,6 +876,15 @@ pub async fn update(
             num_children = COALESCE($40, num_children),
             epf_category = CASE WHEN $53::bool THEN NULL ELSE COALESCE($41, epf_category) END,
             lindung_24h_opted_out = COALESCE($66, lindung_24h_opted_out),
+            socso_prior_contributor = COALESCE($67, socso_prior_contributor),
+            eis_prior_contributor = COALESCE($68, eis_prior_contributor),
+            is_tax_resident = COALESCE($69, is_tax_resident),
+            is_disabled = COALESCE($70, is_disabled),
+            spouse_disabled = COALESCE($71, spouse_disabled),
+            num_disabled_children = COALESCE($72, num_disabled_children),
+            num_children_18_plus_edu = COALESCE($73, num_children_18_plus_edu),
+            bik_monthly_sen = COALESCE($74, bik_monthly_sen),
+            vola_monthly_sen = COALESCE($75, vola_monthly_sen),
             is_muslim = COALESCE($42, is_muslim),
             zakat_eligible = COALESCE($43, zakat_eligible),
             zakat_monthly_amount = COALESCE($44, zakat_monthly_amount),
@@ -763,6 +892,7 @@ pub async fn update(
             tabung_haji_amount = COALESCE($46, tabung_haji_amount),
             hrdf_contribution = COALESCE($47, hrdf_contribution),
             payroll_group_id = CASE WHEN $54::bool THEN NULL ELSE COALESCE($48, payroll_group_id) END,
+            manager_id = CASE WHEN $76::bool THEN NULL ELSE COALESCE($77, manager_id) END,
             salary_group = CASE WHEN $65::bool THEN NULL ELSE COALESCE($49, salary_group) END,
             is_active = COALESCE($50, is_active),
             updated_by = $51,
@@ -776,9 +906,12 @@ pub async fn update(
             date_resigned, resignation_reason, basic_salary, hourly_rate, daily_rate,
             bank_name, bank_account_number, bank_account_type,
             tax_identification_number, epf_number, socso_number, eis_number,
-            working_spouse, num_children, epf_category, lindung_24h_opted_out, is_muslim, zakat_eligible,
+            working_spouse, num_children, epf_category, lindung_24h_opted_out,
+            socso_prior_contributor, eis_prior_contributor, is_tax_resident,
+            is_disabled, spouse_disabled, num_disabled_children, num_children_18_plus_edu,
+            bik_monthly_sen, vola_monthly_sen, is_muslim, zakat_eligible,
             zakat_monthly_amount, ptptn_monthly_amount, tabung_haji_amount,
-            hrdf_contribution, payroll_group_id, salary_group, is_active, archived_at,
+            hrdf_contribution, payroll_group_id, manager_id, salary_group, is_active, archived_at,
             deleted_at, created_at, updated_at, created_by, updated_by"#,
         id,
         company_id,
@@ -846,8 +979,92 @@ pub async fn update(
         req.clear_confirmation_date.unwrap_or(false),
         req.clear_salary_group.unwrap_or(false),
         req.lindung_24h_opted_out,
+        req.socso_prior_contributor,
+        req.eis_prior_contributor,
+        req.is_tax_resident,
+        req.is_disabled,
+        req.spouse_disabled,
+        req.num_disabled_children,
+        req.num_children_18_plus_edu,
+        req.bik_monthly_sen,
+        req.vola_monthly_sen,
+        req.clear_manager_id.unwrap_or(false),
+        req.manager_id,
     )
     .fetch_one(executor)
+    .await?;
+    Ok(emp)
+}
+
+/// Fetch `manager_id` for an active/non-deleted employee in a company (hierarchy cycle detection).
+pub async fn find_manager_id(
+    executor: impl Executor<'_, Database = Postgres>,
+    id: Uuid,
+    company_id: Uuid,
+) -> AppResult<Option<Option<Uuid>>> {
+    let row = sqlx::query_scalar!(
+        r#"SELECT manager_id FROM employees WHERE id = $1 AND company_id = $2 AND deleted_at IS NULL AND archived_at IS NULL"#,
+        id,
+        company_id,
+    )
+    .fetch_optional(executor)
+    .await?;
+    Ok(row)
+}
+
+/// List all non-deleted, non-archived employee IDs reporting directly to any manager in `manager_ids`.
+pub async fn list_direct_report_ids_for_managers(
+    executor: impl Executor<'_, Database = Postgres>,
+    company_id: Uuid,
+    manager_ids: &[Uuid],
+) -> AppResult<Vec<Uuid>> {
+    if manager_ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let ids = sqlx::query_scalar!(
+        r#"SELECT id FROM employees WHERE company_id = $1 AND deleted_at IS NULL AND archived_at IS NULL AND manager_id = ANY($2)"#,
+        company_id,
+        manager_ids,
+    )
+    .fetch_all(executor)
+    .await?;
+    Ok(ids)
+}
+
+/// Update `basic_salary` on an employee record inside a four-eyes salary approval transaction.
+pub async fn set_basic_salary(
+    executor: impl Executor<'_, Database = Postgres>,
+    id: Uuid,
+    company_id: Uuid,
+    basic_salary: i64,
+    updated_by: Uuid,
+) -> AppResult<Option<Employee>> {
+    let emp = sqlx::query_as!(
+        Employee,
+        r#"UPDATE employees
+        SET basic_salary = $3, updated_by = $4, updated_at = NOW()
+        WHERE id = $1 AND company_id = $2 AND deleted_at IS NULL
+        RETURNING id, company_id, employee_number, full_name, ic_number, passport_number,
+            date_of_birth, gender::text AS "gender?", nationality, race::text AS "race?", residency_status::text AS "residency_status!",
+            marital_status::text AS "marital_status?", email, phone, address_line1, address_line2, city, state, postcode,
+            department, designation, cost_centre, branch, employment_type::text AS "employment_type!",
+            date_joined, probation_start, probation_end, confirmation_date,
+            date_resigned, resignation_reason, basic_salary, hourly_rate, daily_rate,
+            bank_name, bank_account_number, bank_account_type,
+            tax_identification_number, epf_number, socso_number, eis_number,
+            working_spouse, num_children, epf_category, lindung_24h_opted_out,
+            socso_prior_contributor, eis_prior_contributor, is_tax_resident,
+            is_disabled, spouse_disabled, num_disabled_children, num_children_18_plus_edu,
+            bik_monthly_sen, vola_monthly_sen, is_muslim, zakat_eligible,
+            zakat_monthly_amount, ptptn_monthly_amount, tabung_haji_amount,
+            hrdf_contribution, payroll_group_id, manager_id, salary_group, is_active, archived_at,
+            deleted_at, created_at, updated_at, created_by, updated_by"#,
+        id,
+        company_id,
+        basic_salary,
+        updated_by,
+    )
+    .fetch_optional(executor)
     .await?;
     Ok(emp)
 }
@@ -998,4 +1215,31 @@ pub async fn list_company_import_refs(
             )
         })
         .collect())
+}
+
+/// Minimal PDPA-safe active colleague directory for an employee (excludes self and leavers).
+pub async fn list_active_colleagues(
+    executor: impl Executor<'_, Database = Postgres>,
+    company_id: Uuid,
+    exclude_employee_id: Uuid,
+) -> AppResult<Vec<crate::models::portal::PortalColleague>> {
+    let rows = sqlx::query_as!(
+        crate::models::portal::PortalColleague,
+        r#"
+        SELECT id, employee_number, full_name, department
+        FROM employees
+        WHERE company_id = $1
+          AND id <> $2
+          AND deleted_at IS NULL
+          AND archived_at IS NULL
+          AND is_active = TRUE
+          AND date_resigned IS NULL
+        ORDER BY full_name ASC, employee_number ASC
+        "#,
+        company_id,
+        exclude_employee_id,
+    )
+    .fetch_all(executor)
+    .await?;
+    Ok(rows)
 }

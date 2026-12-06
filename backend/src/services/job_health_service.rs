@@ -9,6 +9,8 @@ pub const JOB_RETENTION_CLEANUP: &str = "job_health_retention_cleanup";
 pub const JOB_AUTO_ABSENT: &str = "job_health_auto_absent";
 pub const JOB_EMAIL_OUTBOX: &str = "job_health_email_outbox";
 pub const JOB_PUSH_OUTBOX: &str = "job_health_push_outbox";
+pub const JOB_ORPHAN_UPLOAD_SWEEP: &str = "job_health_orphan_upload_sweep";
+pub const JOB_COMPLIANCE_ALERTS: &str = "job_health_compliance_alerts";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct JobHeartbeatRecord {
@@ -43,6 +45,8 @@ pub struct PublicJobsStatus {
     pub auto_absent: PublicJobHealth,
     pub email_outbox: PublicJobHealth,
     pub push_outbox: PublicJobHealth,
+    pub orphan_upload_sweep: PublicJobHealth,
+    pub compliance_alerts: PublicJobHealth,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -51,6 +55,8 @@ pub struct AdminJobsStatus {
     pub auto_absent: AdminJobHealth,
     pub email_outbox: AdminJobHealth,
     pub push_outbox: AdminJobHealth,
+    pub orphan_upload_sweep: AdminJobHealth,
+    pub compliance_alerts: AdminJobHealth,
 }
 
 impl PublicJobsStatus {
@@ -60,6 +66,8 @@ impl PublicJobsStatus {
             &self.auto_absent,
             &self.email_outbox,
             &self.push_outbox,
+            &self.orphan_upload_sweep,
+            &self.compliance_alerts,
         ]
         .into_iter()
         .any(|j| j.stale || j.ok == Some(false))
@@ -143,6 +151,8 @@ pub async fn read_admin_job_health(pool: &PgPool) -> AppResult<AdminJobsStatus> 
             JOB_AUTO_ABSENT,
             JOB_EMAIL_OUTBOX,
             JOB_PUSH_OUTBOX,
+            JOB_ORPHAN_UPLOAD_SWEEP,
+            JOB_COMPLIANCE_ALERTS,
         ],
     )
     .await?;
@@ -159,6 +169,12 @@ pub async fn read_admin_job_health(pool: &PgPool) -> AppResult<AdminJobsStatus> 
         auto_absent: eval_admin_health(find(JOB_AUTO_ABSENT), Duration::hours(36), now),
         email_outbox: eval_admin_health(find(JOB_EMAIL_OUTBOX), Duration::minutes(5), now),
         push_outbox: eval_admin_health(find(JOB_PUSH_OUTBOX), Duration::minutes(5), now),
+        orphan_upload_sweep: eval_admin_health(
+            find(JOB_ORPHAN_UPLOAD_SWEEP),
+            Duration::hours(12),
+            now,
+        ),
+        compliance_alerts: eval_admin_health(find(JOB_COMPLIANCE_ALERTS), Duration::hours(36), now),
     })
 }
 
@@ -169,5 +185,7 @@ pub async fn read_public_job_health(pool: &PgPool) -> AppResult<PublicJobsStatus
         auto_absent: to_public(admin.auto_absent),
         email_outbox: to_public(admin.email_outbox),
         push_outbox: to_public(admin.push_outbox),
+        orphan_upload_sweep: to_public(admin.orphan_upload_sweep),
+        compliance_alerts: to_public(admin.compliance_alerts),
     })
 }

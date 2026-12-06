@@ -17,7 +17,8 @@ use crate::models::payroll::{
 };
 use crate::repositories::reads::payroll as payroll_reads;
 use crate::repositories::{
-    employees, opening_balances, payroll_groups, payroll_item_details, payroll_items, payroll_runs,
+    claims, employees, opening_balances, overtime_applications, payroll_entries, payroll_groups,
+    payroll_item_details, payroll_items, payroll_runs,
 };
 use crate::services::audit_service::{self, AuditRequestMeta};
 use crate::services::{payroll_engine, payroll_service};
@@ -181,6 +182,35 @@ pub async fn import_external_verified_run(
     }
 
     employees::lock_many_for_update(&mut *tx, &employee_ids, company_id).await?;
+
+    let (staged_entry_ids, staged_claim_ids, staged_overtime_ids) = if req.consume_staged_inputs {
+        claims::lock_payable(&mut *tx, &employee_ids, company_id, period_end).await?;
+        overtime_applications::lock_payable(&mut *tx, &employee_ids, company_id, period_end)
+            .await?;
+        let entries = payroll_reads::lock_and_load_staged_entries_for_run(
+            &mut *tx,
+            &employee_ids,
+            req.period_year,
+            req.period_month,
+        )
+        .await?;
+        let payable_claims =
+            payroll_reads::payable_claims(&mut *tx, &employee_ids, company_id, period_end).await?;
+        let payable_ot = payroll_reads::payable_overtime_applications(
+            &mut *tx,
+            &employee_ids,
+            company_id,
+            period_end,
+        )
+        .await?;
+        (
+            entries.into_iter().map(|e| e.id).collect::<Vec<_>>(),
+            payable_claims.into_iter().map(|c| c.id).collect::<Vec<_>>(),
+            payable_ot.into_iter().map(|o| o.id).collect::<Vec<_>>(),
+        )
+    } else {
+        (Vec::new(), Vec::new(), Vec::new())
+    };
 
     let later_runs = payroll_reads::employees_with_later_committed_run(
         &mut *tx,
@@ -447,6 +477,11 @@ pub async fn import_external_verified_run(
             is_prorated: false,
             unpaid_leave_deduction: 0,
             unpaid_leave_days: rust_decimal::Decimal::ZERO,
+            epf_wage: taxable_gross,
+            socso_wage: taxable_gross,
+            eis_wage: taxable_gross,
+            hrdf_wage: taxable_gross,
+            hrdf_levy: 0,
             bank_name,
             bank_account_number,
             bank_account_type,
@@ -565,6 +600,38 @@ pub async fn import_external_verified_run(
     payroll_items::insert_batch(&mut tx, run_id, &batch_rows).await?;
     let line_refs: Vec<(Uuid, &PayslipLine)> = all_lines.iter().map(|(id, l)| (*id, l)).collect();
     payroll_item_details::insert_lines_batch(&mut tx, &line_refs).await?;
+
+    if !staged_entry_ids.is_empty() {
+        let updated_entries =
+            payroll_entries::mark_processed(&mut *tx, run_id, &staged_entry_ids).await?;
+        if updated_entries != staged_entry_ids.len() as u64 {
+            return Err(AppError::Conflict(
+                "One or more staged payroll entries were processed concurrently. Please retry."
+                    .into(),
+            ));
+        }
+    }
+    if !staged_claim_ids.is_empty() {
+        let paid_claims = claims::mark_paid(&mut *tx, run_id, &staged_claim_ids).await?;
+        if paid_claims != staged_claim_ids.len() as u64 {
+            return Err(AppError::Conflict(
+                "One or more approved claims were claimed by another run concurrently. Please retry."
+                    .into(),
+            ));
+        }
+    }
+    if !staged_overtime_ids.is_empty() {
+        let paid_ot =
+            overtime_applications::mark_paid(&mut *tx, run_id, &staged_overtime_ids).await?;
+        if paid_ot != staged_overtime_ids.len() as u64 {
+            return Err(AppError::Conflict(
+                "One or more approved overtime applications were claimed by another run concurrently. Please retry."
+                    .into(),
+            ));
+        }
+        payroll_entries::mark_processed_for_overtime_ids(&mut *tx, run_id, &staged_overtime_ids)
+            .await?;
+    }
 
     payroll_runs::set_calculation_snapshot(
         &mut *tx,

@@ -110,6 +110,26 @@ export async function recordMeritEntry(body: {
   return data;
 }
 
+export interface BulkRecordMeritEntriesResponse {
+  created: MeritEntry[];
+  skipped_duplicates: number;
+}
+
+export async function bulkRecordMeritEntries(
+  entries: Array<{
+    employee_id: string;
+    item_id: string;
+    occurred_on: string;
+    quantity?: number;
+    note?: string;
+  }>,
+): Promise<BulkRecordMeritEntriesResponse> {
+  const { data } = await api.post<BulkRecordMeritEntriesResponse>('/merit/entries/bulk', {
+    entries,
+  });
+  return data;
+}
+
 export async function deleteMeritEntry(id: string): Promise<void> {
   await api.delete(`/merit/entries/${id}`);
 }

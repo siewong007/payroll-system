@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { AlertCircle, Calculator, CheckCircle2, Loader2 } from 'lucide-react';
+import { AlertCircle, Calculator, CheckCircle2, ChevronDown, ChevronUp, Loader2 } from 'lucide-react';
 import { getFinalSettlementPreview, stageFinalSettlementEncashment } from '@/api/employees';
 import { FormField } from '@/components/ui/FormField';
 import { HelpArticleLink } from '@/pages/help/HelpArticleLink';
@@ -24,6 +24,14 @@ export function EmployeeOffboardingCard({
   const toast = useToast();
   const queryClient = useQueryClient();
   const [whatIfDate, setWhatIfDate] = useState(dateResigned ?? '');
+  const [expanded, setExpanded] = useState(Boolean(dateResigned));
+
+  useEffect(() => {
+    setWhatIfDate(dateResigned ?? '');
+    if (dateResigned) {
+      setExpanded(true);
+    }
+  }, [dateResigned]);
 
   const previewQuery = useQuery({
     queryKey: ['final-settlement', employeeId, whatIfDate],
@@ -42,6 +50,7 @@ export function EmployeeOffboardingCard({
       );
       await queryClient.invalidateQueries({ queryKey: ['final-settlement', employeeId] });
       await queryClient.invalidateQueries({ queryKey: ['payroll-entries'] });
+      await queryClient.invalidateQueries({ queryKey: ['payrollEntries'] });
     },
     onError: (err) => toast.error(getErrorMessage(err, t('employees.offboarding.stageFailed'))),
   });
@@ -55,6 +64,35 @@ export function EmployeeOffboardingCard({
         !data.checklist.encashment_already_staged &&
         data.leave_encashment_sen > 0,
     );
+
+  if (!dateResigned && !expanded) {
+    return (
+      <section className="card flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2">
+          <Calculator className="w-5 h-5 text-[var(--accent-1)]" aria-hidden="true" />
+          <div>
+            <h2 className="font-semibold text-gray-900 dark:text-slate-100">
+              {t('employees.offboarding.title')}
+            </h2>
+            <p className="text-xs text-[var(--muted-foreground)]">
+              {t('employees.offboarding.whatIfSummary')}
+            </p>
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          <HelpArticleLink slug="offboarding-settlement" compact />
+          <button
+            type="button"
+            onClick={() => setExpanded(true)}
+            className="btn-secondary min-h-9 !py-1.5 !px-3 !text-xs"
+          >
+            <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />
+            {t('employees.offboarding.openWhatIf')}
+          </button>
+        </div>
+      </section>
+    );
+  }
 
   return (
     <section className="card space-y-4">
@@ -85,6 +123,16 @@ export function EmployeeOffboardingCard({
             </FormField>
           </div>
           <HelpArticleLink slug="offboarding-settlement" compact />
+          {!dateResigned && (
+            <button
+              type="button"
+              onClick={() => setExpanded(false)}
+              className="btn-secondary min-h-9 !py-1.5 !px-2.5 !text-xs"
+              aria-label={t('common.collapse')}
+            >
+              <ChevronUp className="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
+          )}
         </div>
       </div>
 
@@ -126,6 +174,14 @@ export function EmployeeOffboardingCard({
                   days: data.unused_annual_leave_days,
                   orp: formatMYR(data.daily_orp_sen),
                 })}
+                {data.earned_annual_leave_days != null && (
+                  <>
+                    {' · '}
+                    {t('employees.offboarding.earnedProratedHint', {
+                      days: data.earned_annual_leave_days,
+                    })}
+                  </>
+                )}
               </p>
             </div>
             <div className="rounded-xl border border-[var(--border)] p-3.5">

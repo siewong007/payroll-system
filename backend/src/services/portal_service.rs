@@ -40,10 +40,15 @@ pub async fn get_leave_types(pool: &PgPool, company_id: Uuid) -> AppResult<Vec<L
 
 pub async fn get_leave_balances(
     pool: &PgPool,
+    company_id: Uuid,
     employee_id: Uuid,
     year: i32,
 ) -> AppResult<Vec<LeaveBalanceWithType>> {
-    portal_reads::leave_balances_with_type(pool, employee_id, year).await
+    let tz_str = crate::services::attendance_service::get_company_timezone(pool, company_id).await;
+    let zone =
+        crate::core::timezone::parse(&tz_str).unwrap_or_else(crate::core::timezone::default_zone);
+    let today = crate::core::timezone::local_date(time::OffsetDateTime::now_utc(), &zone);
+    portal_reads::leave_balances_with_type(pool, employee_id, year, today).await
 }
 
 pub async fn get_leave_requests(pool: &PgPool, employee_id: Uuid) -> AppResult<Vec<LeaveRequest>> {
@@ -58,28 +63,47 @@ pub async fn create_leave_request(
     req: CreateLeaveRequest,
     access: &crate::models::upload::UploadAccess,
 ) -> AppResult<LeaveRequest> {
-    // Before the calendar is read, not after: the count walks the range a day
-    // at a time, and this endpoint takes a bare `Date` pair from any
-    // employee token.
     crate::services::leave_rules::validate_range(req.start_date, req.end_date)?;
-    let working_days = crate::services::calendar_service::count_working_days_between(
+
+    let lt = leave_types::find_by_id_in_company(pool, req.leave_type_id, company_id)
+        .await?
+        .filter(|lt| lt.is_active)
+        .ok_or_else(|| AppError::NotFound("Leave type not found".into()))?;
+
+    crate::services::leave_rules::ensure_required_attachment(&lt, req.attachment_url.as_deref())?;
+    let half_day_session = crate::services::leave_rules::normalize_half_day_session(
+        req.days,
+        req.half_day_session.as_deref(),
+    )?;
+
+    let expected_days = crate::services::calendar_service::count_leave_days_for_employee(
         pool,
         company_id,
+        employee_id,
+        &lt.count_mode,
         req.start_date,
         req.end_date,
     )
     .await?;
-    crate::services::leave_rules::validate_period(
+    crate::services::leave_rules::validate_period_with_mode(
         req.start_date,
         req.end_date,
         req.days,
-        working_days,
+        expected_days,
+        &lt.count_mode,
     )?;
 
-    // Verify leave type exists
-    if !leave_types::exists_active(pool, req.leave_type_id, company_id).await? {
-        return Err(AppError::NotFound("Leave type not found".into()));
-    }
+    let allocations = crate::services::leave_rules::compute_year_allocations(
+        pool,
+        company_id,
+        employee_id,
+        &lt.count_mode,
+        req.start_date,
+        req.end_date,
+        req.days,
+    )
+    .await?;
+    let alloc_json = crate::services::leave_rules::allocations_to_json(&allocations);
 
     // `attachment_url` is joined onto a filesystem path by the backup export and
     // restore paths, so it is settled at write time rather than at every sink.
@@ -104,7 +128,7 @@ pub async fn create_leave_request(
             "You already have a leave request covering some of these dates".into(),
         ));
     }
-    let leave = leave_requests::insert_self_service(
+    let mut leave = leave_requests::insert_self_service(
         &mut *tx,
         employee_id,
         company_id,
@@ -112,21 +136,31 @@ pub async fn create_leave_request(
         req.start_date,
         req.end_date,
         req.days,
+        half_day_session.as_deref(),
+        alloc_json,
         req.reason,
         req.attachment_url,
         req.attachment_name,
         Some(actor_user_id),
     )
     .await?;
+    let required_levels = crate::services::approval_routing_service::evaluate_required_levels(
+        &mut *tx, company_id, "leave", 0, req.days,
+    )
+    .await?;
+    if required_levels > 1 {
+        leave_requests::set_required_levels(&mut *tx, leave.id, company_id, required_levels)
+            .await?;
+        leave.required_approval_levels = required_levels;
+    }
 
-    // Update pending days in balance
-    let year = req.start_date.year();
-    crate::services::leave_rules::reserve_pending_days(
+    // Update pending days across one or more calendar years
+    crate::services::leave_rules::reserve_pending_allocations(
         &mut tx,
         employee_id,
         req.leave_type_id,
-        req.days,
-        year,
+        &allocations,
+        req.start_date,
     )
     .await?;
     tx.commit().await?;
@@ -247,13 +281,23 @@ pub async fn cancel_leave_request(
         ));
     }
 
-    let year = lr.start_date.year();
+    let allocations = crate::services::leave_rules::effective_year_allocations(&lr);
     if lr.status == "pending" {
-        leave_balances::subtract_pending(&mut *tx, employee_id, lr.leave_type_id, lr.days, year)
-            .await?;
+        crate::services::leave_rules::subtract_pending_allocations(
+            &mut tx,
+            employee_id,
+            lr.leave_type_id,
+            &allocations,
+        )
+        .await?;
     } else if lr.status == "approved" {
-        leave_balances::subtract_taken(&mut *tx, employee_id, lr.leave_type_id, lr.days, year)
-            .await?;
+        crate::services::leave_rules::subtract_taken_allocations(
+            &mut tx,
+            employee_id,
+            lr.leave_type_id,
+            &allocations,
+        )
+        .await?;
     }
 
     audit_service::log_action_with_metadata(
@@ -347,9 +391,21 @@ pub async fn create_claim(
 }
 
 pub async fn submit_claim(pool: &PgPool, employee_id: Uuid, claim_id: Uuid) -> AppResult<Claim> {
-    let claim = claims::mark_submitted(pool, claim_id, employee_id)
+    let mut claim = claims::mark_submitted(pool, claim_id, employee_id)
         .await?
         .ok_or_else(|| AppError::BadRequest("Claim not found or already submitted".into()))?;
+    let required_levels = crate::services::approval_routing_service::evaluate_required_levels(
+        pool,
+        claim.company_id,
+        "claim",
+        claim.amount,
+        rust_decimal::Decimal::ZERO,
+    )
+    .await?;
+    if required_levels > 1 {
+        claims::set_required_levels(pool, claim.id, claim.company_id, required_levels).await?;
+        claim.required_approval_levels = required_levels;
+    }
 
     // Notify admins about submitted claim
     let name = employee_repo::full_name(pool, employee_id)
@@ -459,7 +515,7 @@ pub async fn create_overtime_application(
 
     let ot_type = req.ot_type.as_deref().unwrap_or("normal");
     ensure_overtime_hours_within_window(req.hours, start_time, end_time)?;
-    validate_overtime_type_for_date(pool, company_id, req.ot_date, ot_type).await?;
+    validate_overtime_type_for_date(pool, company_id, employee_id, req.ot_date, ot_type).await?;
 
     let mut tx = pool.begin().await?;
     employee_repo::lock_for_update(&mut *tx, employee_id, company_id).await?;
@@ -492,7 +548,7 @@ pub async fn create_overtime_application(
         ));
     }
 
-    let app = overtime_applications::insert(
+    let mut app = overtime_applications::insert(
         &mut *tx,
         employee_id,
         company_id,
@@ -505,6 +561,15 @@ pub async fn create_overtime_application(
         actor_user_id,
     )
     .await?;
+    let required_levels = crate::services::approval_routing_service::evaluate_required_levels(
+        &mut *tx, company_id, "overtime", 0, req.hours,
+    )
+    .await?;
+    if required_levels > 1 {
+        overtime_applications::set_required_levels(&mut *tx, app.id, company_id, required_levels)
+            .await?;
+        app.required_approval_levels = required_levels;
+    }
     tx.commit().await?;
 
     // Notify admins
@@ -735,7 +800,11 @@ pub(crate) async fn initialize_leave_balances_with_types(
         emp_ids.push(employee_id);
         lt_ids.push(lt.id);
         years.push(year);
-        entitled.push(calculate_prorated_days(lt.default_days, date_joined, year));
+        entitled.push(crate::services::leave_rules::resolve_entitled_days(
+            lt,
+            date_joined,
+            year,
+        ));
     }
     leave_balances::upsert_entitled_batch(pool, &emp_ids, &lt_ids, &years, &entitled).await
 }
@@ -853,6 +922,7 @@ pub async fn process_year_end_carry_forward_audited(
     let mut years = Vec::with_capacity(cap);
     let mut entitled_list = Vec::with_capacity(cap);
     let mut carried_list = Vec::with_capacity(cap);
+    let mut expires_list = Vec::with_capacity(cap);
 
     for (emp_id, date_joined) in employees {
         for lt in &eligible_types {
@@ -870,12 +940,22 @@ pub async fn process_year_end_carry_forward_audited(
                 rust_decimal::Decimal::ZERO
             };
 
-            let entitled = calculate_prorated_days(lt.default_days, date_joined, to_year);
+            let entitled =
+                crate::services::leave_rules::resolve_entitled_days(lt, date_joined, to_year);
+            let expires_at = if carry > rust_decimal::Decimal::ZERO {
+                crate::services::leave_rules::compute_carry_forward_expiry(
+                    to_year,
+                    lt.carry_forward_expiry_months,
+                )
+            } else {
+                None
+            };
             emp_ids.push(emp_id);
             lt_ids.push(lt.id);
             years.push(to_year);
             entitled_list.push(entitled);
             carried_list.push(carry);
+            expires_list.push(expires_at);
         }
     }
 
@@ -887,6 +967,7 @@ pub async fn process_year_end_carry_forward_audited(
         &years,
         &entitled_list,
         &carried_list,
+        &expires_list,
     )
     .await?;
     tx.commit().await?;
@@ -941,4 +1022,14 @@ pub async fn get_team_calendar(
             .await?;
 
     Ok(entries)
+}
+
+// ─── Colleague Directory (Shift Swaps) ───
+
+pub async fn list_colleagues(
+    pool: &PgPool,
+    company_id: Uuid,
+    employee_id: Uuid,
+) -> AppResult<Vec<crate::models::portal::PortalColleague>> {
+    crate::repositories::employees::list_active_colleagues(pool, company_id, employee_id).await
 }

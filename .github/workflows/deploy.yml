@@ -67,9 +67,10 @@ jobs:
     needs: gate
     if: needs.gate.outputs.deploy == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     outputs:
       tarball_sha256: ${{ steps.package.outputs.tarball_sha256 }}
+      wasm_asset: ${{ steps.package.outputs.wasm_asset }}
     env:
       DEPLOY_SHA: ${{ needs.gate.outputs.sha }}
 
@@ -84,12 +85,29 @@ jobs:
         with:
           bun-version-file: frontend/package.json
 
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master (2026-07)
+        with:
+          toolchain: stable
+          targets: wasm32-unknown-unknown
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: backend
+
+      - name: Install WASM build tools & build WASM packages
+        env:
+          REQUIRE_WASM_OPT: '1'
+        run: |
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends binaryen brotli
+          command -v wasm-pack >/dev/null 2>&1 || cargo install wasm-pack --version 0.13.1 --locked
+          ./scripts/build-wasm.sh
+
       - name: Build frontend
         working-directory: frontend
         env:
           APP_BUILD_SHA: ${{ env.DEPLOY_SHA }}
         run: |
-          bun ci
+          bun ci --ignore-scripts
           bun run build
           test -f dist/index.html && test -f dist/version.json
 
@@ -102,7 +120,15 @@ jobs:
           bundle="$RUNNER_TEMP/payroll-frontend-$DEPLOY_SHA.tar.gz"
           tar -C frontend/dist -czf "$bundle" .
           tarball_sha256=$(sha256sum "$bundle" | awk '{print $1}')
+          wasm_asset=""
+          shopt -s nullglob
+          wasm_files=(frontend/dist/assets/*.wasm)
+          shopt -u nullglob
+          if [[ ${#wasm_files[@]} -gt 0 ]]; then
+            wasm_asset="$(basename "${wasm_files[0]}")"
+          fi
           printf 'tarball_sha256=%s\n' "$tarball_sha256" >> "$GITHUB_OUTPUT"
+          printf 'wasm_asset=%s\n' "$wasm_asset" >> "$GITHUB_OUTPUT"
 
       - name: Upload frontend artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -121,6 +147,7 @@ jobs:
     env:
       DEPLOY_SHA: ${{ needs.gate.outputs.sha }}
       TARBALL_SHA256: ${{ needs.build-frontend.outputs.tarball_sha256 }}
+      WASM_ASSET: ${{ needs.build-frontend.outputs.wasm_asset }}
 
     steps:
       - name: Download frontend artifact
@@ -235,7 +262,23 @@ jobs:
             --max-time 20 \
             "https://payrollmy.com/version.json?_=$(date +%s)")
           DEPLOY_SHA="$DEPLOY_SHA" python3 -c 'import json, os, sys; d = json.loads(sys.argv[1]); assert d.get("revision") == os.environ["DEPLOY_SHA"], f"revision mismatch: {d}"; assert isinstance(d.get("version"), str) and d["version"]; assert isinstance(d.get("buildId"), str) and d["buildId"]' "$version_json"
-          echo "Public HTTPS + PWA manifest/SW + version.json checks passed through Cloudflare."
+          site_headers=$(curl --fail --silent --show-error --head \
+            --retry 10 --retry-delay 3 --retry-all-errors \
+            --max-time 20 \
+            https://payrollmy.com/)
+          printf '%s' "$site_headers" | grep -qiE "^content-security-policy:.*'wasm-unsafe-eval'"
+          if printf '%s' "$site_headers" | grep -qiE "^content-security-policy:.*'unsafe-eval'"; then
+            echo "error: live CSP unexpectedly permits unsafe-eval" >&2
+            exit 1
+          fi
+          if [[ -n "${WASM_ASSET:-}" ]]; then
+            wasm_headers=$(curl --fail --silent --show-error --head \
+              --retry 10 --retry-delay 3 --retry-all-errors \
+              --max-time 20 \
+              "https://payrollmy.com/assets/${WASM_ASSET}")
+            printf '%s' "$wasm_headers" | grep -qiE '^content-type:\s*application/wasm'
+          fi
+          echo "Public HTTPS + PWA manifest/SW + version.json + WASM CSP/MIME checks passed through Cloudflare."
 
       - name: Remove remote staging files
         if: always()

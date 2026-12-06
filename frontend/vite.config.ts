@@ -148,6 +148,7 @@ function assertSafeBuildApiUrl(mode: string, command: string) {
 export default defineConfig(({ mode, command }) => {
   assertSafeBuildApiUrl(mode, command)
   const appVersionMeta = resolveAppVersionMeta(command)
+  const apiProxyTarget = process.env.VITE_DEV_API_PROXY_TARGET || 'http://localhost:8080'
   return {
   plugins: [react(), tailwindcss(), cspConnectSrcPlugin(mode), appVersionManifestPlugin(appVersionMeta)],
   define: {
@@ -155,11 +156,17 @@ export default defineConfig(({ mode, command }) => {
     __APP_REVISION__: JSON.stringify(appVersionMeta.revision),
     __APP_BUILD_ID__: JSON.stringify(appVersionMeta.buildId),
     __APP_BUILT_AT__: JSON.stringify(appVersionMeta.builtAt),
+    ...(process.env.E2E_DISABLE_TURNSTILE === '1'
+      ? { 'import.meta.env.VITE_TURNSTILE_SITE_KEY': JSON.stringify('') }
+      : {}),
   },
   resolve: {
     alias: {
       '@': path.resolve(import.meta.dirname, './src'),
     },
+  },
+  worker: {
+    format: 'es',
   },
   build: {
     rolldownOptions: {
@@ -175,7 +182,6 @@ export default defineConfig(({ mode, command }) => {
                 if (moduleId.includes('/src/i18n/locales/zh-TW')) return 'locale-zh-tw'
                 if (moduleId.includes('/src/i18n/serverErrorMap')) return 'server-error-map'
                 if (moduleId.includes('node_modules')) {
-                  if (moduleId.includes('html5-qrcode')) return 'vendor-qr'
                   if (moduleId.includes('/axios/')) return 'vendor-http'
                   if (moduleId.includes('lucide-react')) return 'vendor-icons'
                   if (moduleId.includes('@tanstack')) return 'vendor-tanstack'
@@ -201,7 +207,15 @@ export default defineConfig(({ mode, command }) => {
     port: 5173,
     proxy: {
       '/api': {
-        target: 'http://localhost:8080',
+        target: apiProxyTarget,
+        changeOrigin: true,
+      },
+    },
+  },
+  preview: {
+    proxy: {
+      '/api': {
+        target: apiProxyTarget,
         changeOrigin: true,
       },
     },
@@ -210,6 +224,7 @@ export default defineConfig(({ mode, command }) => {
     environment: 'jsdom',
     globals: true,
     setupFiles: './src/tests/setup.ts',
+    exclude: ['**/node_modules/**', '**/dist/**', 'e2e/**', 'playwright-report/**', 'test-results/**'],
     testTimeout: 15_000,
     coverage: {
       provider: 'v8',

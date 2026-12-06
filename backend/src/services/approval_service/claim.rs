@@ -1,5 +1,6 @@
 //! Claim admin CRUD + approval/reject workflow.
 
+use rust_decimal::Decimal;
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -14,7 +15,7 @@ use crate::services::email_service;
 use crate::services::notification_service;
 
 use super::common::{
-    Reviewer, audit_self_approval_override, ensure_employee_in_company,
+    Reviewer, audit_self_approval_override, ensure_employee_in_company, ensure_level2_authorized,
     ensure_not_creator_or_editor, ensure_not_self_approval_on, ensure_positive_amount,
 };
 use crate::models::upload::UploadAccess;
@@ -44,7 +45,7 @@ pub async fn create_claim_admin(
     )
     .await?;
 
-    let claim = claims::insert(
+    let mut claim = claims::insert(
         pool,
         employee_id,
         company_id,
@@ -58,6 +59,18 @@ pub async fn create_claim_admin(
         actor_id,
     )
     .await?;
+    let required_levels = crate::services::approval_routing_service::evaluate_required_levels(
+        pool,
+        company_id,
+        "claim",
+        claim.amount,
+        Decimal::ZERO,
+    )
+    .await?;
+    if required_levels > 1 {
+        claims::set_required_levels(pool, claim.id, company_id, required_levels).await?;
+        claim.required_approval_levels = required_levels;
+    }
 
     let _ = crate::services::audit_service::log_action_with_metadata(
         pool,
@@ -290,6 +303,67 @@ pub async fn get_pending_claims(
     Ok((claims, total))
 }
 
+pub async fn list_claims_filtered(
+    pool: &PgPool,
+    company_id: Uuid,
+    filter: &crate::models::approval::ApprovalFilter,
+    limit: i64,
+    offset: i64,
+) -> AppResult<(Vec<ClaimWithEmployee>, i64)> {
+    let total = approval_reads::count_claims_filtered(pool, company_id, filter).await?;
+    let claims =
+        approval_reads::list_claims_filtered(pool, company_id, filter, limit, offset).await?;
+    Ok((claims, total))
+}
+
+pub async fn bulk_claims_action(
+    pool: &PgPool,
+    mailer: &email_service::SharedMailer,
+    company_id: Uuid,
+    reviewer: Reviewer,
+    req: crate::models::approval::BulkApprovalRequest,
+    audit_meta: Option<&AuditRequestMeta>,
+) -> AppResult<crate::models::approval::BulkApprovalResponse> {
+    let (ids, approve, notes) = super::common::validate_bulk_request(&req)?;
+    let mut succeeded = Vec::new();
+    let mut failed = Vec::new();
+    for id in ids {
+        let res = if approve {
+            approve_claim_with_mailer(
+                pool,
+                mailer,
+                company_id,
+                id,
+                reviewer,
+                notes.as_deref(),
+                audit_meta,
+            )
+            .await
+            .map(|_| ())
+        } else {
+            reject_claim_with_mailer(
+                pool,
+                mailer,
+                company_id,
+                id,
+                reviewer.user_id,
+                notes.as_deref(),
+                audit_meta,
+            )
+            .await
+            .map(|_| ())
+        };
+        match res {
+            Ok(()) => succeeded.push(id),
+            Err(err) => failed.push(crate::models::approval::BulkApprovalError {
+                id,
+                error: err.client_response().1,
+            }),
+        }
+    }
+    Ok(crate::models::approval::BulkApprovalResponse { succeeded, failed })
+}
+
 pub async fn approve_claim(
     pool: &PgPool,
     config: &AppConfig,
@@ -325,6 +399,57 @@ pub async fn approve_claim_with_mailer(
     //
     // Self-approval guard runs inside the transaction against `claim.employee_id`.
     let mut tx = pool.begin().await?;
+    if let Some(advanced) =
+        claims::advance_level1(&mut *tx, claim_id, company_id, reviewer_id, notes).await?
+    {
+        ensure_not_self_approval_on(
+            &mut *tx,
+            &reviewer,
+            company_id,
+            advanced.employee_id,
+            "claim",
+        )
+        .await?;
+        ensure_not_creator_or_editor(
+            &reviewer,
+            advanced.created_by,
+            advanced.updated_by,
+            &advanced.editor_ids,
+            "claim",
+        )?;
+        tx.commit().await?;
+
+        let _ = crate::services::audit_service::log_action_with_metadata(
+            pool,
+            Some(company_id),
+            Some(reviewer_id),
+            "approval_level1_approved",
+            "claim",
+            Some(advanced.id),
+            None,
+            Some(serde_json::to_value(&advanced).unwrap_or_default()),
+            Some("Claim approved at Level 1; awaiting Level 2 review"),
+            audit_meta,
+        )
+        .await;
+
+        let _ = notification_service::notify_admins(
+            pool,
+            company_id,
+            "claim_level2_pending",
+            "Level 2 Claim Approval Needed",
+            &format!(
+                "Claim \"{}\" cleared Level 1 and awaits Level 2 sign-off.",
+                advanced.title
+            ),
+            Some("claim"),
+            Some(advanced.id),
+        )
+        .await;
+
+        return Ok(advanced);
+    }
+
     let claim = claims::set_approved(&mut *tx, claim_id, company_id, reviewer_id, notes)
         .await?
         .ok_or_else(|| AppError::BadRequest("Claim not found or not pending".into()))?;
@@ -338,6 +463,19 @@ pub async fn approve_claim_with_mailer(
         &claim.editor_ids,
         "claim",
     )?;
+    if claim.required_approval_levels == 2 {
+        ensure_level2_authorized(
+            &mut tx,
+            company_id,
+            &reviewer,
+            "claim",
+            claim.amount,
+            Decimal::ZERO,
+            claim.level1_reviewed_by,
+            "claim",
+        )
+        .await?;
+    }
 
     tx.commit().await?;
 
@@ -381,6 +519,8 @@ pub async fn approve_claim_with_mailer(
 
     if let Some(emp) = emp_info
         && let Some(recipient_email) = emp.email.as_deref().filter(|e| !e.trim().is_empty())
+        && email_service::should_email_employee(pool, company_id, claim.employee_id, "approvals")
+            .await
     {
         let amount_str = format!("RM {}", amount_rm);
         let category = claim.category.as_deref().unwrap_or("General");
@@ -440,6 +580,48 @@ pub async fn reject_claim(
     notes: Option<&str>,
     audit_meta: Option<&AuditRequestMeta>,
 ) -> AppResult<Claim> {
+    reject_claim_with_mailer_opt(
+        pool,
+        None,
+        company_id,
+        claim_id,
+        reviewer_id,
+        notes,
+        audit_meta,
+    )
+    .await
+}
+
+pub async fn reject_claim_with_mailer(
+    pool: &PgPool,
+    mailer: &email_service::SharedMailer,
+    company_id: Uuid,
+    claim_id: Uuid,
+    reviewer_id: Uuid,
+    notes: Option<&str>,
+    audit_meta: Option<&AuditRequestMeta>,
+) -> AppResult<Claim> {
+    reject_claim_with_mailer_opt(
+        pool,
+        Some(mailer),
+        company_id,
+        claim_id,
+        reviewer_id,
+        notes,
+        audit_meta,
+    )
+    .await
+}
+
+async fn reject_claim_with_mailer_opt(
+    pool: &PgPool,
+    mailer: Option<&email_service::SharedMailer>,
+    company_id: Uuid,
+    claim_id: Uuid,
+    reviewer_id: Uuid,
+    notes: Option<&str>,
+    audit_meta: Option<&AuditRequestMeta>,
+) -> AppResult<Claim> {
     let claim = claims::set_rejected(pool, claim_id, company_id, reviewer_id, notes)
         .await?
         .ok_or_else(|| AppError::BadRequest("Claim not found or not pending".into()))?;
@@ -464,7 +646,37 @@ pub async fn reject_claim(
         .await;
     }
 
-    // Audit Log
+    if let Some(mailer) = mailer
+        && let Ok(Some(emp)) = approval_reads::employee_email_info(pool, claim.employee_id).await
+        && let Some(recipient_email) = emp.email.as_deref().filter(|e| !e.trim().is_empty())
+        && email_service::should_email_employee(pool, company_id, claim.employee_id, "approvals")
+            .await
+    {
+        let amount_rm = format!("{:.2}", claim.amount as f64 / 100.0);
+        let amount_str = format!("RM {amount_rm}");
+        let body = email_service::rejection_email_html(
+            &emp.full_name,
+            &emp.company_name,
+            "Claim",
+            &[("Claim", &claim.title), ("Amount", &amount_str)],
+            notes,
+        );
+        let _ = email_service::enqueue_email_with_mailer(
+            mailer,
+            pool,
+            company_id,
+            Some(claim.employee_id),
+            None,
+            "claim_rejected",
+            recipient_email,
+            &emp.full_name,
+            &format!("Claim Not Approved - {} (RM {})", claim.title, amount_rm),
+            &body,
+            reviewer_id,
+        )
+        .await;
+    }
+
     let _ = crate::services::audit_service::log_action_with_metadata(
         pool,
         Some(company_id),

@@ -774,7 +774,44 @@ pub async fn export_payment_file(
     actor_user_id: Uuid,
     audit_meta: Option<&AuditRequestMeta>,
 ) -> AppResult<Vec<u8>> {
+    let (bytes, _, _) = export_payment_file_with_format(
+        pool,
+        company_id,
+        run_id,
+        actor_user_id,
+        None,
+        None,
+        audit_meta,
+    )
+    .await?;
+    Ok(bytes)
+}
+
+pub async fn export_payment_file_with_format(
+    pool: &PgPool,
+    company_id: Uuid,
+    run_id: Uuid,
+    actor_user_id: Uuid,
+    format: Option<&str>,
+    value_date: Option<time::Date>,
+    audit_meta: Option<&AuditRequestMeta>,
+) -> AppResult<(Vec<u8>, &'static str, String)> {
+    use crate::repositories::companies;
     use crate::services::csv_helpers::{neutralize_formula, sen_to_plain_rm};
+
+    let fmt = format
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("csv")
+        .to_ascii_lowercase();
+    if !matches!(
+        fmt.as_str(),
+        "csv" | "maybank_m2e" | "cimb_bizchannel" | "public_bank" | "rhb_reflex" | "duitnow_bulk"
+    ) {
+        return Err(AppError::BadRequest(
+            "Unsupported payment file format".into(),
+        ));
+    }
 
     let run = payroll_runs::get_for_company(pool, run_id, company_id)
         .await?
@@ -785,27 +822,267 @@ pub async fn export_payment_file(
         ));
     }
 
+    let company = companies::get(pool, company_id)
+        .await?
+        .ok_or_else(|| AppError::NotFound("Company not found".into()))?;
+    let originator = company
+        .bank_originator_code
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .or(company.registration_number.as_deref())
+        .unwrap_or(&company.name);
+    let pay_dt = value_date.unwrap_or(run.pay_date);
+    let dd_mm_yyyy = format!(
+        "{:02}/{:02}/{:04}",
+        pay_dt.day(),
+        pay_dt.month() as u8,
+        pay_dt.year()
+    );
+    let dd_mm_yyyy_compact = format!(
+        "{:02}{:02}{:04}",
+        pay_dt.day(),
+        pay_dt.month() as u8,
+        pay_dt.year()
+    );
+    let pay_ref = format!("PAYROLL {:02}/{}", run.period_month, run.period_year);
+
     let rows = payroll_reads::payment_file_rows(pool, run_id).await?;
     let mut wtr = csv::Writer::from_writer(Vec::new());
-    wtr.write_record([
-        "Employee No",
-        "Employee Name",
-        "Bank",
-        "Account No",
-        "Account Type",
-        "Net Pay (RM)",
-    ])
-    .map_err(|e| AppError::Internal(format!("CSV error: {e}")))?;
-    for row in &rows {
-        wtr.write_record([
-            neutralize_formula(&row.employee_number),
-            neutralize_formula(&row.employee_name),
-            neutralize_formula(row.bank_name.as_deref().unwrap_or("")),
-            neutralize_formula(row.bank_account_number.as_deref().unwrap_or("")),
-            neutralize_formula(row.bank_account_type.as_deref().unwrap_or("")),
-            sen_to_plain_rm(row.net_salary),
-        ])
-        .map_err(|e| AppError::Internal(format!("CSV error: {e}")))?;
+    let id_doc = |row: &crate::models::payroll::PaymentFileRow| -> String {
+        row.ic_number
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .or_else(|| {
+                row.passport_number
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+            })
+            .unwrap_or("")
+            .to_string()
+    };
+
+    match fmt.as_str() {
+        "maybank_m2e" => {
+            wtr.write_record([
+                "Originator Code",
+                "Value Date (DD/MM/YYYY)",
+                "Beneficiary Name",
+                "Bank BIC",
+                "Account Number",
+                "Amount (RM)",
+                "Payment Reference",
+                "Beneficiary IC/Passport",
+                "Email Advice",
+            ])
+            .map_err(|e| AppError::Internal(format!("CSV error: {e}")))?;
+            for row in &rows {
+                wtr.write_record([
+                    neutralize_formula(originator),
+                    dd_mm_yyyy.clone(),
+                    neutralize_formula(&row.employee_name),
+                    neutralize_formula(row.bank_bic.as_deref().unwrap_or("")),
+                    neutralize_formula(row.bank_account_number.as_deref().unwrap_or("")),
+                    sen_to_plain_rm(row.net_salary),
+                    neutralize_formula(&pay_ref),
+                    neutralize_formula(&id_doc(row)),
+                    neutralize_formula(row.email.as_deref().unwrap_or("")),
+                ])
+                .map_err(|e| AppError::Internal(format!("CSV error: {e}")))?;
+            }
+        }
+        "cimb_bizchannel" => {
+            wtr.write_record([
+                "Record Type",
+                "Originator ID",
+                "Value Date",
+                "Bank Code",
+                "Account No",
+                "Beneficiary Name",
+                "Amount (RM)",
+                "Reference",
+                "Beneficiary ID",
+            ])
+            .map_err(|e| AppError::Internal(format!("CSV error: {e}")))?;
+            let total_net: i64 = rows.iter().map(|r| r.net_salary).sum();
+            wtr.write_record([
+                "01",
+                &neutralize_formula(originator),
+                &dd_mm_yyyy_compact,
+                "",
+                "",
+                &neutralize_formula(&company.name),
+                &sen_to_plain_rm(total_net),
+                &neutralize_formula(&pay_ref),
+                &rows.len().to_string(),
+            ])
+            .map_err(|e| AppError::Internal(format!("CSV error: {e}")))?;
+            for row in &rows {
+                let bank_code = row
+                    .bank_ibg_code
+                    .as_deref()
+                    .or(row.bank_bic.as_deref())
+                    .unwrap_or("");
+                wtr.write_record([
+                    "02",
+                    &neutralize_formula(originator),
+                    &dd_mm_yyyy_compact,
+                    &neutralize_formula(bank_code),
+                    &neutralize_formula(row.bank_account_number.as_deref().unwrap_or("")),
+                    &neutralize_formula(&row.employee_name),
+                    &sen_to_plain_rm(row.net_salary),
+                    &neutralize_formula(&pay_ref),
+                    &neutralize_formula(&id_doc(row)),
+                ])
+                .map_err(|e| AppError::Internal(format!("CSV error: {e}")))?;
+            }
+            wtr.write_record([
+                "99",
+                &neutralize_formula(originator),
+                &dd_mm_yyyy_compact,
+                "",
+                "",
+                "BATCH TOTAL",
+                &sen_to_plain_rm(total_net),
+                &rows.len().to_string(),
+                "",
+            ])
+            .map_err(|e| AppError::Internal(format!("CSV error: {e}")))?;
+        }
+        "public_bank" => {
+            wtr.write_record([
+                "Originator Code",
+                "Value Date",
+                "Receiving Bank Code",
+                "Account No",
+                "Beneficiary Name",
+                "Amount (RM)",
+                "Recipient Reference",
+                "IC / Passport",
+            ])
+            .map_err(|e| AppError::Internal(format!("CSV error: {e}")))?;
+            for row in &rows {
+                let bank_code = row
+                    .bank_ibg_code
+                    .as_deref()
+                    .or(row.bank_bic.as_deref())
+                    .unwrap_or("");
+                wtr.write_record([
+                    neutralize_formula(originator),
+                    dd_mm_yyyy.clone(),
+                    neutralize_formula(bank_code),
+                    neutralize_formula(row.bank_account_number.as_deref().unwrap_or("")),
+                    neutralize_formula(&row.employee_name),
+                    sen_to_plain_rm(row.net_salary),
+                    neutralize_formula(&pay_ref),
+                    neutralize_formula(&id_doc(row)),
+                ])
+                .map_err(|e| AppError::Internal(format!("CSV error: {e}")))?;
+            }
+        }
+        "rhb_reflex" => {
+            wtr.write_record([
+                "Corporate Code",
+                "Payment Date",
+                "Beneficiary Bank BIC",
+                "Account No",
+                "Beneficiary Name",
+                "Amount (RM)",
+                "Reference",
+                "Email",
+            ])
+            .map_err(|e| AppError::Internal(format!("CSV error: {e}")))?;
+            for row in &rows {
+                wtr.write_record([
+                    neutralize_formula(originator),
+                    pay_dt.to_string(),
+                    neutralize_formula(row.bank_bic.as_deref().unwrap_or("")),
+                    neutralize_formula(row.bank_account_number.as_deref().unwrap_or("")),
+                    neutralize_formula(&row.employee_name),
+                    sen_to_plain_rm(row.net_salary),
+                    neutralize_formula(&pay_ref),
+                    neutralize_formula(row.email.as_deref().unwrap_or("")),
+                ])
+                .map_err(|e| AppError::Internal(format!("CSV error: {e}")))?;
+            }
+        }
+        "duitnow_bulk" => {
+            wtr.write_record([
+                "Originator ID",
+                "Value Date",
+                "Recipient BIC",
+                "Account Number",
+                "Account Type",
+                "Recipient Name",
+                "ID Type",
+                "ID Number",
+                "Amount (MYR)",
+                "Recipient Reference",
+                "Email Advice",
+            ])
+            .map_err(|e| AppError::Internal(format!("CSV error: {e}")))?;
+            for row in &rows {
+                let has_ic = row
+                    .ic_number
+                    .as_deref()
+                    .map(str::trim)
+                    .is_some_and(|s| !s.is_empty());
+                let id_type = if has_ic {
+                    "NRIC"
+                } else if row
+                    .passport_number
+                    .as_deref()
+                    .map(str::trim)
+                    .is_some_and(|s| !s.is_empty())
+                {
+                    "PASSPORT"
+                } else {
+                    ""
+                };
+                wtr.write_record([
+                    neutralize_formula(originator),
+                    pay_dt.to_string(),
+                    neutralize_formula(row.bank_bic.as_deref().unwrap_or("")),
+                    neutralize_formula(row.bank_account_number.as_deref().unwrap_or("")),
+                    neutralize_formula(row.bank_account_type.as_deref().unwrap_or("savings")),
+                    neutralize_formula(&row.employee_name),
+                    id_type.to_string(),
+                    neutralize_formula(&id_doc(row)),
+                    sen_to_plain_rm(row.net_salary),
+                    neutralize_formula(&pay_ref),
+                    neutralize_formula(row.email.as_deref().unwrap_or("")),
+                ])
+                .map_err(|e| AppError::Internal(format!("CSV error: {e}")))?;
+            }
+        }
+        _ => {
+            wtr.write_record([
+                "Employee No",
+                "Employee Name",
+                "Bank",
+                "Bank BIC",
+                "IBG Code",
+                "Account No",
+                "Account Type",
+                "Net Pay (RM)",
+            ])
+            .map_err(|e| AppError::Internal(format!("CSV error: {e}")))?;
+            for row in &rows {
+                wtr.write_record([
+                    neutralize_formula(&row.employee_number),
+                    neutralize_formula(&row.employee_name),
+                    neutralize_formula(row.bank_name.as_deref().unwrap_or("")),
+                    neutralize_formula(row.bank_bic.as_deref().unwrap_or("")),
+                    neutralize_formula(row.bank_ibg_code.as_deref().unwrap_or("")),
+                    neutralize_formula(row.bank_account_number.as_deref().unwrap_or("")),
+                    neutralize_formula(row.bank_account_type.as_deref().unwrap_or("")),
+                    sen_to_plain_rm(row.net_salary),
+                ])
+                .map_err(|e| AppError::Internal(format!("CSV error: {e}")))?;
+            }
+        }
     }
     let bytes = wtr
         .into_inner()
@@ -821,10 +1098,12 @@ pub async fn export_payment_file(
         None,
         Some(serde_json::json!({
             "period": format!("{:02}/{}", run.period_month, run.period_year),
+            "format": fmt,
             "employee_count": rows.len(),
         })),
         Some(&format!(
-            "Exported payment file for {:02}/{} ({} employees)",
+            "Exported {} payment file for {:02}/{} ({} employees)",
+            fmt,
             run.period_month,
             run.period_year,
             rows.len()
@@ -833,7 +1112,14 @@ pub async fn export_payment_file(
     )
     .await;
 
-    Ok(bytes)
+    let filename = match fmt.as_str() {
+        "csv" => format!("payment-file-{run_id}.csv"),
+        other => format!(
+            "payment-{other}-{}-{:02}.csv",
+            run.period_year, run.period_month
+        ),
+    };
+    Ok((bytes, "text/csv; charset=utf-8", filename))
 }
 
 // ─── Journal preview ───
@@ -861,14 +1147,24 @@ pub async fn journal_preview(
         ));
     }
 
-    let departments = payroll_reads::run_department_totals(pool, run_id).await?;
+    let (departments, component_gl_rows, journal_totals) = tokio::try_join!(
+        payroll_reads::run_department_totals(pool, run_id),
+        payroll_reads::run_component_gl_totals(pool, run_id),
+        payroll_reads::run_journal_item_totals(pool, run_id),
+    )?;
     let crate::models::payroll::RunJournalItemTotals {
         total_claims,
         total_ptptn,
         total_tabung_haji,
         total_other_deductions,
         total_unpaid_leave,
-    } = payroll_reads::run_journal_item_totals(pool, run_id).await?;
+    } = journal_totals;
+
+    let mut mapped_by_dept: std::collections::HashMap<Option<String>, i64> =
+        std::collections::HashMap::new();
+    for row in &component_gl_rows {
+        *mapped_by_dept.entry(row.department.clone()).or_insert(0) += row.total_amount;
+    }
 
     let mut lines: Vec<JournalLine> = Vec::new();
     let mut push = |side: &str,
@@ -899,18 +1195,47 @@ pub async fn journal_preview(
         };
     }
 
+    let mut used_component_accounts = false;
     for dept in &departments {
-        debit!(
-            "5000",
-            "Salaries & wages",
-            Some(
-                dept.department
-                    .clone()
-                    .unwrap_or_else(|| "Unallocated".into())
-            ),
-            dept.total_gross,
-            Some(format!("{} employees", dept.employee_count)),
-        );
+        let dept_label = dept
+            .department
+            .clone()
+            .unwrap_or_else(|| "Unallocated".into());
+        let mapped_amt = mapped_by_dept.get(&dept.department).copied().unwrap_or(0);
+        if mapped_amt > 0 && mapped_amt <= dept.total_gross {
+            used_component_accounts = true;
+            let residual = dept.total_gross - mapped_amt;
+            debit!(
+                "5000",
+                "Salaries & wages",
+                Some(dept_label.clone()),
+                residual,
+                Some(format!(
+                    "{} employees (unmapped residual)",
+                    dept.employee_count
+                )),
+            );
+            for row in component_gl_rows
+                .iter()
+                .filter(|r| r.department == dept.department && r.total_amount != 0)
+            {
+                debit!(
+                    &row.gl_account_code,
+                    &row.component_name,
+                    Some(dept_label.clone()),
+                    row.total_amount,
+                    Some("Pay component GL account".into()),
+                );
+            }
+        } else {
+            debit!(
+                "5000",
+                "Salaries & wages",
+                Some(dept_label),
+                dept.total_gross,
+                Some(format!("{} employees", dept.employee_count)),
+            );
+        }
     }
     debit!(
         "5040",
@@ -1017,9 +1342,216 @@ pub async fn journal_preview(
         total_credits,
         balanced: total_debits == total_credits && !total_debits.is_zero(),
         notes: vec![
-            "Account codes are fixed defaults — no configurable chart of accounts exists yet".into(),
+            if used_component_accounts {
+                "Mapped pay components use their configured GL account code; remaining wages post to default account 5000".into()
+            } else {
+                "Account codes use default chart mappings until pay component GL codes are configured".into()
+            },
             "Non-statutory employee deductions (loans, advances, claims offsets) are netted inside net salaries payable".into(),
-            "Posting is manual: transcribe or export to the accounting system; nothing is written to a ledger".into(),
+            "Posting is manual: export to your accounting system; nothing is written to a live ledger".into(),
         ],
     })
+}
+
+pub async fn export_gl(
+    pool: &PgPool,
+    company_id: Uuid,
+    run_id: Uuid,
+    actor_user_id: Uuid,
+    format: Option<&str>,
+    audit_meta: Option<&AuditRequestMeta>,
+) -> AppResult<(Vec<u8>, &'static str, String)> {
+    use crate::services::csv_helpers::{neutralize_formula, sen_to_plain_rm};
+
+    let fmt = format
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("csv")
+        .to_ascii_lowercase();
+    if !matches!(
+        fmt.as_str(),
+        "csv" | "autocount" | "sql_accounting" | "xero"
+    ) {
+        return Err(AppError::BadRequest("Unsupported GL export format".into()));
+    }
+
+    let run = payroll_runs::get_for_company(pool, run_id, company_id)
+        .await?
+        .ok_or_else(|| AppError::NotFound("Payroll run not found".into()))?;
+    let preview = journal_preview(pool, company_id, run_id).await?;
+    let doc_no = format!("PAY-{}-{:02}", run.period_year, run.period_month);
+    let doc_date = run.pay_date.to_string();
+    let doc_date_dmy = format!(
+        "{:02}/{:02}/{:04}",
+        run.pay_date.day(),
+        run.pay_date.month() as u8,
+        run.pay_date.year()
+    );
+    let narration = format!(
+        "Payroll Journal {:02}/{}",
+        run.period_month, run.period_year
+    );
+
+    let mut wtr = csv::Writer::from_writer(Vec::new());
+    match fmt.as_str() {
+        "autocount" => {
+            wtr.write_record([
+                "DocNo",
+                "DocDate",
+                "Description",
+                "AccNo",
+                "ProjNo",
+                "Dr",
+                "Cr",
+                "LineDesc",
+            ])
+            .map_err(|e| AppError::Internal(format!("CSV error: {e}")))?;
+            for line in &preview.lines {
+                let (dr, cr) = if line.side == "debit" {
+                    (sen_to_plain_rm(line.amount), "0.00".to_string())
+                } else {
+                    ("0.00".to_string(), sen_to_plain_rm(line.amount))
+                };
+                wtr.write_record([
+                    doc_no.as_str(),
+                    doc_date_dmy.as_str(),
+                    &neutralize_formula(&narration),
+                    &neutralize_formula(&line.account_code),
+                    &neutralize_formula(line.department.as_deref().unwrap_or("")),
+                    &dr,
+                    &cr,
+                    &neutralize_formula(line.memo.as_deref().unwrap_or(&line.account_name)),
+                ])
+                .map_err(|e| AppError::Internal(format!("CSV error: {e}")))?;
+            }
+        }
+        "sql_accounting" => {
+            wtr.write_record([
+                "DOCNO",
+                "DOCDATE",
+                "DESCRIPTION",
+                "CODE",
+                "PROJECT",
+                "LOCALDR",
+                "LOCALCR",
+                "DESCRIPTION2",
+            ])
+            .map_err(|e| AppError::Internal(format!("CSV error: {e}")))?;
+            for line in &preview.lines {
+                let (dr, cr) = if line.side == "debit" {
+                    (sen_to_plain_rm(line.amount), "0.00".to_string())
+                } else {
+                    ("0.00".to_string(), sen_to_plain_rm(line.amount))
+                };
+                wtr.write_record([
+                    doc_no.as_str(),
+                    doc_date_dmy.as_str(),
+                    &neutralize_formula(&narration),
+                    &neutralize_formula(&line.account_code),
+                    &neutralize_formula(line.department.as_deref().unwrap_or("")),
+                    &dr,
+                    &cr,
+                    &neutralize_formula(&line.account_name),
+                ])
+                .map_err(|e| AppError::Internal(format!("CSV error: {e}")))?;
+            }
+        }
+        "xero" => {
+            wtr.write_record([
+                "*Narration",
+                "*Date",
+                "Description",
+                "*AccountCode",
+                "*TaxRate",
+                "*Amount",
+                "TrackingName1",
+                "TrackingOption1",
+            ])
+            .map_err(|e| AppError::Internal(format!("CSV error: {e}")))?;
+            for line in &preview.lines {
+                let signed = if line.side == "debit" {
+                    line.amount
+                } else {
+                    -line.amount
+                };
+                let tracking_name = if line.department.is_some() {
+                    "Department"
+                } else {
+                    ""
+                };
+                wtr.write_record([
+                    &neutralize_formula(&narration),
+                    &doc_date,
+                    &neutralize_formula(line.memo.as_deref().unwrap_or(&line.account_name)),
+                    &neutralize_formula(&line.account_code),
+                    "No Tax",
+                    &sen_to_plain_rm(signed),
+                    tracking_name,
+                    &neutralize_formula(line.department.as_deref().unwrap_or("")),
+                ])
+                .map_err(|e| AppError::Internal(format!("CSV error: {e}")))?;
+            }
+        }
+        _ => {
+            wtr.write_record([
+                "Date",
+                "Reference",
+                "Account Code",
+                "Account Name",
+                "Department",
+                "Debit (RM)",
+                "Credit (RM)",
+                "Memo",
+            ])
+            .map_err(|e| AppError::Internal(format!("CSV error: {e}")))?;
+            for line in &preview.lines {
+                let (dr, cr) = if line.side == "debit" {
+                    (sen_to_plain_rm(line.amount), "0.00".to_string())
+                } else {
+                    ("0.00".to_string(), sen_to_plain_rm(line.amount))
+                };
+                wtr.write_record([
+                    doc_date.as_str(),
+                    doc_no.as_str(),
+                    &neutralize_formula(&line.account_code),
+                    &neutralize_formula(&line.account_name),
+                    &neutralize_formula(line.department.as_deref().unwrap_or("")),
+                    &dr,
+                    &cr,
+                    &neutralize_formula(line.memo.as_deref().unwrap_or("")),
+                ])
+                .map_err(|e| AppError::Internal(format!("CSV error: {e}")))?;
+            }
+        }
+    }
+
+    let bytes = wtr
+        .into_inner()
+        .map_err(|e| AppError::Internal(format!("CSV error: {e}")))?;
+    let _ = crate::services::audit_service::log_action_with_metadata(
+        pool,
+        Some(company_id),
+        Some(actor_user_id),
+        "export_gl",
+        "payroll_run",
+        Some(run_id),
+        None,
+        Some(serde_json::json!({
+            "period": format!("{:02}/{}", run.period_month, run.period_year),
+            "format": fmt,
+            "line_count": preview.lines.len(),
+        })),
+        Some(&format!(
+            "Exported {} GL journal for {:02}/{}",
+            fmt, run.period_month, run.period_year
+        )),
+        audit_meta,
+    )
+    .await;
+
+    let filename = format!(
+        "payroll-gl-{fmt}-{}-{:02}.csv",
+        run.period_year, run.period_month
+    );
+    Ok((bytes, "text/csv; charset=utf-8", filename))
 }

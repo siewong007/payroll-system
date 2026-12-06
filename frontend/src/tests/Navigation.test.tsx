@@ -162,15 +162,14 @@ describe('Sidebar role-based navigation', () => {
     }
   });
 
-  it('shows Merit & demerit only to manager, admin, and super admin', () => {
-    for (const role of ['admin', 'manager', 'super_admin'] as AppRole[]) {
+  it('shows Merit & demerit only to manager, hr_manager, admin, and super admin', () => {
+    for (const role of ['admin', 'manager', 'hr_manager', 'super_admin'] as AppRole[]) {
       authMocks.useAuth.mockReturnValue({ user: asUser([role]), logout: vi.fn() });
       const { unmount } = renderWithProviders(<Sidebar />);
       expect(navLinks()).toContain('Merit & demerit');
       unmount();
     }
     for (const role of [
-      'hr_manager',
       'payroll_admin',
       'finance',
       'exec',

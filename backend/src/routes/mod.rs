@@ -251,9 +251,11 @@ pub fn create_router(state: AppState) -> Router {
         attendance::kiosk_routes().layer(GovernorLayer::new(kiosk_rate_limit)),
         "no-store, no-transform",
     );
-    let rate_limited_health = Router::new()
-        .route("/health/ready", get(health::ready))
-        .layer(GovernorLayer::new(health_rate_limit));
+    let rate_limited_health = with_default_no_store_headers(
+        Router::new()
+            .route("/health/ready", get(health::ready))
+            .layer(GovernorLayer::new(health_rate_limit)),
+    );
 
     let rate_limited_session_auth_only = with_no_store_headers(
         auth::session_auth_routes().layer(GovernorLayer::new(session_auth_rate_limit.clone())),
@@ -278,17 +280,24 @@ pub fn create_router(state: AppState) -> Router {
     let auth_unthrottled =
         with_no_store_headers(auth::unthrottled_routes(), "no-store, no-transform");
 
-    let rate_limited_email = admin::email_send_routes().layer(GovernorLayer::new(email_rate_limit));
-    let rate_limited_claims = portal::claims_routes().layer(GovernorLayer::new(claims_rate_limit));
-    let rate_limited_heavy = Router::new()
-        .merge(payroll::heavy_routes())
-        .merge(employees::heavy_routes())
-        .merge(admin::heavy_routes())
-        .layer(GovernorLayer::new(heavy_job_rate_limit));
+    let rate_limited_email = with_default_no_store_headers(
+        admin::email_send_routes().layer(GovernorLayer::new(email_rate_limit)),
+    );
+    let rate_limited_claims = with_default_no_store_headers(
+        portal::claims_routes().layer(GovernorLayer::new(claims_rate_limit)),
+    );
+    let rate_limited_heavy = with_default_no_store_headers(
+        Router::new()
+            .merge(payroll::heavy_routes())
+            .merge(employees::heavy_routes())
+            .merge(admin::heavy_routes())
+            .layer(GovernorLayer::new(heavy_job_rate_limit)),
+    );
     let rate_limited_exports = with_no_store_headers(
         Router::new()
             .merge(admin::export_routes())
             .merge(employees::export_routes())
+            .merge(merit::export_routes())
             .merge(portal::export_routes())
             .merge(payroll::export_routes())
             .merge(attendance::export_routes())
@@ -299,13 +308,17 @@ pub fn create_router(state: AppState) -> Router {
         header::X_CONTENT_TYPE_OPTIONS,
         HeaderValue::from_static("nosniff"),
     ));
-    let rate_limited_uploads = portal::upload_routes().layer(GovernorLayer::new(upload_rate_limit));
-    let rate_limited_imports = Router::new()
-        .merge(employees::import_routes())
-        .merge(attendance::import_routes())
-        .merge(approvals::import_routes())
-        .merge(payroll::import_routes())
-        .layer(GovernorLayer::new(import_rate_limit));
+    let rate_limited_uploads = with_default_no_store_headers(
+        portal::upload_routes().layer(GovernorLayer::new(upload_rate_limit)),
+    );
+    let rate_limited_imports = with_default_no_store_headers(
+        Router::new()
+            .merge(employees::import_routes())
+            .merge(attendance::import_routes())
+            .merge(approvals::import_routes())
+            .merge(payroll::import_routes())
+            .layer(GovernorLayer::new(import_rate_limit)),
+    );
 
     let api = Router::new()
         .route("/health", get(|| async { "ok" }))

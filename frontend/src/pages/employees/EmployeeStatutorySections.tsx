@@ -1,44 +1,88 @@
+import { useId } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AlertTriangle } from 'lucide-react';
 import { FormField } from '@/components/ui/FormField';
-import { BANKS, type EmployeeFormState } from './employeeFormConfig';
+import { localizeCodeLabel, useCodeItems } from '@/hooks/useCodeItems';
+import { EmployeePicker } from '@/components/employees/EmployeePicker';
+import { type EmployeeFormState, parseOptionalMoneyToSen } from './employeeFormConfig';
 
 export function EmployeeStatutorySections({
   mode,
+  employeeId,
   form,
   updateField,
   payrollGroups,
+  initialManagerLabel,
   canViewPayroll,
   salaryDisplay,
   handleSalaryChange,
+  hourlyRateDisplay,
+  handleHourlyRateChange,
+  dailyRateDisplay,
+  handleDailyRateChange,
   zakatDisplay,
   setZakatDisplay,
   handleZakatChange,
   ptptnDisplay,
   handlePtptnChange,
+  tabungHajiDisplay,
+  handleTabungHajiChange,
+  bikDisplay,
+  handleBikChange,
+  volaDisplay,
+  handleVolaChange,
   sectionClass,
   sectionTitleClass,
   employmentSectionId,
   statutorySectionId,
 }: {
   mode: 'create' | 'edit';
+  employeeId?: string;
   form: EmployeeFormState;
   updateField: <K extends keyof EmployeeFormState>(field: K, value: EmployeeFormState[K]) => void;
   payrollGroups?: { id: string; name: string }[];
+  initialManagerLabel?: string;
   canViewPayroll?: boolean;
   salaryDisplay: string;
   handleSalaryChange: (value: string) => void;
+  hourlyRateDisplay?: string;
+  handleHourlyRateChange?: (value: string) => void;
+  dailyRateDisplay?: string;
+  handleDailyRateChange?: (value: string) => void;
   zakatDisplay: string;
   setZakatDisplay: (value: string) => void;
   handleZakatChange: (value: string) => void;
   ptptnDisplay: string;
   handlePtptnChange: (value: string) => void;
+  tabungHajiDisplay?: string;
+  handleTabungHajiChange?: (value: string) => void;
+  bikDisplay?: string;
+  handleBikChange?: (value: string) => void;
+  volaDisplay?: string;
+  handleVolaChange?: (value: string) => void;
   sectionClass: string;
   sectionTitleClass: string;
   employmentSectionId?: string;
   statutorySectionId?: string;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const deptListId = useId();
+  const desigListId = useId();
+  const costCentreListId = useId();
+  const branchListId = useId();
+  const resignListId = useId();
+  const { getGroup } = useCodeItems([
+    'MY_BANK',
+    'DEPARTMENT',
+    'DESIGNATION',
+    'COST_CENTRE',
+    'BRANCH',
+    'RESIGNATION_REASON',
+  ]);
+  const bankItems = getGroup('MY_BANK');
+  const hasCustomBank =
+    Boolean(form.bank_name) && !bankItems.some((b) => b.label === form.bank_name);
+
   return (
     <>
         {/* Employment Details */}
@@ -47,24 +91,40 @@ export function EmployeeStatutorySections({
           <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-4">
             <FormField label={t('employees.fields.department')}>
               {(aria) => (
-                <input
-                  {...aria}
-                  type="text"
-                  value={form.department || ''}
-                  onChange={(e) => updateField('department', e.target.value || undefined)}
-                  className="form-input"
-                />
+                <>
+                  <input
+                    {...aria}
+                    type="text"
+                    list={deptListId}
+                    value={form.department || ''}
+                    onChange={(e) => updateField('department', e.target.value || undefined)}
+                    className="form-input"
+                  />
+                  <datalist id={deptListId}>
+                    {getGroup('DEPARTMENT').map((item) => (
+                      <option key={item.id} value={item.label} />
+                    ))}
+                  </datalist>
+                </>
               )}
             </FormField>
             <FormField label={t('employees.fields.designation')}>
               {(aria) => (
-                <input
-                  {...aria}
-                  type="text"
-                  value={form.designation || ''}
-                  onChange={(e) => updateField('designation', e.target.value || undefined)}
-                  className="form-input"
-                />
+                <>
+                  <input
+                    {...aria}
+                    type="text"
+                    list={desigListId}
+                    value={form.designation || ''}
+                    onChange={(e) => updateField('designation', e.target.value || undefined)}
+                    className="form-input"
+                  />
+                  <datalist id={desigListId}>
+                    {getGroup('DESIGNATION').map((item) => (
+                      <option key={item.id} value={item.label} />
+                    ))}
+                  </datalist>
+                </>
               )}
             </FormField>
             <FormField label={t('employees.fields.employmentType')}>
@@ -101,6 +161,30 @@ export function EmployeeStatutorySections({
                 />
               )}
             </FormField>
+            <FormField label={t('employees.fields.probationStart')}>
+              {(aria) => (
+                <input
+                  {...aria}
+                  type="date"
+                  value={form.probation_start || ''}
+                  min={form.date_joined}
+                  onChange={(e) => updateField('probation_start', e.target.value || undefined)}
+                  className="form-input min-w-0 max-w-full tabular-nums"
+                />
+              )}
+            </FormField>
+            <FormField label={t('employees.fields.probationEnd')}>
+              {(aria) => (
+                <input
+                  {...aria}
+                  type="date"
+                  value={form.probation_end || ''}
+                  min={form.probation_start || form.date_joined}
+                  onChange={(e) => updateField('probation_end', e.target.value || undefined)}
+                  className="form-input min-w-0 max-w-full tabular-nums"
+                />
+              )}
+            </FormField>
             {mode === 'edit' && (
               <FormField label={t('employees.fields.confirmationDate')}>
                 {(aria) => (
@@ -133,6 +217,38 @@ export function EmployeeStatutorySections({
                     />
                   )}
                 </FormField>
+                {mode === 'edit' && (
+                  <>
+                    <FormField label={t('employees.form.salaryEffectiveDate')}>
+                      {(aria) => (
+                        <input
+                          {...aria}
+                          type="date"
+                          value={form.salary_effective_date || ''}
+                          onChange={(e) =>
+                            updateField('salary_effective_date', e.target.value || undefined)
+                          }
+                          className="form-input min-w-0 max-w-full tabular-nums"
+                        />
+                      )}
+                    </FormField>
+                    <FormField label={t('employees.form.salaryChangeReason')}>
+                      {(aria) => (
+                        <input
+                          {...aria}
+                          type="text"
+                          maxLength={255}
+                          value={form.salary_change_reason || ''}
+                          onChange={(e) =>
+                            updateField('salary_change_reason', e.target.value || undefined)
+                          }
+                          placeholder={t('employees.form.salaryChangeReasonPlaceholder')}
+                          className="form-input"
+                        />
+                      )}
+                    </FormField>
+                  </>
+                )}
                 <FormField label={t('employees.form.payrollGroup')}>
                   {(aria) => (
                     <select
@@ -150,27 +266,106 @@ export function EmployeeStatutorySections({
                     </select>
                   )}
                 </FormField>
+                <FormField label={t('employees.fields.hourlyRate')}>
+                  {(aria) => (
+                    <input
+                      {...aria}
+                      type="number"
+                      inputMode="decimal"
+                      min="0"
+                      step="0.01"
+                      value={hourlyRateDisplay ?? (form.hourly_rate ? (form.hourly_rate / 100).toFixed(2) : '')}
+                      onChange={(e) =>
+                        handleHourlyRateChange
+                          ? handleHourlyRateChange(e.target.value)
+                          : updateField('hourly_rate', parseOptionalMoneyToSen(e.target.value, mode === 'edit'))
+                      }
+                      placeholder="0.00"
+                      className="form-input tabular-nums"
+                    />
+                  )}
+                </FormField>
+                <FormField label={t('employees.fields.dailyRate')}>
+                  {(aria) => (
+                    <input
+                      {...aria}
+                      type="number"
+                      inputMode="decimal"
+                      min="0"
+                      step="0.01"
+                      value={dailyRateDisplay ?? (form.daily_rate ? (form.daily_rate / 100).toFixed(2) : '')}
+                      onChange={(e) =>
+                        handleDailyRateChange
+                          ? handleDailyRateChange(e.target.value)
+                          : updateField('daily_rate', parseOptionalMoneyToSen(e.target.value, mode === 'edit'))
+                      }
+                      placeholder="0.00"
+                      className="form-input tabular-nums"
+                    />
+                  )}
+                </FormField>
+                <FormField label={t('employees.fields.salaryGroup')}>
+                  {(aria) => (
+                    <input
+                      {...aria}
+                      type="text"
+                      maxLength={50}
+                      value={form.salary_group || ''}
+                      onChange={(e) => updateField('salary_group', e.target.value || undefined)}
+                      placeholder="standard"
+                      className="form-input"
+                    />
+                  )}
+                </FormField>
               </>
             )}
             <FormField label={t('employees.fields.costCentre')}>
               {(aria) => (
-                <input
-                  {...aria}
-                  type="text"
-                  value={form.cost_centre || ''}
-                  onChange={(e) => updateField('cost_centre', e.target.value || undefined)}
-                  className="form-input"
-                />
+                <>
+                  <input
+                    {...aria}
+                    type="text"
+                    list={costCentreListId}
+                    value={form.cost_centre || ''}
+                    onChange={(e) => updateField('cost_centre', e.target.value || undefined)}
+                    className="form-input"
+                  />
+                  <datalist id={costCentreListId}>
+                    {getGroup('COST_CENTRE').map((item) => (
+                      <option key={item.id} value={item.label} />
+                    ))}
+                  </datalist>
+                </>
               )}
             </FormField>
             <FormField label={t('employees.fields.branch')}>
               {(aria) => (
-                <input
-                  {...aria}
-                  type="text"
-                  value={form.branch || ''}
-                  onChange={(e) => updateField('branch', e.target.value || undefined)}
-                  className="form-input"
+                <>
+                  <input
+                    {...aria}
+                    type="text"
+                    list={branchListId}
+                    value={form.branch || ''}
+                    onChange={(e) => updateField('branch', e.target.value || undefined)}
+                    className="form-input"
+                  />
+                  <datalist id={branchListId}>
+                    {getGroup('BRANCH').map((item) => (
+                      <option key={item.id} value={item.label} />
+                    ))}
+                  </datalist>
+                </>
+              )}
+            </FormField>
+            <FormField label={t('employees.fields.reportingManager')}>
+              {(aria) => (
+                <EmployeePicker
+                  id={aria.id}
+                  value={form.manager_id || ''}
+                  initialLabel={initialManagerLabel}
+                  excludeIds={employeeId ? [employeeId] : undefined}
+                  placeholder={t('employees.form.noReportingManager')}
+                  onChange={(id) => updateField('manager_id', id || undefined)}
                 />
               )}
             </FormField>
@@ -220,13 +415,21 @@ export function EmployeeStatutorySections({
                 {(Boolean(form.date_resigned) || Boolean(form.resignation_reason)) && (
                   <FormField label={t('employees.fields.resignationReason')}>
                     {(aria) => (
-                      <input
-                        {...aria}
-                        type="text"
-                        value={form.resignation_reason || ''}
-                        onChange={(e) => updateField('resignation_reason', e.target.value || undefined)}
-                        className="form-input"
-                      />
+                      <>
+                        <input
+                          {...aria}
+                          type="text"
+                          list={resignListId}
+                          value={form.resignation_reason || ''}
+                          onChange={(e) => updateField('resignation_reason', e.target.value || undefined)}
+                          className="form-input"
+                        />
+                        <datalist id={resignListId}>
+                          {getGroup('RESIGNATION_REASON').map((item) => (
+                            <option key={item.id} value={item.label} />
+                          ))}
+                        </datalist>
+                      </>
                     )}
                   </FormField>
                 )}
@@ -251,9 +454,12 @@ export function EmployeeStatutorySections({
                     className="form-input"
                   >
                     <option value="">{t('employees.form.selectBank')}</option>
-                    {BANKS.map((b) => (
-                      <option key={b} value={b}>
-                        {b}
+                    {hasCustomBank && form.bank_name && (
+                      <option value={form.bank_name}>{form.bank_name}</option>
+                    )}
+                    {bankItems.map((b) => (
+                      <option key={b.id} value={b.label}>
+                        {localizeCodeLabel(b, i18n.language)}
                       </option>
                     ))}
                   </select>
@@ -269,6 +475,20 @@ export function EmployeeStatutorySections({
                     onChange={(e) => updateField('bank_account_number', e.target.value || undefined)}
                     className="form-input tabular-nums"
                   />
+                )}
+              </FormField>
+              <FormField label={t('employees.fields.bankAccountType')}>
+                {(aria) => (
+                  <select
+                    {...aria}
+                    value={form.bank_account_type || ''}
+                    onChange={(e) => updateField('bank_account_type', e.target.value || undefined)}
+                    className="form-input"
+                  >
+                    <option value="">{t('common.select')}</option>
+                    <option value="savings">{t('enums.bankAccountType.savings')}</option>
+                    <option value="current">{t('enums.bankAccountType.current')}</option>
+                  </select>
                 )}
               </FormField>
             </div>
@@ -389,6 +609,133 @@ export function EmployeeStatutorySections({
                   />
                 )}
               </FormField>
+              <FormField label={t('employees.form.numChildren18PlusEdu')}>
+                {(aria) => (
+                  <input
+                    {...aria}
+                    type="number"
+                    inputMode="numeric"
+                    min="0"
+                    value={form.num_children_18_plus_edu ?? 0}
+                    onChange={(e) =>
+                      updateField('num_children_18_plus_edu', Math.max(0, parseInt(e.target.value, 10) || 0))
+                    }
+                    className="form-input tabular-nums"
+                  />
+                )}
+              </FormField>
+              <FormField label={t('employees.form.numDisabledChildren')}>
+                {(aria) => (
+                  <input
+                    {...aria}
+                    type="number"
+                    inputMode="numeric"
+                    min="0"
+                    value={form.num_disabled_children ?? 0}
+                    onChange={(e) =>
+                      updateField('num_disabled_children', Math.max(0, parseInt(e.target.value, 10) || 0))
+                    }
+                    className="form-input tabular-nums"
+                  />
+                )}
+              </FormField>
+              <FormField label={t('employees.form.taxResidency')}>
+                {(aria) => (
+                  <select
+                    {...aria}
+                    value={form.is_tax_resident === false ? 'non_resident' : 'resident'}
+                    onChange={(e) => updateField('is_tax_resident', e.target.value === 'resident')}
+                    className="form-input"
+                  >
+                    <option value="resident">{t('employees.form.taxResident')}</option>
+                    <option value="non_resident">{t('employees.form.taxNonResident')}</option>
+                  </select>
+                )}
+              </FormField>
+              <div className="md:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                <label className="min-h-11 sm:min-h-0 flex items-center gap-2.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(form.socso_prior_contributor)}
+                    onChange={(e) => updateField('socso_prior_contributor', e.target.checked)}
+                    className="rounded border-gray-300 dark:border-slate-700 w-4 h-4 accent-[var(--accent-1)]"
+                  />
+                  <span className="text-sm font-medium text-gray-700 dark:text-slate-200">
+                    {t('employees.form.socsoPriorContributor')}
+                  </span>
+                </label>
+                <label className="min-h-11 sm:min-h-0 flex items-center gap-2.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(form.eis_prior_contributor)}
+                    onChange={(e) => updateField('eis_prior_contributor', e.target.checked)}
+                    className="rounded border-gray-300 dark:border-slate-700 w-4 h-4 accent-[var(--accent-1)]"
+                  />
+                  <span className="text-sm font-medium text-gray-700 dark:text-slate-200">
+                    {t('employees.form.eisPriorContributor')}
+                  </span>
+                </label>
+                <label className="min-h-11 sm:min-h-0 flex items-center gap-2.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(form.is_disabled)}
+                    onChange={(e) => updateField('is_disabled', e.target.checked)}
+                    className="rounded border-gray-300 dark:border-slate-700 w-4 h-4 accent-[var(--accent-1)]"
+                  />
+                  <span className="text-sm font-medium text-gray-700 dark:text-slate-200">
+                    {t('employees.form.isDisabled')}
+                  </span>
+                </label>
+                <label className="min-h-11 sm:min-h-0 flex items-center gap-2.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(form.spouse_disabled)}
+                    onChange={(e) => updateField('spouse_disabled', e.target.checked)}
+                    className="rounded border-gray-300 dark:border-slate-700 w-4 h-4 accent-[var(--accent-1)]"
+                  />
+                  <span className="text-sm font-medium text-gray-700 dark:text-slate-200">
+                    {t('employees.form.spouseDisabled')}
+                  </span>
+                </label>
+              </div>
+              <FormField label={t('employees.form.bikMonthly')}>
+                {(aria) => (
+                  <input
+                    {...aria}
+                    type="number"
+                    inputMode="decimal"
+                    min="0"
+                    step="0.01"
+                    value={bikDisplay ?? (form.bik_monthly_sen ? (form.bik_monthly_sen / 100).toFixed(2) : '')}
+                    onChange={(e) =>
+                      handleBikChange
+                        ? handleBikChange(e.target.value)
+                        : updateField('bik_monthly_sen', parseOptionalMoneyToSen(e.target.value, mode === 'edit'))
+                    }
+                    placeholder="0.00"
+                    className="form-input tabular-nums"
+                  />
+                )}
+              </FormField>
+              <FormField label={t('employees.form.volaMonthly')}>
+                {(aria) => (
+                  <input
+                    {...aria}
+                    type="number"
+                    inputMode="decimal"
+                    min="0"
+                    step="0.01"
+                    value={volaDisplay ?? (form.vola_monthly_sen ? (form.vola_monthly_sen / 100).toFixed(2) : '')}
+                    onChange={(e) =>
+                      handleVolaChange
+                        ? handleVolaChange(e.target.value)
+                        : updateField('vola_monthly_sen', parseOptionalMoneyToSen(e.target.value, mode === 'edit'))
+                    }
+                    placeholder="0.00"
+                    className="form-input tabular-nums"
+                  />
+                )}
+              </FormField>
               <div className="md:col-span-2 flex flex-col gap-1.5 pt-1">
                 <label
                   className={`min-h-11 sm:min-h-0 flex items-center gap-2.5 ${
@@ -478,6 +825,25 @@ export function EmployeeStatutorySections({
                     step="0.01"
                     value={ptptnDisplay}
                     onChange={(e) => handlePtptnChange(e.target.value)}
+                    placeholder="0.00"
+                    className="form-input tabular-nums"
+                  />
+                )}
+              </FormField>
+              <FormField label={t('employees.fields.tabungHajiMonthly')}>
+                {(aria) => (
+                  <input
+                    {...aria}
+                    type="number"
+                    inputMode="decimal"
+                    min="0"
+                    step="0.01"
+                    value={tabungHajiDisplay ?? (form.tabung_haji_amount ? (form.tabung_haji_amount / 100).toFixed(2) : '')}
+                    onChange={(e) =>
+                      handleTabungHajiChange
+                        ? handleTabungHajiChange(e.target.value)
+                        : updateField('tabung_haji_amount', parseOptionalMoneyToSen(e.target.value, mode === 'edit'))
+                    }
                     placeholder="0.00"
                     className="form-input tabular-nums"
                   />

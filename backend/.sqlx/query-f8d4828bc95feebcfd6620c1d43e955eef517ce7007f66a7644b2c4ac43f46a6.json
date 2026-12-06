@@ -1,0 +1,150 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT * FROM employee_tp1_claims\n           WHERE id = $1 AND employee_id = $2 AND company_id = $3",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "employee_tp1_claims",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "company_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "employee_tp1_claims",
+            "name": "company_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "employee_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "employee_tp1_claims",
+            "name": "employee_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "tax_year",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "employee_tp1_claims",
+            "name": "tax_year"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "claim_month",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "employee_tp1_claims",
+            "name": "claim_month"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "relief_code",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "employee_tp1_claims",
+            "name": "relief_code"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "amount_sen",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "employee_tp1_claims",
+            "name": "amount_sen"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "description",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "employee_tp1_claims",
+            "name": "description"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "source_reference",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "employee_tp1_claims",
+            "name": "source_reference"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "created_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "employee_tp1_claims",
+            "name": "created_by"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "employee_tp1_claims",
+            "name": "created_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "f8d4828bc95feebcfd6620c1d43e955eef517ce7007f66a7644b2c4ac43f46a6"
+}

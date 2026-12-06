@@ -2,11 +2,11 @@ import { useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  AlertCircle, AlertTriangle, CheckCircle2, Info, Plus, RefreshCw, ShieldCheck, Trash2, Wifi,
+  AlertCircle, AlertTriangle, CheckCircle2, Info, Pencil, Plus, RefreshCw, ShieldCheck, Trash2, Wifi,
 } from 'lucide-react';
 import {
   approveCandidate, createNetwork, deleteNetwork, dismissCandidate, getNetworkMode,
-  getNetworkWhoami, listCandidates, listNetworks, setNetworkMode, toCidr,
+  getNetworkWhoami, listCandidates, listNetworks, setNetworkMode, toCidr, updateNetwork,
   type CompanyNetwork, type NetworkCandidate, type NetworkMode,
 } from '@/api/attendanceNetworks';
 import { useConfirm } from '@/lib/confirm';
@@ -222,14 +222,55 @@ function NetworkRow({ net }: { net: CompanyNetwork }) {
   const { t } = useTranslation();
   const confirmDialog = useConfirm();
   const queryClient = useQueryClient();
-  const deleteMut = useMutation({
-    mutationFn: () => deleteNetwork(net.id),
+  const [editing, setEditing] = useState(false);
+  const [label, setLabel] = useState(net.label);
+  const invalidate = () => {
+    void queryClient.invalidateQueries({ queryKey: QUERY_KEYS.networks });
+    void queryClient.invalidateQueries({ queryKey: QUERY_KEYS.whoami });
+    void queryClient.invalidateQueries({ queryKey: ['attendance-method'] });
+  };
+  const updateMut = useMutation({
+    mutationFn: (payload: { label?: string; is_active?: boolean }) => updateNetwork(net.id, payload),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: QUERY_KEYS.networks });
-      void queryClient.invalidateQueries({ queryKey: QUERY_KEYS.whoami });
-      void queryClient.invalidateQueries({ queryKey: ['attendance-method'] });
+      setEditing(false);
+      invalidate();
     },
   });
+  const deleteMut = useMutation({
+    mutationFn: () => deleteNetwork(net.id),
+    onSuccess: invalidate,
+  });
+
+  if (editing) {
+    return (
+      <div className="flex flex-wrap items-center gap-2 py-2.5 px-1">
+        <input
+          value={label}
+          onChange={(e) => setLabel(e.target.value)}
+          aria-label={t('attendance.network.namePlaceholder')}
+          className="form-input flex-1 min-w-[140px]"
+        />
+        <button
+          type="button"
+          onClick={() => {
+            setEditing(false);
+            setLabel(net.label);
+          }}
+          className="btn-secondary min-h-9 !py-1.5 text-xs"
+        >
+          {t('common.cancel')}
+        </button>
+        <button
+          type="button"
+          disabled={!label.trim() || updateMut.isPending}
+          onClick={() => updateMut.mutate({ label: label.trim() })}
+          className="btn-primary min-h-9 !py-1.5 text-xs"
+        >
+          {updateMut.isPending ? t('common.saving') : t('common.save')}
+        </button>
+      </div>
+    );
+  }
 
   return (
     <div className="flex items-center gap-3 py-2.5 px-1">
@@ -240,14 +281,45 @@ function NetworkRow({ net }: { net: CompanyNetwork }) {
           {net.learned_from_observation && (
             <span className="ml-1.5 text-[10px] font-normal text-gray-400 dark:text-slate-500">{t('attendance.network.learned')}</span>
           )}
+          {!net.is_active && (
+            <span className="ml-1.5 rounded-full bg-gray-100 dark:bg-slate-800 px-2 py-0.5 text-[10px] font-medium text-gray-500 dark:text-slate-400">
+              {t('common.inactive')}
+            </span>
+          )}
         </p>
         <p className="text-xs text-gray-500 dark:text-slate-400 font-mono">{toCidr(net)}</p>
       </div>
-      {deleteMut.isError && (
-        <span className="text-[11px] text-red-600 dark:text-red-400 max-w-[45%] text-right">
-          {getErrorMessage(deleteMut.error, t('attendance.network.removeFailed'))}
+      {(deleteMut.isError || updateMut.isError) && (
+        <span className="text-[11px] text-red-600 dark:text-red-400 max-w-[35%] text-right">
+          {getErrorMessage(updateMut.error ?? deleteMut.error, t('attendance.network.removeFailed'))}
         </span>
       )}
+      <button
+        type="button"
+        role="switch"
+        aria-checked={net.is_active}
+        disabled={updateMut.isPending}
+        onClick={() => updateMut.mutate({ is_active: !net.is_active })}
+        className={`min-h-8 px-2.5 rounded-lg text-xs font-medium border transition-colors ${
+          net.is_active
+            ? 'border-emerald-200 dark:border-emerald-500/30 bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+            : 'border-gray-200 dark:border-slate-700 bg-gray-100 dark:bg-slate-800 text-gray-600 dark:text-slate-400'
+        }`}
+      >
+        {net.is_active ? t('common.active') : t('common.inactive')}
+      </button>
+      <button
+        type="button"
+        onClick={() => {
+          setLabel(net.label);
+          setEditing(true);
+        }}
+        className="min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 flex items-center justify-center text-gray-400 dark:text-slate-500 hover:text-gray-700 dark:hover:text-slate-200 rounded-lg transition-colors"
+        title={t('common.edit')}
+        aria-label={t('common.edit')}
+      >
+        <Pencil className="w-4 h-4" />
+      </button>
       <button
         type="button"
         onClick={async () => {

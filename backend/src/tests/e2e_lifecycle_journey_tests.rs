@@ -509,13 +509,14 @@ async fn full_hr_merit_payroll_statutory_offboarding_e2e_journey() {
     .await
     .expect("seed leave balance");
 
+    // Resign in Dec 2026 (open period, since Nov 2026 was already approved above).
     let resign_resp = app
         .clone()
         .oneshot(request(
             "PUT",
             &format!("/api/employees/{emp_id}"),
             &hr_tok,
-            r#"{"date_resigned":"2026-11-15","resignation_reason":"Relocation"}"#,
+            r#"{"date_resigned":"2026-12-15","resignation_reason":"Relocation"}"#,
         ))
         .await
         .expect("set resignation date");
@@ -547,7 +548,7 @@ async fn full_hr_merit_payroll_statutory_offboarding_e2e_journey() {
         .await
         .expect("stage encashment");
     assert_eq!(stage_enc.status(), StatusCode::OK);
-    assert_eq!(body_json(stage_enc).await["amount_sen"], 40_000);
+    assert_eq!(body_json(stage_enc).await["amount_sen"], 30_000);
 
     let settle_after = app
         .clone()

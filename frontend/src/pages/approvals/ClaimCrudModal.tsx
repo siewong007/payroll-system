@@ -8,7 +8,8 @@ import { EmployeePicker } from '@/components/employees/EmployeePicker';
 import { FormField } from '@/components/ui/FormField';
 import { Modal } from '@/components/ui/Modal';
 import { formatEmployeeLabel } from '@/lib/employeeFields';
-import { getErrorMessage, todayLocalDate } from '@/lib/utils';
+import { localizeCodeLabel, useCodeItems } from '@/hooks/useCodeItems';
+import { getErrorMessage, parseRmToSen, todayLocalDate } from '@/lib/utils';
 import type { AdminCreateClaimRequest, PaginatedResponse, UpdateClaimRequest } from '@/types';
 
 const ALLOWED_UPLOAD_ACCEPT = '.jpg,.jpeg,.png,.gif,.webp,.pdf,.doc,.docx,.xls,.xlsx';
@@ -25,7 +26,9 @@ export function ClaimCrudModal({
   item: ClaimWithEmployee | null;
   onSaved: () => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const { getGroup } = useCodeItems(['CLAIM_CATEGORY']);
+  const claimCategories = getGroup('CLAIM_CATEGORY');
   const formId = useId();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const errorRef = useRef<HTMLDivElement>(null);
@@ -137,8 +140,8 @@ export function ClaimCrudModal({
     const trimmedTitle = form.title.trim();
     const trimmedCategory = form.category?.trim() || '';
     const trimmedDescription = form.description?.trim() || '';
-    const parsedAmount = amountInput.trim() ? Number(amountInput) : NaN;
-    if (!form.employee_id || !trimmedTitle || !form.expense_date || !Number.isFinite(parsedAmount) || parsedAmount <= 0) {
+    const amountSen = parseRmToSen(amountInput);
+    if (!form.employee_id || !trimmedTitle || !form.expense_date || amountSen === null || amountSen <= 0) {
       setError(t('approvals.claimRequired'));
       return;
     }
@@ -152,7 +155,7 @@ export function ClaimCrudModal({
           employee_id: form.employee_id,
           title: trimmedTitle,
           description: trimmedDescription,
-          amount: Math.round(parsedAmount * 100),
+          amount: amountSen,
           category: trimmedCategory,
           receipt_url: receiptUrl,
           receipt_file_name: receiptFileName,
@@ -165,7 +168,7 @@ export function ClaimCrudModal({
     createMutation.mutate({
       ...form,
       title: trimmedTitle,
-      amount: Math.round(parsedAmount * 100),
+      amount: amountSen,
       description: trimmedDescription || undefined,
       category: trimmedCategory || undefined,
       receipt_url: form.receipt_url || undefined,
@@ -304,13 +307,23 @@ export function ClaimCrudModal({
 
         <FormField label={t('common.category')}>
           {(aria) => (
-            <input
+            <select
               {...aria}
-              type="text"
               value={form.category}
               onChange={(event) => setForm((prev) => ({ ...prev, category: event.target.value }))}
               className="form-input"
-            />
+            >
+              <option value="">{t('common.select')}</option>
+              {Boolean(form.category) &&
+                !claimCategories.some((c) => c.code === form.category) && (
+                  <option value={form.category}>{form.category}</option>
+                )}
+              {claimCategories.map((c) => (
+                <option key={c.id} value={c.code}>
+                  {localizeCodeLabel(c, i18n.language)}
+                </option>
+              ))}
+            </select>
           )}
         </FormField>
 

@@ -45,6 +45,7 @@ impl SettingsPlan {
                 start: after.start_time,
                 end: after.end_time,
                 grace: after.grace_minutes,
+                unpaid_break_minutes: after.unpaid_break_minutes,
                 is_open: after.is_open,
             };
             let (action, saved) = if before.is_some() {
@@ -149,6 +150,7 @@ pub(super) fn stage(
             start_time,
             end_time,
             grace_minutes,
+            unpaid_break_minutes: before.as_ref().and_then(|t| t.unpaid_break_minutes),
             created_at: before
                 .as_ref()
                 .map(|t| t.created_at)

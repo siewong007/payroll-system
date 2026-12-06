@@ -12,6 +12,7 @@
 //! binary, this module is the seam — `submit_*` becomes a gRPC call and the
 //! progress writer below becomes the stream event.
 
+use std::sync::OnceLock;
 use std::sync::atomic::{AtomicI32, AtomicUsize, Ordering};
 
 use sqlx::PgPool;
@@ -21,11 +22,12 @@ use uuid::Uuid;
 
 use crate::core::error::{AppError, AppResult};
 use crate::models::background_job::{BackgroundJob, job_type};
+use crate::models::backup::CompanyBackup;
 use crate::models::employee_import::ImportConfirmRequest;
 use crate::models::payroll::ProcessPayrollRequest;
 use crate::repositories::{background_jobs, companies};
 use crate::services::audit_service::AuditRequestMeta;
-use crate::services::{employee_import_service, payroll_engine};
+use crate::services::{backup_service, employee_import_service, payroll_engine};
 
 /// In-flight jobs one company may stack. The route rate limiter caps
 /// submissions per session; this caps them per tenant, because each running
@@ -33,6 +35,16 @@ use crate::services::{employee_import_service, payroll_engine};
 /// transaction) for its whole duration.
 const MAX_ACTIVE_PER_COMPANY: i64 = 4;
 const MAX_CONCURRENT_JOBS: usize = 3;
+const LEASE_TTL_SECS: i32 = 90;
+const LEASE_RENEW_INTERVAL_SECS: u64 = 30;
+
+static WORKER_ID: OnceLock<String> = OnceLock::new();
+
+pub fn worker_id() -> &'static str {
+    WORKER_ID
+        .get_or_init(|| format!("pid-{}-{}", std::process::id(), Uuid::now_v7()))
+        .as_str()
+}
 
 static JOB_SEMAPHORE: tokio::sync::Semaphore =
     tokio::sync::Semaphore::const_new(MAX_CONCURRENT_JOBS);
@@ -207,9 +219,10 @@ where
         return;
     };
 
+    let wid = worker_id();
     let mut marked = None;
     for attempt in 0..3 {
-        match background_jobs::mark_running(&pool, job_id).await {
+        match background_jobs::mark_running(&pool, job_id, wid, LEASE_TTL_SECS).await {
             Ok(v) => {
                 marked = Some(Ok(v));
                 break;
@@ -236,7 +249,22 @@ where
         }
     }
 
-    match tokio::spawn(work).await {
+    let renew_pool = pool.clone();
+    let renew_handle = tokio::spawn(async move {
+        let mut interval =
+            tokio::time::interval(std::time::Duration::from_secs(LEASE_RENEW_INTERVAL_SECS));
+        interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        interval.tick().await;
+        loop {
+            interval.tick().await;
+            let _ = background_jobs::renew_lease(&renew_pool, job_id, wid, LEASE_TTL_SECS).await;
+        }
+    });
+
+    let work_outcome = tokio::spawn(work).await;
+    renew_handle.abort();
+
+    match work_outcome {
         Ok(Ok(result)) => {
             let mut last_err = None;
             for attempt in 0..3 {
@@ -320,17 +348,23 @@ pub async fn submit_payroll_run(
         payroll_group_id,
         period_year,
         period_month,
+        run_type,
+        employee_ids,
         tax_year,
         contribution_year,
         contribution_month,
         notes,
         ..
     } = req;
+    let normalized_run_type =
+        crate::services::payroll_engine::normalize_run_type(&run_type)?.to_string();
 
     let payload = serde_json::json!({
         "payroll_group_id": payroll_group_id,
         "period_year": period_year,
         "period_month": period_month,
+        "run_type": normalized_run_type,
+        "employee_ids": employee_ids,
         "tax_year": tax_year,
         "contribution_year": contribution_year,
         "contribution_month": contribution_month,
@@ -346,12 +380,14 @@ pub async fn submit_payroll_run(
         let _guard = guard;
         execute(task_pool.clone(), job_id, async move {
             let progress = JobProgress::new(task_pool.clone(), job_id);
-            let run = payroll_engine::process_payroll_inner_with_dimensions(
+            let run = payroll_engine::process_payroll_inner_with_options(
                 &task_pool,
                 company_id,
                 payroll_group_id,
                 period_year,
                 period_month,
+                &normalized_run_type,
+                employee_ids.as_deref(),
                 pay_date,
                 tax_year,
                 contribution_year,
@@ -413,9 +449,50 @@ pub async fn submit_employee_import(
                 Some(&audit_meta),
                 Some(&progress),
                 Some((&task_mailer, &task_config)),
+                Some(job_id),
             )
             .await?;
             serde_json::to_value(&response)
+                .map_err(|e| AppError::Internal(format!("Failed to encode job result: {}", e)))
+        })
+        .await;
+    });
+
+    Ok(job)
+}
+
+/// Submit a whole-company backup import for detached processing.
+pub async fn submit_backup_import(
+    pool: &PgPool,
+    company_id: Uuid,
+    user_id: Uuid,
+    backup: CompanyBackup,
+    target_company_id: Option<Uuid>,
+    audit_meta: AuditRequestMeta,
+) -> AppResult<BackgroundJob> {
+    let payload = serde_json::json!({
+        "target_company_id": target_company_id,
+        "source_company_name": backup.company.name,
+        "format_version": backup.metadata.format_version,
+    });
+    let job = enqueue(pool, company_id, job_type::BACKUP_IMPORT, payload, user_id).await?;
+
+    let job_id = job.id;
+    let task_pool = pool.clone();
+    let guard = InFlightJobGuard::acquire();
+    tokio::spawn(async move {
+        let _guard = guard;
+        execute(task_pool.clone(), job_id, async move {
+            let result = backup_service::import_company_with_job(
+                &task_pool,
+                backup,
+                target_company_id,
+                user_id,
+                Some(&audit_meta),
+                Some(job_id),
+            )
+            .await?;
+            serde_json::to_value(&result)
                 .map_err(|e| AppError::Internal(format!("Failed to encode job result: {}", e)))
         })
         .await;
@@ -443,6 +520,10 @@ pub async fn recover_stale(pool: &PgPool) {
         ),
         Err(e) => error!(error = %e, "stale background job recovery failed"),
     }
+}
+
+pub async fn reap_expired_leases(pool: &PgPool) -> AppResult<u64> {
+    background_jobs::fail_expired_leases(pool).await
 }
 
 #[cfg(test)]

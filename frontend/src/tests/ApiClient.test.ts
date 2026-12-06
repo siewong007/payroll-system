@@ -85,6 +85,7 @@ describe('API client', () => {
       [
         {
           baseURL: '/api',
+          timeout: 30000,
           headers: { 'Content-Type': 'application/json' },
           withCredentials: true,
         },
@@ -132,7 +133,7 @@ describe('API client', () => {
     expect(axiosMocks.post).toHaveBeenCalledWith(
       '/api/auth/refresh',
       {},
-      { withCredentials: true },
+      { withCredentials: true, timeout: 30000 },
     );
     expect(error.config._retry).toBe(true);
     expect(error.config.headers.Authorization).toBe('Bearer fresh-token');

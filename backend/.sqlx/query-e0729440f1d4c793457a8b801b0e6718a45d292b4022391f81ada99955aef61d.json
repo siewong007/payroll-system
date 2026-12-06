@@ -1,0 +1,114 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, employee_number, full_name, ic_number, tax_identification_number,\n                  department, date_joined, date_resigned\n           FROM employees\n           WHERE company_id = $1\n             AND deleted_at IS NULL\n             AND ($3::bool IS NOT TRUE OR archived_at IS NULL)\n             AND (\n                 EXTRACT(YEAR FROM date_joined)::int = $2\n                 OR (date_resigned IS NOT NULL AND EXTRACT(YEAR FROM date_resigned)::int = $2)\n             )\n           ORDER BY date_joined DESC, employee_number",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "employee_number",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "employee_number"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "full_name",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "full_name"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "ic_number",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "ic_number"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "tax_identification_number",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "tax_identification_number"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "department",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "department"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "date_joined",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "date_joined"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "date_resigned",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "date_resigned"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int4",
+        "Bool"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      false,
+      true
+    ]
+  },
+  "hash": "e0729440f1d4c793457a8b801b0e6718a45d292b4022391f81ada99955aef61d"
+}

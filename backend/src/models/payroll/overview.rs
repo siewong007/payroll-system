@@ -1,5 +1,5 @@
 use rust_decimal::Decimal;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
@@ -118,10 +118,41 @@ pub struct PayrollOverview {
 pub struct PaymentFileRow {
     pub employee_number: String,
     pub employee_name: String,
+    pub ic_number: Option<String>,
+    pub passport_number: Option<String>,
+    pub email: Option<String>,
     pub bank_name: Option<String>,
+    pub bank_bic: Option<String>,
+    pub bank_ibg_code: Option<String>,
     pub bank_account_number: Option<String>,
     pub bank_account_type: Option<String>,
     pub net_salary: i64,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct PaymentFileQuery {
+    pub format: Option<String>,
+    pub value_date: Option<time::Date>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct GlExportQuery {
+    pub format: Option<String>,
+}
+
+#[derive(Debug)]
+pub struct ComponentGlRow {
+    pub gl_account_code: String,
+    pub component_name: String,
+    pub department: Option<String>,
+    pub total_amount: i64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct PayslipEmailDispatchResponse {
+    pub queued: usize,
+    pub skipped_no_email: usize,
+    pub smtp_disabled: bool,
 }
 
 // ─── Journal preview ───

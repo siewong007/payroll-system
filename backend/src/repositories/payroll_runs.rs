@@ -72,7 +72,7 @@ pub async fn has_non_draft_covering_dates(
     Ok(exists)
 }
 
-/// Count non-cancelled runs for a (company, group, period) — used to block duplicates.
+/// Count non-cancelled regular runs for a (company, group, period) — used to block duplicate regular runs.
 pub async fn count_active_for_period(
     executor: impl Executor<'_, Database = Postgres>,
     company_id: Uuid,
@@ -84,6 +84,7 @@ pub async fn count_active_for_period(
         r#"SELECT COUNT(*) AS "count!" FROM payroll_runs
         WHERE company_id = $1 AND payroll_group_id = $2
         AND period_year = $3 AND period_month = $4
+        AND run_type = 'regular'
         AND status NOT IN ('cancelled')"#,
         company_id,
         payroll_group_id,
@@ -93,6 +94,43 @@ pub async fn count_active_for_period(
     .fetch_one(executor)
     .await?;
     Ok(count)
+}
+
+/// Whether an approved or paid payroll run already locks the employee's final
+/// settlement period (either by group+period or an existing payroll_item).
+pub async fn has_committed_for_employee_period(
+    executor: impl Executor<'_, Database = Postgres>,
+    company_id: Uuid,
+    employee_id: Uuid,
+    payroll_group_id: Option<Uuid>,
+    period_year: i32,
+    period_month: i32,
+) -> AppResult<bool> {
+    let exists = sqlx::query_scalar!(
+        r#"SELECT EXISTS(
+            SELECT 1 FROM payroll_runs pr
+            WHERE pr.company_id = $1
+              AND pr.period_year = $3
+              AND pr.period_month = $4
+              AND pr.status IN ('approved', 'paid')
+              AND (
+                  ($5::uuid IS NOT NULL AND pr.payroll_group_id = $5)
+                  OR EXISTS (
+                      SELECT 1 FROM payroll_items pi
+                      WHERE pi.payroll_run_id = pr.id
+                        AND pi.employee_id = $2
+                  )
+              )
+        ) AS "exists!""#,
+        company_id,
+        employee_id,
+        period_year,
+        period_month,
+        payroll_group_id,
+    )
+    .fetch_one(executor)
+    .await?;
+    Ok(exists)
 }
 
 /// Insert a new run in `processing` status using legacy period defaults.
@@ -148,24 +186,76 @@ pub async fn insert_processing_with_dimensions(
     processed_by: Uuid,
     notes: Option<String>,
 ) -> AppResult<()> {
+    insert_processing_with_dimensions_and_type(
+        executor,
+        run_id,
+        company_id,
+        payroll_group_id,
+        year,
+        month,
+        "regular",
+        None,
+        tax_year,
+        contribution_year,
+        contribution_month,
+        period_start,
+        period_end,
+        pay_date,
+        processed_by,
+        notes,
+    )
+    .await
+}
+
+/// Insert a new run in `processing` status with explicit `run_type`, optional
+/// employee subset, tax year, and statutory contribution period dimensions.
+#[allow(clippy::too_many_arguments)]
+pub async fn insert_processing_with_dimensions_and_type(
+    executor: impl Executor<'_, Database = Postgres>,
+    run_id: Uuid,
+    company_id: Uuid,
+    payroll_group_id: Uuid,
+    year: i32,
+    month: i32,
+    run_type: &str,
+    employee_ids: Option<&[Uuid]>,
+    tax_year: i32,
+    contribution_year: i32,
+    contribution_month: i32,
+    period_start: Date,
+    period_end: Date,
+    pay_date: Date,
+    processed_by: Uuid,
+    notes: Option<String>,
+) -> AppResult<()> {
     sqlx::query!(
         r#"INSERT INTO payroll_runs
         (id, company_id, payroll_group_id, period_year, period_month,
+         run_type, run_sequence, employee_ids,
          tax_year, contribution_year, contribution_month,
          period_start, period_end, pay_date, version, status, processed_by, processed_at, notes, created_by)
         VALUES (
-            $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11,
+            $1, $2, $3, $4, $5, $6,
+            (SELECT COALESCE(MAX(run_sequence), 0) + 1
+             FROM payroll_runs
+             WHERE company_id = $2 AND payroll_group_id = $3
+               AND period_year = $4 AND period_month = $5
+               AND run_type = $6 AND status <> 'cancelled'),
+            $7,
+            $8, $9, $10, $11, $12, $13,
             (SELECT COALESCE(MAX(version), 0) + 1
              FROM payroll_runs
              WHERE company_id = $2 AND payroll_group_id = $3
                AND period_year = $4 AND period_month = $5),
-            'processing', $12, NOW(), $13, $12
+            'processing', $14, NOW(), $15, $14
         )"#,
         run_id,
         company_id,
         payroll_group_id,
         year,
         month,
+        run_type,
+        employee_ids,
         tax_year,
         contribution_year,
         contribution_month,
@@ -429,7 +519,7 @@ pub async fn get_by_id(
 ) -> AppResult<Option<PayrollRun>> {
     let run = sqlx::query_as!(
         PayrollRun,
-        r#"SELECT id, company_id, payroll_group_id, period_year, period_month, tax_year, contribution_year, contribution_month,
+        r#"SELECT id, company_id, payroll_group_id, period_year, period_month, run_type, run_sequence, employee_ids, tax_year, contribution_year, contribution_month,
             period_start, period_end, pay_date, status::text AS "status!",
             total_gross, total_net, total_employer_cost,
             total_epf_employee, total_epf_employer, total_socso_employee, total_socso_employer,
@@ -451,7 +541,7 @@ pub async fn get_for_company(
 ) -> AppResult<Option<PayrollRun>> {
     let run = sqlx::query_as!(
         PayrollRun,
-        r#"SELECT id, company_id, payroll_group_id, period_year, period_month, tax_year, contribution_year, contribution_month,
+        r#"SELECT id, company_id, payroll_group_id, period_year, period_month, run_type, run_sequence, employee_ids, tax_year, contribution_year, contribution_month,
             period_start, period_end, pay_date, status::text AS "status!",
             total_gross, total_net, total_employer_cost,
             total_epf_employee, total_epf_employer, total_socso_employee, total_socso_employer,
@@ -475,7 +565,7 @@ pub async fn get_for_company_locked(
 ) -> AppResult<Option<PayrollRun>> {
     let run = sqlx::query_as!(
         PayrollRun,
-        r#"SELECT id, company_id, payroll_group_id, period_year, period_month, tax_year, contribution_year, contribution_month,
+        r#"SELECT id, company_id, payroll_group_id, period_year, period_month, run_type, run_sequence, employee_ids, tax_year, contribution_year, contribution_month,
             period_start, period_end, pay_date, status::text AS "status!",
             total_gross, total_net, total_employer_cost,
             total_epf_employee, total_epf_employer, total_socso_employee, total_socso_employer,
@@ -505,7 +595,7 @@ pub async fn set_pending_approval(
         r#"UPDATE payroll_runs SET
             status = 'pending_approval', submitted_by = $3, updated_by = $3, updated_at = NOW()
         WHERE id = $1 AND company_id = $2 AND status = 'processed'
-        RETURNING id, company_id, payroll_group_id, period_year, period_month, tax_year, contribution_year, contribution_month,
+        RETURNING id, company_id, payroll_group_id, period_year, period_month, run_type, run_sequence, employee_ids, tax_year, contribution_year, contribution_month,
             period_start, period_end, pay_date, status::text AS "status!",
             total_gross, total_net, total_employer_cost,
             total_epf_employee, total_epf_employer, total_socso_employee, total_socso_employer,
@@ -539,7 +629,7 @@ pub async fn set_approved(
                OR ((processed_by IS NULL OR processed_by <> $3)
                    AND (submitted_by IS NULL OR submitted_by <> $3)
                    AND (updated_by IS NULL OR updated_by <> $3)))
-        RETURNING id, company_id, payroll_group_id, period_year, period_month, tax_year, contribution_year, contribution_month,
+        RETURNING id, company_id, payroll_group_id, period_year, period_month, run_type, run_sequence, employee_ids, tax_year, contribution_year, contribution_month,
             period_start, period_end, pay_date, status::text AS "status!",
             total_gross, total_net, total_employer_cost,
             total_epf_employee, total_epf_employer, total_socso_employee, total_socso_employer,
@@ -568,7 +658,7 @@ pub async fn set_returned(
         r#"UPDATE payroll_runs SET
             status = 'processed', updated_by = $3, updated_at = NOW()
         WHERE id = $1 AND company_id = $2 AND status = 'pending_approval'
-        RETURNING id, company_id, payroll_group_id, period_year, period_month, tax_year, contribution_year, contribution_month,
+        RETURNING id, company_id, payroll_group_id, period_year, period_month, run_type, run_sequence, employee_ids, tax_year, contribution_year, contribution_month,
             period_start, period_end, pay_date, status::text AS "status!",
             total_gross, total_net, total_employer_cost,
             total_epf_employee, total_epf_employer, total_socso_employee, total_socso_employer,
@@ -604,7 +694,7 @@ pub async fn set_cancelled(
         WHERE id = $1 AND company_id = $2
           AND status = ($5::varchar)::payroll_status
           AND status IN ('draft', 'processed', 'pending_approval', 'approved')
-        RETURNING id, company_id, payroll_group_id, period_year, period_month, tax_year, contribution_year, contribution_month,
+        RETURNING id, company_id, payroll_group_id, period_year, period_month, run_type, run_sequence, employee_ids, tax_year, contribution_year, contribution_month,
             period_start, period_end, pay_date, status::text AS "status!",
             total_gross, total_net, total_employer_cost,
             total_epf_employee, total_epf_employer, total_socso_employee, total_socso_employer,
@@ -634,7 +724,7 @@ pub async fn set_paid(
         r#"UPDATE payroll_runs SET
             status = 'paid', locked_by = $3, locked_at = NOW(), updated_at = NOW()
         WHERE id = $1 AND company_id = $2 AND status = 'approved'
-        RETURNING id, company_id, payroll_group_id, period_year, period_month, tax_year, contribution_year, contribution_month,
+        RETURNING id, company_id, payroll_group_id, period_year, period_month, run_type, run_sequence, employee_ids, tax_year, contribution_year, contribution_month,
             period_start, period_end, pay_date, status::text AS "status!",
             total_gross, total_net, total_employer_cost,
             total_epf_employee, total_epf_employer, total_socso_employee, total_socso_employer,
@@ -658,7 +748,7 @@ pub async fn list_recent_for_company(
 ) -> AppResult<Vec<PayrollRun>> {
     let runs = sqlx::query_as!(
         PayrollRun,
-        r#"SELECT id, company_id, payroll_group_id, period_year, period_month, tax_year, contribution_year, contribution_month,
+        r#"SELECT id, company_id, payroll_group_id, period_year, period_month, run_type, run_sequence, employee_ids, tax_year, contribution_year, contribution_month,
             period_start, period_end, pay_date, status::text AS "status!",
             total_gross, total_net, total_employer_cost,
             total_epf_employee, total_epf_employer, total_socso_employee, total_socso_employer,
@@ -770,7 +860,7 @@ pub async fn set_reversed(
             status = 'cancelled', cancelled_by = $3, cancelled_at = NOW(),
             cancel_reason = $4, updated_by = $3, updated_at = NOW()
         WHERE id = $1 AND company_id = $2 AND status = 'paid'
-        RETURNING id, company_id, payroll_group_id, period_year, period_month, tax_year, contribution_year, contribution_month,
+        RETURNING id, company_id, payroll_group_id, period_year, period_month, run_type, run_sequence, employee_ids, tax_year, contribution_year, contribution_month,
             period_start, period_end, pay_date, status::text AS "status!",
             total_gross, total_net, total_employer_cost,
             total_epf_employee, total_epf_employer, total_socso_employee, total_socso_employer,

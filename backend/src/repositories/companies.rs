@@ -27,7 +27,7 @@ pub async fn get(
 ) -> AppResult<Option<Company>> {
     let company = sqlx::query_as!(
         Company,
-        "SELECT id, name, registration_number, tax_number, epf_number, socso_code, eis_code, hrdf_number, address_line1, address_line2, city, state, postcode, country, phone, email, logo_url, hrdf_enabled, unpaid_leave_divisor, is_active, created_at, updated_at, created_by, updated_by FROM companies WHERE id = $1",
+        "SELECT id, name, registration_number, tax_number, epf_number, socso_code, eis_code, hrdf_number, address_line1, address_line2, city, state, postcode, country, phone, email, logo_url, hrdf_enabled, unpaid_leave_divisor, bank_originator_code, payslip_mask_sensitive, payslip_pdf_password_mode, is_active, created_at, updated_at, created_by, updated_by FROM companies WHERE id = $1",
         company_id,
     )
     .fetch_optional(executor)
@@ -38,7 +38,7 @@ pub async fn get(
 pub async fn list(executor: impl Executor<'_, Database = Postgres>) -> AppResult<Vec<Company>> {
     let companies = sqlx::query_as!(
         Company,
-        "SELECT id, name, registration_number, tax_number, epf_number, socso_code, eis_code, hrdf_number, address_line1, address_line2, city, state, postcode, country, phone, email, logo_url, hrdf_enabled, unpaid_leave_divisor, is_active, created_at, updated_at, created_by, updated_by FROM companies ORDER BY name ASC"
+        "SELECT id, name, registration_number, tax_number, epf_number, socso_code, eis_code, hrdf_number, address_line1, address_line2, city, state, postcode, country, phone, email, logo_url, hrdf_enabled, unpaid_leave_divisor, bank_originator_code, payslip_mask_sensitive, payslip_pdf_password_mode, is_active, created_at, updated_at, created_by, updated_by FROM companies ORDER BY name ASC"
     )
     .fetch_all(executor)
     .await?;
@@ -54,7 +54,7 @@ pub async fn insert(
         Company,
         r#"INSERT INTO companies (name, registration_number, tax_number, email, phone, created_by, updated_by)
         VALUES ($1, $2, $3, $4, $5, $6, $6)
-        RETURNING id, name, registration_number, tax_number, epf_number, socso_code, eis_code, hrdf_number, address_line1, address_line2, city, state, postcode, country, phone, email, logo_url, hrdf_enabled, unpaid_leave_divisor, is_active, created_at, updated_at, created_by, updated_by"#,
+        RETURNING id, name, registration_number, tax_number, epf_number, socso_code, eis_code, hrdf_number, address_line1, address_line2, city, state, postcode, country, phone, email, logo_url, hrdf_enabled, unpaid_leave_divisor, bank_originator_code, payslip_mask_sensitive, payslip_pdf_password_mode, is_active, created_at, updated_at, created_by, updated_by"#,
         req.name,
         req.registration_number,
         req.tax_number,
@@ -94,10 +94,13 @@ pub async fn update(
             logo_url = CASE WHEN $17::text IS NULL THEN logo_url ELSE NULLIF(BTRIM($17), '') END,
             hrdf_enabled = COALESCE($18, hrdf_enabled),
             unpaid_leave_divisor = CASE WHEN COALESCE($21, FALSE) THEN NULL ELSE COALESCE($19, unpaid_leave_divisor) END,
+            bank_originator_code = CASE WHEN $22::text IS NULL THEN bank_originator_code ELSE NULLIF(BTRIM($22), '') END,
+            payslip_mask_sensitive = COALESCE($23, payslip_mask_sensitive),
+            payslip_pdf_password_mode = COALESCE($24, payslip_pdf_password_mode),
             updated_by = $20,
             updated_at = NOW()
         WHERE id = $1
-        RETURNING id, name, registration_number, tax_number, epf_number, socso_code, eis_code, hrdf_number, address_line1, address_line2, city, state, postcode, country, phone, email, logo_url, hrdf_enabled, unpaid_leave_divisor, is_active, created_at, updated_at, created_by, updated_by"#,
+        RETURNING id, name, registration_number, tax_number, epf_number, socso_code, eis_code, hrdf_number, address_line1, address_line2, city, state, postcode, country, phone, email, logo_url, hrdf_enabled, unpaid_leave_divisor, bank_originator_code, payslip_mask_sensitive, payslip_pdf_password_mode, is_active, created_at, updated_at, created_by, updated_by"#,
         company_id,
         req.name,
         req.registration_number,
@@ -119,6 +122,9 @@ pub async fn update(
         req.unpaid_leave_divisor,
         updated_by,
         req.clear_unpaid_leave_divisor,
+        req.bank_originator_code,
+        req.payslip_mask_sensitive,
+        req.payslip_pdf_password_mode,
     )
     .fetch_optional(executor)
     .await?;
@@ -257,7 +263,8 @@ pub async fn get_attendance_security_settings(
         r#"SELECT attendance_device_mode AS device_mode,
                   attendance_device_auto_approve_first AS device_auto_approve_first,
                   attendance_photo_mode AS photo_mode,
-                  attendance_photo_retention_days AS photo_retention_days
+                  attendance_photo_retention_days AS photo_retention_days,
+                  allow_split_shifts
            FROM companies
            WHERE id = $1"#,
         company_id,
@@ -274,6 +281,7 @@ pub async fn update_attendance_security_settings(
     device_auto_approve_first: bool,
     photo_mode: &str,
     photo_retention_days: i32,
+    allow_split_shifts: bool,
 ) -> AppResult<crate::models::attendance::AttendanceSecuritySettings> {
     let row = sqlx::query_as!(
         crate::models::attendance::AttendanceSecuritySettings,
@@ -282,17 +290,20 @@ pub async fn update_attendance_security_settings(
                attendance_device_auto_approve_first = $3,
                attendance_photo_mode = $4,
                attendance_photo_retention_days = $5,
+               allow_split_shifts = $6,
                updated_at = NOW()
            WHERE id = $1
            RETURNING attendance_device_mode AS device_mode,
                      attendance_device_auto_approve_first AS device_auto_approve_first,
                      attendance_photo_mode AS photo_mode,
-                     attendance_photo_retention_days AS photo_retention_days"#,
+                     attendance_photo_retention_days AS photo_retention_days,
+                     allow_split_shifts"#,
         company_id,
         device_mode,
         device_auto_approve_first,
         photo_mode,
         photo_retention_days,
+        allow_split_shifts,
     )
     .fetch_one(executor)
     .await?;
@@ -332,6 +343,14 @@ pub async fn update_attendance_security_settings(
 pub async fn delete_company_data(
     conn: &mut sqlx::PgConnection,
     company_id: Uuid,
+) -> AppResult<Vec<String>> {
+    delete_company_data_excluding_job(conn, company_id, None).await
+}
+
+pub async fn delete_company_data_excluding_job(
+    conn: &mut sqlx::PgConnection,
+    company_id: Uuid,
+    exclude_job_id: Option<Uuid>,
 ) -> AppResult<Vec<String>> {
     // Payroll money rows. `payroll_item_details` carries no company_id of its
     // own (1009 explains why it was left out of the tenant anchoring), so it is
@@ -381,8 +400,9 @@ pub async fn delete_company_data(
     .execute(&mut *conn)
     .await?;
     sqlx::query!(
-        "DELETE FROM background_jobs WHERE company_id = $1",
+        "DELETE FROM background_jobs WHERE company_id = $1 AND ($2::uuid IS NULL OR id <> $2)",
         company_id,
+        exclude_job_id,
     )
     .execute(&mut *conn)
     .await?;
@@ -452,6 +472,15 @@ pub async fn delete_company_data(
     )
     .execute(&mut *conn)
     .await?;
+    sqlx::query!(
+        "DELETE FROM pay_components WHERE company_id = $1",
+        company_id,
+    )
+    .execute(&mut *conn)
+    .await?;
+    sqlx::query!("DELETE FROM code_items WHERE company_id = $1", company_id)
+        .execute(&mut *conn)
+        .await?;
 
     sqlx::query!(
         "DELETE FROM email_templates WHERE company_id = $1",
@@ -467,6 +496,12 @@ pub async fn delete_company_data(
     .await?;
     sqlx::query!(
         "DELETE FROM working_day_config WHERE company_id = $1",
+        company_id,
+    )
+    .execute(&mut *conn)
+    .await?;
+    sqlx::query!(
+        "DELETE FROM holiday_exceptions WHERE company_id = $1",
         company_id,
     )
     .execute(&mut *conn)
@@ -503,8 +538,56 @@ pub async fn delete_company_data(
     .await?;
 
     sqlx::query!(
+        "DELETE FROM employee_dated_shifts WHERE company_id = $1",
+        company_id,
+    )
+    .execute(&mut *conn)
+    .await?;
+    sqlx::query!(
+        "DELETE FROM employee_shift_off_days WHERE company_id = $1",
+        company_id,
+    )
+    .execute(&mut *conn)
+    .await?;
+    sqlx::query!(
+        "DELETE FROM employee_work_schedules WHERE company_id = $1",
+        company_id,
+    )
+    .execute(&mut *conn)
+    .await?;
+    sqlx::query!(
+        "DELETE FROM shift_templates WHERE company_id = $1",
+        company_id,
+    )
+    .execute(&mut *conn)
+    .await?;
+    sqlx::query!(
         "DELETE FROM merit_entries WHERE company_id = $1",
         company_id
+    )
+    .execute(&mut *conn)
+    .await?;
+    sqlx::query!("DELETE FROM merit_items WHERE company_id = $1", company_id)
+        .execute(&mut *conn)
+        .await?;
+    sqlx::query!(
+        "DELETE FROM company_networks WHERE company_id = $1",
+        company_id,
+    )
+    .execute(&mut *conn)
+    .await?;
+    sqlx::query!(
+        "DELETE FROM user_group_permissions WHERE group_id IN (SELECT id FROM user_groups WHERE company_id = $1)",
+        company_id,
+    )
+    .execute(&mut *conn)
+    .await?;
+    sqlx::query!("DELETE FROM user_groups WHERE company_id = $1", company_id)
+        .execute(&mut *conn)
+        .await?;
+    sqlx::query!(
+        "DELETE FROM user_notification_preferences WHERE company_id = $1",
+        company_id,
     )
     .execute(&mut *conn)
     .await?;

@@ -3,6 +3,7 @@ import { Link } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { Moon, Sun } from 'lucide-react';
 import { LanguageSwitcher } from '@/components/ui/LanguageSwitcher';
+import { FestiveThemeSwitcher } from '@/components/ui/FestiveThemeSwitcher';
 import { useAppearance } from '@/context/ThemeContext';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { APP_VERSION_INFO } from '@/lib/appVersion';
@@ -27,8 +28,9 @@ export function AuthLayout({
   useDocumentTitle();
 
   return (
-    <div className="relative flex min-h-[100dvh] flex-col justify-between overflow-x-hidden bg-[var(--background)] text-[var(--foreground)] px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))]">
-      <header className="mx-auto flex w-full max-w-[400px] items-center justify-end gap-2 pb-4">
+    <div className="festive-shell relative z-[1] flex min-h-[100dvh] flex-col justify-between overflow-x-hidden bg-[var(--background)] text-[var(--foreground)] px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))]">
+      <header className="relative z-20 mx-auto flex w-full max-w-[400px] items-center justify-end gap-2 pb-4">
+        <FestiveThemeSwitcher variant="popover" />
         <button
           type="button"
           onClick={toggleTheme}

@@ -8,10 +8,17 @@ export const LETTER_TYPE_VALUES: LetterType[] = [
 export const MERGE_VARIABLES = [
   '{{employee_name}}',
   '{{employee_number}}',
-  '{{company_name}}',
+  '{{employee_email}}',
   '{{designation}}',
   '{{department}}',
   '{{date_joined}}',
+  '{{company_name}}',
+  '{{basic_salary}}',
+  '{{ic_number}}',
+  '{{date_resigned}}',
+  '{{today_date}}',
+  '{{company_address}}',
+  '{{probation_end_date}}',
 ];
 
 export const HISTORY_PER_PAGE = 20;
@@ -49,5 +56,5 @@ export const DEFAULT_TEMPLATES: Record<LetterType, { subject: string; body: stri
   },
 };
 
-export type RecipientMode = 'employee' | 'custom';
+export type RecipientMode = 'employee' | 'custom' | 'bulk';
 export type LetterTab = 'compose' | 'history' | 'templates';

@@ -117,6 +117,8 @@ fn known_constraint(constraint: &str) -> Option<(StatusCode, &'static str)> {
             "This employee already has an open attendance session. Close it before starting another.",
         ),
         "payroll_runs_one_active_period"
+        | "payroll_runs_one_active_regular_period"
+        | "payroll_runs_active_seq_unique"
         | "payroll_runs_company_id_payroll_group_id_period_year_period_key" => (
             StatusCode::CONFLICT,
             "A payroll run already exists for this group and period.",

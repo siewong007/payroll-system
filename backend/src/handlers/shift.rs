@@ -12,10 +12,11 @@ use crate::core::app_state::AppState;
 use crate::core::auth::{AuthUser, Permission};
 use crate::core::error::AppResult;
 use crate::models::shift::{
-    BulkShiftPreview, BulkShiftPublished, BulkShiftRequest, EmployeeShiftDetail,
-    PublishBulkShiftRequest, SaveEmployeeShiftsRequest, SetShiftOffDaysRequest,
-    SetShiftOffDaysResult, ShiftOverviewQuery, ShiftOverviewResponse, ShiftTemplate,
-    ShiftTemplateRequest,
+    BulkShiftPreview, BulkShiftPublished, BulkShiftRequest, CopyWeekRequest, CopyWeekResult,
+    EmployeeShiftDetail, PublishBulkShiftRequest, SaveEmployeeShiftsRequest, SetDatedShiftRequest,
+    SetDatedShiftResult, SetShiftOffDaysRequest, SetShiftOffDaysResult, ShiftOverviewQuery,
+    ShiftOverviewResponse, ShiftTemplate, ShiftTemplateRequest, WeekRosterQuery,
+    WeekRosterResponse,
 };
 use crate::services::{audit_service::AuditRequestMeta, shift_schedule_service};
 
@@ -107,6 +108,63 @@ pub async fn overview(
     ))
 }
 
+/// GET /employee-shifts/week?start_date=YYYY-MM-DD — 7-day hospitality roster view.
+pub async fn week_roster(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Query(q): Query<WeekRosterQuery>,
+) -> AppResult<Json<WeekRosterResponse>> {
+    let company_id = auth.company_id()?;
+    auth.require_permission(Permission::ManageWorkSchedules)?;
+    let hide_archived = crate::services::user_service::hides_privileged_users(&auth);
+    Ok(Json(
+        shift_schedule_service::week_roster(&state.pool, company_id, q.start_date, hide_archived)
+            .await?,
+    ))
+}
+
+/// PUT /employee-shifts/dated — set any shift/open/off/default for one date only.
+pub async fn set_dated_shifts(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    audit_meta: AuditRequestMeta,
+    Json(req): Json<SetDatedShiftRequest>,
+) -> AppResult<Json<SetDatedShiftResult>> {
+    let company_id = auth.company_id()?;
+    auth.require_permission(Permission::ManageWorkSchedules)?;
+    Ok(Json(
+        shift_schedule_service::set_dated_shifts(
+            &state.pool,
+            company_id,
+            &req,
+            auth.0.sub,
+            Some(&audit_meta),
+        )
+        .await?,
+    ))
+}
+
+/// POST /employee-shifts/copy-week — copy effective shifts from source week to target week.
+pub async fn copy_week(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    audit_meta: AuditRequestMeta,
+    Json(req): Json<CopyWeekRequest>,
+) -> AppResult<Json<CopyWeekResult>> {
+    let company_id = auth.company_id()?;
+    auth.require_permission(Permission::ManageWorkSchedules)?;
+    Ok(Json(
+        shift_schedule_service::copy_previous_week(
+            &state.pool,
+            company_id,
+            &req,
+            auth.0.sub,
+            Some(&audit_meta),
+        )
+        .await?,
+    ))
+}
+
 /// GET /employee-shifts/{employee_id}
 pub async fn get_employee(
     State(state): State<AppState>,
@@ -130,17 +188,29 @@ pub async fn save_employee(
 ) -> AppResult<Json<EmployeeShiftDetail>> {
     let company_id = auth.company_id()?;
     auth.require_permission(Permission::ManageWorkSchedules)?;
-    Ok(Json(
-        shift_schedule_service::save_employee_shifts(
-            &state.pool,
-            company_id,
-            employee_id,
-            &req,
-            auth.0.sub,
-            Some(&audit_meta),
-        )
-        .await?,
-    ))
+    let res = shift_schedule_service::save_employee_shifts(
+        &state.pool,
+        company_id,
+        employee_id,
+        &req,
+        auth.0.sub,
+        Some(&audit_meta),
+    )
+    .await?;
+    crate::services::email_service::dispatch_shift_published_emails(
+        &state.mailer,
+        &state.config,
+        &state.pool,
+        company_id,
+        &[employee_id],
+        &format!(
+            "Your weekly shift schedule effective {} has been updated.",
+            req.effective_from
+        ),
+        auth.0.sub,
+    )
+    .await;
+    Ok(Json(res))
 }
 
 /// DELETE /employee-shifts/{employee_id}/versions/{effective_from} — drop an
@@ -175,16 +245,35 @@ pub async fn set_off_days(
 ) -> AppResult<Json<SetShiftOffDaysResult>> {
     let company_id = auth.company_id()?;
     auth.require_permission(Permission::ManageWorkSchedules)?;
-    Ok(Json(
-        shift_schedule_service::set_off_days(
+    let res = shift_schedule_service::set_off_days(
+        &state.pool,
+        company_id,
+        &req,
+        auth.0.sub,
+        Some(&audit_meta),
+    )
+    .await?;
+    if res.updated > 0 {
+        let msg = if req.off {
+            format!("You were scheduled off on {}.", req.date)
+        } else {
+            format!(
+                "Your usual shift schedule on {} has been restored.",
+                req.date
+            )
+        };
+        crate::services::email_service::dispatch_shift_published_emails(
+            &state.mailer,
+            &state.config,
             &state.pool,
             company_id,
-            &req,
+            &req.employee_ids,
+            &msg,
             auth.0.sub,
-            Some(&audit_meta),
         )
-        .await?,
-    ))
+        .await;
+    }
+    Ok(Json(res))
 }
 
 pub async fn preview_bulk(
@@ -205,16 +294,40 @@ pub async fn publish_bulk(
     Json(request): Json<PublishBulkShiftRequest>,
 ) -> AppResult<Json<BulkShiftPublished>> {
     auth.require_permission(Permission::ManageWorkSchedules)?;
-    Ok(Json(
-        shift_schedule_service::publish_bulk(
+    let company_id = auth.company_id()?;
+    let res = shift_schedule_service::publish_bulk(
+        &state.pool,
+        company_id,
+        &request,
+        auth.0.sub,
+        Some(&audit_meta),
+    )
+    .await?;
+    if res.published > 0 {
+        let excluded: std::collections::HashSet<Uuid> =
+            request.exclude_ids.iter().copied().collect();
+        let target_ids: Vec<Uuid> = request
+            .batch
+            .employee_ids
+            .iter()
+            .copied()
+            .filter(|id| !excluded.contains(id))
+            .collect();
+        crate::services::email_service::dispatch_shift_published_emails(
+            &state.mailer,
+            &state.config,
             &state.pool,
-            auth.company_id()?,
-            &request,
+            company_id,
+            &target_ids,
+            &format!(
+                "New shift schedule published effective {}.",
+                request.batch.effective_from
+            ),
             auth.0.sub,
-            Some(&audit_meta),
         )
-        .await?,
-    ))
+        .await;
+    }
+    Ok(Json(res))
 }
 
 #[derive(serde::Deserialize)]
@@ -294,6 +407,73 @@ pub async fn publish_roster_import(
             auth.company_id()?,
             &request,
             auth.0.sub,
+            Some(&audit_meta),
+        )
+        .await?,
+    ))
+}
+
+// ─── Shift Swaps (Manager Queue) ───
+
+#[derive(serde::Deserialize)]
+pub struct ShiftSwapQuery {
+    pub status: Option<String>,
+}
+
+pub async fn list_shift_swaps(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Query(q): Query<ShiftSwapQuery>,
+) -> AppResult<Json<Vec<crate::models::shift::ShiftSwap>>> {
+    let company_id = auth.authorize(Permission::ViewAttendance)?;
+    Ok(Json(
+        crate::services::shift_swap_service::list_company_swaps(
+            &state.pool,
+            company_id,
+            q.status.as_deref(),
+        )
+        .await?,
+    ))
+}
+
+pub async fn approve_shift_swap(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    audit_meta: AuditRequestMeta,
+    Path(id): Path<Uuid>,
+    body: Option<Json<crate::models::approval::ReviewRequest>>,
+) -> AppResult<Json<crate::models::shift::ShiftSwap>> {
+    let company_id = auth.authorize(Permission::ManageWorkSchedules)?;
+    let notes = body.and_then(|Json(r)| r.notes);
+    Ok(Json(
+        crate::services::shift_swap_service::approve_swap(
+            &state.pool,
+            company_id,
+            id,
+            auth.0.sub,
+            notes.as_deref(),
+            Some(&audit_meta),
+        )
+        .await?,
+    ))
+}
+
+pub async fn reject_shift_swap(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    audit_meta: AuditRequestMeta,
+    Path(id): Path<Uuid>,
+    body: Option<Json<crate::models::approval::ReviewRequest>>,
+) -> AppResult<Json<crate::models::shift::ShiftSwap>> {
+    let company_id = auth.authorize(Permission::ManageWorkSchedules)?;
+    let notes = body.and_then(|Json(r)| r.notes);
+    Ok(Json(
+        crate::services::shift_swap_service::reject_swap(
+            &state.pool,
+            company_id,
+            id,
+            auth.0.sub,
+            notes.as_deref(),
             Some(&audit_meta),
         )
         .await?,

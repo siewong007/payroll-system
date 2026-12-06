@@ -244,6 +244,7 @@ pub async fn confirm_setup_with_session(
     }
     user_totp_backup_codes::delete_for_user(&mut *tx, user_id).await?;
     user_totp_backup_codes::insert_many(&mut *tx, user_id, &hashes, &lookup_hashes).await?;
+    crate::repositories::users::set_two_factor_grace_until(&mut *tx, user_id, None).await?;
     mfa_challenges::revoke_for_user(&mut *tx, user_id).await?;
     if let Some(sid) = current_session_id {
         user_sessions::revoke_others(&mut *tx, user_id, sid).await?;
@@ -788,6 +789,7 @@ pub async fn regenerate_backup_codes_with_session_verified(
     }
     user_totp_backup_codes::delete_for_user(&mut *tx, user_id).await?;
     user_totp_backup_codes::insert_many(&mut *tx, user_id, &hashes, &lookup_hashes).await?;
+    crate::repositories::users::set_two_factor_grace_until(&mut *tx, user_id, None).await?;
     mfa_challenges::revoke_for_user(&mut *tx, user_id).await?;
     if let Some(sid) = current_session_id {
         user_sessions::revoke_others(&mut *tx, user_id, sid).await?;
@@ -931,6 +933,16 @@ pub async fn admin_reset_verified(
     refresh_tokens::revoke_all_for_user(&mut *tx, target_user_id).await?;
     mfa_challenges::revoke_for_user(&mut *tx, target_user_id).await?;
     push_subscriptions::revoke_all_for_user(&mut *tx, target_user_id).await?;
+
+    if auth_service::is_hard_2fa_enforced(&mut tx).await? {
+        let grace_until = time::OffsetDateTime::now_utc() + time::Duration::hours(24);
+        crate::repositories::users::set_two_factor_grace_until(
+            &mut *tx,
+            target_user_id,
+            Some(grace_until),
+        )
+        .await?;
+    }
 
     // Scoped to the target's company so the reset shows up in that tenant's
     // own audit view, not just in a platform-wide query.

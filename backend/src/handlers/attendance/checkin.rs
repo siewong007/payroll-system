@@ -6,11 +6,14 @@ use crate::core::auth::{AuthUser, Permission};
 use crate::core::error::{AppError, AppResult};
 use crate::core::extract::ClientIp;
 use crate::models::attendance::{
-    CheckInFaceIdRequest, CheckInQrFaceIdRequest, CheckInQrRequest, CheckOutRequest,
-    ClaimQrRequest, ClaimQrResponse, QrTokenResponse,
+    AttendanceBreak, CheckInFaceIdRequest, CheckInQrFaceIdRequest, CheckInQrRequest,
+    CheckOutRequest, ClaimQrRequest, ClaimQrResponse, CurrentBreaksResponse, QrTokenResponse,
+    StartBreakRequest,
 };
 use crate::services::attendance_service::CheckInContext;
-use crate::services::{attendance_service, audit_service::AuditRequestMeta};
+use crate::services::{
+    attendance_break_service, attendance_service, audit_service::AuditRequestMeta,
+};
 
 fn reject_qr_method_disabled(
     user_id: uuid::Uuid,
@@ -400,4 +403,41 @@ pub async fn check_out(
 
     record.redact_for_employee();
     Ok(json_with_cookie(record, set_cookie))
+}
+
+// ─── Break Punches ───
+
+pub async fn current_breaks(
+    State(state): State<AppState>,
+    auth: AuthUser,
+) -> AppResult<Json<CurrentBreaksResponse>> {
+    let employee_id = auth.employee_id()?;
+    let company_id = auth.company_id()?;
+    Ok(Json(
+        attendance_break_service::get_current_breaks(&state.pool, company_id, employee_id).await?,
+    ))
+}
+
+pub async fn start_break(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    body: Option<Json<StartBreakRequest>>,
+) -> AppResult<Json<AttendanceBreak>> {
+    let employee_id = auth.employee_id()?;
+    let company_id = auth.company_id()?;
+    let req = body.map(|Json(b)| b).unwrap_or_default();
+    Ok(Json(
+        attendance_break_service::start_break(&state.pool, company_id, employee_id, req).await?,
+    ))
+}
+
+pub async fn end_break(
+    State(state): State<AppState>,
+    auth: AuthUser,
+) -> AppResult<Json<AttendanceBreak>> {
+    let employee_id = auth.employee_id()?;
+    let company_id = auth.company_id()?;
+    Ok(Json(
+        attendance_break_service::end_break(&state.pool, company_id, employee_id).await?,
+    ))
 }

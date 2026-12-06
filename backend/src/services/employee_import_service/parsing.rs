@@ -222,7 +222,12 @@ fn build_header_map() -> HashMap<String, &'static str> {
             "tabung_haji_amount",
         ),
         (
-            &["payroll_group_id", "payroll group id", "payroll group"],
+            &[
+                "payroll_group_id",
+                "payroll_group",
+                "payroll group id",
+                "payroll group",
+            ],
             "payroll_group_id",
         ),
         (&["salary_group", "salary group"], "salary_group"),

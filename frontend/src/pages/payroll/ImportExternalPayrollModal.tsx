@@ -2,9 +2,10 @@ import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Download, Loader2, Upload } from 'lucide-react';
-import { getEmployees } from '@/api/employees';
 import { getPayrollGroups, importExternalPayroll } from '@/api/payroll';
 import { downloadCsv, parseCsvRows } from '@/lib/csv';
+import { fetchAllEmployees } from '@/lib/employeeFields';
+import { monthName } from '@/lib/format';
 import { formatMYR, getErrorMessage, parseRmToSen } from '@/lib/utils';
 import { useToast } from '@/lib/toast';
 import { Modal } from '@/components/ui/Modal';
@@ -74,16 +75,9 @@ export function ImportExternalPayrollModal({
 
   const loadAllEmployees = async () => {
     const map = new Map<string, string>();
-    let page = 1;
-    let total = Infinity;
-    while (map.size < total) {
-      const res = await getEmployees({ page, per_page: 100 });
-      total = res.total;
-      for (const emp of res.data) {
-        map.set(emp.employee_number.trim().toLowerCase(), emp.id);
-      }
-      if (res.data.length === 0 || page * 100 >= total) break;
-      page++;
+    const all = await fetchAllEmployees();
+    for (const emp of all) {
+      map.set(emp.employee_number.trim().toLowerCase(), emp.id);
     }
     return map;
   };
@@ -145,11 +139,12 @@ export function ImportExternalPayrollModal({
           }
           values[col] = sen;
         }
+        const taxableRaw = cell('taxable_gross');
         return {
           employee_id: employeeId,
           basic_salary: values.basic_salary,
           gross_salary: values.gross_salary,
-          taxable_gross: values.taxable_gross || values.gross_salary,
+          taxable_gross: taxableRaw === '' ? values.gross_salary : values.taxable_gross,
           total_allowances: values.total_allowances,
           total_overtime: values.total_overtime,
           total_bonus: values.total_bonus,
@@ -305,7 +300,7 @@ export function ImportExternalPayrollModal({
               >
                 {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((m) => (
                   <option key={m} value={m}>
-                    {m}
+                    {monthName(m)}
                   </option>
                 ))}
               </select>

@@ -1,0 +1,31 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT DISTINCT u.employee_id AS \"employee_id!\"\n           FROM approval_delegations d\n           JOIN users u ON u.id = d.delegator_user_id\n           WHERE d.company_id = $1\n             AND d.delegate_user_id = $2\n             AND d.is_active = TRUE\n             AND d.starts_at <= $4\n             AND d.ends_at >= $4\n             AND (d.scope = 'all' OR d.scope = $3)\n             AND u.employee_id IS NOT NULL\n             AND u.deleted_at IS NULL\n             AND u.archived_at IS NULL\n             AND u.is_active = TRUE",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "employee_id!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "employee_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Date"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "01ad54820e275f7222e49655f8e27c9c3c7ce935cb81382a67ce76e59b8b7d5c"
+}

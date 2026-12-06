@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -58,21 +58,21 @@ const navigation = [
   { nameKey: 'nav.employees', href: '/employees', icon: Users, requires: 'view_employees', hideFor: ['super_admin'], requiresCompany: true, section: 'workspace' },
   { nameKey: 'nav.payroll', href: '/payroll', icon: Calculator, requires: 'view_payroll', requiresCompany: true, section: 'workspace' },
   { nameKey: 'nav.teams', href: '/teams', icon: Users2, requiresAny: ['view_teams', 'manage_teams'], hideFor: ['super_admin'], requiresCompany: true, section: 'workspace' },
-  { nameKey: 'nav.merit', href: '/merit', icon: Award, requires: 'manage_merit', requiresCompany: true, section: 'workspace' },
+  { nameKey: 'nav.merit', href: '/merit', icon: Award, requiresAny: ['view_merit', 'manage_merit'], requiresCompany: true, section: 'workspace' },
   { nameKey: 'nav.calendar', href: '/calendar', icon: CalendarDays, requires: 'view_calendar', hideFor: ['super_admin'], requiresCompany: true, section: 'workspace' },
   { nameKey: 'nav.attendance', href: '/attendance', icon: ScanLine, requires: 'view_attendance', hideFor: ['super_admin'], requiresCompany: true, section: 'workspace' },
   { nameKey: 'nav.approvals', href: '/approvals', icon: ClipboardCheck, requires: 'view_approvals', hideFor: ['super_admin'], requiresCompany: true, section: 'workspace' },
   { nameKey: 'nav.reports', href: '/reports', icon: BarChart3, requires: 'view_reports', requiresCompany: true, section: 'workspace' },
   { nameKey: 'nav.documents', href: '/documents', icon: FileText, requires: 'view_documents', hideFor: ['super_admin'], requiresCompany: true, section: 'workspace' },
   { nameKey: 'nav.letters', href: '/letters', icon: Mail, requiresAny: ['view_email_logs', 'manage_email_templates', 'send_letters'], hideFor: ['super_admin'], requiresCompany: true, section: 'workspace' },
-  { nameKey: 'nav.settings', href: '/settings', icon: Settings, requires: 'manage_company_settings', hideFor: ['super_admin'], requiresCompany: true, section: 'workspace' },
+  { nameKey: 'nav.settings', href: '/settings', icon: Settings, requiresAny: ['manage_company_settings', 'manage_payroll_draft'], hideFor: ['super_admin'], requiresCompany: true, section: 'workspace' },
   { nameKey: 'nav.myAttendance', href: '/my/attendance', icon: UserCheck, requiresEmployeeProfile: true, section: 'personal' },
   { nameKey: 'help.title', href: ROUTES.APP_HELP, icon: CircleHelp, section: 'workspace' },
   { nameKey: 'nav.myPortal', href: '/portal/profile', icon: UserCircle, requiresEmployeeProfile: true, section: 'personal' },
   { nameKey: 'nav.companies', href: '/companies', icon: Building2, requires: 'manage_companies', section: 'admin' },
   { nameKey: 'nav.users', href: '/users', icon: UserCog, requires: 'manage_users', section: 'admin' },
   { nameKey: 'nav.roles', href: '/roles', icon: Shield, requires: 'view_user_directory', section: 'admin' },
-  { nameKey: 'nav.userGroups', href: '/user-groups', icon: Users2, requires: 'view_user_directory', requiresCompany: true, section: 'admin' },
+  { nameKey: 'nav.userGroups', href: '/user-groups', icon: Users2, requiresAny: ['view_user_directory', 'manage_company_groups'], requiresCompany: true, section: 'admin' },
   { nameKey: 'nav.attendanceSettings', href: '/admin/attendance-settings', icon: ScanLine, requires: 'manage_platform_settings', section: 'admin' },
   { nameKey: 'nav.platformSettings', href: '/admin/platform', icon: ShieldCheck, requires: 'manage_platform_settings', section: 'admin' },
   { nameKey: 'nav.auditTrail', href: '/audit-trail', icon: ScrollText, requires: 'view_audit_log', requiresCompany: true, section: 'admin' },
@@ -328,8 +328,10 @@ function SidebarContent({
 
 export function Sidebar({ open, onClose }: SidebarProps) {
   const { user } = useAuth();
+  const { t } = useTranslation();
   const isDesktop = useMediaQuery('(min-width: 768px)', true);
   const [collapsed, setCollapsed] = useState<boolean>(() => readCollapsed());
+  const mobileDrawerRef = useRef<HTMLDivElement>(null);
 
   const canSeeApprovalsBadge =
     Boolean(getAccessToken()) &&
@@ -351,7 +353,9 @@ export function Sidebar({ open, onClose }: SidebarProps) {
   useEffect(() => {
     if (!open) return;
     const prevOverflow = document.body.style.overflow;
+    const prevActive = document.activeElement as HTMLElement | null;
     document.body.style.overflow = 'hidden';
+    mobileDrawerRef.current?.focus();
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         onClose?.();
@@ -361,6 +365,7 @@ export function Sidebar({ open, onClose }: SidebarProps) {
     return () => {
       document.body.style.overflow = prevOverflow;
       document.removeEventListener('keydown', onKeyDown);
+      prevActive?.focus?.();
     };
   }, [open, onClose]);
 
@@ -398,7 +403,14 @@ export function Sidebar({ open, onClose }: SidebarProps) {
             className="animate-fade-in fixed inset-0 bg-black/45 z-40 md:hidden"
             onClick={onClose}
           />
-          <div className="animate-slide-in-left fixed inset-y-0 left-0 z-50 md:hidden h-[100dvh]">
+          <div
+            ref={mobileDrawerRef}
+            role="dialog"
+            aria-modal="true"
+            aria-label={t('nav.navigationMenu')}
+            tabIndex={-1}
+            className="animate-slide-in-left fixed inset-y-0 left-0 z-50 md:hidden h-[100dvh] focus:outline-none"
+          >
             <SidebarContent onClose={onClose} pendingApprovals={pendingApprovals} />
           </div>
         </>

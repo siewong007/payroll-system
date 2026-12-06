@@ -62,6 +62,15 @@ pub struct Employee {
     pub num_children: Option<i32>,
     pub epf_category: Option<String>,
     pub lindung_24h_opted_out: bool,
+    pub socso_prior_contributor: bool,
+    pub eis_prior_contributor: bool,
+    pub is_tax_resident: bool,
+    pub is_disabled: bool,
+    pub spouse_disabled: bool,
+    pub num_disabled_children: i32,
+    pub num_children_18_plus_edu: i32,
+    pub bik_monthly_sen: i64,
+    pub vola_monthly_sen: i64,
 
     // Islamic / special
     pub is_muslim: Option<bool>,
@@ -72,6 +81,7 @@ pub struct Employee {
 
     pub hrdf_contribution: Option<bool>,
     pub payroll_group_id: Option<Uuid>,
+    pub manager_id: Option<Uuid>,
     pub salary_group: Option<String>,
 
     pub is_active: Option<bool>,
@@ -131,12 +141,32 @@ pub struct CreateEmployeeRequest {
     pub epf_category: Option<String>,
     #[serde(default)]
     pub lindung_24h_opted_out: Option<bool>,
+    #[serde(default)]
+    pub socso_prior_contributor: Option<bool>,
+    #[serde(default)]
+    pub eis_prior_contributor: Option<bool>,
+    #[serde(default)]
+    pub is_tax_resident: Option<bool>,
+    #[serde(default)]
+    pub is_disabled: Option<bool>,
+    #[serde(default)]
+    pub spouse_disabled: Option<bool>,
+    #[serde(default)]
+    pub num_disabled_children: Option<i32>,
+    #[serde(default)]
+    pub num_children_18_plus_edu: Option<i32>,
+    #[serde(default)]
+    pub bik_monthly_sen: Option<i64>,
+    #[serde(default)]
+    pub vola_monthly_sen: Option<i64>,
     pub is_muslim: Option<bool>,
     pub zakat_eligible: Option<bool>,
     pub zakat_monthly_amount: Option<i64>,
     pub ptptn_monthly_amount: Option<i64>,
     pub tabung_haji_amount: Option<i64>,
     pub payroll_group_id: Option<Uuid>,
+    #[serde(default)]
+    pub manager_id: Option<Uuid>,
     pub salary_group: Option<String>,
 }
 
@@ -169,7 +199,7 @@ pub struct EmployeeAccountInfo {
     pub message: String,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Default, Deserialize)]
 pub struct UpdateEmployeeRequest {
     pub full_name: Option<String>,
     pub ic_number: Option<String>,
@@ -202,6 +232,10 @@ pub struct UpdateEmployeeRequest {
     /// validated against the `salary_history_change_type_check` vocabulary.
     /// Ignored (with the salary unchanged) when `basic_salary` is absent.
     pub salary_change_type: Option<String>,
+    /// Effective date for the `salary_history` row (defaults to company-local today).
+    pub salary_effective_date: Option<Date>,
+    /// Short reason recorded on the `salary_history` row (max 255 chars).
+    pub salary_change_reason: Option<String>,
     /// Free-text context for the history row (`notes` column), max 500 chars.
     pub salary_change_notes: Option<String>,
     pub hourly_rate: Option<i64>,
@@ -218,6 +252,24 @@ pub struct UpdateEmployeeRequest {
     pub epf_category: Option<String>,
     #[serde(default)]
     pub lindung_24h_opted_out: Option<bool>,
+    #[serde(default)]
+    pub socso_prior_contributor: Option<bool>,
+    #[serde(default)]
+    pub eis_prior_contributor: Option<bool>,
+    #[serde(default)]
+    pub is_tax_resident: Option<bool>,
+    #[serde(default)]
+    pub is_disabled: Option<bool>,
+    #[serde(default)]
+    pub spouse_disabled: Option<bool>,
+    #[serde(default)]
+    pub num_disabled_children: Option<i32>,
+    #[serde(default)]
+    pub num_children_18_plus_edu: Option<i32>,
+    #[serde(default)]
+    pub bik_monthly_sen: Option<i64>,
+    #[serde(default)]
+    pub vola_monthly_sen: Option<i64>,
     pub is_muslim: Option<bool>,
     pub zakat_eligible: Option<bool>,
     pub zakat_monthly_amount: Option<i64>,
@@ -225,6 +277,7 @@ pub struct UpdateEmployeeRequest {
     pub tabung_haji_amount: Option<i64>,
     pub hrdf_contribution: Option<bool>,
     pub payroll_group_id: Option<Uuid>,
+    pub manager_id: Option<Uuid>,
     pub salary_group: Option<String>,
     pub is_active: Option<bool>,
     /// Explicitly clear the resignation (un-terminate). `date_resigned: None`
@@ -246,6 +299,7 @@ pub struct UpdateEmployeeRequest {
     pub clear_bank_account_number: Option<bool>,
     pub clear_probation_end: Option<bool>,
     pub clear_confirmation_date: Option<bool>,
+    pub clear_manager_id: Option<bool>,
     pub clear_salary_group: Option<bool>,
 }
 
@@ -267,6 +321,11 @@ pub struct SalaryHistory {
     pub approved_by: Option<Uuid>,
     #[serde(default, with = "crate::core::datetime::serde_rfc3339::option")]
     pub approved_at: Option<OffsetDateTime>,
+    pub approval_status: String,
+    pub rejected_by: Option<Uuid>,
+    #[serde(default, with = "crate::core::datetime::serde_rfc3339::option")]
+    pub rejected_at: Option<OffsetDateTime>,
+    pub review_notes: Option<String>,
     #[serde(with = "crate::core::datetime::serde_rfc3339")]
     pub created_at: OffsetDateTime,
     pub created_by: Option<Uuid>,
@@ -339,6 +398,7 @@ pub struct FinalSettlementPreview {
     pub worked_days_in_final_month: i64,
     pub days_in_final_month: i64,
     pub prorated_salary_sen: i64,
+    pub earned_annual_leave_days: rust_decimal::Decimal,
     pub unused_annual_leave_days: rust_decimal::Decimal,
     pub daily_orp_sen: i64,
     pub leave_encashment_sen: i64,
@@ -355,4 +415,57 @@ pub struct StageFinalSettlementResponse {
     pub unused_annual_leave_days: rust_decimal::Decimal,
     pub period_year: i32,
     pub period_month: i32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
+pub struct EmployeeAllowance {
+    pub id: Uuid,
+    pub employee_id: Uuid,
+    pub company_id: Uuid,
+    pub pay_component_id: Option<Uuid>,
+    pub pay_component_code: Option<String>,
+    pub pay_component_name: Option<String>,
+    pub category: String,
+    pub name: String,
+    pub description: Option<String>,
+    pub amount: i64,
+    pub is_taxable: bool,
+    pub is_recurring: bool,
+    pub effective_from: Date,
+    pub effective_to: Option<Date>,
+    pub is_active: bool,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub created_at: OffsetDateTime,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub updated_at: OffsetDateTime,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CreateEmployeeAllowanceRequest {
+    pub pay_component_id: Option<Uuid>,
+    pub category: Option<String>,
+    pub name: Option<String>,
+    pub description: Option<String>,
+    pub amount: i64,
+    pub is_taxable: Option<bool>,
+    pub is_recurring: Option<bool>,
+    pub effective_from: Date,
+    pub effective_to: Option<Date>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct UpdateEmployeeAllowanceRequest {
+    pub pay_component_id: Option<Uuid>,
+    pub clear_pay_component_id: Option<bool>,
+    pub category: Option<String>,
+    pub name: Option<String>,
+    pub description: Option<String>,
+    pub clear_description: Option<bool>,
+    pub amount: Option<i64>,
+    pub is_taxable: Option<bool>,
+    pub is_recurring: Option<bool>,
+    pub effective_from: Option<Date>,
+    pub effective_to: Option<Date>,
+    pub clear_effective_to: Option<bool>,
+    pub is_active: Option<bool>,
 }

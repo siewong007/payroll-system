@@ -96,7 +96,7 @@ if ! ready_json=$(curl -fsS --max-time 10 "$HEALTH_URL" 2>/dev/null); then
 else
   if command -v jq >/dev/null 2>&1; then
     ready_status=$(jq -r '.status // empty' <<<"$ready_json" 2>/dev/null || true)
-    unhealthy_jobs=$(jq -r '[.jobs[]? | select(.healthy == false or .stale == true) | .name] | join(",")' <<<"$ready_json" 2>/dev/null || true)
+    unhealthy_jobs=$(jq -r '[.jobs // {} | to_entries[] | select(.value.ok == false or .value.stale == true) | .key] | join(",")' <<<"$ready_json" 2>/dev/null || true)
     if [[ "$ready_status" == "degraded" ]]; then
       issues+=("API readiness reports degraded status (unhealthy/stale jobs: ${unhealthy_jobs:-unknown})")
     elif [[ "$ready_status" != "ready" ]]; then

@@ -1,0 +1,200 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT e.id AS employee_id, e.full_name, e.employee_number, e.department,\n                  d.dt::date AS \"work_date!\",\n                  cur.is_active AS \"row_is_active?\", cur.is_day_off AS \"row_is_day_off?\",\n                  cur.is_open AS \"row_is_open?\", cur.start_time AS \"row_start_time?\", cur.end_time AS \"row_end_time?\",\n                  cur.grace_minutes AS \"row_grace_minutes?\", st.name AS \"row_template_name?\",\n                  st.unpaid_break_minutes AS \"row_template_unpaid_break_minutes?\",\n                  cur.shift_template_id AS \"row_template_id?\",\n                  COALESCE(cur.off_once, FALSE) AS \"off_once!\",\n                  COALESCE(cur.has_date_override, FALSE) AS \"has_date_override!\",\n                  (SELECT MAX(v.effective_from) FROM employee_work_schedules v\n                    WHERE v.employee_id = e.id AND v.effective_from <= d.dt::date) AS \"current_effective_from?\",\n                  (SELECT MIN(v.effective_from) FROM employee_work_schedules v\n                    WHERE v.employee_id = e.id AND v.effective_from > d.dt::date) AS \"next_effective_from?\",\n                  lt.name AS \"leave_type_name?\",\n                  lr.status AS \"leave_status?\"\n           FROM employees e\n           CROSS JOIN generate_series($2::date::timestamp, $3::date::timestamp, INTERVAL '1 day') AS d(dt)\n           LEFT JOIN LATERAL effective_employee_shift(e.id, d.dt::date) cur ON TRUE\n           LEFT JOIN shift_templates st ON st.id = cur.shift_template_id\n           LEFT JOIN LATERAL (\n               SELECT req.status, req.leave_type_id\n               FROM leave_requests req\n               WHERE req.employee_id = e.id\n                 AND req.company_id = e.company_id\n                 AND req.status IN ('approved', 'pending')\n                 AND d.dt::date BETWEEN req.start_date AND req.end_date\n               ORDER BY CASE WHEN req.status = 'approved' THEN 0 ELSE 1 END, req.created_at DESC\n               LIMIT 1\n           ) lr ON TRUE\n           LEFT JOIN leave_types lt ON lt.id = lr.leave_type_id\n           WHERE e.company_id = $1\n             AND e.is_active = TRUE\n             AND e.deleted_at IS NULL\n             AND ($4::uuid IS NULL OR e.id = $4)\n             AND ($5::bool IS NOT TRUE OR e.archived_at IS NULL)\n             AND (e.date_resigned IS NULL OR e.date_resigned >= $2::date)\n           ORDER BY e.full_name, e.employee_number, d.dt",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "employee_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "full_name",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "full_name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "employee_number",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "employee_number"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "department",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "department"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "work_date!",
+        "type_info": "Date",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "row_is_active?",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "row_is_day_off?",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "row_is_open?",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 8,
+        "name": "row_start_time?",
+        "type_info": "Time",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 9,
+        "name": "row_end_time?",
+        "type_info": "Time",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 10,
+        "name": "row_grace_minutes?",
+        "type_info": "Int4",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 11,
+        "name": "row_template_name?",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "shift_templates",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "row_template_unpaid_break_minutes?",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "shift_templates",
+            "name": "unpaid_break_minutes"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "row_template_id?",
+        "type_info": "Uuid",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 14,
+        "name": "off_once!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 15,
+        "name": "has_date_override!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 16,
+        "name": "current_effective_from?",
+        "type_info": "Date",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 17,
+        "name": "next_effective_from?",
+        "type_info": "Date",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 18,
+        "name": "leave_type_name?",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "leave_types",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 19,
+        "name": "leave_status?",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "leave_requests",
+            "name": "status"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Date",
+        "Date",
+        "Uuid",
+        "Bool"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      false,
+      true,
+      null,
+      null,
+      null,
+      null,
+      null,
+      false,
+      false
+    ]
+  },
+  "hash": "689d6d7d4140cec758f6433d69e559262af57f23deaf2402bd6ec927ddbfa3aa"
+}

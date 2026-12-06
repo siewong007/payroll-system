@@ -16,6 +16,7 @@ pub struct OffboardingEmployeeRow {
     pub date_resigned: Option<Date>,
     pub archived_at: Option<OffsetDateTime>,
     pub basic_salary: i64,
+    pub payroll_group_id: Option<Uuid>,
 }
 
 pub async fn get_employee_offboarding_row(
@@ -26,7 +27,7 @@ pub async fn get_employee_offboarding_row(
 ) -> AppResult<Option<OffboardingEmployeeRow>> {
     let row = sqlx::query_as!(
         OffboardingEmployeeRow,
-        r#"SELECT id, employee_number, full_name, date_joined, date_resigned, archived_at, basic_salary
+        r#"SELECT id, employee_number, full_name, date_joined, date_resigned, archived_at, basic_salary, payroll_group_id
            FROM employees
            WHERE id = $1
              AND company_id = $2
@@ -41,17 +42,36 @@ pub async fn get_employee_offboarding_row(
     Ok(row)
 }
 
-pub async fn annual_leave_remaining_days(
+pub async fn annual_leave_balance_snapshot(
     executor: impl Executor<'_, Database = Postgres>,
     company_id: Uuid,
     employee_id: Uuid,
     year: i32,
-) -> AppResult<Decimal> {
-    let remaining = sqlx::query_scalar!(
-        r#"SELECT COALESCE(
-               SUM(GREATEST(lb.entitled_days + lb.carried_forward - lb.taken_days - lb.pending_days, 0)),
-               0
-           ) AS "remaining!"
+    as_of_date: time::Date,
+) -> AppResult<(Decimal, Decimal, Decimal, Decimal)> {
+    let row = sqlx::query!(
+        r#"SELECT
+               COALESCE(SUM(lb.entitled_days), 0) AS "entitled!",
+               COALESCE(SUM(
+                   CASE
+                       WHEN lb.carry_forward_expires_at IS NULL OR lb.carry_forward_expires_at >= $4::date
+                           THEN lb.carried_forward
+                       ELSE LEAST(
+                           lb.carried_forward,
+                           COALESCE((
+                               SELECT SUM(lr.days)
+                               FROM leave_requests lr
+                               WHERE lr.employee_id = lb.employee_id
+                                 AND lr.leave_type_id = lb.leave_type_id
+                                 AND EXTRACT(YEAR FROM lr.start_date)::int = lb.year
+                                 AND lr.status IN ('approved', 'pending')
+                                 AND lr.start_date <= lb.carry_forward_expires_at
+                           ), 0::numeric)
+                       )
+                   END
+               ), 0) AS "carried!",
+               COALESCE(SUM(lb.taken_days), 0) AS "taken!",
+               COALESCE(SUM(lb.pending_days), 0) AS "pending!"
            FROM leave_balances lb
            JOIN leave_types lt ON lt.id = lb.leave_type_id
            WHERE lt.company_id = $1
@@ -61,10 +81,11 @@ pub async fn annual_leave_remaining_days(
         company_id,
         employee_id,
         year,
+        as_of_date,
     )
     .fetch_one(executor)
     .await?;
-    Ok(remaining)
+    Ok((row.entitled, row.carried, row.taken, row.pending))
 }
 
 pub async fn pending_period_entry_totals(
@@ -73,7 +94,7 @@ pub async fn pending_period_entry_totals(
     employee_id: Uuid,
     period_year: i32,
     period_month: i32,
-) -> AppResult<(i64, i64, bool)> {
+) -> AppResult<(i64, i64, bool, i64)> {
     let row = sqlx::query!(
         r#"SELECT
                COALESCE(
@@ -88,7 +109,15 @@ pub async fn pending_period_entry_totals(
                    SUM(amount) FILTER (WHERE category = 'deduction' AND is_processed = FALSE),
                    0
                )::bigint AS "deductions!",
-               COALESCE(BOOL_OR(item_type = 'leave_encashment'), FALSE) AS "has_encashment!"
+               COALESCE(BOOL_OR(item_type = 'leave_encashment'), FALSE) AS "has_encashment!",
+               COALESCE(
+                   SUM(amount) FILTER (
+                       WHERE category = 'earning'
+                         AND is_processed = FALSE
+                         AND item_type = 'leave_encashment'
+                   ),
+                   0
+               )::bigint AS "staged_encashment!"
            FROM payroll_entries
            WHERE company_id = $1
              AND employee_id = $2
@@ -101,7 +130,12 @@ pub async fn pending_period_entry_totals(
     )
     .fetch_one(executor)
     .await?;
-    Ok((row.earnings, row.deductions, row.has_encashment))
+    Ok((
+        row.earnings,
+        row.deductions,
+        row.has_encashment,
+        row.staged_encashment,
+    ))
 }
 
 pub async fn lock_employee_row(

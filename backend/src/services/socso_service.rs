@@ -6,14 +6,18 @@ use crate::models::statutory::{SocsoCategory, SocsoContribution};
 use crate::services::statutory_rules;
 use crate::services::statutory_tables::StatutoryTables;
 
+/// PERKESO extended First/Second Category coverage to foreign workers from 1 July 2024.
+const FOREIGN_WORKER_FIRST_CAT_EFFECTIVE_FROM: Date = time::macros::date!(2024 - 07 - 01);
+
 /// Calculate SOCSO contribution.
 ///
 /// Rules:
-/// - First Category: employee < 60 years old
-/// - Second Category: employee >= 60 years old (employer-only, employment injury scheme)
+/// - Citizens/PRs (and foreigners on/after 1 Jul 2024):
+///   - Age < 55: First Category (Employment Injury + Invalidity)
+///   - Age 55..59: First Category if `prior_contributor` is true; otherwise Second Category
+///   - Age >= 60: Second Category (employer-only Employment Injury)
+/// - Foreigners before 1 Jul 2024: Second Category
 /// - Wage ceiling: defined by the effective-dated verified schedule
-/// - Foreign-worker rules require scheme-specific eligibility data not yet
-///   represented by the employee model, so they fail closed
 pub async fn calculate_socso(
     pool: &PgPool,
     wage: i64,
@@ -21,9 +25,20 @@ pub async fn calculate_socso(
     is_foreigner: bool,
     effective_date: Date,
 ) -> AppResult<SocsoContribution> {
+    calculate_socso_with_prior(pool, wage, age, is_foreigner, false, effective_date).await
+}
+
+pub async fn calculate_socso_with_prior(
+    pool: &PgPool,
+    wage: i64,
+    age: i32,
+    is_foreigner: bool,
+    prior_contributor: bool,
+    effective_date: Date,
+) -> AppResult<SocsoContribution> {
     statutory_rules::require_verified(pool, statutory_rules::SOCSO, effective_date).await?;
     let tables = StatutoryTables::load(pool, effective_date).await?;
-    calculate_socso_with(&tables, wage, age, is_foreigner)
+    calculate_socso_with(&tables, wage, age, is_foreigner, prior_contributor)
 }
 
 /// Resolve SOCSO from an already-loaded schedule. See `epf_service::calculate_epf_with`.
@@ -32,23 +47,19 @@ pub(crate) fn calculate_socso_with(
     wage: i64,
     age: i32,
     is_foreigner: bool,
+    prior_contributor: bool,
 ) -> AppResult<SocsoContribution> {
-    if is_foreigner {
-        return Err(AppError::Validation(
-            "Automatic SOCSO is unavailable for foreign workers until the employee model captures PERKESO entry age and scheme eligibility"
-                .into(),
-        ));
-    }
-
-    if (55..60).contains(&age) {
-        return Err(AppError::Validation(
-            "Automatic SOCSO is unavailable for employees aged 55-59 until prior PERKESO contribution status is recorded"
-                .into(),
-        ));
-    }
-
-    let category = if age >= 60 {
+    let category = if (is_foreigner
+        && tables.effective_date < FOREIGN_WORKER_FIRST_CAT_EFFECTIVE_FROM)
+        || age >= 60
+    {
         SocsoCategory::SecondCategory
+    } else if (55..60).contains(&age) {
+        if prior_contributor {
+            SocsoCategory::FirstCategory
+        } else {
+            SocsoCategory::SecondCategory
+        }
     } else {
         SocsoCategory::FirstCategory
     };

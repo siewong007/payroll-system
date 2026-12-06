@@ -351,6 +351,21 @@ pub async fn reconciled_ytd_for_employees(
 }
 
 /// All committed runs with a period later than this batch's `as_of_month` in `tax_year`.
+pub async fn delete_draft_batch(
+    executor: impl Executor<'_, Database = Postgres>,
+    batch_id: Uuid,
+    company_id: Uuid,
+) -> AppResult<u64> {
+    let res = sqlx::query!(
+        "DELETE FROM payroll_opening_balance_batches WHERE id = $1 AND company_id = $2 AND status = 'draft'",
+        batch_id,
+        company_id,
+    )
+    .execute(executor)
+    .await?;
+    Ok(res.rows_affected())
+}
+
 pub async fn has_committed_run_for_tax_year(
     executor: impl Executor<'_, Database = Postgres>,
     company_id: Uuid,
@@ -363,7 +378,7 @@ pub async fn has_committed_run_for_tax_year(
                WHERE company_id = $1
                  AND tax_year = $2
                  AND status IN ('processed', 'pending_approval', 'approved', 'paid')
-                 AND (period_year > $2 OR period_month > $3)
+                 AND (period_year > $2 OR (period_year = $2 AND period_month > $3))
            ) AS "exists!""#,
         company_id,
         tax_year,
@@ -458,6 +473,103 @@ pub async fn tp1_totals_up_to_month(
     .fetch_all(executor)
     .await?;
     Ok(rows.into_iter().map(|r| (r.employee_id, r.total)).collect())
+}
+
+pub async fn sum_tp1_for_code_in_year(
+    executor: impl Executor<'_, Database = Postgres>,
+    company_id: Uuid,
+    employee_id: Uuid,
+    tax_year: i32,
+    relief_code: &str,
+) -> AppResult<i64> {
+    let total = sqlx::query_scalar!(
+        r#"SELECT COALESCE(SUM(amount_sen), 0)::bigint AS "total!"
+           FROM employee_tp1_claims
+           WHERE company_id = $1
+             AND employee_id = $2
+             AND tax_year = $3
+             AND upper(btrim(relief_code)) = upper(btrim($4))"#,
+        company_id,
+        employee_id,
+        tax_year,
+        relief_code,
+    )
+    .fetch_one(executor)
+    .await?;
+    Ok(total)
+}
+
+pub async fn get_tp1_claim(
+    executor: impl Executor<'_, Database = Postgres>,
+    claim_id: Uuid,
+    employee_id: Uuid,
+    company_id: Uuid,
+) -> AppResult<Option<Tp1ClaimRecord>> {
+    let row = sqlx::query_as!(
+        Tp1ClaimRecord,
+        r#"SELECT * FROM employee_tp1_claims
+           WHERE id = $1 AND employee_id = $2 AND company_id = $3"#,
+        claim_id,
+        employee_id,
+        company_id,
+    )
+    .fetch_optional(executor)
+    .await?;
+    Ok(row)
+}
+
+pub async fn delete_tp1_claim(
+    executor: impl Executor<'_, Database = Postgres>,
+    claim_id: Uuid,
+    employee_id: Uuid,
+    company_id: Uuid,
+) -> AppResult<u64> {
+    let affected = sqlx::query!(
+        "DELETE FROM employee_tp1_claims WHERE id = $1 AND employee_id = $2 AND company_id = $3",
+        claim_id,
+        employee_id,
+        company_id,
+    )
+    .execute(executor)
+    .await?
+    .rows_affected();
+    Ok(affected)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub async fn exists_active_cp38_directive(
+    executor: impl Executor<'_, Database = Postgres>,
+    company_id: Uuid,
+    employee_id: Uuid,
+    tax_year: i32,
+    directive_reference: &str,
+    monthly_amount: i64,
+    start_month: i32,
+    end_month: i32,
+) -> AppResult<bool> {
+    let exists = sqlx::query_scalar!(
+        r#"SELECT EXISTS(
+               SELECT 1 FROM employee_cp38_directives
+               WHERE company_id = $1
+                 AND employee_id = $2
+                 AND tax_year = $3
+                 AND is_active = TRUE
+                 AND lower(btrim(directive_reference)) = lower(btrim($4))
+                 AND monthly_amount = $5
+                 AND start_month = $6
+                 AND end_month = $7
+           ) AS "exists!""#,
+        company_id,
+        employee_id,
+        tax_year,
+        directive_reference,
+        monthly_amount,
+        start_month,
+        end_month,
+    )
+    .fetch_one(executor)
+    .await?;
+    Ok(exists)
 }
 
 #[allow(clippy::too_many_arguments)]

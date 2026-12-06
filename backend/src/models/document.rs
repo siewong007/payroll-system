@@ -59,22 +59,50 @@ pub struct CreateDocumentRequest {
     pub tags: Option<String>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Default, Deserialize)]
 pub struct UpdateDocumentRequest {
     pub title: Option<String>,
     pub description: Option<String>,
+    pub clear_description: Option<bool>,
     pub category_id: Option<Uuid>,
+    pub clear_category_id: Option<bool>,
     pub status: Option<String>,
     pub issue_date: Option<Date>,
+    pub clear_issue_date: Option<bool>,
     pub expiry_date: Option<Date>,
+    pub clear_expiry_date: Option<bool>,
     pub is_confidential: Option<bool>,
     pub tags: Option<String>,
+    pub clear_tags: Option<bool>,
+    pub file_name: Option<String>,
+    pub file_url: Option<String>,
+    pub file_size: Option<i64>,
+    pub mime_type: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
 pub struct CreateDocumentCategoryRequest {
     pub name: String,
     pub description: Option<String>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub struct UpdateDocumentCategoryRequest {
+    pub name: Option<String>,
+    pub description: Option<String>,
+    pub clear_description: Option<bool>,
+    pub is_active: Option<bool>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct DocumentCategoryListQuery {
+    pub include_inactive: Option<bool>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct DeleteDocumentCategoryResponse {
+    pub deleted: bool,
+    pub deactivated: bool,
 }
 
 #[derive(Debug, Deserialize)]

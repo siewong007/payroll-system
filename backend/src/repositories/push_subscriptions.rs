@@ -4,7 +4,7 @@ use sqlx::{Executor, Postgres};
 use uuid::Uuid;
 
 use crate::core::error::AppResult;
-use crate::models::notification::PushSubscription;
+use crate::models::notification::{PushDeviceSummary, PushSubscription};
 
 #[allow(clippy::too_many_arguments)]
 pub async fn upsert(
@@ -60,6 +60,23 @@ pub async fn revoke_by_endpoint(
          WHERE user_id = $1 AND endpoint = $2 AND revoked_at IS NULL",
         user_id,
         endpoint,
+    )
+    .execute(executor)
+    .await?;
+    Ok(res.rows_affected())
+}
+
+pub async fn revoke_by_id_for_user(
+    executor: impl Executor<'_, Database = Postgres>,
+    id: Uuid,
+    user_id: Uuid,
+) -> AppResult<u64> {
+    let res = sqlx::query!(
+        "UPDATE push_subscriptions
+         SET revoked_at = NOW(), updated_at = NOW()
+         WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL",
+        id,
+        user_id,
     )
     .execute(executor)
     .await?;
@@ -176,6 +193,30 @@ pub async fn list_active_for_user(
         r#"SELECT ps.id, ps.user_id, ps.company_id, ps.session_id, ps.endpoint, ps.p256dh, ps.auth,
                   ps.user_agent, ps.failure_count, ps.last_error, ps.last_seen_at, ps.revoked_at,
                   ps.created_at, ps.updated_at
+           FROM push_subscriptions ps
+           JOIN users u ON u.id = ps.user_id
+           LEFT JOIN user_sessions us ON us.id = ps.session_id
+           WHERE ps.user_id = $1
+             AND ps.revoked_at IS NULL
+             AND u.is_active = TRUE
+             AND u.deleted_at IS NULL
+             AND u.archived_at IS NULL
+             AND (ps.session_id IS NULL OR (us.revoked_at IS NULL AND us.expires_at > NOW()))
+           ORDER BY ps.last_seen_at DESC"#,
+        user_id,
+    )
+    .fetch_all(executor)
+    .await?;
+    Ok(rows)
+}
+
+pub async fn list_device_summaries_for_user(
+    executor: impl Executor<'_, Database = Postgres>,
+    user_id: Uuid,
+) -> AppResult<Vec<PushDeviceSummary>> {
+    let rows = sqlx::query_as!(
+        PushDeviceSummary,
+        r#"SELECT ps.id, ps.user_agent, ps.failure_count, ps.last_seen_at, ps.created_at
            FROM push_subscriptions ps
            JOIN users u ON u.id = ps.user_id
            LEFT JOIN user_sessions us ON us.id = ps.session_id

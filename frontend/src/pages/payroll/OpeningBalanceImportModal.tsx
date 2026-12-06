@@ -1,9 +1,10 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useMutation } from '@tanstack/react-query';
 import { Download, Loader2, Upload } from 'lucide-react';
 import { importOpeningBalanceBatch } from '@/api/payroll';
 import { downloadCsv, parseCsvRows } from '@/lib/csv';
+import { monthName } from '@/lib/format';
 import { formatMYR, getErrorMessage, parseRmToSen } from '@/lib/utils';
 import { useToast } from '@/lib/toast';
 import { Modal } from '@/components/ui/Modal';
@@ -117,8 +118,8 @@ function parseOpeningCsv(text: string): ImportOpeningBalanceRowInput[] {
     const rowNum = rowIdx + 2;
     const monthsRaw = getCell('months_worked') || '11';
     const months = Number.parseInt(monthsRaw, 10);
-    if (!Number.isInteger(months) || months < 1 || months > 11) {
-      throw new Error(`Row ${rowNum}: months_worked must be between 1 and 11`);
+    if (!Number.isInteger(months) || months < 0 || months > 11) {
+      throw new Error(`Row ${rowNum}: months_worked must be between 0 and 11`);
     }
     const row: ImportOpeningBalanceRowInput = {
       employee_id: getCell('employee_id') || undefined,
@@ -165,6 +166,12 @@ export function OpeningBalanceImportModal({
 
   const [taxYear, setTaxYear] = useState(defaultTaxYear);
   const [asOfMonth, setAsOfMonth] = useState(11);
+
+  useEffect(() => {
+    if (open) {
+      setTaxYear(defaultTaxYear);
+    }
+  }, [open, defaultTaxYear]);
   const [sourceSystem, setSourceSystem] = useState('');
   const [sourceFilename, setSourceFilename] = useState<string | undefined>(undefined);
   const [notes, setNotes] = useState('');
@@ -338,7 +345,7 @@ export function OpeningBalanceImportModal({
               >
                 {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map((m) => (
                   <option key={m} value={m}>
-                    {m}
+                    {monthName(m)}
                   </option>
                 ))}
               </select>

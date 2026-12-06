@@ -1,11 +1,11 @@
-import { useState, useEffect, useId, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { useParams } from 'react-router';
 import { useTranslation } from 'react-i18next';
-import { RefreshCw, Wifi, Clock, ShieldAlert, QrCode, Camera, CheckCircle2, XCircle } from 'lucide-react';
+import { RefreshCw, Wifi, Clock, ShieldAlert, QrCode, Camera, CheckCircle2, XCircle, Lock, Unlink } from 'lucide-react';
 import QRCode from 'qrcode';
-import type { Html5Qrcode as Html5QrcodeInstance } from 'html5-qrcode';
-import { fetchKioskQr, submitKioskCheckIn, type KioskCheckInResponse } from '@/api/kiosk';
+import { fetchKioskQr, submitKioskCheckIn, verifyKioskPin, type KioskCheckInResponse } from '@/api/kiosk';
 import { BrandLogo } from '@/components/ui/BrandLogo';
+import { useQrCameraScanner } from '@/hooks/useQrCameraScanner';
 import { parsePersonalQrToken } from '@/lib/attendance';
 import { formatTimeSeconds, formatDateLong } from '@/lib/format';
 import { getErrorMessage } from '@/lib/utils';
@@ -19,6 +19,7 @@ type Status =
 const FALLBACK_TTL = 60;
 const MAX_BACKOFF_MS = 60_000;
 const KIOSK_SECRET_STORAGE_KEY = 'kiosk_secret_v1';
+const KIOSK_REMEMBER_STORAGE_KEY = 'kiosk_remember_v1';
 
 /** Re-mint this many seconds before the server deadline, covering request latency. */
 const GUARD_SECONDS = 5;
@@ -36,11 +37,26 @@ const MIN_MINT_INTERVAL_MS = 5_000;
 export function AttendanceKioskPublic() {
   const { t } = useTranslation();
   const { kioskKey: paramKey = '' } = useParams<{ kioskKey: string }>();
-  const [kioskKey] = useState<string>(() => {
+  const [rememberDevice, setRememberDevice] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem(KIOSK_REMEMBER_STORAGE_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [kioskKey, setKioskKey] = useState<string>(() => {
     const fromHash = window.location.hash.replace(/^#/, '').trim();
+    const remembered = (() => {
+      try {
+        return window.localStorage.getItem(KIOSK_REMEMBER_STORAGE_KEY) === '1';
+      } catch {
+        return false;
+      }
+    })();
     if (fromHash) {
       try {
         window.sessionStorage.setItem(KIOSK_SECRET_STORAGE_KEY, fromHash);
+        if (remembered) window.localStorage.setItem(KIOSK_SECRET_STORAGE_KEY, fromHash);
       } catch {
         /* ignore quota / privacy mode failures */
       }
@@ -49,17 +65,33 @@ export function AttendanceKioskPublic() {
     if (paramKey) {
       try {
         window.sessionStorage.setItem(KIOSK_SECRET_STORAGE_KEY, paramKey);
+        if (remembered) window.localStorage.setItem(KIOSK_SECRET_STORAGE_KEY, paramKey);
       } catch {
         /* ignore quota / privacy mode failures */
       }
       return paramKey;
     }
     try {
-      return window.sessionStorage.getItem(KIOSK_SECRET_STORAGE_KEY) ?? '';
+      const fromSession = window.sessionStorage.getItem(KIOSK_SECRET_STORAGE_KEY);
+      if (fromSession) return fromSession;
+      if (remembered) {
+        return window.localStorage.getItem(KIOSK_SECRET_STORAGE_KEY) ?? '';
+      }
+      return '';
     } catch {
       return '';
     }
   });
+  const [kioskMeta, setKioskMeta] = useState<{
+    companyName?: string;
+    timezone?: string;
+    pinLocked: boolean;
+  }>({ pinLocked: false });
+  const [pinModalAction, setPinModalAction] = useState<'qr' | 'camera' | 'unpair' | null>(null);
+  const [pinInput, setPinInput] = useState('');
+  const [pinError, setPinError] = useState('');
+  const [verifyingPin, setVerifyingPin] = useState(false);
+  const [captureCountdown, setCaptureCountdown] = useState<number | null>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
   // Immediately scrub any kiosk secret from the address bar / browser history
@@ -80,11 +112,13 @@ export function AttendanceKioskPublic() {
     | { kind: 'err'; message: string }
     | null
   >(null);
-  const readerId = `kiosk-cam-${useId().replace(/:/g, '')}`;
-  const scannerRef = useRef<Html5QrcodeInstance | null>(null);
+  const kioskVideoRef = useRef<HTMLVideoElement | null>(null);
   const submittingCameraRef = useRef(false);
+  const [submittingCamera, setSubmittingCamera] = useState(false);
   const recentTokenRef = useRef<{ token: string; at: number } | null>(null);
   const bannerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const countdownTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const cameraSessionRef = useRef(0);
   const [timeLeft, setTimeLeft] = useState(FALLBACK_TTL);
   const [retrying, setRetrying] = useState(false);
   const backoffRef = useRef(2000);
@@ -177,6 +211,11 @@ export function AttendanceKioskPublic() {
       if (!mountedRef.current) return;
       backoffRef.current = 2000;
       setRetrying(false);
+      setKioskMeta({
+        companyName: data.company_name,
+        timezone: data.timezone,
+        pinLocked: Boolean(data.pin_locked),
+      });
       const ttl = data.ttl_seconds > 0 ? data.ttl_seconds : FALLBACK_TTL;
       setStatus({
         kind: 'ok',
@@ -193,6 +232,7 @@ export function AttendanceKioskPublic() {
       if (code === 401) {
         try {
           window.sessionStorage.removeItem(KIOSK_SECRET_STORAGE_KEY);
+          window.localStorage.removeItem(KIOSK_SECRET_STORAGE_KEY);
         } catch {
           /* ignore */
         }
@@ -230,40 +270,48 @@ export function AttendanceKioskPublic() {
     };
   }, [kioskKey, mode, scheduleMint]);
 
+  const cameraEnabled = Boolean(kioskKey) && mode === 'camera' && status.kind !== 'fatal';
+
   useEffect(() => {
-    if (!kioskKey || mode !== 'camera') return;
-    let cancelled = false;
+    if (!cameraEnabled) {
+      cameraSessionRef.current += 1;
+      submittingCameraRef.current = false;
+      setSubmittingCamera(false);
+      setCaptureCountdown(null);
+      if (countdownTimerRef.current !== null) {
+        clearInterval(countdownTimerRef.current);
+        countdownTimerRef.current = null;
+      }
+      if (bannerTimerRef.current !== null) {
+        clearTimeout(bannerTimerRef.current);
+        bannerTimerRef.current = null;
+      }
+      return;
+    }
+
+    cameraSessionRef.current += 1;
     setCameraError(null);
 
-    const captureFrame = (): string | undefined => {
-      const video = document.querySelector(`#${readerId} video`) as HTMLVideoElement | null;
-      if (!video || !video.videoWidth || !video.videoHeight) return undefined;
-      const scale = Math.min(1, 640 / video.videoWidth);
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
-      canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
-      const ctx = canvas.getContext('2d');
-      if (!ctx) return undefined;
-      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-      let dataUrl = canvas.toDataURL('image/jpeg', 0.8);
-      if (dataUrl.length > 500 * 1024) {
-        dataUrl = canvas.toDataURL('image/jpeg', 0.6);
+    return () => {
+      cameraSessionRef.current += 1;
+      submittingCameraRef.current = false;
+      setSubmittingCamera(false);
+      setCaptureCountdown(null);
+      if (countdownTimerRef.current !== null) {
+        clearInterval(countdownTimerRef.current);
+        countdownTimerRef.current = null;
       }
-      return dataUrl;
+      if (bannerTimerRef.current !== null) {
+        clearTimeout(bannerTimerRef.current);
+        bannerTimerRef.current = null;
+      }
     };
+  }, [cameraEnabled]);
 
-    const showBanner = (
-      next: { kind: 'ok'; data: KioskCheckInResponse } | { kind: 'err'; message: string },
-    ) => {
-      setCameraBanner(next);
-      if (bannerTimerRef.current !== null) clearTimeout(bannerTimerRef.current);
-      bannerTimerRef.current = setTimeout(() => {
-        if (!cancelled) setCameraBanner(null);
-      }, 4000);
-    };
-
-    const handleDecoded = (decodedText: string) => {
-      if (submittingCameraRef.current) return;
+  const handleKioskDecoded = useCallback(
+    (decodedText: string) => {
+      const session = cameraSessionRef.current;
+      if (!kioskKey || submittingCameraRef.current) return;
       const personalToken = parsePersonalQrToken(decodedText);
       if (!personalToken) return;
       const nowMs = performance.now();
@@ -274,99 +322,118 @@ export function AttendanceKioskPublic() {
       ) {
         return;
       }
-      submittingCameraRef.current = true;
-      recentTokenRef.current = { token: personalToken, at: nowMs };
-      const photoBase64 = captureFrame();
-      void submitKioskCheckIn(kioskKey, {
-        personal_token: personalToken,
-        ...(photoBase64 ? { photo_base64: photoBase64 } : {}),
-      })
-        .then((res) => {
-          if (!cancelled) showBanner({ kind: 'ok', data: res });
+
+      const showBanner = (
+        next: { kind: 'ok'; data: KioskCheckInResponse } | { kind: 'err'; message: string },
+      ) => {
+        if (cameraSessionRef.current !== session) return;
+        setCameraBanner(next);
+        if (bannerTimerRef.current !== null) clearTimeout(bannerTimerRef.current);
+        bannerTimerRef.current = setTimeout(() => {
+          if (cameraSessionRef.current === session) setCameraBanner(null);
+        }, 4000);
+      };
+
+      const captureFrame = (): string | undefined => {
+        const video = kioskVideoRef.current;
+        if (!video || !video.videoWidth || !video.videoHeight) return undefined;
+        const scale = Math.min(1, 640 / video.videoWidth);
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
+        canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return undefined;
+        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+        let dataUrl = canvas.toDataURL('image/jpeg', 0.8);
+        if (dataUrl.length > 500 * 1024) {
+          dataUrl = canvas.toDataURL('image/jpeg', 0.6);
+        }
+        return dataUrl;
+      };
+
+      const finishSubmit = (token: string) => {
+        if (cameraSessionRef.current !== session) {
+          return;
+        }
+        const photoBase64 = captureFrame();
+        void submitKioskCheckIn(kioskKey, {
+          personal_token: token,
+          ...(photoBase64 ? { photo_base64: photoBase64 } : {}),
         })
-        .catch((err: unknown) => {
-          if (cancelled) return;
-          const code = (err as { response?: { status?: number } }).response?.status;
-          if (code === 401) {
-            try {
-              window.sessionStorage.removeItem(KIOSK_SECRET_STORAGE_KEY);
-            } catch {
-              /* ignore */
+          .then((res) => {
+            if (cameraSessionRef.current === session) showBanner({ kind: 'ok', data: res });
+          })
+          .catch((err: unknown) => {
+            if (cameraSessionRef.current !== session) return;
+            const code = (err as { response?: { status?: number } }).response?.status;
+            if (code === 401) {
+              try {
+                window.sessionStorage.removeItem(KIOSK_SECRET_STORAGE_KEY);
+                window.localStorage.removeItem(KIOSK_SECRET_STORAGE_KEY);
+              } catch {
+                /* ignore */
+              }
+              setStatus({ kind: 'fatal', message: t('attendance.kiosk.disconnected') });
+              setMode('qr');
+              return;
             }
-            setStatus({ kind: 'fatal', message: t('attendance.kiosk.disconnected') });
-            setMode('qr');
-            return;
-          }
-          showBanner({
-            kind: 'err',
-            message: getErrorMessage(err, t('attendance.kiosk.cameraCheckInFailed')),
+            showBanner({
+              kind: 'err',
+              message: getErrorMessage(err, t('attendance.kiosk.cameraCheckInFailed')),
+            });
+          })
+          .finally(() => {
+            if (cameraSessionRef.current !== session) return;
+            submittingCameraRef.current = false;
+            setSubmittingCamera(false);
+            setCaptureCountdown(null);
           });
-        })
-        .finally(() => {
-          submittingCameraRef.current = false;
-        });
-    };
+      };
 
-    const startCamera = async () => {
-      try {
-        const { Html5Qrcode, Html5QrcodeSupportedFormats } = await import('html5-qrcode');
-        if (cancelled) return;
-        const scanner = new Html5Qrcode(readerId, {
-          verbose: false,
-          formatsToSupport: [Html5QrcodeSupportedFormats.QR_CODE],
-          useBarCodeDetectorIfSupported: true,
-        });
-        scannerRef.current = scanner;
-        await scanner.start(
-          { facingMode: 'user' },
-          {
-            fps: 10,
-            qrbox: (w, h) => {
-              const edge = Math.max(180, Math.round(Math.min(w, h) * 0.72));
-              return { width: edge, height: edge };
-            },
-            aspectRatio: 1,
-          },
-          handleDecoded,
-          () => {},
-        );
-        if (cancelled) {
-          await scanner.stop().catch(() => {});
-          try {
-            scanner.clear();
-          } catch {
-            /* ignore */
+      submittingCameraRef.current = true;
+      setSubmittingCamera(true);
+      recentTokenRef.current = { token: personalToken, at: nowMs };
+      let remaining = 2;
+      setCaptureCountdown(remaining);
+      countdownTimerRef.current = setInterval(() => {
+        if (cameraSessionRef.current !== session) {
+          if (countdownTimerRef.current) {
+            clearInterval(countdownTimerRef.current);
+            countdownTimerRef.current = null;
           }
+          return;
         }
-      } catch (err) {
-        if (!cancelled) {
-          setCameraError(getErrorMessage(err, t('attendance.qr.cameraFailed')));
+        remaining -= 1;
+        if (remaining > 0) {
+          setCaptureCountdown(remaining);
+        } else {
+          if (countdownTimerRef.current) {
+            clearInterval(countdownTimerRef.current);
+            countdownTimerRef.current = null;
+          }
+          setCaptureCountdown(null);
+          finishSubmit(personalToken);
         }
-      }
-    };
+      }, 1000);
+    },
+    [kioskKey, t], // eslint-disable-line react-hooks/exhaustive-deps -- Babel cannot identify setStatus as a stable React setter.
+  );
 
-    void startCamera();
+  const handleKioskCameraError = useCallback(
+    (err: unknown) => {
+      setCameraError(getErrorMessage(err, t('attendance.qr.cameraFailed')));
+    },
+    [t],
+  );
 
-    return () => {
-      cancelled = true;
-      if (bannerTimerRef.current !== null) {
-        clearTimeout(bannerTimerRef.current);
-        bannerTimerRef.current = null;
-      }
-      const active = scannerRef.current;
-      scannerRef.current = null;
-      if (!active) return;
-      if (active.isScanning) {
-        active.stop().then(() => active.clear()).catch(() => {});
-      } else {
-        try {
-          active.clear();
-        } catch {
-          /* ignore */
-        }
-      }
-    };
-  }, [kioskKey, mode, readerId, t]); // eslint-disable-line react-hooks/exhaustive-deps -- Babel cannot identify setStatus as a stable React setter.
+  const { retry: retryKioskCamera } = useQrCameraScanner({
+    enabled: cameraEnabled,
+    paused: captureCountdown !== null || submittingCamera,
+    facingMode: 'user',
+    videoRef: kioskVideoRef,
+    onDecoded: handleKioskDecoded,
+    onError: handleKioskCameraError,
+  });
 
   // Keep tablet screen awake and recover promptly on reconnect / wake-from-sleep.
   useEffect(() => {
@@ -463,6 +530,68 @@ export function AttendanceKioskPublic() {
     return () => clearInterval(id);
   }, [status]);
 
+  const performUnpair = useCallback(() => {
+    try {
+      window.sessionStorage.removeItem(KIOSK_SECRET_STORAGE_KEY);
+      window.localStorage.removeItem(KIOSK_SECRET_STORAGE_KEY);
+      window.localStorage.removeItem(KIOSK_REMEMBER_STORAGE_KEY);
+    } catch {
+      /* ignore */
+    }
+    setRememberDevice(false);
+    setKioskKey('');
+    setStatus({ kind: 'fatal', message: t('attendance.kiosk.missingCredential') });
+  }, [t]);
+
+  const requestProtectedAction = (action: 'qr' | 'camera' | 'unpair') => {
+    if (action !== 'unpair' && mode === action) return;
+    if (kioskMeta.pinLocked) {
+      setPinInput('');
+      setPinError('');
+      setPinModalAction(action);
+      return;
+    }
+    if (action === 'unpair') performUnpair();
+    else setMode(action);
+  };
+
+  const handlePinVerify = async () => {
+    if (!pinModalAction || !pinInput.trim()) return;
+    setVerifyingPin(true);
+    setPinError('');
+    try {
+      const res = await verifyKioskPin(kioskKey, pinInput.trim());
+      if (!res.valid) {
+        setPinError(t('attendance.kiosk.pinInvalid'));
+        return;
+      }
+      const pending = pinModalAction;
+      setPinModalAction(null);
+      setPinInput('');
+      if (pending === 'unpair') performUnpair();
+      else setMode(pending);
+    } catch (err) {
+      setPinError(getErrorMessage(err, t('attendance.kiosk.pinInvalid')));
+    } finally {
+      setVerifyingPin(false);
+    }
+  };
+
+  const toggleRememberDevice = (checked: boolean) => {
+    setRememberDevice(checked);
+    try {
+      if (checked && kioskKey) {
+        window.localStorage.setItem(KIOSK_REMEMBER_STORAGE_KEY, '1');
+        window.localStorage.setItem(KIOSK_SECRET_STORAGE_KEY, kioskKey);
+      } else {
+        window.localStorage.removeItem(KIOSK_REMEMBER_STORAGE_KEY);
+        window.localStorage.removeItem(KIOSK_SECRET_STORAGE_KEY);
+      }
+    } catch {
+      /* ignore */
+    }
+  };
+
   const effectiveStatus: Status = !kioskKey
     ? { kind: 'fatal', message: t('attendance.kiosk.missingCredential') }
     : status;
@@ -471,45 +600,69 @@ export function AttendanceKioskPublic() {
   const isLow = timeLeft <= 10;
 
   return (
-    <main className="dark min-h-[100dvh] bg-[#09090B] text-white flex flex-col items-center justify-center px-4 sm:px-6 pt-[calc(1rem+env(safe-area-inset-top))] pb-[calc(1rem+env(safe-area-inset-bottom))] sm:pt-[calc(1.5rem+env(safe-area-inset-top))] sm:pb-[calc(1.5rem+env(safe-area-inset-bottom))] select-none overflow-x-clip">
+    <main className="dark festive-shell relative z-[1] min-h-[100dvh] bg-[#09090B] text-white flex flex-col items-center justify-center px-4 sm:px-6 pt-[calc(1rem+env(safe-area-inset-top))] pb-[calc(1rem+env(safe-area-inset-bottom))] sm:pt-[calc(1.5rem+env(safe-area-inset-top))] sm:pb-[calc(1.5rem+env(safe-area-inset-bottom))] select-none overflow-x-clip">
       <div className="w-full max-w-md sm:max-w-lg md:max-w-xl lg:max-w-4xl bg-[#111113] border border-zinc-800 rounded-xl p-4 sm:p-8 grid grid-cols-1 lg:grid-cols-2 lg:items-center gap-6 lg:gap-10">
         {/* Info / Clock column (left on landscape, split cleanly below QR on portrait) */}
         <div className="min-w-0 flex flex-col items-center lg:items-start text-center lg:text-left gap-6">
           <div>
-            <BrandLogo variant="lockup-auto" priority className="h-10 w-auto mx-auto lg:mx-0 mb-2 rounded-lg" />
+            <BrandLogo variant="lockup-dark" priority className="h-10 w-auto mx-auto lg:mx-0 mb-2 rounded-lg" />
+            {kioskMeta.companyName && (
+              <p className="text-sm font-semibold text-white mb-0.5">{kioskMeta.companyName}</p>
+            )}
             <h1 className="text-zinc-400 text-xs font-medium uppercase tracking-wider">
               {t('attendance.kiosk.title')}
             </h1>
           </div>
 
-          <KioskWallClock alignedLeftOnLarge />
+          <KioskWallClock alignedLeftOnLarge timeZone={kioskMeta.timezone} />
 
           {kioskKey && effectiveStatus.kind !== 'fatal' && (
-            <div className="grid grid-cols-2 w-full max-w-xs rounded-lg bg-zinc-900 border border-zinc-800 p-1 gap-1">
-              <button
-                type="button"
-                onClick={() => setMode('qr')}
-                className={`inline-flex min-h-11 items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
-                  mode === 'qr'
-                    ? 'bg-emerald-500 text-zinc-950'
-                    : 'text-zinc-300 hover:text-white'
-                }`}
-              >
-                <QrCode className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                <span className="truncate">{t('attendance.kiosk.modeDisplayQr')}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setMode('camera')}
-                className={`inline-flex min-h-11 items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
-                  mode === 'camera'
-                    ? 'bg-emerald-500 text-zinc-950'
-                    : 'text-zinc-300 hover:text-white'
-                }`}
-              >
-                <Camera className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                <span className="truncate">{t('attendance.kiosk.modeCameraCheckIn')}</span>
-              </button>
+            <div className="space-y-2.5 w-full max-w-xs">
+              <div className="grid grid-cols-2 w-full rounded-lg bg-zinc-900 border border-zinc-800 p-1 gap-1">
+                <button
+                  type="button"
+                  onClick={() => requestProtectedAction('qr')}
+                  className={`inline-flex min-h-11 items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
+                    mode === 'qr'
+                      ? 'bg-emerald-500 text-zinc-950'
+                      : 'text-zinc-300 hover:text-white'
+                  }`}
+                >
+                  <QrCode className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span className="truncate">{t('attendance.kiosk.modeDisplayQr')}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => requestProtectedAction('camera')}
+                  className={`inline-flex min-h-11 items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
+                    mode === 'camera'
+                      ? 'bg-emerald-500 text-zinc-950'
+                      : 'text-zinc-300 hover:text-white'
+                  }`}
+                >
+                  <Camera className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span className="truncate">{t('attendance.kiosk.modeCameraCheckIn')}</span>
+                </button>
+              </div>
+              <div className="flex items-center justify-between gap-2 text-xs text-zinc-400">
+                <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={rememberDevice}
+                    onChange={(e) => toggleRememberDevice(e.target.checked)}
+                    className="rounded border-zinc-600 bg-zinc-900 accent-emerald-500"
+                  />
+                  <span>{t('attendance.kiosk.rememberDevice')}</span>
+                </label>
+                <button
+                  type="button"
+                  onClick={() => requestProtectedAction('unpair')}
+                  className="inline-flex items-center gap-1 text-zinc-400 hover:text-red-300 transition-colors"
+                >
+                  <Unlink className="w-3 h-3" aria-hidden="true" />
+                  <span>{t('attendance.kiosk.unpairDevice')}</span>
+                </button>
+              </div>
             </div>
           )}
 
@@ -531,13 +684,40 @@ export function AttendanceKioskPublic() {
         {mode === 'camera' && kioskKey && effectiveStatus.kind !== 'fatal' ? (
           <div className="min-w-0 flex flex-col items-center gap-4 w-full">
             <div className="relative w-full max-w-[360px] aspect-square overflow-hidden rounded-xl bg-[#09090B] border border-zinc-800 flex items-center justify-center">
-              {cameraError ? (
-                <div className="p-6 text-center text-sm text-amber-200 space-y-2">
+              <video
+                ref={kioskVideoRef}
+                playsInline
+                muted
+                autoPlay
+                className="w-full h-full object-cover"
+              />
+              {cameraError && (
+                <div className="absolute inset-0 bg-[#09090B]/95 p-6 text-center text-sm text-amber-200 flex flex-col items-center justify-center gap-3">
                   <ShieldAlert className="w-8 h-8 text-amber-400 mx-auto" />
                   <p>{cameraError}</p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCameraError(null);
+                      retryKioskCamera();
+                    }}
+                    className="inline-flex items-center gap-2 px-4 py-2 min-h-11 rounded-xl bg-zinc-800 text-white text-xs font-semibold hover:bg-zinc-700"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    {t('attendance.qr.tryCameraAgain')}
+                  </button>
                 </div>
-              ) : (
-                <div id={readerId} className="w-full h-full [&_video]:object-cover" />
+              )}
+
+              {captureCountdown !== null && (
+                <div
+                  role="status"
+                  className="absolute inset-x-3 top-3 rounded-xl bg-zinc-950/90 border border-emerald-400/50 px-4 py-3 text-center text-white shadow-lg"
+                >
+                  <p className="text-sm font-semibold">
+                    {t('attendance.kiosk.lookAtCamera', { seconds: captureCountdown })}
+                  </p>
+                </div>
               )}
 
               {cameraBanner && (
@@ -701,11 +881,102 @@ export function AttendanceKioskPublic() {
           {mode === 'camera' ? t('attendance.kiosk.cameraFooter') : t('attendance.kiosk.autoRegen')}
         </span>
       </div>
+
+      {pinModalAction && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={t('attendance.kiosk.pinUnlockTitle')}
+          className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4"
+        >
+          <div className="w-full max-w-xs rounded-xl bg-zinc-900 border border-zinc-700 p-5 space-y-4">
+            <div className="flex items-center gap-2 text-white">
+              <Lock className="w-4 h-4 text-emerald-400 shrink-0" aria-hidden="true" />
+              <h2 className="text-sm font-semibold">{t('attendance.kiosk.pinUnlockTitle')}</h2>
+            </div>
+            <input
+              type="password"
+              inputMode="numeric"
+              autoFocus
+              maxLength={8}
+              value={pinInput}
+              onChange={(e) => setPinInput(e.target.value.replace(/\D/g, '').slice(0, 8))}
+              placeholder={t('attendance.kiosk.pinPlaceholder')}
+              aria-label={t('attendance.kiosk.pinPlaceholder')}
+              className="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-3 py-2 text-white text-center text-lg tracking-widest tabular-nums focus:outline-none focus:ring-2 focus:ring-emerald-500"
+            />
+            {pinError && (
+              <p role="alert" className="text-xs text-red-400">{pinError}</p>
+            )}
+            <div className="flex gap-2">
+              <button
+                type="button"
+                disabled={verifyingPin}
+                onClick={() => {
+                  setPinModalAction(null);
+                  setPinInput('');
+                  setPinError('');
+                }}
+                className="flex-1 min-h-10 rounded-lg border border-zinc-700 text-xs font-medium text-zinc-200 hover:bg-zinc-800"
+              >
+                {t('common.cancel')}
+              </button>
+              <button
+                type="button"
+                disabled={verifyingPin || !pinInput.trim()}
+                onClick={() => void handlePinVerify()}
+                className="flex-1 min-h-10 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-zinc-950 text-xs font-semibold disabled:opacity-50"
+              >
+                {verifyingPin ? t('common.loading') : t('attendance.kiosk.pinUnlockConfirm')}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </main>
   );
 }
 
-function KioskWallClock({ alignedLeftOnLarge = false }: { alignedLeftOnLarge?: boolean }) {
+const kioskTimeFormatters = new Map<string, Intl.DateTimeFormat>();
+const kioskDateFormatters = new Map<string, Intl.DateTimeFormat>();
+
+function getKioskTimeFormatter(timeZone: string): Intl.DateTimeFormat {
+  let fmt = kioskTimeFormatters.get(timeZone);
+  if (!fmt) {
+    fmt = new Intl.DateTimeFormat(undefined, {
+      timeZone,
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: true,
+    });
+    kioskTimeFormatters.set(timeZone, fmt);
+  }
+  return fmt;
+}
+
+function getKioskDateFormatter(timeZone: string): Intl.DateTimeFormat {
+  let fmt = kioskDateFormatters.get(timeZone);
+  if (!fmt) {
+    fmt = new Intl.DateTimeFormat(undefined, {
+      timeZone,
+      weekday: 'long',
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric',
+    });
+    kioskDateFormatters.set(timeZone, fmt);
+  }
+  return fmt;
+}
+
+function KioskWallClock({
+  alignedLeftOnLarge = false,
+  timeZone,
+}: {
+  alignedLeftOnLarge?: boolean;
+  timeZone?: string;
+}) {
   const [now, setNow] = useState(() => new Date());
 
   useEffect(() => {
@@ -713,12 +984,30 @@ function KioskWallClock({ alignedLeftOnLarge = false }: { alignedLeftOnLarge?: b
     return () => clearInterval(id);
   }, []);
 
+  const timeStr = (() => {
+    if (!timeZone) return formatTimeSeconds(now);
+    try {
+      return getKioskTimeFormatter(timeZone).format(now);
+    } catch {
+      return formatTimeSeconds(now);
+    }
+  })();
+
+  const dateStr = (() => {
+    if (!timeZone) return formatDateLong(now);
+    try {
+      return getKioskDateFormatter(timeZone).format(now);
+    } catch {
+      return formatDateLong(now);
+    }
+  })();
+
   return (
     <div className={alignedLeftOnLarge ? 'text-center lg:text-left' : 'text-center'}>
       <div className="text-3xl sm:text-5xl font-black text-white tabular-nums tracking-tight">
-        {formatTimeSeconds(now)}
+        {timeStr}
       </div>
-      <div className="text-zinc-300 text-sm mt-1">{formatDateLong(now)}</div>
+      <div className="text-zinc-300 text-sm mt-1">{dateStr}</div>
     </div>
   );
 }

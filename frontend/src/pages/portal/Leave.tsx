@@ -47,7 +47,7 @@ function getBalanceColumns(
             </span>
           );
         }
-        const balance = Number(b.entitled_days) + Number(b.carried_forward) - Number(b.taken_days) - Number(b.pending_days);
+        const balance = Number(b.entitled_days) + Number(b.available_carried_forward ?? b.carried_forward) - Number(b.taken_days) - Number(b.pending_days);
         return (
           <span className="text-gray-600 dark:text-slate-300 text-sm">
             <Trans
@@ -55,6 +55,11 @@ function getBalanceColumns(
               values={{ count: balance, type: b.leave_type_name }}
               components={{ strong: <strong /> }}
             />
+            {b.carry_forward_expires_at && Number(b.available_carried_forward ?? b.carried_forward) > 0 && (
+              <span className="ms-2 inline-flex items-center rounded-full bg-amber-50 dark:bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300 tabular-nums">
+                {t('portal.leave.carryForwardExpiresOn', { date: formatDate(b.carry_forward_expires_at) })}
+              </span>
+            )}
           </span>
         );
       },
@@ -82,7 +87,7 @@ function getBalanceColumns(
       key: 'balance', primary: true, header: t('portal.leave.cols.balance'), align: 'center', render: (b) => {
         const elig = getLeaveEligibility(b.leave_type_name, profile);
         if (!elig.eligible) return <span className="text-gray-400 dark:text-slate-500">—</span>;
-        const balance = Number(b.entitled_days) + Number(b.carried_forward) - Number(b.taken_days) - Number(b.pending_days);
+        const balance = Number(b.entitled_days) + Number(b.available_carried_forward ?? b.carried_forward) - Number(b.taken_days) - Number(b.pending_days);
         return <span className={`font-bold tabular-nums ${balance > 0 ? 'text-emerald-600 dark:text-emerald-400' : balance < 0 ? 'text-red-600 dark:text-red-400' : 'text-gray-600 dark:text-slate-300'}`}>{balance}</span>;
       },
     },
@@ -98,7 +103,18 @@ const getRequestColumns = (
       <span className="text-gray-600 dark:text-slate-300 tabular-nums whitespace-nowrap">{formatDate(r.start_date)} – {formatDate(r.end_date)}</span>
     ),
   },
-  { key: 'days', primary: true, header: t('portal.leave.cols.days'), align: 'center', render: (r) => <span className="tabular-nums">{Number(r.days)}</span> },
+  {
+    key: 'days', primary: true, header: t('portal.leave.cols.days'), align: 'center', render: (r) => (
+      <span className="inline-flex items-center gap-1 tabular-nums">
+        <span>{Number(r.days)}</span>
+        {r.half_day_session && (
+          <span className="rounded bg-blue-50 dark:bg-blue-500/15 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-blue-700 dark:text-blue-300">
+            {t(`portal.leave.session_${r.half_day_session}`)}
+          </span>
+        )}
+      </span>
+    ),
+  },
   {
     key: 'reason', header: t('common.reason'), render: (r) => (
       <div className="min-w-0 max-w-[180px]">
@@ -425,7 +441,7 @@ export function Leave() {
           {(balances ?? [])
             .filter((b) => getLeaveEligibility(b.leave_type_name, profile).eligible)
             .map((b) => {
-              const bal = Number(b.entitled_days) + Number(b.carried_forward) - Number(b.taken_days) - Number(b.pending_days);
+              const bal = Number(b.entitled_days) + Number(b.available_carried_forward ?? b.carried_forward) - Number(b.taken_days) - Number(b.pending_days);
               return (
                 <div
                   key={b.id}
@@ -454,13 +470,13 @@ export function Leave() {
           }
           summaryTitle={(b) => t('portal.leave.balanceSummaryTitle', { type: b.leave_type_name })}
           renderSummary={(b) => {
-            const balance = Number(b.entitled_days) + Number(b.carried_forward) - Number(b.taken_days) - Number(b.pending_days);
+            const balance = Number(b.entitled_days) + Number(b.available_carried_forward ?? b.carried_forward) - Number(b.taken_days) - Number(b.pending_days);
             return (
               <div className="grid grid-cols-2 gap-4">
                 <SummaryField label={t('portal.leave.cols.type')} value={b.leave_type_name} />
                 <SummaryField label={t('common.year')} value={String(b.year)} />
                 <SummaryField label={t('portal.leave.cols.entitled')} value={String(Number(b.entitled_days))} />
-                <SummaryField label={t('portal.leave.cols.carriedForward')} value={String(Number(b.carried_forward))} />
+                <SummaryField label={t('portal.leave.cols.carriedForward')} value={String(Number(b.available_carried_forward ?? b.carried_forward))} />
                 <SummaryField label={t('portal.leave.cols.taken')} value={String(Number(b.taken_days))} />
                 <SummaryField label={t('portal.leave.cols.pending')} value={String(Number(b.pending_days))} />
                 <div className="col-span-2 pt-2 border-t border-gray-100 dark:border-slate-800">

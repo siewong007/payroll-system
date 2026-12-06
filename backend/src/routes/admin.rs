@@ -5,7 +5,9 @@ use axum::{
 };
 
 use crate::core::app_state::AppState;
-use crate::handlers::{admin, audit, backup, company, email, leave_type, settings, user_group};
+use crate::handlers::{
+    admin, audit, backup, code_setup, company, email, leave_type, settings, user_group,
+};
 
 pub(super) fn session_ops_routes() -> Router<AppState> {
     Router::new()
@@ -79,18 +81,29 @@ pub(super) fn step_up_routes() -> Router<AppState> {
 }
 
 pub(super) fn email_send_routes() -> Router<AppState> {
-    Router::new().route("/email/send", post(email::send_letter))
+    Router::new()
+        .route("/email/send", post(email::send_letter))
+        .route("/email/send-bulk", post(email::send_bulk_letters))
 }
 
 pub(super) fn heavy_routes() -> Router<AppState> {
-    Router::new().route(
-        "/admin/backup/import",
-        post(backup::import_company).layer(DefaultBodyLimit::max(backup::BACKUP_REQUEST_MAX_BYTES)),
-    )
+    Router::new()
+        .route(
+            "/admin/backup/import",
+            post(backup::import_company)
+                .layer(DefaultBodyLimit::max(backup::BACKUP_REQUEST_MAX_BYTES)),
+        )
+        .route(
+            "/admin/backup/import-async",
+            post(backup::import_company_async)
+                .layer(DefaultBodyLimit::max(backup::BACKUP_REQUEST_MAX_BYTES)),
+        )
 }
 
 pub(super) fn export_routes() -> Router<AppState> {
-    Router::new().route("/admin/backup/export", post(backup::export_company))
+    Router::new()
+        .route("/admin/backup/export", post(backup::export_company))
+        .route("/audit-logs/export", get(audit::export_audit_logs))
 }
 
 pub(super) fn routes() -> Router<AppState> {
@@ -123,6 +136,16 @@ pub(super) fn routes() -> Router<AppState> {
         )
         .route("/email/preview", post(email::preview_letter))
         .route("/email/logs", get(email::list_email_logs))
+        .route("/email/logs/{id}/retry", post(email::retry_email_log))
         .route("/audit-logs", get(audit::list_audit_logs))
         .route("/audit-logs/filters", get(audit::list_filter_options))
+        .route("/codes/groups", get(code_setup::list_groups))
+        .route(
+            "/codes",
+            get(code_setup::list_items).post(code_setup::create),
+        )
+        .route(
+            "/codes/{id}",
+            put(code_setup::update).delete(code_setup::remove),
+        )
 }

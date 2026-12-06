@@ -389,6 +389,7 @@ async fn ea_form_retains_soft_deleted_paid_employee_and_payslip_uses_bank_snapsh
             clear_probation_end: None,
             clear_confirmation_date: None,
             clear_salary_group: None,
+            ..Default::default()
         },
         payroll_admin_id,
         None,
@@ -619,6 +620,7 @@ async fn reviewer_may_self_approve_respected() {
             start_date: crate::core::datetime::ymd(2026, 3, 18).unwrap(),
             end_date: crate::core::datetime::ymd(2026, 3, 18).unwrap(),
             days: dec!(1),
+            half_day_session: None,
             reason: Some("Test".into()),
             attachment_url: None,
             attachment_name: None,

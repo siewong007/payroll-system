@@ -159,6 +159,42 @@ export const help = {
       "step2": "Inspect employees with late check-ins, computed minutes late against their shift, and suggested per-minute demerit points.",
       "step3": "Select $t(merit.recordLate) on unrecorded rows to post the demerit entry, or select $t(merit.exportCsv) to download the summary table.",
       "recovery": "If no per-minute item matches a department, load the default hotel catalog or add a per-minute late item first."
+    },
+    "off-cycle-payroll": {
+      "title": "Run an off-cycle, bonus, or final-settlement payroll",
+      "summary": "Process multiple payroll runs in the same month without overwriting an existing regular cycle.",
+      "keywords": "off-cycle, bonus, commission, final settlement, multiple payroll runs",
+      "step1": "Open $t(payroll.process.title), choose the payroll group, year, and month, and pick an off-cycle run type under $t(payroll.process.runTypeLabel).",
+      "step2": "Optionally select specific active employees under $t(payroll.process.employeeFilterLabel) and click $t(payroll.process.reviewButton).",
+      "step3": "Review the calculated totals and statutory deductions, then submit the draft run so it receives its own sequential run number.",
+      "recovery": "Regular monthly runs allow only one active run per group and period; switch to Bonus, Commission, Off-Cycle, or Final Settlement for additional runs."
+    },
+    "multi-level-approvals": {
+      "title": "Configure multi-level approval rules, delegations, and profile changes",
+      "summary": "Manage hierarchical two-step approvals, out-of-office delegations, salary change reviews, and employee profile updates.",
+      "keywords": "approvals, hierarchy, delegation, two-step, salary change, profile update",
+      "step1": "Open $t(approvals.title) and use the Team or All Company filter to focus on direct reports or company-wide requests.",
+      "step2": "Review pending Leave, Claims, Overtime, $t(approvals.tabs.salary_changes), and $t(approvals.tabs.profile_changes), ensuring Level 2 sign-offs come from a different approver than Level 1.",
+      "step3": "Open the $t(approvals.tabs.governance) tab to add threshold-based two-level approval rules or schedule an out-of-office approval delegation.",
+      "recovery": "If an approval requires a higher role at Level 2 or a different reviewer from Level 1, escalate to an authorized manager or HR approver."
+    },
+    "shift-swaps-and-breaks": {
+      "title": "Log attendance breaks and request shift swaps",
+      "summary": "Start or end lunch, rest, or prayer breaks during an active shift and propose shift swaps with colleagues.",
+      "keywords": "breaks, shift swap, portal attendance, colleague",
+      "step1": "Check in for your shift on $t(portal.myAttendance.title) to unlock the Break Tracker card.",
+      "step2": "Use the break type buttons to start a break and select End Break when resuming work.",
+      "step3": "In the Shift Swaps card, pick a colleague and target date to submit a swap request; after your colleague accepts, a manager approves it.",
+      "recovery": "Shift swap dates cannot be in the past, and only one active break may be open at a time."
+    },
+    "company-user-groups": {
+      "title": "Manage company permission groups safely",
+      "summary": "Create department permission groups bounded by your own assigned permissions.",
+      "keywords": "user groups, permissions, delegation, role access",
+      "step1": "Open $t(nav.userGroups) from the administration menu.",
+      "step2": "Create a group or edit an existing group whose permissions are within your own access scope.",
+      "step3": "Assign members to the group so they gain additive company-level permissions without exposing platform-wide controls.",
+      "recovery": "Groups containing permissions above your own role remain read-only; ask a super admin to modify them."
     }
   },
   "newTab": "Opens in a new tab."

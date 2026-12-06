@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertCircle, Camera, CheckCircle2, Fingerprint, LogOut, MapPin, QrCode, RefreshCw, ScanLine, ShieldCheck, ShieldAlert, Smartphone, TriangleAlert, Wifi, X } from 'lucide-react';
+import { AlertCircle, Camera, CheckCircle2, Fingerprint, LogIn, LogOut, MapPin, QrCode, RefreshCw, ScanLine, ShieldCheck, ShieldAlert, Smartphone, TriangleAlert, Wifi, X } from 'lucide-react';
 import { beginFaceIdCheckIn, checkInFaceId, checkInQr, checkInQrFaceId, checkOut, claimQrToken, enrollAttendanceDevice, getAttendanceMethod, getMyAttendanceDevices, getMyTodayAttendance, issueDeviceChallenge, type AttendanceCheckOptions } from '@/api/attendance';
 import { getPasskeyCredential, type AuthenticationResponseJSON } from '@/lib/webauthn';
 import { useAuth } from '@/context/AuthContext';
@@ -272,9 +272,11 @@ export function CheckInCard() {
       token: string; photoBase64?: string | null; scan?: symbol;
     }) => {
       if (scan && activeQrScanRef.current !== scan) return null;
+      const warmedOptions = photoBase64 ? null : warmOptionsRef.current;
+      if (!photoBase64) warmOptionsRef.current = null;
       const optsPromise = photoBase64
         ? buildCheckOptions('check_in', photoBase64)
-        : (warmOptionsRef.current ?? buildCheckOptions('check_in'));
+        : (warmedOptions ?? buildCheckOptions('check_in'));
       const [coords, opts] = await Promise.all([
         resolveCoords(true, scan),
         optsPromise,
@@ -322,9 +324,11 @@ export function CheckInCard() {
       credential: AuthenticationResponseJSON;
       photoBase64?: string | null;
     }) => {
+      const warmedOptions = params.photoBase64 ? null : warmOptionsRef.current;
+      if (!params.photoBase64) warmOptionsRef.current = null;
       const optsPromise = params.photoBase64
         ? buildCheckOptions('check_in', params.photoBase64)
-        : (warmOptionsRef.current ?? buildCheckOptions('check_in'));
+        : (warmedOptions ?? buildCheckOptions('check_in'));
       const [coords, opts] = await Promise.all([
         resolveCoords(true),
         optsPromise,
@@ -502,7 +506,7 @@ export function CheckInCard() {
             if (todayFailed) void refetchToday();
             if (methodFailed) void refetchMethod();
           }}
-          className="w-full min-h-12 rounded-lg bg-white hover:bg-zinc-100 text-[#1B2E4B] font-semibold flex items-center justify-center gap-2 active:scale-[0.99] transition-colors"
+          className="w-full min-h-12 rounded-lg bg-white hover:bg-zinc-100 text-[var(--hero-cta-fg)] font-semibold flex items-center justify-center gap-2 active:scale-[0.99] transition-colors"
         >
           <RefreshCw className="w-4 h-4" /> {t('common.retry')}
         </button>
@@ -603,14 +607,28 @@ export function CheckInCard() {
               )}
             </div>
           ) : state === 'checked-out' ? (
-            <div className="w-full min-h-12 rounded-lg bg-white/10 border border-white/15 flex items-center justify-center gap-2 text-sm font-medium text-white/90">
-              <CheckCircle2 className="w-5 h-5 text-emerald-300" /> {t('attendance.checkin.allDone')}
+            <div className="space-y-2">
+              <div className="w-full min-h-12 rounded-lg bg-white/10 border border-white/15 flex items-center justify-center gap-2 text-sm font-medium text-white/90">
+                <CheckCircle2 className="w-5 h-5 text-emerald-300" /> {t('attendance.checkin.allDone')}
+              </div>
+              {method?.allow_split_shifts && (
+                <button
+                  type="button"
+                  onClick={handleCheckIn}
+                  disabled={submitting || todayLoading}
+                  className="w-full min-h-11 rounded-lg bg-white hover:bg-zinc-100 text-[var(--hero-cta-fg)] text-sm font-semibold flex items-center justify-center gap-2 transition-colors active:scale-[0.99] disabled:opacity-60"
+                >
+                  {faceIdMut.isPending || qrFaceIdMut.isPending || ceremonyBusy
+                    ? <><Spinner dark /> {t('attendance.checkin.checkingIn')}</>
+                    : <><LogIn className="w-4 h-4" /> {t('attendance.checkin.checkInAgainSplitShift')}</>}
+                </button>
+              )}
             </div>
           ) : (
             <button
               onClick={handleCheckIn}
               disabled={submitting || todayLoading || !method}
-              className="w-full min-h-12 rounded-lg bg-white hover:bg-zinc-100 text-[#1B2E4B] text-base font-semibold flex items-center justify-center gap-2.5 transition-colors active:scale-[0.99] disabled:opacity-60 disabled:active:scale-100"
+              className="w-full min-h-12 rounded-lg bg-white hover:bg-zinc-100 text-[var(--hero-cta-fg)] text-base font-semibold flex items-center justify-center gap-2.5 transition-colors active:scale-[0.99] disabled:opacity-60 disabled:active:scale-100"
             >
               {faceIdMut.isPending || qrFaceIdMut.isPending || ceremonyBusy
                 ? <><Spinner dark /> {t('attendance.checkin.checkingIn')}</>
@@ -760,7 +778,7 @@ export function CheckInCard() {
           className="animate-slide-up-sm fixed inset-x-4 z-[70] mx-auto max-w-md bottom-[calc(4.75rem+env(safe-area-inset-bottom))] md:bottom-6"
         >
           <div className={`flex items-center gap-2.5 rounded-lg border border-black/10 px-4 py-2.5 text-sm text-white shadow-md ${
-            feedback.tone === 'success' ? 'bg-emerald-700' : 'bg-[#1B2E4B]'
+            feedback.tone === 'success' ? 'bg-emerald-700' : 'bg-[var(--hero-surface)]'
           }`}>
             <CheckCircle2 className="w-4 h-4 shrink-0" />
             <span className="flex-1 min-w-0 break-words">{feedback.text}</span>
@@ -782,7 +800,11 @@ export function CheckInCard() {
               ? t('attendance.qr.expiredKeepScanning')
               : undefined
           }
-          onRetryScan={() => { setScanErrorText(''); setScanErrorKind(null); }}
+          onRetryScan={() => {
+            warmOptionsRef.current = null;
+            setScanErrorText('');
+            setScanErrorKind(null);
+          }}
           onClose={() => {
             activeQrScanRef.current = null;
             setScanning(false);

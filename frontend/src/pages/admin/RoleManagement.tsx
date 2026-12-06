@@ -236,9 +236,9 @@ export function RoleManagement() {
           <table className="data-table">
             <thead>
               <tr>
-                <th className="sticky left-0 top-0 bg-gray-50 dark:bg-slate-800 z-30">{t('roles.permission')}</th>
+                <th className="sticky left-0 top-0 bg-[var(--surface-subtle)] z-30">{t('roles.permission')}</th>
                 {roles.map((role) => (
-                  <th key={role.key} className="sticky top-0 bg-gray-50 dark:bg-slate-800 z-20 text-center whitespace-nowrap">
+                  <th key={role.key} className="sticky top-0 bg-[var(--surface-subtle)] z-20 text-center whitespace-nowrap">
                     <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${roleBadgeClass(role.key)}`}>
                       {roleLabel(role.key)}
                     </span>
@@ -249,13 +249,13 @@ export function RoleManagement() {
             <tbody>
               {groups.map((group) => (
                 <Fragment key={group}>
-                  <tr className="bg-gray-50 dark:bg-slate-800">
+                  <tr className="bg-[var(--surface-subtle)]">
                     <th
                       scope="colgroup"
-                      className="p-0 text-left bg-gray-50 dark:bg-slate-800"
+                      className="p-0 text-left bg-[var(--surface-subtle)]"
                       colSpan={roles.length + 1}
                     >
-                      <span className="sticky left-0 z-10 inline-block bg-gray-50 dark:bg-slate-800 px-4 py-2 text-xs font-semibold uppercase tracking-wider text-gray-600 dark:text-slate-300">
+                      <span className="sticky left-0 z-10 inline-block bg-[var(--surface-subtle)] px-4 py-2 text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">
                         {t(`permissions.groups.${groupKey(group)}`, { defaultValue: group })}
                       </span>
                     </th>
@@ -266,7 +266,7 @@ export function RoleManagement() {
                       const permLabel = t(`permissions.labels.${permission.key}`, { defaultValue: permission.label });
                       return (
                         <tr key={permission.key}>
-                          <th scope="row" className="sticky left-0 bg-white dark:bg-slate-900 z-10 text-left font-medium text-gray-800 dark:text-slate-200">
+                          <th scope="row" className="sticky left-0 bg-[var(--card)] z-10 text-left font-medium text-[var(--foreground)]">
                             {permLabel}
                           </th>
                           {roles.map((role) => {
@@ -298,7 +298,7 @@ export function RoleManagement() {
                 </Fragment>
               ))}
               <tr>
-                <th scope="row" className="sticky left-0 bg-white dark:bg-slate-900 z-10 text-left font-medium text-gray-800 dark:text-slate-200">
+                <th scope="row" className="sticky left-0 bg-[var(--card)] z-10 text-left font-medium text-[var(--foreground)]">
                   {t('roles.multiCompany')}
                 </th>
                 {roles.map((role) => {

@@ -12,9 +12,13 @@ use time::Date;
 use tracing::info;
 use uuid::Uuid;
 
-use compute::{calculate_age, compute_all, statutory_minimum_wage_sen, trim_decimal};
+use compute::{
+    calculate_age, compute_all, statutory_minimum_daily_wage_sen,
+    statutory_minimum_hourly_wage_sen, statutory_minimum_wage_sen, trim_decimal,
+};
 use gather::{gather_run_inputs, statutory_schedule_problems};
 use persist::persist_all_payslips;
+pub(crate) use types::normalize_run_type;
 use types::{ComputedPayslip, RunInputs, RunPeriod, RunTotals, checked_add_money, format_period};
 
 use crate::core::error::{AppError, AppResult};
@@ -95,9 +99,41 @@ pub async fn preview_payroll_with_dimensions(
     contribution_year: Option<i32>,
     contribution_month: Option<i32>,
 ) -> AppResult<PayrollPreview> {
-    let period = RunPeriod::resolve_with_dimensions(
+    preview_payroll_with_options(
+        pool,
+        company_id,
+        payroll_group_id,
         year,
         month,
+        "regular",
+        None,
+        pay_date,
+        tax_year,
+        contribution_year,
+        contribution_month,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+pub async fn preview_payroll_with_options(
+    pool: &PgPool,
+    company_id: Uuid,
+    payroll_group_id: Uuid,
+    year: i32,
+    month: i32,
+    run_type: &str,
+    selected_employee_ids: Option<&[Uuid]>,
+    pay_date: Date,
+    tax_year: Option<i32>,
+    contribution_year: Option<i32>,
+    contribution_month: Option<i32>,
+) -> AppResult<PayrollPreview> {
+    let run_type = normalize_run_type(run_type)?;
+    let period = RunPeriod::resolve_with_dimensions_and_type(
+        year,
+        month,
+        run_type,
         pay_date,
         tax_year,
         contribution_year,
@@ -105,13 +141,14 @@ pub async fn preview_payroll_with_dimensions(
     )?;
     let mut blocking = Vec::new();
 
-    if payroll_runs::count_active_for_period(pool, company_id, payroll_group_id, year, month)
-        .await?
-        > 0
+    if run_type == "regular"
+        && payroll_runs::count_active_for_period(pool, company_id, payroll_group_id, year, month)
+            .await?
+            > 0
     {
         blocking.push(PayrollDiagnostic::run(
             "duplicate_period",
-            "A payroll run already exists for this group and period. Delete the existing run before processing again.",
+            "A regular payroll run already exists for this group and period. Delete the existing run before processing again, or choose an off-cycle/bonus/commission run type.",
         ));
     }
 
@@ -125,6 +162,7 @@ pub async fn preview_payroll_with_dimensions(
                     payroll_group_id,
                     period_year: year,
                     period_month: month,
+                    run_type: run_type.to_string(),
                     tax_year: period.tax_year,
                     contribution_year: period.contribution_year,
                     contribution_month: period.contribution_month,
@@ -169,7 +207,15 @@ pub async fn preview_payroll_with_dimensions(
         ));
     }
 
-    let inputs = gather_run_inputs(&mut conn, company_id, payroll_group_id, &period, false).await?;
+    let inputs = gather_run_inputs(
+        &mut conn,
+        company_id,
+        payroll_group_id,
+        &period,
+        selected_employee_ids,
+        false,
+    )
+    .await?;
 
     // Schedule-shaped problems, reported once for the run instead of once per
     // employee. Both would otherwise surface as N identical per-employee
@@ -206,36 +252,50 @@ pub async fn preview_payroll_with_dimensions(
         );
     }
 
-    for row in payroll_reads::employees_already_paid_in_period(
-        &mut *conn,
-        &employee_ids,
-        company_id,
-        year,
-        month,
-        None,
-    )
-    .await?
-    {
-        blocking.push(
-            PayrollDiagnostic::for_employee(
-                "already_paid_in_period",
-                format!(
-                    "Already included in another payroll run for {:02}/{}. Remove them from one group or cancel the other run to avoid duplicate payment.",
-                    month, year
-                ),
-                row.employee_id,
-                row.employee_number,
-                row.employee_name,
-            )
-            .with_params(&[("period", format_period(row.earliest_later_period))]),
-        );
+    if run_type == "regular" {
+        for row in payroll_reads::employees_already_paid_in_period(
+            &mut *conn,
+            &employee_ids,
+            company_id,
+            year,
+            month,
+            None,
+        )
+        .await?
+        {
+            blocking.push(
+                PayrollDiagnostic::for_employee(
+                    "already_paid_in_period",
+                    format!(
+                        "Already included in another regular payroll run for {:02}/{}. Remove them from one group or cancel the other run to avoid duplicate payment.",
+                        month, year
+                    ),
+                    row.employee_id,
+                    row.employee_number,
+                    row.employee_name,
+                )
+                .with_params(&[("period", format_period(row.earliest_later_period))]),
+            );
+        }
     }
 
     if inputs.employees.is_empty() {
-        blocking.push(PayrollDiagnostic::run(
-            "no_employees",
-            "No active employees found in this payroll group for the selected period.",
-        ));
+        let msg = match run_type {
+            "bonus" => {
+                "No employees have staged bonus entries in this payroll group for the selected period."
+            }
+            "commission" => {
+                "No employees have staged commission entries in this payroll group for the selected period."
+            }
+            "off_cycle" => {
+                "No employees have staged off-cycle entries or payable claims in this payroll group for the selected period."
+            }
+            "final_settlement" => {
+                "No employees with a resignation date inside this period were found in this payroll group."
+            }
+            _ => "No active employees found in this payroll group for the selected period.",
+        };
+        blocking.push(PayrollDiagnostic::run("no_employees", msg));
     }
 
     // Deactivating a leaver is how a termination is recorded, so the population
@@ -394,6 +454,46 @@ pub async fn preview_payroll_with_dimensions(
                     ("minimum", min_wage_sen.to_string()),
                 ]),
             );
+        }
+        if emp.employment_type != "intern" {
+            let min_hourly = statutory_minimum_hourly_wage_sen(period.effective_date);
+            if let Some(hourly) = emp.hourly_rate.filter(|&h| h > 0 && h < min_hourly) {
+                warnings.push(
+                    PayrollDiagnostic::for_employee(
+                        "below_minimum_wage",
+                        format!(
+                            "Contracted hourly rate ({} sen/h) is below the statutory hourly minimum wage floor ({} sen/h) for {}.",
+                            hourly, min_hourly, period.effective_date
+                        ),
+                        emp.id,
+                        emp.employee_number.clone(),
+                        emp.full_name.clone(),
+                    )
+                    .with_params(&[
+                        ("salary", hourly.to_string()),
+                        ("minimum", min_hourly.to_string()),
+                    ]),
+                );
+            }
+            let min_daily = statutory_minimum_daily_wage_sen(period.effective_date);
+            if let Some(daily) = emp.daily_rate.filter(|&d| d > 0 && d < min_daily) {
+                warnings.push(
+                    PayrollDiagnostic::for_employee(
+                        "below_minimum_wage",
+                        format!(
+                            "Contracted daily rate ({} sen/day) is below the statutory daily minimum wage floor ({} sen/day) for {}.",
+                            daily, min_daily, period.effective_date
+                        ),
+                        emp.id,
+                        emp.employee_number.clone(),
+                        emp.full_name.clone(),
+                    )
+                    .with_params(&[
+                        ("salary", daily.to_string()),
+                        ("minimum", min_daily.to_string()),
+                    ]),
+                );
+            }
         }
         if emp
             .bank_account_number
@@ -614,6 +714,7 @@ pub async fn preview_payroll_with_dimensions(
         payroll_group_id,
         period_year: year,
         period_month: month,
+        run_type: run_type.to_string(),
         tax_year: period.tax_year,
         contribution_year: period.contribution_year,
         contribution_month: period.contribution_month,
@@ -742,21 +843,63 @@ pub(crate) async fn process_payroll_inner_with_dimensions(
     audit_meta: Option<&AuditRequestMeta>,
     progress: Option<&crate::services::job_service::JobProgress>,
 ) -> AppResult<PayrollRun> {
-    // Check for existing run
-    let existing =
-        payroll_runs::count_active_for_period(pool, company_id, payroll_group_id, year, month)
-            .await?;
-
-    if existing > 0 {
-        return Err(AppError::Conflict(
-            "Payroll already exists for this period. Delete the eligible existing run first."
-                .into(),
-        ));
-    }
-
-    let period = RunPeriod::resolve_with_dimensions(
+    process_payroll_inner_with_options(
+        pool,
+        company_id,
+        payroll_group_id,
         year,
         month,
+        "regular",
+        None,
+        pay_date,
+        tax_year,
+        contribution_year,
+        contribution_month,
+        processed_by,
+        notes,
+        audit_meta,
+        progress,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn process_payroll_inner_with_options(
+    pool: &PgPool,
+    company_id: Uuid,
+    payroll_group_id: Uuid,
+    year: i32,
+    month: i32,
+    run_type: &str,
+    selected_employee_ids: Option<&[Uuid]>,
+    pay_date: Date,
+    tax_year: Option<i32>,
+    contribution_year: Option<i32>,
+    contribution_month: Option<i32>,
+    processed_by: Uuid,
+    notes: Option<String>,
+    audit_meta: Option<&AuditRequestMeta>,
+    progress: Option<&crate::services::job_service::JobProgress>,
+) -> AppResult<PayrollRun> {
+    let run_type = normalize_run_type(run_type)?;
+    // Check for existing regular run
+    if run_type == "regular" {
+        let existing =
+            payroll_runs::count_active_for_period(pool, company_id, payroll_group_id, year, month)
+                .await?;
+
+        if existing > 0 {
+            return Err(AppError::Conflict(
+                "Payroll already exists for this period. Delete the eligible existing run first."
+                    .into(),
+            ));
+        }
+    }
+
+    let period = RunPeriod::resolve_with_dimensions_and_type(
+        year,
+        month,
+        run_type,
         pay_date,
         tax_year,
         contribution_year,
@@ -774,9 +917,16 @@ pub(crate) async fn process_payroll_inner_with_dimensions(
     // tax year serialize cleanly without corrupting YTD figures.
     let mut tx = pool.begin().await?;
     payroll_runs::acquire_tax_year_lock(&mut *tx, company_id, period.tax_year).await?;
-    if payroll_runs::count_active_for_period(&mut *tx, company_id, payroll_group_id, year, month)
+    if run_type == "regular"
+        && payroll_runs::count_active_for_period(
+            &mut *tx,
+            company_id,
+            payroll_group_id,
+            year,
+            month,
+        )
         .await?
-        > 0
+            > 0
     {
         return Err(AppError::Conflict(
             "Payroll already exists for this period. Delete the eligible existing run first."
@@ -796,13 +946,15 @@ pub(crate) async fn process_payroll_inner_with_dimensions(
     // Create payroll run
     let run_id = Uuid::now_v7();
     tracing::Span::current().record("run_id", tracing::field::display(run_id));
-    let insert_result = payroll_runs::insert_processing_with_dimensions(
+    let insert_result = payroll_runs::insert_processing_with_dimensions_and_type(
         &mut *tx,
         run_id,
         company_id,
         payroll_group_id,
         year,
         month,
+        run_type,
+        selected_employee_ids,
         period.tax_year,
         period.contribution_year,
         period.contribution_month,
@@ -821,6 +973,8 @@ pub(crate) async fn process_payroll_inner_with_dimensions(
                 if matches!(
                     db_err.constraint(),
                     Some("payroll_runs_one_active_period")
+                        | Some("payroll_runs_one_active_regular_period")
+                        | Some("payroll_runs_active_seq_unique")
                         | Some("payroll_runs_company_id_payroll_group_id_period_year_period_key")
                 )
         );
@@ -833,7 +987,15 @@ pub(crate) async fn process_payroll_inner_with_dimensions(
         return Err(err);
     }
 
-    let inputs = gather_run_inputs(&mut tx, company_id, payroll_group_id, &period, true).await?;
+    let inputs = gather_run_inputs(
+        &mut tx,
+        company_id,
+        payroll_group_id,
+        &period,
+        selected_employee_ids,
+        true,
+    )
+    .await?;
     let RunInputs {
         employees,
         bulk: bulk_data,
@@ -917,15 +1079,19 @@ pub(crate) async fn process_payroll_inner_with_dimensions(
         )));
     }
 
-    let same_period_runs = payroll_reads::employees_already_paid_in_period(
-        &mut *tx,
-        &employee_ids,
-        company_id,
-        year,
-        month,
-        Some(run_id),
-    )
-    .await?;
+    let same_period_runs = if run_type == "regular" {
+        payroll_reads::employees_already_paid_in_period(
+            &mut *tx,
+            &employee_ids,
+            company_id,
+            year,
+            month,
+            Some(run_id),
+        )
+        .await?
+    } else {
+        Vec::new()
+    };
     if !same_period_runs.is_empty() {
         let named: String = same_period_runs
             .iter()

@@ -47,6 +47,13 @@ export function countWorkingDaysBetween(
   return count;
 }
 
+export function countCalendarDaysBetween(start: string, end: string): number {
+  const s = new Date(`${start}T00:00:00Z`);
+  const e = new Date(`${end}T00:00:00Z`);
+  if (Number.isNaN(s.getTime()) || Number.isNaN(e.getTime()) || e < s) return 0;
+  return Math.round((e.getTime() - s.getTime()) / 86_400_000) + 1;
+}
+
 /** A blank or earlier end date follows the start date so a one-day leave is start = end. */
 export function syncLeaveEndDate(
   start: string,
@@ -77,7 +84,7 @@ export function getLeaveEligibility(
   if (name.includes('paternity')) {
     if (profile.gender !== 'male')
       return { eligible: false, reason: i18n.t('portal.leave.eligibilityMale') };
-    if ((profile.num_children ?? 0) === 0)
+    if ((profile.num_children ?? 0) >= 5)
       return { eligible: false, reason: i18n.t('portal.leave.eligibilityChildren') };
   }
 
@@ -91,4 +98,5 @@ export function getLeaveEligibility(
 
 export const canCancelLeave = (request: LeaveRequest) =>
   ['pending', 'approved', 'rejected'].includes(request.status);
-export const canDeleteLeave = (request: LeaveRequest) => request.status === 'cancelled';
+export const canDeleteLeave = (request: LeaveRequest) =>
+  request.status === 'cancelled' && !request.reviewed_at;

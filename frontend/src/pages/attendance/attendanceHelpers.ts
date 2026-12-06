@@ -62,15 +62,32 @@ export function attMethodLabel(method: string): string {
   return i18n.t(`enums.attendanceMethod.${method}`, { defaultValue: method });
 }
 
+const zonedDisplayFormatters = new Map<string, Intl.DateTimeFormat>();
+
+function getZonedDisplayFormatter(
+  locale: string,
+  timeZone: string,
+  kind: 'time' | 'date',
+): Intl.DateTimeFormat {
+  const key = `${locale}|${timeZone}|${kind}`;
+  let fmt = zonedDisplayFormatters.get(key);
+  if (!fmt) {
+    fmt = new Intl.DateTimeFormat(
+      locale,
+      kind === 'time'
+        ? { timeZone, hour: '2-digit', minute: '2-digit' }
+        : { timeZone, day: 'numeric', month: 'short', year: 'numeric' },
+    );
+    zonedDisplayFormatters.set(key, fmt);
+  }
+  return fmt;
+}
+
 export function formatTime(iso: string | null, timeZone?: string) {
   if (!iso) return '—';
   if (!timeZone) return formatTimeL(iso);
   try {
-    return new Intl.DateTimeFormat(intlLocale(), {
-      timeZone,
-      hour: '2-digit',
-      minute: '2-digit',
-    }).format(new Date(iso));
+    return getZonedDisplayFormatter(intlLocale(), timeZone, 'time').format(new Date(iso));
   } catch {
     return formatTimeL(iso);
   }
@@ -79,12 +96,7 @@ export function formatTime(iso: string | null, timeZone?: string) {
 export function formatDate(iso: string, timeZone?: string) {
   if (!timeZone) return formatDateMedium(iso);
   try {
-    return new Intl.DateTimeFormat(intlLocale(), {
-      timeZone,
-      day: 'numeric',
-      month: 'short',
-      year: 'numeric',
-    }).format(new Date(iso));
+    return getZonedDisplayFormatter(intlLocale(), timeZone, 'date').format(new Date(iso));
   } catch {
     return formatDateMedium(iso);
   }

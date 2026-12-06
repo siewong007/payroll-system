@@ -1,18 +1,23 @@
+import { triggerBlobDownload } from '@/lib/download';
 import api from './client';
 import type {
   BackgroundJob,
   Cp38DirectiveRecord,
   CreateCp38DirectiveRequest,
+  CreateEmployeeAllowanceRequest,
   CreateEmployeeRequest,
   CreateTp1ClaimRequest,
   CreateTp3Request,
   Employee,
+  EmployeeAllowance,
   ImportConfirmRequest,
   ImportValidationResponse,
   PaginatedResponse,
   SalaryHistory,
+  Tp1CatalogItem,
   Tp1ClaimRecord,
   Tp3Record,
+  UpdateEmployeeAllowanceRequest,
   UpdateEmployeeRequest,
 } from '@/types';
 
@@ -69,6 +74,11 @@ export async function unarchiveEmployee(id: string): Promise<Employee> {
   return data;
 }
 
+export async function provisionEmployeeAccount(id: string): Promise<CreateEmployeeResponse> {
+  const { data } = await api.post<CreateEmployeeResponse>(`/employees/${id}/provision-account`);
+  return data;
+}
+
 export async function getSalaryHistory(employeeId: string): Promise<SalaryHistory[]> {
   const { data } = await api.get(`/employees/${employeeId}/salary-history`);
   return data;
@@ -100,6 +110,16 @@ export async function confirmImport(req: ImportConfirmRequest): Promise<Backgrou
   return data;
 }
 
+export async function downloadImportCredentialsCsv(jobId: string): Promise<void> {
+  const res = await api.get(`/employees/import/jobs/${jobId}/credentials`, {
+    responseType: 'blob',
+  });
+  const disposition = res.headers['content-disposition'] || '';
+  const match = disposition.match(/filename="?([^"]+)"?/);
+  const filename = match?.[1] || 'employee_import_credentials.csv';
+  triggerBlobDownload(res.data, filename, 'text/csv;charset=utf-8');
+}
+
 // ─── TP1 Tax Relief Claims & CP38 Directives ───
 
 export async function listTp1Claims(
@@ -117,6 +137,15 @@ export async function createTp1Claim(
   req: CreateTp1ClaimRequest,
 ): Promise<Tp1ClaimRecord> {
   const { data } = await api.post(`/employees/${employeeId}/tp1-claims`, req);
+  return data;
+}
+
+export async function deleteTp1Claim(employeeId: string, claimId: string): Promise<void> {
+  await api.delete(`/employees/${employeeId}/tp1-claims/${claimId}`);
+}
+
+export async function getTp1Catalog(): Promise<Tp1CatalogItem[]> {
+  const { data } = await api.get<Tp1CatalogItem[]>('/payroll/tp1-catalog');
   return data;
 }
 
@@ -208,6 +237,7 @@ export interface FinalSettlementPreview {
   worked_days_in_final_month: number;
   days_in_final_month: number;
   prorated_salary_sen: number;
+  earned_annual_leave_days?: string | number | null;
   unused_annual_leave_days: string | number;
   daily_orp_sen: number;
   leave_encashment_sen: number;
@@ -242,4 +272,38 @@ export async function stageFinalSettlementEncashment(
     `/employees/${id}/final-settlement/stage`,
   );
   return data;
+}
+
+// ─── Recurring Employee Allowances ───
+
+export async function listEmployeeAllowances(employeeId: string): Promise<EmployeeAllowance[]> {
+  const { data } = await api.get<EmployeeAllowance[]>(`/employees/${employeeId}/allowances`);
+  return data;
+}
+
+export async function createEmployeeAllowance(
+  employeeId: string,
+  req: CreateEmployeeAllowanceRequest,
+): Promise<EmployeeAllowance> {
+  const { data } = await api.post<EmployeeAllowance>(`/employees/${employeeId}/allowances`, req);
+  return data;
+}
+
+export async function updateEmployeeAllowance(
+  employeeId: string,
+  allowanceId: string,
+  req: UpdateEmployeeAllowanceRequest,
+): Promise<EmployeeAllowance> {
+  const { data } = await api.put<EmployeeAllowance>(
+    `/employees/${employeeId}/allowances/${allowanceId}`,
+    req,
+  );
+  return data;
+}
+
+export async function deleteEmployeeAllowance(
+  employeeId: string,
+  allowanceId: string,
+): Promise<void> {
+  await api.delete(`/employees/${employeeId}/allowances/${allowanceId}`);
 }

@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest';
+import type { TFunction } from 'i18next';
+import type { Employee } from '@/types';
+import { getLeaveEligibility as getReportLeaveEligibility } from '@/pages/reports/leaveReportHelpers';
 import {
+  countCalendarDaysBetween,
   countWorkingDaysBetween,
   DEFAULT_WORKING_DAYS_OF_WEEK,
+  getLeaveEligibility,
   syncLeaveEndDate,
   workingDaysOfWeekFromConfig,
 } from '@/pages/portal/leaveUtils';
@@ -62,5 +67,44 @@ describe('countWorkingDaysBetween', () => {
     );
     expect(week).toEqual(ALL_SEVEN_DAYS);
     expect(workingDaysOfWeekFromConfig([])).toEqual(DEFAULT_WORKING_DAYS_OF_WEEK);
+  });
+});
+
+describe('countCalendarDaysBetween & getLeaveEligibility', () => {
+  it('counts inclusive calendar days across weekends and month boundaries', () => {
+    expect(countCalendarDaysBetween('2026-12-30', '2027-01-02')).toBe(4);
+    expect(countCalendarDaysBetween('2026-12-12', '2026-12-12')).toBe(1);
+    expect(countCalendarDaysBetween('2026-12-13', '2026-12-12')).toBe(0);
+  });
+
+  it('allows paternity leave for male employees with 0..4 children and caps at 5 confinements', () => {
+    const baseMale = { gender: 'male', marital_status: 'married' } as Employee;
+    expect(getLeaveEligibility('Paternity Leave', { ...baseMale, num_children: 0 })).toEqual({
+      eligible: true,
+    });
+    expect(getLeaveEligibility('Paternity Leave', { ...baseMale, num_children: 4 })).toEqual({
+      eligible: true,
+    });
+    const capped = getLeaveEligibility('Paternity Leave', { ...baseMale, num_children: 5 });
+    expect(capped.eligible).toBe(false);
+    expect(capped.reason).toContain('5-confinement');
+  });
+
+  it('keeps report leave eligibility consistent with portal EA 1955 s.60FA paternity rule', () => {
+    const fakeT = ((key: string) => key) as unknown as TFunction;
+    expect(getReportLeaveEligibility(fakeT, 'Paternity Leave', 'male', 'married', 0)).toEqual({
+      eligible: true,
+    });
+    expect(getReportLeaveEligibility(fakeT, 'Paternity Leave', 'male', 'married', 4)).toEqual({
+      eligible: true,
+    });
+    expect(getReportLeaveEligibility(fakeT, 'Paternity Leave', 'male', 'married', 5)).toEqual({
+      eligible: false,
+      reason: 'portal.leave.eligibilityChildren',
+    });
+    expect(getReportLeaveEligibility(fakeT, 'Paternity Leave', 'female', 'married', 1)).toEqual({
+      eligible: false,
+      reason: 'reports.eligibility.maleOnly',
+    });
   });
 });

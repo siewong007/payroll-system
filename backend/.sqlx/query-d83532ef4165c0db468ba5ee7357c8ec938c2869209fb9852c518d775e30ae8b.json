@@ -1,0 +1,262 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH ins AS (\n               INSERT INTO shift_swaps\n                   (company_id, requester_employee_id, target_employee_id, requester_work_date, target_work_date, reason, created_by)\n               VALUES ($1, $2, $3, $4, $5, $6, $7)\n               RETURNING id, company_id, requester_employee_id, target_employee_id,\n                   requester_work_date, target_work_date, reason, status,\n                   peer_responded_by, peer_responded_at, reviewed_by, reviewed_at,\n                   review_notes, created_by, created_at, updated_at\n           )\n           SELECT ins.id AS \"id!\", ins.company_id AS \"company_id!\",\n               ins.requester_employee_id AS \"requester_employee_id!\", ins.target_employee_id AS \"target_employee_id!\",\n               ins.requester_work_date AS \"requester_work_date!\", ins.target_work_date AS \"target_work_date!\",\n               ins.reason, ins.status AS \"status!\",\n               ins.peer_responded_by, ins.peer_responded_at, ins.reviewed_by, ins.reviewed_at,\n               ins.review_notes, ins.created_by, ins.created_at AS \"created_at!\", ins.updated_at AS \"updated_at!\",\n               er.full_name AS \"requester_name?\", er.employee_number AS \"requester_number?\",\n               et.full_name AS \"target_name?\", et.employee_number AS \"target_number?\"\n           FROM ins\n           JOIN employees er ON er.id = ins.requester_employee_id\n           JOIN employees et ON et.id = ins.target_employee_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "shift_swaps",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "company_id!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "shift_swaps",
+            "name": "company_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "requester_employee_id!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "shift_swaps",
+            "name": "requester_employee_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "target_employee_id!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "shift_swaps",
+            "name": "target_employee_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "requester_work_date!",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "shift_swaps",
+            "name": "requester_work_date"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "target_work_date!",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "shift_swaps",
+            "name": "target_work_date"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "reason",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "shift_swaps",
+            "name": "reason"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "status!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "shift_swaps",
+            "name": "status"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "peer_responded_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "shift_swaps",
+            "name": "peer_responded_by"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "peer_responded_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "shift_swaps",
+            "name": "peer_responded_at"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "reviewed_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "shift_swaps",
+            "name": "reviewed_by"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "reviewed_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "shift_swaps",
+            "name": "reviewed_at"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "review_notes",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "shift_swaps",
+            "name": "review_notes"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "created_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "shift_swaps",
+            "name": "created_by"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "created_at!",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "shift_swaps",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "updated_at!",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "shift_swaps",
+            "name": "updated_at"
+          }
+        }
+      },
+      {
+        "ordinal": 16,
+        "name": "requester_name?",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "full_name"
+          }
+        }
+      },
+      {
+        "ordinal": 17,
+        "name": "requester_number?",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "employee_number"
+          }
+        }
+      },
+      {
+        "ordinal": 18,
+        "name": "target_name?",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "full_name"
+          }
+        }
+      },
+      {
+        "ordinal": 19,
+        "name": "target_number?",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "employee_number"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Date",
+        "Date",
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "d83532ef4165c0db468ba5ee7357c8ec938c2869209fb9852c518d775e30ae8b"
+}

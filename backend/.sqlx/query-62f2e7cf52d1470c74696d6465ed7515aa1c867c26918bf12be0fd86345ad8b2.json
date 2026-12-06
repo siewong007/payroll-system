@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT DISTINCT al.entity_type\n           FROM audit_logs al\n           WHERE ($1::text = 'platform' AND al.company_id IS NULL)\n              OR ($1::text = 'all')\n           ORDER BY al.entity_type",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "entity_type",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "audit_logs",
+            "name": "entity_type"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "62f2e7cf52d1470c74696d6465ed7515aa1c867c26918bf12be0fd86345ad8b2"
+}

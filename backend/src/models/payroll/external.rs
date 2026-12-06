@@ -46,6 +46,10 @@ pub struct ExternalPayrollItemInput {
     pub employer_cost: Option<i64>,
 }
 
+fn default_true() -> bool {
+    true
+}
+
 #[derive(Debug, Deserialize)]
 pub struct ImportExternalPayrollRequest {
     pub payroll_group_id: Uuid,
@@ -59,6 +63,8 @@ pub struct ImportExternalPayrollRequest {
     pub external_source_sha256: Option<String>,
     pub external_review_notes: Option<String>,
     pub notes: Option<String>,
+    #[serde(default = "default_true")]
+    pub consume_staged_inputs: bool,
     pub items: Vec<ExternalPayrollItemInput>,
 }
 

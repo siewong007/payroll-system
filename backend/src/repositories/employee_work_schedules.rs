@@ -22,6 +22,44 @@ pub struct EffectiveDayRow {
     pub grace_minutes: i32,
 }
 
+#[derive(Debug, Clone, Copy)]
+pub struct EffectiveSwapRow {
+    pub is_active: bool,
+    pub is_day_off: bool,
+    pub is_open: bool,
+    pub start_time: Time,
+    pub end_time: Time,
+    pub grace_minutes: i32,
+    pub shift_template_id: Option<Uuid>,
+}
+
+pub async fn find_effective_for_swap(
+    executor: impl Executor<'_, Database = Postgres>,
+    employee_id: Uuid,
+    date: Date,
+) -> AppResult<Option<EffectiveSwapRow>> {
+    let row = sqlx::query!(
+        r#"SELECT s.is_active AS "is_active!", s.is_day_off AS "is_day_off!",
+                  s.is_open AS "is_open!", s.start_time AS "start_time!",
+                  s.end_time AS "end_time!", s.grace_minutes AS "grace_minutes!",
+                  s.shift_template_id
+           FROM effective_employee_shift($1, $2) s"#,
+        employee_id,
+        date,
+    )
+    .fetch_optional(executor)
+    .await?;
+    Ok(row.map(|r| EffectiveSwapRow {
+        is_active: r.is_active,
+        is_day_off: r.is_day_off,
+        is_open: r.is_open,
+        start_time: r.start_time,
+        end_time: r.end_time,
+        grace_minutes: r.grace_minutes,
+        shift_template_id: r.shift_template_id,
+    }))
+}
+
 /// Rows in force for each of `dates` (dates with no row are simply absent).
 pub async fn find_effective_for_dates(
     executor: impl Executor<'_, Database = Postgres>,
@@ -49,6 +87,47 @@ pub async fn find_effective_for_dates(
             start_time: r.start_time,
             end_time: r.end_time,
             grace_minutes: r.grace_minutes,
+        })
+        .collect())
+}
+
+/// Batched version of [`find_effective_for_dates`] across many `(employee_id, date)` pairs.
+pub async fn find_effective_for_employee_dates(
+    executor: impl Executor<'_, Database = Postgres>,
+    pairs: &[(Uuid, Date)],
+) -> AppResult<Vec<(Uuid, EffectiveDayRow)>> {
+    if pairs.is_empty() {
+        return Ok(Vec::new());
+    }
+    let employee_ids: Vec<Uuid> = pairs.iter().map(|(emp_id, _)| *emp_id).collect();
+    let dates: Vec<Date> = pairs.iter().map(|(_, d)| *d).collect();
+    let rows = sqlx::query!(
+        r#"SELECT req.emp_id AS "employee_id!", req.day AS "date!",
+                  s.is_active AS "is_active!", s.is_day_off AS "is_day_off!",
+                  s.is_open AS "is_open!", s.start_time AS "start_time!",
+                  s.end_time AS "end_time!", s.grace_minutes AS "grace_minutes!"
+           FROM unnest($1::uuid[], $2::date[]) AS req(emp_id, day)
+           CROSS JOIN LATERAL effective_employee_shift(req.emp_id, req.day) s"#,
+        &employee_ids,
+        &dates,
+    )
+    .fetch_all(executor)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|r| {
+            (
+                r.employee_id,
+                EffectiveDayRow {
+                    date: r.date,
+                    is_active: r.is_active,
+                    is_day_off: r.is_day_off,
+                    is_open: r.is_open,
+                    start_time: r.start_time,
+                    end_time: r.end_time,
+                    grace_minutes: r.grace_minutes,
+                },
+            )
         })
         .collect())
 }

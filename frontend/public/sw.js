@@ -86,9 +86,17 @@ self.addEventListener('fetch', (event) => {
         }
         const response = await fetch(request);
         const contentType = (response.headers.get('content-type') || '').toLowerCase();
-        if (response.ok && response.type === 'basic' && !contentType.includes('text/html')) {
-          await cache.put(request, response.clone());
-          void pruneAssetsCache(cache);
+        const isWasm = url.pathname.endsWith('.wasm');
+        const validType =
+          !contentType.includes('text/html') &&
+          (!isWasm || contentType.includes('application/wasm'));
+        if (response.status === 200 && response.type === 'basic' && validType) {
+          try {
+            await cache.put(request, response.clone());
+            void pruneAssetsCache(cache);
+          } catch {
+            // Ignore QuotaExceededError / storage errors so valid assets still load.
+          }
         }
         return response;
       }),

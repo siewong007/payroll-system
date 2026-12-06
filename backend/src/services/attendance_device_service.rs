@@ -139,6 +139,8 @@ pub async fn update_security_settings(
         ));
     }
 
+    let allow_split_shifts = req.allow_split_shifts.unwrap_or(old.allow_split_shifts);
+
     let updated = companies::update_attendance_security_settings(
         pool,
         company_id,
@@ -146,6 +148,7 @@ pub async fn update_security_settings(
         auto_approve_first,
         photo_mode,
         retention_days,
+        allow_split_shifts,
     )
     .await?;
 
@@ -496,6 +499,22 @@ pub async fn approve_device(
     .await;
 
     tx.commit().await?;
+
+    let _ = crate::services::notification_service::notify_employees(
+        pool,
+        company_id,
+        &[approved.employee_id],
+        "device_approved",
+        "Attendance Device Approved",
+        &format!(
+            "Your attendance device \"{}\" has been approved and is ready for check-in.",
+            approved.device_label
+        ),
+        Some("attendance"),
+        Some(approved.id),
+    )
+    .await;
+
     Ok(approved)
 }
 
@@ -549,6 +568,26 @@ pub async fn revoke_device(
     .await;
 
     tx.commit().await?;
+
+    let reason_suffix = clean_reason
+        .as_deref()
+        .map(|r| format!(" Reason: {r}"))
+        .unwrap_or_default();
+    let _ = crate::services::notification_service::notify_employees(
+        pool,
+        company_id,
+        &[revoked.employee_id],
+        "device_revoked",
+        "Attendance Device Revoked",
+        &format!(
+            "Your attendance device \"{}\" was revoked.{reason_suffix}",
+            revoked.device_label
+        ),
+        Some("attendance"),
+        Some(revoked.id),
+    )
+    .await;
+
     Ok(revoked)
 }
 

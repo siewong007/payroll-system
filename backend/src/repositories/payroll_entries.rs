@@ -21,14 +21,15 @@ pub async fn insert(
     quantity: Option<Decimal>,
     rate: Option<i64>,
     is_taxable: Option<bool>,
+    pay_component_id: Option<Uuid>,
     created_by: Uuid,
 ) -> AppResult<PayrollEntry> {
     let entry = sqlx::query_as!(
         PayrollEntry,
         r#"INSERT INTO payroll_entries
             (employee_id, company_id, period_year, period_month, category, item_type,
-             description, amount, quantity, rate, is_taxable, created_by, editor_ids)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, COALESCE($11, TRUE), $12, ARRAY[$12]::uuid[])
+             description, amount, quantity, rate, is_taxable, pay_component_id, created_by, editor_ids)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, COALESCE($11, TRUE), $12, $13, ARRAY[$13]::uuid[])
         RETURNING *"#,
         employee_id,
         company_id,
@@ -41,6 +42,7 @@ pub async fn insert(
         quantity,
         rate,
         is_taxable,
+        pay_component_id,
         created_by,
     )
     .fetch_one(executor)
@@ -80,6 +82,7 @@ pub async fn update(
     quantity: Option<Decimal>,
     rate: Option<i64>,
     is_taxable: Option<bool>,
+    pay_component_id: Option<Uuid>,
     updated_by: Uuid,
 ) -> AppResult<Option<PayrollEntry>> {
     let updated = sqlx::query_as!(
@@ -95,10 +98,11 @@ pub async fn update(
             quantity = $10,
             rate = $11,
             is_taxable = COALESCE($12, is_taxable),
-            updated_by = $13,
+            pay_component_id = $13,
+            updated_by = $14,
             editor_ids = CASE
-                WHEN $13 = ANY(editor_ids) THEN editor_ids
-                ELSE array_append(editor_ids, $13)
+                WHEN $14 = ANY(editor_ids) THEN editor_ids
+                ELSE array_append(editor_ids, $14)
             END,
             updated_at = NOW()
         WHERE id = $1 AND company_id = $2 AND is_processed = FALSE
@@ -115,6 +119,7 @@ pub async fn update(
         quantity,
         rate,
         is_taxable,
+        pay_component_id,
         updated_by,
     )
     .fetch_optional(executor)

@@ -18,8 +18,10 @@ pub use run::{
     PayslipBreakdown, PayslipLine, PayslipSourceLine, PcbFields, ProcessPayrollRequest,
     ReturnPayrollRunRequest, RunJournalItemTotals, RunStatusRow, StagedEntryRow,
     UpdatePayrollEntryRequest, UpdatePayrollGroupRequest, UpdatePayrollPcbRequest,
+    YtdComponentTotal,
 };
 #[allow(unused_imports)]
 pub(crate) use run::{
-    BulkPayrollData, OvertimeRating, OvertimeSettings, Tp3Totals, YtdTotals, checked_round_sen,
+    BulkPayrollData, OvertimeRating, OvertimeSettings, SameMonthPriorTotals, Tp3Totals, YtdTotals,
+    checked_round_sen,
 };

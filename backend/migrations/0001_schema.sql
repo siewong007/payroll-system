@@ -1,6 +1,6 @@
 -- PostgreSQL 19 canonical baseline schema.
 -- Generated from PostgreSQL 19 Beta 2; requires PostgreSQL 18+ for uuidv7().
--- Forward schema changes iterate from 0003_*.sql onward.
+-- Forward schema changes iterate above 1052 (1053_*.sql onward; versions 3, 4, 1000-1052 are retired).
 
 DO $minimum_version$
 BEGIN
@@ -10,10 +10,8 @@ BEGIN
 END
 $minimum_version$;
 
---
---
+SET check_function_bodies = false;
 
---
 -- Name: btree_gist; Type: EXTENSION; Schema: -; Owner: -
 --
 
@@ -113,10 +111,11 @@ CREATE TYPE public.residency_status AS ENUM (
 
 CREATE FUNCTION public.assert_valid_timezone() RETURNS trigger
     LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'public', 'pg_temp'
     AS $$
 BEGIN
     IF NEW.timezone IS NULL
-       OR NOT EXISTS (SELECT 1 FROM pg_timezone_names WHERE name = NEW.timezone) THEN
+       OR NOT EXISTS (SELECT 1 FROM pg_catalog.pg_timezone_names WHERE name = NEW.timezone) THEN
         RAISE EXCEPTION 'invalid IANA timezone: %', NEW.timezone USING ERRCODE = '23514';
     END IF;
     RETURN NEW;
@@ -142,8 +141,46 @@ BEGIN
      WHERE user_id = OLD.user_id
        AND company_id = OLD.company_id;
 
+    UPDATE public.push_outbox
+       SET status = 'gone',
+           last_error = 'user removed from company'
+     WHERE user_id = OLD.user_id
+       AND company_id = OLD.company_id
+       AND status = 'pending';
+
     RETURN OLD;
 END
+$$;
+
+--
+-- Name: effective_employee_shift(uuid, date); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.effective_employee_shift(person uuid, target date) RETURNS TABLE(is_active boolean, is_day_off boolean, is_open boolean, start_time time without time zone, end_time time without time zone, grace_minutes integer, shift_template_id uuid, off_once boolean, has_date_override boolean)
+    LANGUAGE sql STABLE ROWS 1
+    SET search_path TO 'pg_catalog', 'public', 'pg_temp'
+    AS $$
+    SELECT c.is_active, c.is_day_off, c.is_open, c.start_time, c.end_time,
+           c.grace_minutes, c.shift_template_id, c.priority = 1, c.priority < 3
+    FROM (
+        SELECT true AS is_active, true AS is_day_off, false AS is_open,
+               time '00:00' AS start_time, time '00:00' AS end_time, 0 AS grace_minutes,
+               NULL::uuid AS shift_template_id, 1 AS priority
+        FROM public.employee_shift_off_days o
+        WHERE o.employee_id = person AND o.work_date = target
+        UNION ALL
+        SELECT s.is_active, false, s.is_open, s.start_time, s.end_time, s.grace_minutes,
+               s.shift_template_id, 2
+        FROM public.employee_dated_shifts s
+        WHERE s.employee_id = person AND s.work_date = target
+        UNION ALL
+        (SELECT w.is_active, w.is_day_off, w.is_open, w.start_time, w.end_time, w.grace_minutes,
+                w.shift_template_id, 3
+         FROM public.employee_work_schedules w
+         WHERE w.employee_id = person AND w.day_of_week = EXTRACT(DOW FROM target)::smallint
+           AND w.effective_from <= target
+         ORDER BY w.effective_from DESC LIMIT 1)
+    ) c ORDER BY c.priority LIMIT 1
 $$;
 
 --
@@ -181,6 +218,39 @@ BEGIN
     ) THEN
         RAISE EXCEPTION 'Leave balance employee and leave type must belong to the same company'
             USING ERRCODE = '23514', CONSTRAINT = 'leave_balances_same_company_check';
+    END IF;
+    RETURN NEW;
+END
+$$;
+
+--
+-- Name: enforce_merit_entry_same_company(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.enforce_merit_entry_same_company() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1
+        FROM employees
+        WHERE id = NEW.employee_id
+          AND company_id = NEW.company_id
+          AND deleted_at IS NULL
+    ) THEN
+        RAISE EXCEPTION 'Merit entry employee must belong to the same company'
+            USING ERRCODE = '23514';
+    END IF;
+    IF NOT EXISTS (
+        SELECT 1
+        FROM merit_items
+        WHERE id = NEW.item_id
+          AND company_id = NEW.company_id
+          AND is_active
+    ) THEN
+        RAISE EXCEPTION 'Merit entry item must belong to the same company and be active'
+            USING ERRCODE = '23514';
     END IF;
     RETURN NEW;
 END
@@ -262,6 +332,7 @@ $$;
 
 CREATE FUNCTION public.payroll_runs_default_period_dimensions() RETURNS trigger
     LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'public', 'pg_temp'
     AS $$
 BEGIN
     IF NEW.tax_year IS NULL THEN
@@ -385,7 +456,9 @@ CREATE TABLE public.attendance_device_challenges (
     purpose character varying(30) NOT NULL,
     expires_at timestamp with time zone NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT attendance_device_challenges_purpose_check CHECK (((purpose)::text = ANY ((ARRAY['check_in'::character varying, 'check_out'::character varying, 'personal_qr'::character varying])::text[])))
+    session_id uuid,
+    cookie_device_id uuid,
+    CONSTRAINT attendance_device_challenges_purpose_check CHECK (((purpose)::text = ANY (ARRAY[('check_in'::character varying)::text, ('check_out'::character varying)::text, ('personal_qr'::character varying)::text])))
 );
 
 --
@@ -456,7 +529,21 @@ CREATE TABLE public.attendance_personal_qr_tokens (
     used boolean DEFAULT false NOT NULL,
     expires_at timestamp with time zone NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT attendance_personal_qr_tokens_action_check CHECK (((action)::text = ANY ((ARRAY['check_in'::character varying, 'check_out'::character varying])::text[])))
+    CONSTRAINT attendance_personal_qr_tokens_action_check CHECK (((action)::text = ANY (ARRAY[('check_in'::character varying)::text, ('check_out'::character varying)::text])))
+);
+
+--
+-- Name: attendance_qr_token_claims; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.attendance_qr_token_claims (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    company_id uuid NOT NULL,
+    token_id uuid NOT NULL,
+    employee_id uuid NOT NULL,
+    claimed_at timestamp with time zone DEFAULT now() NOT NULL,
+    expires_at timestamp with time zone NOT NULL,
+    consumed_at timestamp with time zone
 );
 
 --
@@ -519,7 +606,7 @@ CREATE TABLE public.attendance_records (
     CONSTRAINT attendance_records_checkout_coordinates_check CHECK ((((checkout_latitude IS NULL) = (checkout_longitude IS NULL)) AND ((checkout_latitude IS NULL) OR ((checkout_latitude >= ('-90'::integer)::double precision) AND (checkout_latitude <= (90)::double precision) AND (checkout_longitude >= ('-180'::integer)::double precision) AND (checkout_longitude <= (180)::double precision))))),
     CONSTRAINT attendance_records_checkout_order_check CHECK (((check_out_at IS NULL) OR (check_out_at >= check_in_at))),
     CONSTRAINT attendance_records_hours_check CHECK ((((hours_worked IS NULL) OR (hours_worked >= (0)::numeric)) AND ((overtime_hours IS NULL) OR (overtime_hours >= (0)::numeric)))),
-    CONSTRAINT attendance_records_method_check CHECK (((method)::text = ANY ((ARRAY['qr_code'::character varying, 'face_id'::character varying, 'qr_and_face_id'::character varying, 'kiosk_photo'::character varying, 'manual'::character varying])::text[]))),
+    CONSTRAINT attendance_records_method_check CHECK (((method)::text = ANY (ARRAY[('qr_code'::character varying)::text, ('face_id'::character varying)::text, ('qr_and_face_id'::character varying)::text, ('kiosk_photo'::character varying)::text, ('manual'::character varying)::text]))),
     CONSTRAINT attendance_records_overtime_within_hours_check CHECK (((overtime_hours IS NULL) OR (hours_worked IS NULL) OR (overtime_hours <= hours_worked))),
     CONSTRAINT attendance_records_status_check CHECK (((status)::text = ANY (ARRAY[('present'::character varying)::text, ('late'::character varying)::text, ('absent'::character varying)::text, ('half_day'::character varying)::text])))
 );
@@ -613,6 +700,7 @@ CREATE TABLE public.claims (
     updated_by uuid,
     editor_ids uuid[] DEFAULT '{}'::uuid[] NOT NULL,
     CONSTRAINT claims_amount_positive_check CHECK ((amount > 0)),
+    CONSTRAINT claims_receipt_url_no_traversal CHECK ((((receipt_url)::text !~~ '/api/uploads/%'::text) OR ((SUBSTRING(receipt_url FROM 14) ~ '^[^/\\]+$'::text) AND (SUBSTRING(receipt_url FROM 14) !~ '\.\.'::text)))),
     CONSTRAINT claims_status_check CHECK (((status)::text = ANY (ARRAY[('draft'::character varying)::text, ('pending'::character varying)::text, ('approved'::character varying)::text, ('rejected'::character varying)::text, ('processed'::character varying)::text, ('cancelled'::character varying)::text])))
 );
 
@@ -640,7 +728,7 @@ CREATE TABLE public.companies (
     logo_url character varying(500),
     hrdf_enabled boolean DEFAULT false,
     unpaid_leave_divisor integer,
-    is_active boolean DEFAULT true,
+    is_active boolean DEFAULT true NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     created_by uuid,
@@ -654,13 +742,14 @@ CREATE TABLE public.companies (
     attendance_device_auto_approve_first boolean DEFAULT true NOT NULL,
     attendance_photo_mode character varying(20) DEFAULT 'none'::character varying NOT NULL,
     attendance_photo_retention_days integer DEFAULT 30 NOT NULL,
-    CONSTRAINT companies_attendance_device_mode_check CHECK (((attendance_device_mode)::text = ANY ((ARRAY['none'::character varying, 'warn'::character varying, 'enforce'::character varying])::text[]))),
-    CONSTRAINT companies_attendance_method_check CHECK (((attendance_method)::text = ANY ((ARRAY['qr_code'::character varying, 'face_id'::character varying, 'qr_and_face_id'::character varying])::text[]))),
-    CONSTRAINT companies_attendance_network_mode_check CHECK (((attendance_network_mode)::text = ANY ((ARRAY['none'::character varying, 'learn'::character varying, 'warn'::character varying, 'enforce'::character varying])::text[]))),
-    CONSTRAINT companies_attendance_photo_mode_check CHECK (((attendance_photo_mode)::text = ANY ((ARRAY['none'::character varying, 'optional'::character varying, 'required'::character varying])::text[]))),
+    CONSTRAINT companies_attendance_device_mode_check CHECK (((attendance_device_mode)::text = ANY (ARRAY[('none'::character varying)::text, ('warn'::character varying)::text, ('enforce'::character varying)::text]))),
+    CONSTRAINT companies_attendance_method_check CHECK (((attendance_method)::text = ANY (ARRAY[('qr_code'::character varying)::text, ('face_id'::character varying)::text, ('qr_and_face_id'::character varying)::text]))),
+    CONSTRAINT companies_attendance_network_mode_check CHECK (((attendance_network_mode)::text = ANY (ARRAY[('none'::character varying)::text, ('learn'::character varying)::text, ('warn'::character varying)::text, ('enforce'::character varying)::text]))),
+    CONSTRAINT companies_attendance_photo_mode_check CHECK (((attendance_photo_mode)::text = ANY (ARRAY[('none'::character varying)::text, ('optional'::character varying)::text, ('required'::character varying)::text]))),
     CONSTRAINT companies_attendance_photo_retention_days_check CHECK (((attendance_photo_retention_days >= 7) AND (attendance_photo_retention_days <= 90))),
     CONSTRAINT companies_geofence_mode_check CHECK (((geofence_mode)::text = ANY (ARRAY[('none'::character varying)::text, ('warn'::character varying)::text, ('enforce'::character varying)::text]))),
-    CONSTRAINT companies_unpaid_leave_divisor_check CHECK ((unpaid_leave_divisor > 0))
+    CONSTRAINT companies_unpaid_leave_divisor_check CHECK ((unpaid_leave_divisor > 0)),
+    CONSTRAINT companies_unpaid_leave_divisor_chk CHECK (((unpaid_leave_divisor IS NULL) OR ((unpaid_leave_divisor >= 1) AND (unpaid_leave_divisor <= 31))))
 );
 
 --
@@ -767,13 +856,14 @@ CREATE TABLE public.documents (
     status public.document_status DEFAULT 'active'::public.document_status NOT NULL,
     issue_date date,
     expiry_date date,
-    is_confidential boolean DEFAULT false,
+    is_confidential boolean DEFAULT false NOT NULL,
     tags character varying(500),
     deleted_at timestamp with time zone,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     created_by uuid,
-    updated_by uuid
+    updated_by uuid,
+    CONSTRAINT documents_file_url_no_traversal CHECK ((((file_url)::text !~~ '/api/uploads/%'::text) OR ((SUBSTRING(file_url FROM 14) ~ '^[^/\\]+$'::text) AND (SUBSTRING(file_url FROM 14) !~ '\.\.'::text))))
 );
 
 --
@@ -852,12 +942,13 @@ CREATE TABLE public.employee_allowances (
     is_recurring boolean DEFAULT true,
     effective_from date NOT NULL,
     effective_to date,
-    is_active boolean DEFAULT true,
+    is_active boolean DEFAULT true NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     created_by uuid,
     updated_by uuid,
     company_id uuid NOT NULL,
+    CONSTRAINT employee_allowances_amount_non_negative_chk CHECK ((amount >= 0)),
     CONSTRAINT employee_allowances_category_check CHECK (((category)::text = ANY (ARRAY[('earning'::character varying)::text, ('deduction'::character varying)::text])))
 );
 
@@ -883,7 +974,9 @@ CREATE TABLE public.employee_attendance_devices (
     revoke_reason character varying(400),
     last_used_at timestamp with time zone,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT employee_attendance_devices_status_check CHECK (((status)::text = ANY ((ARRAY['pending'::character varying, 'approved'::character varying, 'revoked'::character varying])::text[])))
+    key_algorithm text DEFAULT 'ES256'::text NOT NULL,
+    CONSTRAINT employee_attendance_devices_key_algorithm_check CHECK ((key_algorithm = 'ES256'::text)),
+    CONSTRAINT employee_attendance_devices_status_check CHECK (((status)::text = ANY (ARRAY[('pending'::character varying)::text, ('approved'::character varying)::text, ('revoked'::character varying)::text])))
 );
 
 --
@@ -904,11 +997,31 @@ CREATE TABLE public.employee_cp38_directives (
     created_by uuid,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT employee_cp38_directives_check CHECK ((((end_month >= 1) AND (end_month <= 12)) AND (end_month >= start_month))),
+    CONSTRAINT employee_cp38_directives_check CHECK (((end_month >= 1) AND (end_month <= 12) AND (end_month >= start_month))),
     CONSTRAINT employee_cp38_directives_directive_reference_check CHECK ((btrim(directive_reference) <> ''::text)),
     CONSTRAINT employee_cp38_directives_monthly_amount_check CHECK ((monthly_amount > 0)),
     CONSTRAINT employee_cp38_directives_start_month_check CHECK (((start_month >= 1) AND (start_month <= 12))),
     CONSTRAINT employee_cp38_directives_tax_year_check CHECK (((tax_year >= 2000) AND (tax_year <= 2200)))
+);
+
+--
+-- Name: employee_dated_shifts; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.employee_dated_shifts (
+    company_id uuid NOT NULL,
+    employee_id uuid NOT NULL,
+    work_date date NOT NULL,
+    is_active boolean NOT NULL,
+    is_open boolean NOT NULL,
+    start_time time without time zone NOT NULL,
+    end_time time without time zone NOT NULL,
+    grace_minutes integer NOT NULL,
+    shift_template_id uuid,
+    created_by uuid,
+    CONSTRAINT employee_dated_shifts_check CHECK (((NOT is_open) OR is_active)),
+    CONSTRAINT employee_dated_shifts_check1 CHECK (((NOT is_active) OR is_open OR (start_time <> end_time))),
+    CONSTRAINT employee_dated_shifts_grace_minutes_check CHECK (((grace_minutes >= 0) AND (grace_minutes <= 120)))
 );
 
 --
@@ -947,6 +1060,7 @@ CREATE TABLE public.employee_opening_balances (
     source_reference text,
     raw_source_json jsonb DEFAULT '{}'::jsonb NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
+    staged_side_effects jsonb,
     CONSTRAINT employee_opening_balances_allowances_ytd_check CHECK ((allowances_ytd >= 0)),
     CONSTRAINT employee_opening_balances_as_of_month_check CHECK (((as_of_month >= 1) AND (as_of_month <= 11))),
     CONSTRAINT employee_opening_balances_basic_ytd_check CHECK ((basic_ytd >= 0)),
@@ -971,6 +1085,19 @@ CREATE TABLE public.employee_opening_balances (
     CONSTRAINT employee_opening_balances_tp1_relief_ytd_check CHECK ((tp1_relief_ytd >= 0)),
     CONSTRAINT employee_opening_balances_unpaid_leave_ytd_check CHECK ((unpaid_leave_ytd >= 0)),
     CONSTRAINT employee_opening_balances_zakat_ytd_check CHECK ((zakat_ytd >= 0))
+);
+
+--
+-- Name: employee_shift_off_days; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.employee_shift_off_days (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    company_id uuid NOT NULL,
+    employee_id uuid NOT NULL,
+    work_date date NOT NULL,
+    created_by uuid,
+    created_at timestamp with time zone DEFAULT now() NOT NULL
 );
 
 --
@@ -1010,7 +1137,13 @@ CREATE TABLE public.employee_work_schedules (
     is_active boolean DEFAULT true NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT employee_work_schedules_day_of_week_check CHECK (((day_of_week >= 0) AND (day_of_week <= 6)))
+    effective_from date DEFAULT '1970-01-01'::date NOT NULL,
+    is_day_off boolean DEFAULT false NOT NULL,
+    shift_template_id uuid,
+    created_by uuid,
+    is_open boolean DEFAULT false NOT NULL,
+    CONSTRAINT employee_work_schedules_day_of_week_check CHECK (((day_of_week >= 0) AND (day_of_week <= 6))),
+    CONSTRAINT employee_work_schedules_open_check CHECK (((NOT is_open) OR (is_active AND (NOT is_day_off))))
 );
 
 --
@@ -1069,13 +1202,15 @@ CREATE TABLE public.employees (
     hrdf_contribution boolean DEFAULT true,
     payroll_group_id uuid,
     salary_group character varying(50) DEFAULT 'standard'::character varying,
-    is_active boolean DEFAULT true,
+    is_active boolean DEFAULT true NOT NULL,
     deleted_at timestamp with time zone,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     created_by uuid,
     updated_by uuid,
     lindung_24h_opted_out boolean DEFAULT false NOT NULL,
+    archived_at timestamp with time zone,
+    attendance_device_enrolled_once boolean DEFAULT false NOT NULL,
     CONSTRAINT employees_basic_salary_non_negative_check CHECK ((basic_salary >= 0)),
     CONSTRAINT employees_confirmation_after_joined_check CHECK (((confirmation_date IS NULL) OR (confirmation_date >= date_joined))),
     CONSTRAINT employees_daily_rate_non_negative_check CHECK (((daily_rate IS NULL) OR (daily_rate >= 0))),
@@ -1172,6 +1307,7 @@ CREATE TABLE public.leave_requests (
     created_by uuid,
     updated_by uuid,
     editor_ids uuid[] DEFAULT '{}'::uuid[] NOT NULL,
+    CONSTRAINT leave_requests_attachment_url_no_traversal CHECK ((((attachment_url)::text !~~ '/api/uploads/%'::text) OR ((SUBSTRING(attachment_url FROM 14) ~ '^[^/\\]+$'::text) AND (SUBSTRING(attachment_url FROM 14) !~ '\.\.'::text)))),
     CONSTRAINT leave_requests_dates_check CHECK ((start_date <= end_date)),
     CONSTRAINT leave_requests_days_check CHECK ((days > (0)::numeric)),
     CONSTRAINT leave_requests_status_check CHECK (((status)::text = ANY (ARRAY[('pending'::character varying)::text, ('approved'::character varying)::text, ('rejected'::character varying)::text, ('cancelled'::character varying)::text])))
@@ -1211,6 +1347,48 @@ CREATE TABLE public.lindung_24h_rates (
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT lindung_24h_rates_dates_check CHECK (((effective_to IS NULL) OR (effective_to >= effective_from))),
     CONSTRAINT lindung_24h_rates_range_check CHECK (((wage_from >= 0) AND (wage_to >= wage_from) AND (employee_contribution >= 0)))
+);
+
+--
+-- Name: merit_entries; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.merit_entries (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    company_id uuid NOT NULL,
+    employee_id uuid NOT NULL,
+    item_id uuid NOT NULL,
+    occurred_on date NOT NULL,
+    quantity integer NOT NULL,
+    points_applied integer NOT NULL,
+    note character varying(500),
+    recorded_by uuid,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT merit_entries_points_applied_check CHECK ((points_applied <> 0)),
+    CONSTRAINT merit_entries_quantity_check CHECK (((quantity >= 1) AND (quantity <= 1440)))
+);
+
+--
+-- Name: merit_items; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.merit_items (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    company_id uuid NOT NULL,
+    department character varying(100) NOT NULL,
+    polarity character varying(16) NOT NULL,
+    name character varying(400) NOT NULL,
+    score_mode character varying(16) NOT NULL,
+    points integer NOT NULL,
+    guidance character varying(300),
+    template_key character varying(80),
+    sort_order integer DEFAULT 0 NOT NULL,
+    is_active boolean DEFAULT true NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT merit_items_points_check CHECK (((((polarity)::text = 'merit'::text) AND ((score_mode)::text = 'fixed'::text) AND ((points >= 1) AND (points <= 50))) OR (((polarity)::text = 'demerit'::text) AND ((score_mode)::text = 'fixed'::text) AND ((points >= '-50'::integer) AND (points <= '-1'::integer))) OR (((polarity)::text = 'demerit'::text) AND ((score_mode)::text = 'per_minute'::text) AND ((points >= '-60'::integer) AND (points <= '-1'::integer))))),
+    CONSTRAINT merit_items_polarity_check CHECK (((polarity)::text = ANY ((ARRAY['merit'::character varying, 'demerit'::character varying])::text[]))),
+    CONSTRAINT merit_items_score_mode_check CHECK (((score_mode)::text = ANY ((ARRAY['fixed'::character varying, 'per_minute'::character varying])::text[])))
 );
 
 --
@@ -1327,7 +1505,8 @@ CREATE TABLE public.passkey_credentials (
     credential_name character varying(255) DEFAULT 'My Passkey'::character varying NOT NULL,
     credential_json jsonb NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
-    last_used_at timestamp with time zone
+    last_used_at timestamp with time zone,
+    credential_id text NOT NULL
 );
 
 --
@@ -1363,8 +1542,8 @@ CREATE TABLE public.payroll_entries (
     amount bigint NOT NULL,
     quantity numeric(10,2),
     rate bigint,
-    is_taxable boolean DEFAULT true,
-    is_processed boolean DEFAULT false,
+    is_taxable boolean DEFAULT true NOT NULL,
+    is_processed boolean DEFAULT false NOT NULL,
     payroll_run_id uuid,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
@@ -1373,6 +1552,7 @@ CREATE TABLE public.payroll_entries (
     overtime_application_id uuid,
     leave_request_id uuid,
     editor_ids uuid[] DEFAULT '{}'::uuid[] NOT NULL,
+    CONSTRAINT payroll_entries_amount_non_negative_chk CHECK ((amount >= 0)),
     CONSTRAINT payroll_entries_category_check CHECK (((category)::text = ANY (ARRAY[('earning'::character varying)::text, ('deduction'::character varying)::text])))
 );
 
@@ -1466,6 +1646,7 @@ CREATE TABLE public.payroll_items (
     ytd_cp38 bigint DEFAULT 0 NOT NULL,
     CONSTRAINT payroll_items_lindung_cp38_non_negative_check CHECK (((lindung_24h_employee >= 0) AND (ytd_lindung_24h_employee >= 0) AND (cp38_amount >= 0) AND (ytd_cp38 >= 0))),
     CONSTRAINT payroll_items_net_salary_non_negative CHECK ((net_salary >= 0)),
+    CONSTRAINT payroll_items_non_negative_amounts_chk CHECK (((basic_salary >= 0) AND (gross_salary >= 0) AND ((taxable_gross IS NULL) OR (taxable_gross >= 0)) AND (total_allowances >= 0) AND (total_overtime >= 0) AND (total_bonus >= 0) AND (total_commission >= 0) AND (total_claims >= 0) AND (employer_cost >= 0))),
     CONSTRAINT payroll_items_pcb_non_negative CHECK ((pcb_amount >= 0))
 );
 
@@ -1580,7 +1761,7 @@ CREATE TABLE public.payroll_runs (
     CONSTRAINT payroll_runs_cancel_consistency_check CHECK (((status <> 'cancelled'::public.payroll_status) OR (cancelled_at IS NOT NULL))),
     CONSTRAINT payroll_runs_external_verified_metadata_check CHECK (((calculation_mode <> 'external_verified'::text) OR ((external_source_system IS NOT NULL) AND (btrim(external_source_system) <> ''::text) AND ((external_source_sha256)::text ~ '^[0-9a-f]{64}$'::text)))),
     CONSTRAINT payroll_runs_period_check CHECK (((period_month >= 1) AND (period_month <= 12) AND (period_start <= period_end))),
-    CONSTRAINT payroll_runs_tax_contribution_check CHECK ((((tax_year >= 2000) AND (tax_year <= 2200)) AND ((contribution_year >= 2000) AND (contribution_year <= 2200)) AND ((contribution_month >= 1) AND (contribution_month <= 12)) AND (total_lindung_24h_employee >= 0) AND (total_cp38 >= 0))),
+    CONSTRAINT payroll_runs_tax_contribution_check CHECK (((tax_year >= 2000) AND (tax_year <= 2200) AND ((contribution_year >= 2000) AND (contribution_year <= 2200)) AND ((contribution_month >= 1) AND (contribution_month <= 12)) AND (total_lindung_24h_employee >= 0) AND (total_cp38 >= 0))),
     CONSTRAINT payroll_runs_version_count_check CHECK (((version > 0) AND (employee_count >= 0)))
 );
 
@@ -1649,7 +1830,7 @@ CREATE TABLE public.push_outbox (
     last_error text,
     sent_at timestamp with time zone,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT push_outbox_status_check CHECK (((status)::text = ANY ((ARRAY['pending'::character varying, 'sent'::character varying, 'failed'::character varying, 'gone'::character varying])::text[])))
+    CONSTRAINT push_outbox_status_check CHECK (((status)::text = ANY (ARRAY[('pending'::character varying)::text, ('sent'::character varying)::text, ('failed'::character varying)::text, ('gone'::character varying)::text])))
 );
 
 --
@@ -1707,7 +1888,26 @@ CREATE TABLE public.salary_history (
     approved_by uuid,
     approved_at timestamp with time zone,
     CONSTRAINT salary_history_approval_pair_check CHECK (((approved_by IS NULL) OR (approved_at IS NOT NULL))),
-    CONSTRAINT salary_history_change_type_check CHECK (((change_type)::text = ANY (ARRAY[('new_hire'::character varying)::text, ('increment'::character varying)::text, ('promotion'::character varying)::text, ('demotion'::character varying)::text, ('contract_change'::character varying)::text, ('correction'::character varying)::text, ('backdated_adjustment'::character varying)::text, ('termination'::character varying)::text, ('adjustment'::character varying)::text])))
+    CONSTRAINT salary_history_change_type_check CHECK (((change_type)::text = ANY (ARRAY[('new_hire'::character varying)::text, ('increment'::character varying)::text, ('promotion'::character varying)::text, ('demotion'::character varying)::text, ('contract_change'::character varying)::text, ('correction'::character varying)::text, ('backdated_adjustment'::character varying)::text, ('termination'::character varying)::text, ('adjustment'::character varying)::text]))),
+    CONSTRAINT salary_history_non_negative_chk CHECK (((old_salary >= 0) AND (new_salary >= 0)))
+);
+
+--
+-- Name: shift_templates; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.shift_templates (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    company_id uuid NOT NULL,
+    name character varying(60) NOT NULL,
+    start_time time without time zone NOT NULL,
+    end_time time without time zone NOT NULL,
+    grace_minutes integer DEFAULT 15 NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    is_open boolean DEFAULT false NOT NULL,
+    CONSTRAINT shift_templates_grace_check CHECK (((grace_minutes >= 0) AND (grace_minutes <= 120))),
+    CONSTRAINT shift_templates_times_check CHECK (((is_open AND (start_time = '00:00:00'::time without time zone) AND (end_time = '00:00:00'::time without time zone) AND (grace_minutes = 0)) OR ((NOT is_open) AND (start_time <> end_time))))
 );
 
 --
@@ -1851,7 +2051,7 @@ CREATE TABLE public.user_group_permissions (
     permission character varying(64) NOT NULL,
     granted_at timestamp with time zone DEFAULT now() NOT NULL,
     granted_by uuid,
-    CONSTRAINT user_group_permissions_no_platform_only_check CHECK (((permission)::text <> ALL ((ARRAY['manage_companies'::character varying, 'manage_platform_settings'::character varying, 'manage_backups'::character varying, 'manage_users'::character varying])::text[])))
+    CONSTRAINT user_group_permissions_no_platform_only_check CHECK (((permission)::text <> ALL (ARRAY[('manage_companies'::character varying)::text, ('manage_platform_settings'::character varying)::text, ('manage_backups'::character varying)::text, ('manage_users'::character varying)::text])))
 );
 
 --
@@ -1929,7 +2129,7 @@ CREATE TABLE public.users (
     full_name character varying(255) NOT NULL,
     company_id uuid,
     employee_id uuid,
-    is_active boolean DEFAULT true,
+    is_active boolean DEFAULT true NOT NULL,
     last_login timestamp with time zone,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
@@ -1941,6 +2141,7 @@ CREATE TABLE public.users (
     login_locked_until timestamp with time zone,
     step_up_failed_attempts integer DEFAULT 0 NOT NULL,
     step_up_locked_until timestamp with time zone,
+    archived_at timestamp with time zone,
     CONSTRAINT users_employee_company_required_check CHECK (((employee_id IS NULL) OR (company_id IS NOT NULL))),
     CONSTRAINT users_roles_valid CHECK (((cardinality(roles) >= 1) AND (roles <@ ARRAY['super_admin'::character varying(50), 'admin'::character varying(50), 'manager'::character varying(50), 'payroll_admin'::character varying(50), 'hr_manager'::character varying(50), 'finance'::character varying(50), 'exec'::character varying(50), 'employee'::character varying(50)])))
 );
@@ -1965,6 +2166,13 @@ CREATE TABLE public.working_day_config (
 
 ALTER TABLE ONLY public.attendance_device_challenges
     ADD CONSTRAINT attendance_device_challenges_pkey PRIMARY KEY (id);
+
+--
+-- Name: attendance_kiosk_credentials attendance_kiosk_credentials_id_company_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.attendance_kiosk_credentials
+    ADD CONSTRAINT attendance_kiosk_credentials_id_company_key UNIQUE (id, company_id);
 
 --
 -- Name: attendance_kiosk_credentials attendance_kiosk_credentials_pkey; Type: CONSTRAINT; Schema: public; Owner: -
@@ -2000,6 +2208,20 @@ ALTER TABLE ONLY public.attendance_personal_qr_tokens
 
 ALTER TABLE ONLY public.attendance_personal_qr_tokens
     ADD CONSTRAINT attendance_personal_qr_tokens_token_hash_key UNIQUE (token_hash);
+
+--
+-- Name: attendance_qr_token_claims attendance_qr_token_claims_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.attendance_qr_token_claims
+    ADD CONSTRAINT attendance_qr_token_claims_pkey PRIMARY KEY (id);
+
+--
+-- Name: attendance_qr_token_claims attendance_qr_token_claims_token_employee_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.attendance_qr_token_claims
+    ADD CONSTRAINT attendance_qr_token_claims_token_employee_key UNIQUE (token_id, employee_id);
 
 --
 -- Name: attendance_qr_tokens attendance_qr_tokens_pkey; Type: CONSTRAINT; Schema: public; Owner: -
@@ -2051,18 +2273,18 @@ ALTER TABLE ONLY public.claims
     ADD CONSTRAINT claims_pkey PRIMARY KEY (id);
 
 --
--- Name: claims claims_receipt_url_no_traversal; Type: CHECK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE public.claims
-    ADD CONSTRAINT claims_receipt_url_no_traversal CHECK ((((receipt_url)::text !~~ '/api/uploads/%'::text) OR ((SUBSTRING(receipt_url FROM 14) ~ '^[^/\\]+$'::text) AND (SUBSTRING(receipt_url FROM 14) !~ '\.\.'::text))));
-
---
 -- Name: claims claims_receipt_url_scheme_chk; Type: CHECK CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE public.claims
-    ADD CONSTRAINT claims_receipt_url_scheme_chk CHECK (((receipt_url IS NULL) OR ((receipt_url)::text ~~ '/api/uploads/%'::text) OR ((receipt_url)::text ~* '^https?://'::text)));
+    ADD CONSTRAINT claims_receipt_url_scheme_chk CHECK (((receipt_url IS NULL) OR ((receipt_url)::text = ''::text) OR ((receipt_url)::text ~~ '/api/uploads/%'::text))) NOT VALID;
+
+--
+-- Name: companies companies_logo_url_scheme_chk; Type: CHECK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE public.companies
+    ADD CONSTRAINT companies_logo_url_scheme_chk CHECK (((logo_url IS NULL) OR ((logo_url)::text = ''::text) OR (((logo_url)::text !~ '(\.\.|\\)'::text) AND ((logo_url)::text ~* '^(/api/uploads/[^/]+$|https://)'::text)))) NOT VALID;
 
 --
 -- Name: companies companies_pkey; Type: CONSTRAINT; Schema: public; Owner: -
@@ -2121,18 +2343,11 @@ ALTER TABLE ONLY public.document_categories
     ADD CONSTRAINT document_categories_pkey PRIMARY KEY (id);
 
 --
--- Name: documents documents_file_url_no_traversal; Type: CHECK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE public.documents
-    ADD CONSTRAINT documents_file_url_no_traversal CHECK ((((file_url)::text !~~ '/api/uploads/%'::text) OR ((SUBSTRING(file_url FROM 14) ~ '^[^/\\]+$'::text) AND (SUBSTRING(file_url FROM 14) !~ '\.\.'::text))));
-
---
 -- Name: documents documents_file_url_scheme_chk; Type: CHECK CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE public.documents
-    ADD CONSTRAINT documents_file_url_scheme_chk CHECK ((((file_url)::text = ''::text) OR ((file_url)::text ~~ '/api/uploads/%'::text) OR ((file_url)::text ~* '^https?://'::text)));
+    ADD CONSTRAINT documents_file_url_scheme_chk CHECK ((((file_url)::text = ''::text) OR ((file_url)::text ~~ '/api/uploads/%'::text) OR ((file_url)::text ~* '^https://'::text))) NOT VALID;
 
 --
 -- Name: documents documents_pkey; Type: CONSTRAINT; Schema: public; Owner: -
@@ -2191,6 +2406,13 @@ ALTER TABLE ONLY public.employee_cp38_directives
     ADD CONSTRAINT employee_cp38_directives_pkey PRIMARY KEY (id);
 
 --
+-- Name: employee_dated_shifts employee_dated_shifts_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.employee_dated_shifts
+    ADD CONSTRAINT employee_dated_shifts_pkey PRIMARY KEY (employee_id, work_date);
+
+--
 -- Name: employee_opening_balances employee_opening_balances_batch_emp_key; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2205,6 +2427,20 @@ ALTER TABLE ONLY public.employee_opening_balances
     ADD CONSTRAINT employee_opening_balances_pkey PRIMARY KEY (id);
 
 --
+-- Name: employee_shift_off_days employee_shift_off_days_employee_date_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.employee_shift_off_days
+    ADD CONSTRAINT employee_shift_off_days_employee_date_key UNIQUE (employee_id, work_date);
+
+--
+-- Name: employee_shift_off_days employee_shift_off_days_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.employee_shift_off_days
+    ADD CONSTRAINT employee_shift_off_days_pkey PRIMARY KEY (id);
+
+--
 -- Name: employee_tp1_claims employee_tp1_claims_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2212,11 +2448,11 @@ ALTER TABLE ONLY public.employee_tp1_claims
     ADD CONSTRAINT employee_tp1_claims_pkey PRIMARY KEY (id);
 
 --
--- Name: employee_work_schedules employee_work_schedules_employee_id_day_of_week_key; Type: CONSTRAINT; Schema: public; Owner: -
+-- Name: employee_work_schedules employee_work_schedules_employee_day_effective_key; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.employee_work_schedules
-    ADD CONSTRAINT employee_work_schedules_employee_id_day_of_week_key UNIQUE (employee_id, day_of_week);
+    ADD CONSTRAINT employee_work_schedules_employee_day_effective_key UNIQUE (employee_id, day_of_week, effective_from);
 
 --
 -- Name: employee_work_schedules employee_work_schedules_pkey; Type: CONSTRAINT; Schema: public; Owner: -
@@ -2268,18 +2504,18 @@ ALTER TABLE ONLY public.leave_balances
     ADD CONSTRAINT leave_balances_pkey PRIMARY KEY (id);
 
 --
--- Name: leave_requests leave_requests_attachment_url_no_traversal; Type: CHECK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE public.leave_requests
-    ADD CONSTRAINT leave_requests_attachment_url_no_traversal CHECK ((((attachment_url)::text !~~ '/api/uploads/%'::text) OR ((SUBSTRING(attachment_url FROM 14) ~ '^[^/\\]+$'::text) AND (SUBSTRING(attachment_url FROM 14) !~ '\.\.'::text))));
-
---
 -- Name: leave_requests leave_requests_attachment_url_scheme_chk; Type: CHECK CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE public.leave_requests
-    ADD CONSTRAINT leave_requests_attachment_url_scheme_chk CHECK (((attachment_url IS NULL) OR ((attachment_url)::text ~~ '/api/uploads/%'::text) OR ((attachment_url)::text ~* '^https?://'::text)));
+    ADD CONSTRAINT leave_requests_attachment_url_scheme_chk CHECK (((attachment_url IS NULL) OR ((attachment_url)::text = ''::text) OR ((attachment_url)::text ~~ '/api/uploads/%'::text))) NOT VALID;
+
+--
+-- Name: leave_requests leave_requests_id_company_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.leave_requests
+    ADD CONSTRAINT leave_requests_id_company_key UNIQUE (id, company_id);
 
 --
 -- Name: leave_requests leave_requests_pkey; Type: CONSTRAINT; Schema: public; Owner: -
@@ -2317,6 +2553,27 @@ ALTER TABLE ONLY public.lindung_24h_rates
     ADD CONSTRAINT lindung_24h_rates_pkey PRIMARY KEY (id);
 
 --
+-- Name: merit_entries merit_entries_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.merit_entries
+    ADD CONSTRAINT merit_entries_pkey PRIMARY KEY (id);
+
+--
+-- Name: merit_items merit_items_id_company_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.merit_items
+    ADD CONSTRAINT merit_items_id_company_key UNIQUE (id, company_id);
+
+--
+-- Name: merit_items merit_items_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.merit_items
+    ADD CONSTRAINT merit_items_pkey PRIMARY KEY (id);
+
+--
 -- Name: mfa_challenges mfa_challenges_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2350,6 +2607,13 @@ ALTER TABLE ONLY public.oauth2_accounts
 
 ALTER TABLE ONLY public.oauth2_states
     ADD CONSTRAINT oauth2_states_pkey PRIMARY KEY (state);
+
+--
+-- Name: overtime_applications overtime_applications_id_company_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.overtime_applications
+    ADD CONSTRAINT overtime_applications_id_company_key UNIQUE (id, company_id);
 
 --
 -- Name: overtime_applications overtime_applications_pkey; Type: CONSTRAINT; Schema: public; Owner: -
@@ -2478,6 +2742,13 @@ ALTER TABLE ONLY public.push_outbox
     ADD CONSTRAINT push_outbox_pkey PRIMARY KEY (id);
 
 --
+-- Name: push_outbox push_outbox_url_relative_chk; Type: CHECK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE public.push_outbox
+    ADD CONSTRAINT push_outbox_url_relative_chk CHECK (((url)::text ~ '^/([^/\\].*)?$'::text)) NOT VALID;
+
+--
 -- Name: push_subscriptions push_subscriptions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2504,6 +2775,20 @@ ALTER TABLE ONLY public.refresh_tokens
 
 ALTER TABLE ONLY public.salary_history
     ADD CONSTRAINT salary_history_pkey PRIMARY KEY (id);
+
+--
+-- Name: shift_templates shift_templates_id_company_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.shift_templates
+    ADD CONSTRAINT shift_templates_id_company_key UNIQUE (id, company_id);
+
+--
+-- Name: shift_templates shift_templates_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.shift_templates
+    ADD CONSTRAINT shift_templates_pkey PRIMARY KEY (id);
 
 --
 -- Name: socso_rates socso_rates_no_overlapping_bands; Type: CONSTRAINT; Schema: public; Owner: -
@@ -2686,6 +2971,18 @@ CREATE UNIQUE INDEX attendance_auto_absent_one_per_employee_day ON public.attend
 CREATE UNIQUE INDEX attendance_one_open_per_employee ON public.attendance_records USING btree (employee_id) WHERE (check_out_at IS NULL);
 
 --
+-- Name: attendance_qr_token_claims_employee_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX attendance_qr_token_claims_employee_idx ON public.attendance_qr_token_claims USING btree (company_id, employee_id);
+
+--
+-- Name: attendance_qr_token_claims_expires_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX attendance_qr_token_claims_expires_idx ON public.attendance_qr_token_claims USING btree (expires_at) WHERE (consumed_at IS NULL);
+
+--
 -- Name: attendance_qr_tokens_id_company_key; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -2696,6 +2993,12 @@ CREATE UNIQUE INDEX attendance_qr_tokens_id_company_key ON public.attendance_qr_
 --
 
 CREATE INDEX background_jobs_company_created ON public.background_jobs USING btree (company_id, created_at DESC);
+
+--
+-- Name: background_jobs_one_active_employee_import; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX background_jobs_one_active_employee_import ON public.background_jobs USING btree (company_id, ((payload ->> 'session_id'::text))) WHERE (((job_type)::text = 'employee_import'::text) AND (status = ANY (ARRAY['queued'::text, 'running'::text])) AND ((payload ->> 'session_id'::text) IS NOT NULL));
 
 --
 -- Name: background_jobs_one_active_payroll_run; Type: INDEX; Schema: public; Owner: -
@@ -2732,6 +3035,12 @@ CREATE UNIQUE INDEX employee_attendance_devices_one_approved_per_employee ON pub
 --
 
 CREATE UNIQUE INDEX employee_attendance_devices_unique_approved_key_per_company ON public.employee_attendance_devices USING btree (company_id, public_key_fingerprint) WHERE ((status)::text = 'approved'::text);
+
+--
+-- Name: employee_shift_off_days_company_date_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX employee_shift_off_days_company_date_idx ON public.employee_shift_off_days USING btree (company_id, work_date);
 
 --
 -- Name: employees_company_employee_number_active; Type: INDEX; Schema: public; Owner: -
@@ -3244,6 +3553,12 @@ CREATE INDEX idx_employee_tp1_claims_lookup ON public.employee_tp1_claims USING 
 CREATE INDEX idx_employee_work_schedules_company_id ON public.employee_work_schedules USING btree (company_id);
 
 --
+-- Name: idx_employee_work_schedules_template; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_employee_work_schedules_template ON public.employee_work_schedules USING btree (shift_template_id) WHERE (shift_template_id IS NOT NULL);
+
+--
 -- Name: idx_employees_company; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -3367,7 +3682,7 @@ CREATE INDEX idx_leave_requests_company_status_created ON public.leave_requests 
 -- Name: idx_leave_requests_emp_active_dates; Type: INDEX; Schema: public; Owner: -
 --
 
-CREATE INDEX idx_leave_requests_emp_active_dates ON public.leave_requests USING btree (employee_id, start_date, end_date) WHERE ((status)::text = ANY ((ARRAY['pending'::character varying, 'approved'::character varying])::text[]));
+CREATE INDEX idx_leave_requests_emp_active_dates ON public.leave_requests USING btree (employee_id, start_date, end_date) WHERE ((status)::text = ANY (ARRAY[('pending'::character varying)::text, ('approved'::character varying)::text]));
 
 --
 -- Name: idx_leave_requests_employee_created; Type: INDEX; Schema: public; Owner: -
@@ -3487,7 +3802,7 @@ CREATE INDEX idx_overtime_company_status_created ON public.overtime_applications
 -- Name: idx_overtime_emp_active_date; Type: INDEX; Schema: public; Owner: -
 --
 
-CREATE INDEX idx_overtime_emp_active_date ON public.overtime_applications USING btree (employee_id, ot_date) WHERE ((status)::text <> ALL ((ARRAY['rejected'::character varying, 'cancelled'::character varying])::text[]));
+CREATE INDEX idx_overtime_emp_active_date ON public.overtime_applications USING btree (employee_id, ot_date) WHERE ((status)::text <> ALL (ARRAY[('rejected'::character varying)::text, ('cancelled'::character varying)::text]));
 
 --
 -- Name: idx_overtime_employee_created; Type: INDEX; Schema: public; Owner: -
@@ -3886,6 +4201,36 @@ CREATE UNIQUE INDEX idx_work_schedules_default ON public.company_work_schedules 
 CREATE UNIQUE INDEX leave_types_id_company_key ON public.leave_types USING btree (id, company_id);
 
 --
+-- Name: merit_entries_company_date_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX merit_entries_company_date_idx ON public.merit_entries USING btree (company_id, occurred_on);
+
+--
+-- Name: merit_entries_company_employee_date_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX merit_entries_company_employee_date_idx ON public.merit_entries USING btree (company_id, employee_id, occurred_on);
+
+--
+-- Name: merit_items_company_department_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX merit_items_company_department_idx ON public.merit_items USING btree (company_id, department, sort_order);
+
+--
+-- Name: merit_items_company_template_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX merit_items_company_template_key ON public.merit_items USING btree (company_id, template_key) WHERE (template_key IS NOT NULL);
+
+--
+-- Name: passkey_credentials_credential_id_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX passkey_credentials_credential_id_key ON public.passkey_credentials USING btree (credential_id);
+
+--
 -- Name: payroll_groups_company_name_key; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -3926,6 +4271,12 @@ CREATE UNIQUE INDEX pcb_brackets_natural_key ON public.pcb_brackets USING btree 
 --
 
 CREATE UNIQUE INDEX pcb_reliefs_natural_key ON public.pcb_reliefs USING btree (rule_set_id, effective_year, relief_type) NULLS NOT DISTINCT;
+
+--
+-- Name: shift_templates_company_name_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX shift_templates_company_name_key ON public.shift_templates USING btree (company_id, lower((name)::text));
 
 --
 -- Name: socso_rates_natural_key; Type: INDEX; Schema: public; Owner: -
@@ -3994,10 +4345,40 @@ CREATE STATISTICS public.payroll_entries_tenant_period_stats (dependencies, mcv)
 CREATE STATISTICS public.payroll_runs_tenant_period_stats (dependencies, mcv) ON company_id, payroll_group_id, period_year, period_month, status FROM public.payroll_runs;
 
 --
+-- Name: attendance_device_challenges attendance_device_challenges_company_immutable_trigger; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER attendance_device_challenges_company_immutable_trigger BEFORE UPDATE OF company_id ON public.attendance_device_challenges FOR EACH ROW EXECUTE FUNCTION public.enforce_immutable_company_id();
+
+--
 -- Name: attendance_kiosk_credentials attendance_kiosk_credentials_company_immutable_trigger; Type: TRIGGER; Schema: public; Owner: -
 --
 
 CREATE TRIGGER attendance_kiosk_credentials_company_immutable_trigger BEFORE UPDATE OF company_id ON public.attendance_kiosk_credentials FOR EACH ROW EXECUTE FUNCTION public.enforce_immutable_company_id();
+
+--
+-- Name: attendance_network_dismissals attendance_network_dismissals_company_immutable_trigger; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER attendance_network_dismissals_company_immutable_trigger BEFORE UPDATE OF company_id ON public.attendance_network_dismissals FOR EACH ROW EXECUTE FUNCTION public.enforce_immutable_company_id();
+
+--
+-- Name: attendance_network_observations attendance_network_observations_company_immutable_trigger; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER attendance_network_observations_company_immutable_trigger BEFORE UPDATE OF company_id ON public.attendance_network_observations FOR EACH ROW EXECUTE FUNCTION public.enforce_immutable_company_id();
+
+--
+-- Name: attendance_personal_qr_tokens attendance_personal_qr_tokens_company_immutable_trigger; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER attendance_personal_qr_tokens_company_immutable_trigger BEFORE UPDATE OF company_id ON public.attendance_personal_qr_tokens FOR EACH ROW EXECUTE FUNCTION public.enforce_immutable_company_id();
+
+--
+-- Name: attendance_qr_token_claims attendance_qr_token_claims_company_immutable_trigger; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER attendance_qr_token_claims_company_immutable_trigger BEFORE UPDATE OF company_id ON public.attendance_qr_token_claims FOR EACH ROW EXECUTE FUNCTION public.enforce_immutable_company_id();
 
 --
 -- Name: attendance_qr_tokens attendance_qr_tokens_company_immutable_trigger; Type: TRIGGER; Schema: public; Owner: -
@@ -4010,6 +4391,12 @@ CREATE TRIGGER attendance_qr_tokens_company_immutable_trigger BEFORE UPDATE OF c
 --
 
 CREATE TRIGGER attendance_records_company_immutable_trigger BEFORE UPDATE OF company_id ON public.attendance_records FOR EACH ROW EXECUTE FUNCTION public.enforce_immutable_company_id();
+
+--
+-- Name: audit_logs audit_logs_company_immutable_trigger; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER audit_logs_company_immutable_trigger BEFORE UPDATE OF company_id ON public.audit_logs FOR EACH ROW EXECUTE FUNCTION public.enforce_immutable_company_id();
 
 --
 -- Name: background_jobs background_jobs_company_immutable_trigger; Type: TRIGGER; Schema: public; Owner: -
@@ -4036,10 +4423,28 @@ CREATE TRIGGER claims_company_immutable_trigger BEFORE UPDATE OF company_id ON p
 CREATE TRIGGER companies_timezone_valid BEFORE INSERT OR UPDATE OF timezone ON public.companies FOR EACH ROW EXECUTE FUNCTION public.assert_valid_timezone();
 
 --
+-- Name: company_locations company_locations_company_immutable_trigger; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER company_locations_company_immutable_trigger BEFORE UPDATE OF company_id ON public.company_locations FOR EACH ROW EXECUTE FUNCTION public.enforce_immutable_company_id();
+
+--
 -- Name: company_networks company_networks_company_immutable_trigger; Type: TRIGGER; Schema: public; Owner: -
 --
 
 CREATE TRIGGER company_networks_company_immutable_trigger BEFORE UPDATE OF company_id ON public.company_networks FOR EACH ROW EXECUTE FUNCTION public.enforce_immutable_company_id();
+
+--
+-- Name: company_settings company_settings_company_immutable_trigger; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER company_settings_company_immutable_trigger BEFORE UPDATE OF company_id ON public.company_settings FOR EACH ROW EXECUTE FUNCTION public.enforce_immutable_company_id();
+
+--
+-- Name: company_work_schedules company_work_schedules_company_immutable_trigger; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER company_work_schedules_company_immutable_trigger BEFORE UPDATE OF company_id ON public.company_work_schedules FOR EACH ROW EXECUTE FUNCTION public.enforce_immutable_company_id();
 
 --
 -- Name: company_work_schedules company_work_schedules_timezone_valid; Type: TRIGGER; Schema: public; Owner: -
@@ -4078,10 +4483,22 @@ CREATE TRIGGER email_templates_company_immutable_trigger BEFORE UPDATE OF compan
 CREATE TRIGGER employee_allowances_company_immutable_trigger BEFORE UPDATE OF company_id ON public.employee_allowances FOR EACH ROW EXECUTE FUNCTION public.enforce_immutable_company_id();
 
 --
+-- Name: employee_attendance_devices employee_attendance_devices_company_immutable_trigger; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER employee_attendance_devices_company_immutable_trigger BEFORE UPDATE OF company_id ON public.employee_attendance_devices FOR EACH ROW EXECUTE FUNCTION public.enforce_immutable_company_id();
+
+--
 -- Name: employee_cp38_directives employee_cp38_directives_company_immutable_trigger; Type: TRIGGER; Schema: public; Owner: -
 --
 
 CREATE TRIGGER employee_cp38_directives_company_immutable_trigger BEFORE UPDATE OF company_id ON public.employee_cp38_directives FOR EACH ROW EXECUTE FUNCTION public.enforce_immutable_company_id();
+
+--
+-- Name: employee_dated_shifts employee_dated_shifts_company_immutable_trigger; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER employee_dated_shifts_company_immutable_trigger BEFORE UPDATE OF company_id ON public.employee_dated_shifts FOR EACH ROW EXECUTE FUNCTION public.enforce_immutable_company_id();
 
 --
 -- Name: employee_opening_balances employee_opening_balances_company_immutable_trigger; Type: TRIGGER; Schema: public; Owner: -
@@ -4090,16 +4507,34 @@ CREATE TRIGGER employee_cp38_directives_company_immutable_trigger BEFORE UPDATE 
 CREATE TRIGGER employee_opening_balances_company_immutable_trigger BEFORE UPDATE OF company_id ON public.employee_opening_balances FOR EACH ROW EXECUTE FUNCTION public.enforce_immutable_company_id();
 
 --
+-- Name: employee_shift_off_days employee_shift_off_days_company_immutable_trigger; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER employee_shift_off_days_company_immutable_trigger BEFORE UPDATE OF company_id ON public.employee_shift_off_days FOR EACH ROW EXECUTE FUNCTION public.enforce_immutable_company_id();
+
+--
 -- Name: employee_tp1_claims employee_tp1_claims_company_immutable_trigger; Type: TRIGGER; Schema: public; Owner: -
 --
 
 CREATE TRIGGER employee_tp1_claims_company_immutable_trigger BEFORE UPDATE OF company_id ON public.employee_tp1_claims FOR EACH ROW EXECUTE FUNCTION public.enforce_immutable_company_id();
 
 --
+-- Name: employee_work_schedules employee_work_schedules_company_immutable_trigger; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER employee_work_schedules_company_immutable_trigger BEFORE UPDATE OF company_id ON public.employee_work_schedules FOR EACH ROW EXECUTE FUNCTION public.enforce_immutable_company_id();
+
+--
 -- Name: employees employees_company_immutable_trigger; Type: TRIGGER; Schema: public; Owner: -
 --
 
 CREATE TRIGGER employees_company_immutable_trigger BEFORE UPDATE OF company_id ON public.employees FOR EACH ROW EXECUTE FUNCTION public.enforce_immutable_company_id();
+
+--
+-- Name: holidays holidays_company_immutable_trigger; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER holidays_company_immutable_trigger BEFORE UPDATE OF company_id ON public.holidays FOR EACH ROW EXECUTE FUNCTION public.enforce_immutable_company_id();
 
 --
 -- Name: leave_balances leave_balances_same_company_trigger; Type: TRIGGER; Schema: public; Owner: -
@@ -4120,10 +4555,40 @@ CREATE TRIGGER leave_requests_company_immutable_trigger BEFORE UPDATE OF company
 CREATE TRIGGER leave_types_company_immutable_trigger BEFORE UPDATE OF company_id ON public.leave_types FOR EACH ROW EXECUTE FUNCTION public.enforce_immutable_company_id();
 
 --
+-- Name: merit_entries merit_entries_company_immutable_trigger; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER merit_entries_company_immutable_trigger BEFORE UPDATE OF company_id ON public.merit_entries FOR EACH ROW EXECUTE FUNCTION public.enforce_immutable_company_id();
+
+--
+-- Name: merit_entries merit_entries_same_company_trigger; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER merit_entries_same_company_trigger BEFORE INSERT OR UPDATE ON public.merit_entries FOR EACH ROW EXECUTE FUNCTION public.enforce_merit_entry_same_company();
+
+--
+-- Name: merit_items merit_items_company_immutable_trigger; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER merit_items_company_immutable_trigger BEFORE UPDATE OF company_id ON public.merit_items FOR EACH ROW EXECUTE FUNCTION public.enforce_immutable_company_id();
+
+--
+-- Name: notifications notifications_company_immutable_trigger; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER notifications_company_immutable_trigger BEFORE UPDATE OF company_id ON public.notifications FOR EACH ROW EXECUTE FUNCTION public.enforce_immutable_company_id();
+
+--
 -- Name: overtime_applications overtime_applications_company_immutable_trigger; Type: TRIGGER; Schema: public; Owner: -
 --
 
 CREATE TRIGGER overtime_applications_company_immutable_trigger BEFORE UPDATE OF company_id ON public.overtime_applications FOR EACH ROW EXECUTE FUNCTION public.enforce_immutable_company_id();
+
+--
+-- Name: payroll_entries payroll_entries_company_immutable_trigger; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER payroll_entries_company_immutable_trigger BEFORE UPDATE OF company_id ON public.payroll_entries FOR EACH ROW EXECUTE FUNCTION public.enforce_immutable_company_id();
 
 --
 -- Name: payroll_groups payroll_groups_company_immutable_trigger; Type: TRIGGER; Schema: public; Owner: -
@@ -4156,10 +4621,22 @@ CREATE TRIGGER payroll_runs_company_immutable_trigger BEFORE UPDATE OF company_i
 CREATE TRIGGER payroll_runs_default_period_dimensions_trigger BEFORE INSERT ON public.payroll_runs FOR EACH ROW EXECUTE FUNCTION public.payroll_runs_default_period_dimensions();
 
 --
+-- Name: push_outbox push_outbox_company_immutable_trigger; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER push_outbox_company_immutable_trigger BEFORE UPDATE OF company_id ON public.push_outbox FOR EACH ROW EXECUTE FUNCTION public.enforce_immutable_company_id();
+
+--
 -- Name: salary_history salary_history_company_immutable_trigger; Type: TRIGGER; Schema: public; Owner: -
 --
 
 CREATE TRIGGER salary_history_company_immutable_trigger BEFORE UPDATE OF company_id ON public.salary_history FOR EACH ROW EXECUTE FUNCTION public.enforce_immutable_company_id();
+
+--
+-- Name: shift_templates shift_templates_company_immutable_trigger; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER shift_templates_company_immutable_trigger BEFORE UPDATE OF company_id ON public.shift_templates FOR EACH ROW EXECUTE FUNCTION public.enforce_immutable_company_id();
 
 --
 -- Name: team_members team_members_same_company_trigger; Type: TRIGGER; Schema: public; Owner: -
@@ -4204,6 +4681,12 @@ CREATE TRIGGER user_group_members_same_company_trigger BEFORE INSERT OR UPDATE O
 CREATE TRIGGER user_groups_company_immutable_trigger BEFORE UPDATE OF company_id ON public.user_groups FOR EACH ROW EXECUTE FUNCTION public.enforce_immutable_company_id();
 
 --
+-- Name: working_day_config working_day_config_company_immutable_trigger; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER working_day_config_company_immutable_trigger BEFORE UPDATE OF company_id ON public.working_day_config FOR EACH ROW EXECUTE FUNCTION public.enforce_immutable_company_id();
+
+--
 -- Name: attendance_device_challenges attendance_device_challenges_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -4211,11 +4694,11 @@ ALTER TABLE ONLY public.attendance_device_challenges
     ADD CONSTRAINT attendance_device_challenges_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id) ON DELETE CASCADE;
 
 --
--- Name: attendance_device_challenges attendance_device_challenges_employee_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+-- Name: attendance_device_challenges attendance_device_challenges_employee_tenant_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.attendance_device_challenges
-    ADD CONSTRAINT attendance_device_challenges_employee_id_fkey FOREIGN KEY (employee_id) REFERENCES public.employees(id) ON DELETE CASCADE;
+    ADD CONSTRAINT attendance_device_challenges_employee_tenant_fkey FOREIGN KEY (employee_id, company_id) REFERENCES public.employees(id, company_id) ON DELETE CASCADE;
 
 --
 -- Name: attendance_device_challenges attendance_device_challenges_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
@@ -4260,11 +4743,11 @@ ALTER TABLE ONLY public.attendance_network_observations
     ADD CONSTRAINT attendance_network_observations_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id) ON DELETE CASCADE;
 
 --
--- Name: attendance_network_observations attendance_network_observations_employee_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+-- Name: attendance_network_observations attendance_network_observations_employee_tenant_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.attendance_network_observations
-    ADD CONSTRAINT attendance_network_observations_employee_id_fkey FOREIGN KEY (employee_id) REFERENCES public.employees(id) ON DELETE CASCADE;
+    ADD CONSTRAINT attendance_network_observations_employee_tenant_fkey FOREIGN KEY (employee_id, company_id) REFERENCES public.employees(id, company_id) ON DELETE CASCADE;
 
 --
 -- Name: attendance_personal_qr_tokens attendance_personal_qr_tokens_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
@@ -4274,11 +4757,11 @@ ALTER TABLE ONLY public.attendance_personal_qr_tokens
     ADD CONSTRAINT attendance_personal_qr_tokens_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id) ON DELETE CASCADE;
 
 --
--- Name: attendance_personal_qr_tokens attendance_personal_qr_tokens_employee_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+-- Name: attendance_personal_qr_tokens attendance_personal_qr_tokens_employee_tenant_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.attendance_personal_qr_tokens
-    ADD CONSTRAINT attendance_personal_qr_tokens_employee_id_fkey FOREIGN KEY (employee_id) REFERENCES public.employees(id) ON DELETE CASCADE;
+    ADD CONSTRAINT attendance_personal_qr_tokens_employee_tenant_fkey FOREIGN KEY (employee_id, company_id) REFERENCES public.employees(id, company_id) ON DELETE CASCADE;
 
 --
 -- Name: attendance_personal_qr_tokens attendance_personal_qr_tokens_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
@@ -4288,6 +4771,27 @@ ALTER TABLE ONLY public.attendance_personal_qr_tokens
     ADD CONSTRAINT attendance_personal_qr_tokens_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id) ON DELETE CASCADE;
 
 --
+-- Name: attendance_qr_token_claims attendance_qr_token_claims_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.attendance_qr_token_claims
+    ADD CONSTRAINT attendance_qr_token_claims_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id) ON DELETE CASCADE;
+
+--
+-- Name: attendance_qr_token_claims attendance_qr_token_claims_employee_company_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.attendance_qr_token_claims
+    ADD CONSTRAINT attendance_qr_token_claims_employee_company_fkey FOREIGN KEY (employee_id, company_id) REFERENCES public.employees(id, company_id) ON DELETE CASCADE;
+
+--
+-- Name: attendance_qr_token_claims attendance_qr_token_claims_token_company_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.attendance_qr_token_claims
+    ADD CONSTRAINT attendance_qr_token_claims_token_company_fkey FOREIGN KEY (token_id, company_id) REFERENCES public.attendance_qr_tokens(id, company_id) ON DELETE CASCADE;
+
+--
 -- Name: attendance_qr_tokens attendance_qr_tokens_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -4295,11 +4799,11 @@ ALTER TABLE ONLY public.attendance_qr_tokens
     ADD CONSTRAINT attendance_qr_tokens_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id) ON DELETE CASCADE;
 
 --
--- Name: attendance_qr_tokens attendance_qr_tokens_kiosk_credential_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+-- Name: attendance_qr_tokens attendance_qr_tokens_kiosk_credential_tenant_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.attendance_qr_tokens
-    ADD CONSTRAINT attendance_qr_tokens_kiosk_credential_id_fkey FOREIGN KEY (kiosk_credential_id) REFERENCES public.attendance_kiosk_credentials(id) ON DELETE CASCADE;
+    ADD CONSTRAINT attendance_qr_tokens_kiosk_credential_tenant_fkey FOREIGN KEY (kiosk_credential_id, company_id) REFERENCES public.attendance_kiosk_credentials(id, company_id) ON DELETE CASCADE;
 
 --
 -- Name: attendance_records attendance_records_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
@@ -4554,11 +5058,11 @@ ALTER TABLE ONLY public.employee_attendance_devices
     ADD CONSTRAINT employee_attendance_devices_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id) ON DELETE CASCADE;
 
 --
--- Name: employee_attendance_devices employee_attendance_devices_employee_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+-- Name: employee_attendance_devices employee_attendance_devices_employee_tenant_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.employee_attendance_devices
-    ADD CONSTRAINT employee_attendance_devices_employee_id_fkey FOREIGN KEY (employee_id) REFERENCES public.employees(id) ON DELETE CASCADE;
+    ADD CONSTRAINT employee_attendance_devices_employee_tenant_fkey FOREIGN KEY (employee_id, company_id) REFERENCES public.employees(id, company_id) ON DELETE CASCADE;
 
 --
 -- Name: employee_attendance_devices employee_attendance_devices_revoked_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
@@ -4589,6 +5093,27 @@ ALTER TABLE ONLY public.employee_cp38_directives
     ADD CONSTRAINT employee_cp38_directives_employee_tenant_fkey FOREIGN KEY (employee_id, company_id) REFERENCES public.employees(id, company_id) ON DELETE RESTRICT;
 
 --
+-- Name: employee_dated_shifts employee_dated_shifts_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.employee_dated_shifts
+    ADD CONSTRAINT employee_dated_shifts_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id) ON DELETE SET NULL;
+
+--
+-- Name: employee_dated_shifts employee_dated_shifts_employee_id_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.employee_dated_shifts
+    ADD CONSTRAINT employee_dated_shifts_employee_id_company_id_fkey FOREIGN KEY (employee_id, company_id) REFERENCES public.employees(id, company_id) ON DELETE CASCADE;
+
+--
+-- Name: employee_dated_shifts employee_dated_shifts_shift_template_id_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.employee_dated_shifts
+    ADD CONSTRAINT employee_dated_shifts_shift_template_id_company_id_fkey FOREIGN KEY (shift_template_id, company_id) REFERENCES public.shift_templates(id, company_id) ON DELETE SET NULL (shift_template_id);
+
+--
 -- Name: employee_opening_balances employee_opening_balances_batch_tenant_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -4601,6 +5126,27 @@ ALTER TABLE ONLY public.employee_opening_balances
 
 ALTER TABLE ONLY public.employee_opening_balances
     ADD CONSTRAINT employee_opening_balances_employee_tenant_fkey FOREIGN KEY (employee_id, company_id) REFERENCES public.employees(id, company_id) ON DELETE RESTRICT;
+
+--
+-- Name: employee_shift_off_days employee_shift_off_days_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.employee_shift_off_days
+    ADD CONSTRAINT employee_shift_off_days_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id) ON DELETE CASCADE;
+
+--
+-- Name: employee_shift_off_days employee_shift_off_days_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.employee_shift_off_days
+    ADD CONSTRAINT employee_shift_off_days_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id) ON DELETE SET NULL;
+
+--
+-- Name: employee_shift_off_days employee_shift_off_days_employee_company_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.employee_shift_off_days
+    ADD CONSTRAINT employee_shift_off_days_employee_company_fkey FOREIGN KEY (employee_id, company_id) REFERENCES public.employees(id, company_id) ON DELETE CASCADE;
 
 --
 -- Name: employee_tp1_claims employee_tp1_claims_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
@@ -4624,11 +5170,25 @@ ALTER TABLE ONLY public.employee_work_schedules
     ADD CONSTRAINT employee_work_schedules_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id) ON DELETE CASCADE;
 
 --
+-- Name: employee_work_schedules employee_work_schedules_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.employee_work_schedules
+    ADD CONSTRAINT employee_work_schedules_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id) ON DELETE SET NULL;
+
+--
 -- Name: employee_work_schedules employee_work_schedules_employee_tenant_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.employee_work_schedules
     ADD CONSTRAINT employee_work_schedules_employee_tenant_fkey FOREIGN KEY (employee_id, company_id) REFERENCES public.employees(id, company_id) ON DELETE CASCADE;
+
+--
+-- Name: employee_work_schedules employee_work_schedules_template_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.employee_work_schedules
+    ADD CONSTRAINT employee_work_schedules_template_fkey FOREIGN KEY (shift_template_id, company_id) REFERENCES public.shift_templates(id, company_id) ON DELETE SET NULL (shift_template_id);
 
 --
 -- Name: employees employees_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
@@ -4743,6 +5303,41 @@ ALTER TABLE ONLY public.lindung_24h_rates
     ADD CONSTRAINT lindung_24h_rates_rule_set_id_fkey FOREIGN KEY (rule_set_id) REFERENCES public.statutory_rule_sets(id) ON DELETE RESTRICT;
 
 --
+-- Name: merit_entries merit_entries_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.merit_entries
+    ADD CONSTRAINT merit_entries_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id) ON DELETE CASCADE;
+
+--
+-- Name: merit_entries merit_entries_employee_tenant_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.merit_entries
+    ADD CONSTRAINT merit_entries_employee_tenant_fkey FOREIGN KEY (employee_id, company_id) REFERENCES public.employees(id, company_id) ON DELETE CASCADE;
+
+--
+-- Name: merit_entries merit_entries_item_tenant_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.merit_entries
+    ADD CONSTRAINT merit_entries_item_tenant_fkey FOREIGN KEY (item_id, company_id) REFERENCES public.merit_items(id, company_id) ON DELETE RESTRICT;
+
+--
+-- Name: merit_entries merit_entries_recorded_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.merit_entries
+    ADD CONSTRAINT merit_entries_recorded_by_fkey FOREIGN KEY (recorded_by) REFERENCES public.users(id) ON DELETE SET NULL;
+
+--
+-- Name: merit_items merit_items_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.merit_items
+    ADD CONSTRAINT merit_items_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id) ON DELETE CASCADE;
+
+--
 -- Name: mfa_challenges mfa_challenges_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -4855,18 +5450,18 @@ ALTER TABLE ONLY public.payroll_entries
     ADD CONSTRAINT payroll_entries_employee_tenant_fkey FOREIGN KEY (employee_id, company_id) REFERENCES public.employees(id, company_id);
 
 --
--- Name: payroll_entries payroll_entries_leave_request_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+-- Name: payroll_entries payroll_entries_leave_request_tenant_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.payroll_entries
-    ADD CONSTRAINT payroll_entries_leave_request_id_fkey FOREIGN KEY (leave_request_id) REFERENCES public.leave_requests(id) ON DELETE SET NULL;
+    ADD CONSTRAINT payroll_entries_leave_request_tenant_fkey FOREIGN KEY (leave_request_id, company_id) REFERENCES public.leave_requests(id, company_id) ON DELETE SET NULL (leave_request_id);
 
 --
--- Name: payroll_entries payroll_entries_overtime_application_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+-- Name: payroll_entries payroll_entries_overtime_application_tenant_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.payroll_entries
-    ADD CONSTRAINT payroll_entries_overtime_application_id_fkey FOREIGN KEY (overtime_application_id) REFERENCES public.overtime_applications(id) ON DELETE SET NULL;
+    ADD CONSTRAINT payroll_entries_overtime_application_tenant_fkey FOREIGN KEY (overtime_application_id, company_id) REFERENCES public.overtime_applications(id, company_id) ON DELETE SET NULL (overtime_application_id);
 
 --
 -- Name: payroll_entries payroll_entries_run_tenant_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
@@ -5072,6 +5667,13 @@ ALTER TABLE ONLY public.salary_history
     ADD CONSTRAINT salary_history_employee_tenant_fkey FOREIGN KEY (employee_id, company_id) REFERENCES public.employees(id, company_id);
 
 --
+-- Name: shift_templates shift_templates_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.shift_templates
+    ADD CONSTRAINT shift_templates_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id) ON DELETE CASCADE;
+
+--
 -- Name: socso_rates socso_rates_rule_set_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -5255,3 +5857,5 @@ ALTER TABLE ONLY public.working_day_config
 
 --
 --
+
+SET check_function_bodies = true;

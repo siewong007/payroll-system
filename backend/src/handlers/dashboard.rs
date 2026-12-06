@@ -54,7 +54,7 @@ pub async fn hr_alerts(
         dashboard_service::hr_alerts(
             &state.pool,
             company_id,
-            q.window_days(),
+            q.days.map(|d| d.clamp(1, 90)),
             can_view_documents,
             include_confidential,
             hide_archived,

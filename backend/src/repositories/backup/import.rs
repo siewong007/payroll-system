@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use sqlx::{Executor, Postgres};
 use time::OffsetDateTime;
 use uuid::Uuid;
@@ -86,7 +88,11 @@ pub async fn update_company(
                attendance_device_mode=COALESCE($26, attendance_device_mode),
                attendance_device_auto_approve_first=COALESCE($27, attendance_device_auto_approve_first),
                attendance_photo_mode=COALESCE($28, attendance_photo_mode),
-               attendance_photo_retention_days=COALESCE($29, attendance_photo_retention_days)
+               attendance_photo_retention_days=COALESCE($29, attendance_photo_retention_days),
+               bank_originator_code=COALESCE($30, bank_originator_code),
+               payslip_mask_sensitive=COALESCE($31, payslip_mask_sensitive),
+               payslip_pdf_password_mode=COALESCE($32, payslip_pdf_password_mode),
+               allow_split_shifts=COALESCE($33, allow_split_shifts)
                WHERE id = $1"#,
         id,
         c.registration_number,
@@ -117,6 +123,10 @@ pub async fn update_company(
         c.attendance_device_auto_approve_first,
         c.attendance_photo_mode,
         c.attendance_photo_retention_days,
+        c.bank_originator_code,
+        c.payslip_mask_sensitive,
+        c.payslip_pdf_password_mode,
+        c.allow_split_shifts,
     )
     .execute(executor)
     .await?;
@@ -137,12 +147,16 @@ pub async fn insert_company(
                phone, email, logo_url, hrdf_enabled, unpaid_leave_divisor, is_active, created_at, updated_at,
                attendance_method, timezone, geofence_mode, attendance_network_mode, auto_absent_last_run_date,
                attendance_device_mode, attendance_device_auto_approve_first,
-               attendance_photo_mode, attendance_photo_retention_days)
+               attendance_photo_mode, attendance_photo_retention_days,
+               bank_originator_code, payslip_mask_sensitive, payslip_pdf_password_mode,
+               allow_split_shifts)
                VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,COALESCE($20, TRUE),$21,$22,
                        $23, COALESCE($24::varchar, 'Asia/Kuala_Lumpur'), COALESCE($25::varchar, 'none'),
                        COALESCE($26::varchar, 'none'), $27,
                        COALESCE($28::varchar, 'none'), COALESCE($29::boolean, TRUE),
-                       COALESCE($30::varchar, 'none'), COALESCE($31::integer, 30))"#,
+                       COALESCE($30::varchar, 'none'), COALESCE($31::integer, 30),
+                       $32, COALESCE($33::boolean, FALSE), COALESCE($34::varchar, 'none'),
+                       COALESCE($35::boolean, FALSE))"#,
         id,
         c.name,
         c.registration_number,
@@ -174,6 +188,10 @@ pub async fn insert_company(
         c.attendance_device_auto_approve_first,
         c.attendance_photo_mode,
         c.attendance_photo_retention_days,
+        c.bank_originator_code,
+        c.payslip_mask_sensitive,
+        c.payslip_pdf_password_mode,
+        c.allow_split_shifts,
     )
     .execute(executor)
     .await?;
@@ -378,10 +396,16 @@ pub async fn insert_employee(
                working_spouse, num_children, epf_category,
                is_muslim, zakat_eligible, zakat_monthly_amount, ptptn_monthly_amount, tabung_haji_amount,
                hrdf_contribution, payroll_group_id, salary_group,
-               is_active, deleted_at, created_at, updated_at, archived_at)
+               is_active, deleted_at, created_at, updated_at, archived_at,
+               lindung_24h_opted_out, socso_prior_contributor, eis_prior_contributor, is_tax_resident,
+               is_disabled, spouse_disabled, num_disabled_children, num_children_18_plus_edu,
+               bik_monthly_sen, vola_monthly_sen)
                VALUES ($1,$2,$3,$4,$5,$6,$7,$8::text::gender_type,$9,$10::text::race_type,$11::text::residency_status,$12::text::marital_status,$13,$14,$15,$16,$17,$18,$19,$20,
                        $21,$22,$23,$24::text::employment_type,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38,
-                       $39,$40,$41,$42,$43,$44,$45,$46,$47,$48,$49,$50,$51,COALESCE($52, TRUE),$53,$54,$55,$56)"#,
+                       $39,$40,$41,$42,$43,$44,$45,$46,$47,$48,$49,$50,$51,COALESCE($52, TRUE),$53,$54,$55,$56,
+                       COALESCE($57, FALSE), COALESCE($58, FALSE), COALESCE($59, FALSE), COALESCE($60, TRUE),
+                       COALESCE($61, FALSE), COALESCE($62, FALSE), COALESCE($63, 0), COALESCE($64, 0),
+                       COALESCE($65, 0::bigint), COALESCE($66, 0::bigint))"#,
         id,
         company_id,
         e.employee_number,
@@ -438,6 +462,16 @@ pub async fn insert_employee(
         e.created_at,
         e.updated_at,
         e.archived_at,
+        e.lindung_24h_opted_out,
+        e.socso_prior_contributor,
+        e.eis_prior_contributor,
+        e.is_tax_resident,
+        e.is_disabled,
+        e.spouse_disabled,
+        e.num_disabled_children,
+        e.num_children_18_plus_edu,
+        e.bik_monthly_sen,
+        e.vola_monthly_sen,
     )
     .execute(executor)
     .await?;
@@ -449,15 +483,17 @@ pub async fn insert_employee_allowance(
     id: Uuid,
     employee_id: Uuid,
     company_id: Uuid,
+    pay_component_id: Option<Uuid>,
     a: &EmployeeAllowanceExport,
 ) -> AppResult<()> {
     sqlx::query!(
-        r#"INSERT INTO employee_allowances (id, employee_id, company_id, category, name, description, amount,
+        r#"INSERT INTO employee_allowances (id, employee_id, company_id, pay_component_id, category, name, description, amount,
                is_taxable, is_recurring, effective_from, effective_to, is_active, created_at, updated_at)
-               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,COALESCE($12, TRUE),$13,$14)"#,
+               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,COALESCE($13, TRUE),$14,$15)"#,
         id,
         employee_id,
         company_id,
+        pay_component_id,
         a.category,
         a.name,
         a.description,
@@ -540,8 +576,10 @@ pub async fn insert_leave_type(
 ) -> AppResult<()> {
     sqlx::query!(
         r#"INSERT INTO leave_types (id, company_id, name, description, default_days, is_paid, is_active,
-               max_carry_forward, carry_forward_expiry_months, is_system, created_at, updated_at)
-               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)"#,
+               max_carry_forward, carry_forward_expiry_months, is_system,
+               count_mode, prorate_mid_year, requires_attachment, tenure_tiers,
+               created_at, updated_at)
+               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)"#,
         id,
         company_id,
         lt.name,
@@ -552,6 +590,10 @@ pub async fn insert_leave_type(
         lt.max_carry_forward,
         lt.carry_forward_expiry_months,
         lt.is_system,
+        lt.count_mode,
+        lt.prorate_mid_year,
+        lt.requires_attachment,
+        lt.tenure_tiers,
         lt.created_at,
         lt.updated_at,
     )
@@ -569,8 +611,9 @@ pub async fn insert_leave_balance(
 ) -> AppResult<()> {
     sqlx::query!(
         r#"INSERT INTO leave_balances (id, employee_id, leave_type_id, year,
-               entitled_days, taken_days, pending_days, carried_forward, created_at, updated_at)
-               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)"#,
+               entitled_days, taken_days, pending_days, carried_forward, carry_forward_expires_at,
+               created_at, updated_at)
+               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)"#,
         id,
         employee_id,
         leave_type_id,
@@ -579,6 +622,7 @@ pub async fn insert_leave_balance(
         lb.taken_days,
         lb.pending_days,
         lb.carried_forward,
+        lb.carry_forward_expires_at,
         lb.created_at,
         lb.updated_at,
     )
@@ -597,9 +641,9 @@ pub async fn insert_leave_request(
 ) -> AppResult<()> {
     sqlx::query!(
         r#"INSERT INTO leave_requests (id, employee_id, company_id, leave_type_id,
-               start_date, end_date, days, reason, status, review_notes,
+               start_date, end_date, days, half_day_session, year_allocations, reason, status, review_notes,
                attachment_url, attachment_name, created_at, updated_at)
-               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)"#,
+               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)"#,
         id,
         employee_id,
         company_id,
@@ -607,6 +651,8 @@ pub async fn insert_leave_request(
         lr.start_date,
         lr.end_date,
         lr.days,
+        lr.half_day_session,
+        lr.year_allocations,
         lr.reason,
         lr.status,
         lr.review_notes,
@@ -838,9 +884,11 @@ pub async fn insert_payroll_item(
                ytd_socso_employee, ytd_eis_employee, ytd_lindung_24h_employee, ytd_zakat, ytd_net,
                working_days, days_worked, is_prorated,
                bank_name, bank_account_number, bank_account_type,
-               created_at, updated_at)
+               created_at, updated_at,
+               epf_wage, socso_wage, eis_wage, hrdf_wage, hrdf_levy)
                VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,
-                       $21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38,$39,$40,$41,$42,$43,$44,$45,$46,$47)"#,
+                       $21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38,$39,$40,$41,$42,$43,$44,$45,$46,$47,
+                       $48,$49,$50,$51,COALESCE($52, 0::bigint))"#,
         id,
         payroll_run_id,
         employee_id,
@@ -888,6 +936,11 @@ pub async fn insert_payroll_item(
         bank_account_type,
         pi.created_at,
         pi.updated_at,
+        pi.epf_wage,
+        pi.socso_wage,
+        pi.eis_wage,
+        pi.hrdf_wage,
+        pi.hrdf_levy,
     )
     .execute(executor)
     .await?;
@@ -898,14 +951,16 @@ pub async fn insert_payroll_item_detail(
     executor: impl Executor<'_, Database = Postgres>,
     id: Uuid,
     payroll_item_id: Uuid,
+    pay_component_id: Option<Uuid>,
     pid: &PayrollItemDetailExport,
 ) -> AppResult<()> {
     sqlx::query!(
-        r#"INSERT INTO payroll_item_details (id, payroll_item_id, category, item_type,
+        r#"INSERT INTO payroll_item_details (id, payroll_item_id, pay_component_id, category, item_type,
                description, amount, is_taxable, is_statutory, created_at)
-               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)"#,
+               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)"#,
         id,
         payroll_item_id,
+        pay_component_id,
         pid.category,
         pid.item_type,
         pid.description,
@@ -925,20 +980,22 @@ pub async fn insert_payroll_entry(
     id: Uuid,
     employee_id: Uuid,
     company_id: Uuid,
+    pay_component_id: Option<Uuid>,
     payroll_run_id: Option<Uuid>,
     overtime_application_id: Option<Uuid>,
     leave_request_id: Option<Uuid>,
     pe: &PayrollEntryExport,
 ) -> AppResult<()> {
     sqlx::query!(
-        r#"INSERT INTO payroll_entries (id, employee_id, company_id, period_year, period_month,
+        r#"INSERT INTO payroll_entries (id, employee_id, company_id, pay_component_id, period_year, period_month,
                category, item_type, description, amount, quantity, rate,
                is_taxable, is_processed, payroll_run_id,
                overtime_application_id, leave_request_id, created_at, updated_at)
-               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,COALESCE($12, TRUE),COALESCE($13, FALSE),$14,$15,$16,$17,$18)"#,
+               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,COALESCE($13, TRUE),COALESCE($14, FALSE),$15,$16,$17,$18,$19)"#,
         id,
         employee_id,
         company_id,
+        pay_component_id,
         pe.period_year,
         pe.period_month,
         pe.category,
@@ -1152,6 +1209,554 @@ pub async fn insert_company_setting(
         cs.label,
         cs.description,
         cs.updated_at,
+    )
+    .execute(executor)
+    .await?;
+    Ok(())
+}
+
+pub async fn insert_code_item(
+    executor: impl Executor<'_, Database = Postgres>,
+    id: Uuid,
+    company_id: Uuid,
+    ci: &CodeItemExport,
+) -> AppResult<()> {
+    sqlx::query!(
+        r#"INSERT INTO code_items (id, company_id, group_code, code, label, labels_i18n, metadata,
+               sort_order, is_system, is_active, effective_from, effective_to, created_at, updated_at)
+               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)"#,
+        id,
+        company_id,
+        ci.group_code,
+        ci.code,
+        ci.label,
+        ci.labels_i18n,
+        ci.metadata,
+        ci.sort_order,
+        ci.is_system,
+        ci.is_active,
+        ci.effective_from,
+        ci.effective_to,
+        ci.created_at,
+        ci.updated_at,
+    )
+    .execute(executor)
+    .await?;
+    Ok(())
+}
+
+pub async fn insert_pay_component(
+    executor: impl Executor<'_, Database = Postgres>,
+    id: Uuid,
+    company_id: Uuid,
+    pc: &PayComponentExport,
+) -> AppResult<()> {
+    sqlx::query!(
+        r#"INSERT INTO pay_components (id, company_id, code, name, description, category, item_type,
+               subject_to_epf, subject_to_socso, subject_to_eis, subject_to_pcb, subject_to_hrdf,
+               tax_exempt_cap_sen, proration_mode, ea_form_box, gl_account_code,
+               sort_order, is_system, is_active, created_at, updated_at)
+               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)"#,
+        id,
+        company_id,
+        pc.code,
+        pc.name,
+        pc.description,
+        pc.category,
+        pc.item_type,
+        pc.subject_to_epf,
+        pc.subject_to_socso,
+        pc.subject_to_eis,
+        pc.subject_to_pcb,
+        pc.subject_to_hrdf,
+        pc.tax_exempt_cap_sen,
+        pc.proration_mode,
+        pc.ea_form_box,
+        pc.gl_account_code,
+        pc.sort_order,
+        pc.is_system,
+        pc.is_active,
+        pc.created_at,
+        pc.updated_at,
+    )
+    .execute(executor)
+    .await?;
+    Ok(())
+}
+
+pub async fn existing_user_ids(
+    executor: impl Executor<'_, Database = Postgres>,
+    ids: &[Uuid],
+) -> AppResult<HashSet<Uuid>> {
+    if ids.is_empty() {
+        return Ok(HashSet::new());
+    }
+    let found = sqlx::query_scalar!("SELECT id FROM users WHERE id = ANY($1)", ids)
+        .fetch_all(executor)
+        .await?;
+    Ok(found.into_iter().collect())
+}
+
+#[allow(clippy::too_many_arguments)]
+pub async fn insert_employee_tp1_claim(
+    executor: impl Executor<'_, Database = Postgres>,
+    id: Uuid,
+    company_id: Uuid,
+    employee_id: Uuid,
+    created_by: Option<Uuid>,
+    c: &EmployeeTp1ClaimExport,
+) -> AppResult<()> {
+    sqlx::query!(
+        r#"INSERT INTO employee_tp1_claims (id, company_id, employee_id, tax_year, claim_month,
+               relief_code, amount_sen, description, source_reference, created_by, created_at)
+               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)"#,
+        id,
+        company_id,
+        employee_id,
+        c.tax_year,
+        c.claim_month,
+        c.relief_code,
+        c.amount_sen,
+        c.description,
+        c.source_reference,
+        created_by,
+        c.created_at,
+    )
+    .execute(executor)
+    .await?;
+    Ok(())
+}
+
+pub async fn insert_employee_cp38_directive(
+    executor: impl Executor<'_, Database = Postgres>,
+    id: Uuid,
+    company_id: Uuid,
+    employee_id: Uuid,
+    created_by: Option<Uuid>,
+    d: &EmployeeCp38DirectiveExport,
+) -> AppResult<()> {
+    sqlx::query!(
+        r#"INSERT INTO employee_cp38_directives (id, company_id, employee_id, tax_year,
+               directive_reference, monthly_amount, start_month, end_month, is_active, notes,
+               created_by, created_at, updated_at)
+               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)"#,
+        id,
+        company_id,
+        employee_id,
+        d.tax_year,
+        d.directive_reference,
+        d.monthly_amount,
+        d.start_month,
+        d.end_month,
+        d.is_active,
+        d.notes,
+        created_by,
+        d.created_at,
+        d.updated_at,
+    )
+    .execute(executor)
+    .await?;
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+pub async fn insert_opening_balance_batch(
+    executor: impl Executor<'_, Database = Postgres>,
+    id: Uuid,
+    company_id: Uuid,
+    status: &str,
+    imported_by: Uuid,
+    reconciled_by: Option<Uuid>,
+    reconciled_at: Option<OffsetDateTime>,
+    b: &OpeningBalanceBatchExport,
+) -> AppResult<()> {
+    sqlx::query!(
+        r#"INSERT INTO payroll_opening_balance_batches (id, company_id, tax_year, as_of_month,
+               source_system, source_filename, source_sha256, status, employee_count,
+               control_total_gross, control_total_taxable_gross, control_total_pcb,
+               control_total_epf_employee, control_total_epf_employer,
+               control_total_socso_employee, control_total_socso_employer,
+               control_total_eis_employee, control_total_eis_employer,
+               control_total_lindung_24h_employee, control_total_cp38, control_total_zakat,
+               notes, imported_by, imported_at, reconciled_by, reconciled_at,
+               reconciliation_notes, created_at, updated_at)
+               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29)"#,
+        id,
+        company_id,
+        b.tax_year,
+        b.as_of_month,
+        b.source_system,
+        b.source_filename,
+        b.source_sha256,
+        status,
+        b.employee_count,
+        b.control_total_gross,
+        b.control_total_taxable_gross,
+        b.control_total_pcb,
+        b.control_total_epf_employee,
+        b.control_total_epf_employer,
+        b.control_total_socso_employee,
+        b.control_total_socso_employer,
+        b.control_total_eis_employee,
+        b.control_total_eis_employer,
+        b.control_total_lindung_24h_employee,
+        b.control_total_cp38,
+        b.control_total_zakat,
+        b.notes,
+        imported_by,
+        b.imported_at,
+        reconciled_by,
+        reconciled_at,
+        b.reconciliation_notes,
+        b.created_at,
+        b.updated_at,
+    )
+    .execute(executor)
+    .await?;
+    Ok(())
+}
+
+pub async fn insert_employee_opening_balance(
+    executor: impl Executor<'_, Database = Postgres>,
+    id: Uuid,
+    batch_id: Uuid,
+    company_id: Uuid,
+    employee_id: Uuid,
+    ob: &EmployeeOpeningBalanceExport,
+) -> AppResult<()> {
+    sqlx::query!(
+        r#"INSERT INTO employee_opening_balances (id, batch_id, company_id, employee_id, tax_year,
+               as_of_month, months_worked, basic_ytd, allowances_ytd, bonus_ytd, commission_ytd,
+               overtime_ytd, unpaid_leave_ytd, non_taxable_ytd, gross_ytd, taxable_gross_ytd,
+               epf_employee_ytd, epf_employer_ytd, socso_employee_ytd, socso_employer_ytd,
+               eis_employee_ytd, eis_employer_ytd, lindung_24h_employee_ytd,
+               pcb_ytd, cp38_ytd, zakat_ytd, net_ytd, tp1_relief_ytd,
+               source_reference, raw_source_json, created_at, staged_side_effects)
+               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32)"#,
+        id,
+        batch_id,
+        company_id,
+        employee_id,
+        ob.tax_year,
+        ob.as_of_month,
+        ob.months_worked,
+        ob.basic_ytd,
+        ob.allowances_ytd,
+        ob.bonus_ytd,
+        ob.commission_ytd,
+        ob.overtime_ytd,
+        ob.unpaid_leave_ytd,
+        ob.non_taxable_ytd,
+        ob.gross_ytd,
+        ob.taxable_gross_ytd,
+        ob.epf_employee_ytd,
+        ob.epf_employer_ytd,
+        ob.socso_employee_ytd,
+        ob.socso_employer_ytd,
+        ob.eis_employee_ytd,
+        ob.eis_employer_ytd,
+        ob.lindung_24h_employee_ytd,
+        ob.pcb_ytd,
+        ob.cp38_ytd,
+        ob.zakat_ytd,
+        ob.net_ytd,
+        ob.tp1_relief_ytd,
+        ob.source_reference,
+        ob.raw_source_json,
+        ob.created_at,
+        ob.staged_side_effects,
+    )
+    .execute(executor)
+    .await?;
+    Ok(())
+}
+
+pub async fn insert_shift_template(
+    executor: impl Executor<'_, Database = Postgres>,
+    id: Uuid,
+    company_id: Uuid,
+    st: &ShiftTemplateExport,
+) -> AppResult<()> {
+    sqlx::query!(
+        r#"INSERT INTO shift_templates (id, company_id, name, start_time, end_time, grace_minutes,
+               unpaid_break_minutes, is_open, created_at, updated_at)
+               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)"#,
+        id,
+        company_id,
+        st.name,
+        st.start_time,
+        st.end_time,
+        st.grace_minutes,
+        st.unpaid_break_minutes,
+        st.is_open,
+        st.created_at,
+        st.updated_at,
+    )
+    .execute(executor)
+    .await?;
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+pub async fn insert_employee_work_schedule(
+    executor: impl Executor<'_, Database = Postgres>,
+    id: Uuid,
+    employee_id: Uuid,
+    company_id: Uuid,
+    shift_template_id: Option<Uuid>,
+    created_by: Option<Uuid>,
+    ws: &EmployeeWorkScheduleExport,
+) -> AppResult<()> {
+    sqlx::query!(
+        r#"INSERT INTO employee_work_schedules (id, employee_id, company_id, day_of_week, start_time,
+               end_time, grace_minutes, is_active, effective_from, is_day_off, shift_template_id,
+               created_by, is_open, created_at, updated_at)
+               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)"#,
+        id,
+        employee_id,
+        company_id,
+        ws.day_of_week,
+        ws.start_time,
+        ws.end_time,
+        ws.grace_minutes,
+        ws.is_active,
+        ws.effective_from,
+        ws.is_day_off,
+        shift_template_id,
+        created_by,
+        ws.is_open,
+        ws.created_at,
+        ws.updated_at,
+    )
+    .execute(executor)
+    .await?;
+    Ok(())
+}
+
+pub async fn insert_employee_shift_off_day(
+    executor: impl Executor<'_, Database = Postgres>,
+    id: Uuid,
+    company_id: Uuid,
+    employee_id: Uuid,
+    created_by: Option<Uuid>,
+    sd: &EmployeeShiftOffDayExport,
+) -> AppResult<()> {
+    sqlx::query!(
+        r#"INSERT INTO employee_shift_off_days (id, company_id, employee_id, work_date, created_by, created_at)
+               VALUES ($1,$2,$3,$4,$5,$6)"#,
+        id,
+        company_id,
+        employee_id,
+        sd.work_date,
+        created_by,
+        sd.created_at,
+    )
+    .execute(executor)
+    .await?;
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+pub async fn insert_employee_dated_shift(
+    executor: impl Executor<'_, Database = Postgres>,
+    company_id: Uuid,
+    employee_id: Uuid,
+    shift_template_id: Option<Uuid>,
+    created_by: Option<Uuid>,
+    ds: &EmployeeDatedShiftExport,
+) -> AppResult<()> {
+    sqlx::query!(
+        r#"INSERT INTO employee_dated_shifts (company_id, employee_id, work_date, is_active, is_open,
+               start_time, end_time, grace_minutes, shift_template_id, created_by)
+               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)"#,
+        company_id,
+        employee_id,
+        ds.work_date,
+        ds.is_active,
+        ds.is_open,
+        ds.start_time,
+        ds.end_time,
+        ds.grace_minutes,
+        shift_template_id,
+        created_by,
+    )
+    .execute(executor)
+    .await?;
+    Ok(())
+}
+
+pub async fn insert_holiday_exception(
+    executor: impl Executor<'_, Database = Postgres>,
+    id: Uuid,
+    company_id: Uuid,
+    holiday_id: Uuid,
+    created_by: Option<Uuid>,
+    he: &HolidayExceptionExport,
+) -> AppResult<()> {
+    sqlx::query!(
+        r#"INSERT INTO holiday_exceptions (id, company_id, holiday_id, occurrence_year,
+               override_date, override_name, override_holiday_type, override_description,
+               created_at, created_by)
+               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)"#,
+        id,
+        company_id,
+        holiday_id,
+        he.occurrence_year,
+        he.override_date,
+        he.override_name,
+        he.override_holiday_type,
+        he.override_description,
+        he.created_at,
+        created_by,
+    )
+    .execute(executor)
+    .await?;
+    Ok(())
+}
+
+pub async fn insert_merit_item(
+    executor: impl Executor<'_, Database = Postgres>,
+    id: Uuid,
+    company_id: Uuid,
+    is_active: bool,
+    mi: &MeritItemExport,
+) -> AppResult<()> {
+    sqlx::query!(
+        r#"INSERT INTO merit_items (id, company_id, department, polarity, name, score_mode,
+               points, guidance, template_key, sort_order, is_active, created_at, updated_at)
+               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)"#,
+        id,
+        company_id,
+        mi.department,
+        mi.polarity,
+        mi.name,
+        mi.score_mode,
+        mi.points,
+        mi.guidance,
+        mi.template_key,
+        mi.sort_order,
+        is_active,
+        mi.created_at,
+        mi.updated_at,
+    )
+    .execute(executor)
+    .await?;
+    Ok(())
+}
+
+pub async fn set_merit_item_active(
+    executor: impl Executor<'_, Database = Postgres>,
+    id: Uuid,
+    is_active: bool,
+) -> AppResult<()> {
+    sqlx::query!(
+        "UPDATE merit_items SET is_active = $2 WHERE id = $1",
+        id,
+        is_active,
+    )
+    .execute(executor)
+    .await?;
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+pub async fn insert_merit_entry(
+    executor: impl Executor<'_, Database = Postgres>,
+    id: Uuid,
+    company_id: Uuid,
+    employee_id: Uuid,
+    item_id: Uuid,
+    recorded_by: Option<Uuid>,
+    me: &MeritEntryExport,
+) -> AppResult<()> {
+    sqlx::query!(
+        r#"INSERT INTO merit_entries (id, company_id, employee_id, item_id, occurred_on,
+               quantity, points_applied, note, recorded_by, created_at)
+               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)"#,
+        id,
+        company_id,
+        employee_id,
+        item_id,
+        me.occurred_on,
+        me.quantity,
+        me.points_applied,
+        me.note,
+        recorded_by,
+        me.created_at,
+    )
+    .execute(executor)
+    .await?;
+    Ok(())
+}
+
+pub async fn insert_company_network(
+    executor: impl Executor<'_, Database = Postgres>,
+    id: Uuid,
+    company_id: Uuid,
+    approved_by: Option<Uuid>,
+    cn: &CompanyNetworkExport,
+) -> AppResult<()> {
+    sqlx::query!(
+        r#"INSERT INTO company_networks (id, company_id, label, network, prefix_len, is_active,
+               approved_by, approved_at, learned_from_observation, created_at, updated_at)
+               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)"#,
+        id,
+        company_id,
+        cn.label,
+        cn.network,
+        cn.prefix_len,
+        cn.is_active,
+        approved_by,
+        cn.approved_at,
+        cn.learned_from_observation,
+        cn.created_at,
+        cn.updated_at,
+    )
+    .execute(executor)
+    .await?;
+    Ok(())
+}
+
+pub async fn insert_user_group(
+    executor: impl Executor<'_, Database = Postgres>,
+    id: Uuid,
+    company_id: Uuid,
+    created_by: Option<Uuid>,
+    updated_by: Option<Uuid>,
+    ug: &UserGroupExport,
+) -> AppResult<()> {
+    sqlx::query!(
+        r#"INSERT INTO user_groups (id, company_id, name, description, is_active,
+               created_at, updated_at, created_by, updated_by)
+               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)"#,
+        id,
+        company_id,
+        ug.name,
+        ug.description,
+        ug.is_active,
+        ug.created_at,
+        ug.updated_at,
+        created_by,
+        updated_by,
+    )
+    .execute(executor)
+    .await?;
+    Ok(())
+}
+
+pub async fn insert_user_group_permission(
+    executor: impl Executor<'_, Database = Postgres>,
+    group_id: Uuid,
+    granted_by: Option<Uuid>,
+    ugp: &UserGroupPermissionExport,
+) -> AppResult<()> {
+    sqlx::query!(
+        r#"INSERT INTO user_group_permissions (group_id, permission, granted_at, granted_by)
+               VALUES ($1,$2,$3,$4)"#,
+        group_id,
+        ugp.permission,
+        ugp.granted_at,
+        granted_by,
     )
     .execute(executor)
     .await?;

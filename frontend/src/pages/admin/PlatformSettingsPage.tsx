@@ -130,7 +130,17 @@ export function PlatformSettingsPage() {
           label: t('platformAdmin.health.jobPushOutbox'),
           health: healthQuery.data.jobs.push_outbox,
         },
-      ]
+        {
+          key: 'orphan-upload-sweep',
+          label: t('platformAdmin.health.jobOrphanUploadSweep'),
+          health: healthQuery.data.jobs.orphan_upload_sweep,
+        },
+        {
+          key: 'compliance-alerts',
+          label: t('platformAdmin.health.jobComplianceAlerts'),
+          health: healthQuery.data.jobs.compliance_alerts,
+        },
+      ].filter((row): row is { key: string; label: string; health: AdminJobHealth } => Boolean(row.health))
     : [];
 
   return (

@@ -1767,6 +1767,7 @@ fn export_range(from: &str, to: &str) -> AttendanceExportQuery {
         outside_geofence_only: None,
         offsite_network_only: None,
         flagged_only: None,
+        has_photo: None,
     }
 }
 
@@ -1832,6 +1833,7 @@ async fn each_export_date_bound_defaults_independently() {
         outside_geofence_only: None,
         offsite_network_only: None,
         flagged_only: None,
+        has_photo: None,
     };
     let csv = attendance_service::export_attendance_csv(&pool, company_id, &only_to)
         .await
@@ -1855,6 +1857,7 @@ async fn each_export_date_bound_defaults_independently() {
         outside_geofence_only: None,
         offsite_network_only: None,
         flagged_only: None,
+        has_photo: None,
     };
     let csv = attendance_service::export_attendance_csv(&pool, company_id, &only_from)
         .await
@@ -1899,6 +1902,7 @@ async fn the_export_rejects_an_inverted_or_over_long_range() {
         outside_geofence_only: None,
         offsite_network_only: None,
         flagged_only: None,
+        has_photo: None,
     };
     attendance_service::export_attendance_csv(&pool, company_id, &at_cap)
         .await
@@ -2365,6 +2369,7 @@ async fn bound_device_lifecycle_auto_approve_exclusive_approval_and_cross_employ
             device_auto_approve_first: Some(true),
             photo_mode: None,
             photo_retention_days: None,
+            allow_split_shifts: None,
         },
         admin_id,
         None,
@@ -2499,6 +2504,7 @@ async fn device_enforce_blocks_unproven_checkin_and_checkout_records_mismatch_fl
             device_auto_approve_first: Some(true),
             photo_mode: None,
             photo_retention_days: None,
+            allow_split_shifts: None,
         },
         admin_id,
         None,
@@ -2698,6 +2704,7 @@ async fn personal_qr_kiosk_camera_checkin_stores_photo_and_purges_after_retentio
             device_auto_approve_first: None,
             photo_mode: Some("required".into()),
             photo_retention_days: Some(7),
+            allow_split_shifts: None,
         },
         admin_id,
         None,
@@ -2826,6 +2833,7 @@ async fn attendance_photo_survives_24h_unreferenced_purge_and_cannot_be_cross_at
             device_auto_approve_first: Some(true),
             photo_mode: Some("required".into()),
             photo_retention_days: Some(30),
+            allow_split_shifts: None,
         },
         admin_id,
         None,
@@ -2920,6 +2928,7 @@ async fn non_super_admin_cannot_self_approve_device_while_super_admin_audits_ove
             device_auto_approve_first: Some(false),
             photo_mode: Some("none".into()),
             photo_retention_days: Some(30),
+            allow_split_shifts: None,
         },
         admin_id,
         None,
@@ -3010,6 +3019,7 @@ async fn personal_qr_check_in_blocked_under_biometric_mode_when_photo_mode_none(
             device_auto_approve_first: Some(true),
             photo_mode: Some("none".into()),
             photo_retention_days: Some(30),
+            allow_split_shifts: None,
         },
         admin_id,
         None,
@@ -3607,6 +3617,7 @@ async fn bulk_shift_publish_rejects_stale_conflicts_and_rolls_back_failed_writes
             start_time: "22:00".into(),
             end_time: "07:00".into(),
             grace_minutes: Some(10),
+            unpaid_break_minutes: None,
         },
         actor,
         None,
@@ -3678,6 +3689,7 @@ async fn bulk_shift_publish_rejects_stale_conflicts_and_rolls_back_failed_writes
             start_time: "07:00".into(),
             end_time: "15:00".into(),
             grace_minutes: Some(10),
+            unpaid_break_minutes: None,
         },
         actor,
         None,

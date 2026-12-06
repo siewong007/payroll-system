@@ -18,6 +18,32 @@ pub async fn enqueue_for_user(
     url: &str,
     tag: Option<&str>,
 ) -> AppResult<u64> {
+    enqueue_for_user_in_category(
+        executor,
+        user_id,
+        company_id,
+        notification_id,
+        title,
+        body,
+        url,
+        tag,
+        None,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+pub async fn enqueue_for_user_in_category(
+    executor: impl Executor<'_, Database = Postgres>,
+    user_id: Uuid,
+    company_id: Option<Uuid>,
+    notification_id: Option<Uuid>,
+    title: &str,
+    body: &str,
+    url: &str,
+    tag: Option<&str>,
+    category: Option<&str>,
+) -> AppResult<u64> {
     let res = sqlx::query!(
         r#"INSERT INTO push_outbox (
             subscription_id, user_id, company_id, notification_id, title, body, url, tag
@@ -32,6 +58,16 @@ pub async fn enqueue_for_user(
           AND u.deleted_at IS NULL
           AND u.archived_at IS NULL
           AND (ps.session_id IS NULL OR (us.revoked_at IS NULL AND us.expires_at > NOW()))
+          AND (
+              $8::text IS NULL OR $2::uuid IS NULL OR COALESCE(
+                  (SELECT unp.push_enabled
+                   FROM user_notification_preferences unp
+                   WHERE unp.user_id = ps.user_id
+                     AND unp.company_id = $2
+                     AND unp.category = $8),
+                  TRUE
+              ) = TRUE
+          )
           AND (
               $2::uuid IS NULL
               OR EXISTS (
@@ -55,6 +91,7 @@ pub async fn enqueue_for_user(
         body,
         url,
         tag,
+        category,
     )
     .execute(executor)
     .await?;
@@ -109,7 +146,24 @@ pub async fn enqueue_for_notifications(
         FROM notifications n
         JOIN eligible_subs es ON es.user_id = n.user_id AND es.rn <= 20
         WHERE n.id = ANY($2)
-          AND n.company_id = $1"#,
+          AND n.company_id = $1
+          AND COALESCE(
+              (SELECT unp.push_enabled
+               FROM user_notification_preferences unp
+               WHERE unp.user_id = n.user_id
+                 AND unp.company_id = $1
+                 AND unp.category = (
+                     CASE
+                         WHEN LOWER(n.notification_type) LIKE 'payroll_%' OR LOWER(n.notification_type) LIKE 'payslip_%' THEN 'payroll'
+                         WHEN LOWER(n.notification_type) LIKE 'leave_%' OR LOWER(n.notification_type) LIKE 'claim_%' OR LOWER(n.notification_type) LIKE 'overtime_%' THEN 'approvals'
+                         WHEN LOWER(n.notification_type) LIKE 'shift_%' THEN 'shifts'
+                         WHEN LOWER(n.notification_type) LIKE 'attendance_%' OR LOWER(n.notification_type) LIKE 'device_%' OR LOWER(n.notification_type) = 'auto_absent' THEN 'attendance'
+                         WHEN LOWER(n.notification_type) LIKE 'compliance_%' THEN 'compliance'
+                         ELSE 'system'
+                     END
+                 )),
+              TRUE
+          ) = TRUE"#,
         company_id,
         notification_ids,
         title,

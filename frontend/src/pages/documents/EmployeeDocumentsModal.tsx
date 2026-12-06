@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { keepPreviousData, useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, ChevronLeft, ChevronRight, FileText, Loader2, Lock, Plus, Trash2 } from 'lucide-react';
+import { AlertTriangle, ChevronLeft, ChevronRight, FileText, Loader2, Lock, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
 import { getDocuments, getDocumentCategories, deleteDocument } from '@/api/documents';
 import { AttachmentLink } from '@/components/ui/AttachmentPreview';
 import { EmptyState } from '@/components/ui/EmptyState';
@@ -10,6 +10,7 @@ import { Skeleton } from '@/components/ui/Skeleton';
 import { useConfirm } from '@/lib/confirm';
 import { useToast } from '@/lib/toast';
 import { formatDate, getErrorMessage, todayLocalDate } from '@/lib/utils';
+import type { Document } from '@/types';
 import { CreateDocumentModal } from './CreateDocumentModal';
 import { type DocsTarget, PER_PAGE, getStatusColor, getStatusLabel } from './documentUtils';
 
@@ -29,17 +30,40 @@ export function EmployeeDocumentsModal({
   const confirmDialog = useConfirm();
   const queryClient = useQueryClient();
   const [showCreate, setShowCreate] = useState(false);
+  const [editingDoc, setEditingDoc] = useState<Document | null>(null);
+  const [docSearch, setDocSearch] = useState('');
+  const [debouncedDocSearch, setDebouncedDocSearch] = useState('');
   const [page, setPage] = useState(1);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedDocSearch(docSearch.trim()), 250);
+    return () => window.clearTimeout(timer);
+  }, [docSearch]);
 
   const isCompanyWide = target.type === 'company';
 
   const { data, isLoading, isError, error, refetch } = useQuery({
-    queryKey: ['documents', isCompanyWide ? { companyWide: true, page } : { employee_id: target.id, page }],
+    queryKey: [
+      'documents',
+      isCompanyWide
+        ? { companyWide: true, search: debouncedDocSearch, page }
+        : { employee_id: target.id, search: debouncedDocSearch, page },
+    ],
     queryFn: () =>
       isCompanyWide
-        ? getDocuments({ company_wide: true, page, per_page: PER_PAGE })
-        : getDocuments({ employee_id: target.id, page, per_page: PER_PAGE }),
+        ? getDocuments({
+            company_wide: true,
+            search: debouncedDocSearch || undefined,
+            page,
+            per_page: PER_PAGE,
+          })
+        : getDocuments({
+            employee_id: target.id,
+            search: debouncedDocSearch || undefined,
+            page,
+            per_page: PER_PAGE,
+          }),
     placeholderData: keepPreviousData,
   });
 
@@ -50,7 +74,7 @@ export function EmployeeDocumentsModal({
 
   const { data: categories } = useQuery({
     queryKey: ['document-categories'],
-    queryFn: getDocumentCategories,
+    queryFn: () => getDocumentCategories(),
   });
 
   const deleteMutation = useMutation({
@@ -123,6 +147,36 @@ export function EmployeeDocumentsModal({
         }
       >
         <div>
+          <div className="relative mb-4">
+            <Search
+              className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 pointer-events-none"
+              aria-hidden="true"
+            />
+            <input
+              type="text"
+              value={docSearch}
+              onChange={(e) => {
+                setDocSearch(e.target.value);
+                setPage(1);
+              }}
+              placeholder={t('documents.searchDocuments')}
+              aria-label={t('documents.searchDocuments')}
+              className="form-input pl-9 pr-9 py-2"
+            />
+            {docSearch && (
+              <button
+                type="button"
+                onClick={() => {
+                  setDocSearch('');
+                  setPage(1);
+                }}
+                aria-label={t('common.clear')}
+                className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-gray-400 hover:text-gray-600"
+              >
+                <X className="w-4 h-4" aria-hidden="true" />
+              </button>
+            )}
+          </div>
           {isLoading ? (
             <div
               role="status"
@@ -205,26 +259,37 @@ export function EmployeeDocumentsModal({
                         <span className="truncate">{doc.file_name}</span>
                       </AttachmentLink>
                       {canManageDocs && (
-                        <button
-                          type="button"
-                          disabled={deletingId === doc.id && deleteMutation.isPending}
-                          onClick={async () => {
-                            const ok = await confirmDialog({
-                              description: t('documents.deleteConfirm'),
-                              variant: 'danger',
-                            });
-                            if (ok) deleteMutation.mutate(doc.id);
-                          }}
-                          aria-label={t('common.deleteName', { name: doc.title })}
-                          title={t('common.deleteName', { name: doc.title })}
-                          className="min-h-11 min-w-11 shrink-0 inline-flex items-center justify-center text-gray-500 dark:text-slate-400 hover:text-red-600 dark:hover:text-red-400 rounded-lg hover:bg-red-50 dark:hover:bg-red-500/15 disabled:opacity-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
-                        >
-                          {deletingId === doc.id && deleteMutation.isPending ? (
-                            <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
-                          ) : (
-                            <Trash2 className="w-4 h-4" aria-hidden="true" />
-                          )}
-                        </button>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => setEditingDoc(doc)}
+                            aria-label={t('common.edit')}
+                            title={t('common.edit')}
+                            className="min-h-11 min-w-11 shrink-0 inline-flex items-center justify-center text-gray-500 dark:text-slate-400 hover:text-[var(--accent-1)] rounded-lg hover:bg-gray-100 dark:hover:bg-slate-800 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+                          >
+                            <Pencil className="w-4 h-4" aria-hidden="true" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={deletingId === doc.id && deleteMutation.isPending}
+                            onClick={async () => {
+                              const ok = await confirmDialog({
+                                description: t('documents.deleteConfirm'),
+                                variant: 'danger',
+                              });
+                              if (ok) deleteMutation.mutate(doc.id);
+                            }}
+                            aria-label={t('common.deleteName', { name: doc.title })}
+                            title={t('common.deleteName', { name: doc.title })}
+                            className="min-h-11 min-w-11 shrink-0 inline-flex items-center justify-center text-gray-500 dark:text-slate-400 hover:text-red-600 dark:hover:text-red-400 rounded-lg hover:bg-red-50 dark:hover:bg-red-500/15 disabled:opacity-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+                          >
+                            {deletingId === doc.id && deleteMutation.isPending ? (
+                              <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                            ) : (
+                              <Trash2 className="w-4 h-4" aria-hidden="true" />
+                            )}
+                          </button>
+                        </div>
                       )}
                     </div>
                   </div>
@@ -293,26 +358,37 @@ export function EmployeeDocumentsModal({
                         </td>
                         {canManageDocs && (
                           <td className="px-6 py-3 text-center">
-                            <button
-                              type="button"
-                              disabled={deletingId === doc.id && deleteMutation.isPending}
-                              onClick={async () => {
-                                const ok = await confirmDialog({
-                                  description: t('documents.deleteConfirm'),
-                                  variant: 'danger',
-                                });
-                                if (ok) deleteMutation.mutate(doc.id);
-                              }}
-                              aria-label={t('common.deleteName', { name: doc.title })}
-                              title={t('common.deleteName', { name: doc.title })}
-                              className="min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 inline-flex items-center justify-center text-gray-500 dark:text-slate-400 hover:text-red-600 dark:hover:text-red-400 rounded-lg hover:bg-red-50 dark:hover:bg-red-500/15 disabled:opacity-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
-                            >
-                              {deletingId === doc.id && deleteMutation.isPending ? (
-                                <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
-                              ) : (
-                                <Trash2 className="w-4 h-4" aria-hidden="true" />
-                              )}
-                            </button>
+                            <div className="inline-flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => setEditingDoc(doc)}
+                                aria-label={t('common.edit')}
+                                title={t('common.edit')}
+                                className="min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 inline-flex items-center justify-center text-gray-500 dark:text-slate-400 hover:text-[var(--accent-1)] rounded-lg hover:bg-gray-100 dark:hover:bg-slate-800 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+                              >
+                                <Pencil className="w-4 h-4" aria-hidden="true" />
+                              </button>
+                              <button
+                                type="button"
+                                disabled={deletingId === doc.id && deleteMutation.isPending}
+                                onClick={async () => {
+                                  const ok = await confirmDialog({
+                                    description: t('documents.deleteConfirm'),
+                                    variant: 'danger',
+                                  });
+                                  if (ok) deleteMutation.mutate(doc.id);
+                                }}
+                                aria-label={t('common.deleteName', { name: doc.title })}
+                                title={t('common.deleteName', { name: doc.title })}
+                                className="min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 inline-flex items-center justify-center text-gray-500 dark:text-slate-400 hover:text-red-600 dark:hover:text-red-400 rounded-lg hover:bg-red-50 dark:hover:bg-red-500/15 disabled:opacity-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+                              >
+                                {deletingId === doc.id && deleteMutation.isPending ? (
+                                  <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                                ) : (
+                                  <Trash2 className="w-4 h-4" aria-hidden="true" />
+                                )}
+                              </button>
+                            </div>
                           </td>
                         )}
                       </tr>
@@ -325,15 +401,20 @@ export function EmployeeDocumentsModal({
         </div>
       </Modal>
 
-      {/* Nested Create Modal */}
-      {showCreate && canManageDocs && (
+      {/* Nested Create / Edit Modal */}
+      {(showCreate || editingDoc) && canManageDocs && (
         <CreateDocumentModal
           defaultEmployeeId={isCompanyWide ? '' : target.id}
           defaultEmployeeLabel={isCompanyWide ? undefined : `${target.name} (${target.number})`}
+          editingDocument={editingDoc ?? undefined}
           canMarkConfidential={canMarkConfidential}
-          onClose={() => setShowCreate(false)}
+          onClose={() => {
+            setShowCreate(false);
+            setEditingDoc(null);
+          }}
           onCreated={() => {
             setShowCreate(false);
+            setEditingDoc(null);
             queryClient.invalidateQueries({ queryKey: ['documents'] });
           }}
         />

@@ -9,7 +9,7 @@ import { useAuth } from '@/context/AuthContext';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { userCan } from '@/hooks/usePermissions';
 import { formatDateTime } from '@/lib/format';
-import { notificationTarget } from '@/lib/notifications';
+import { formatNotification, notificationTarget } from '@/lib/notifications';
 import { Skeleton } from '@/components/ui/Skeleton';
 
 interface NotificationPopoverProps {
@@ -178,7 +178,9 @@ export function NotificationPopover({
                 {t('ux.notificationsPopover.empty')}
               </div>
             ) : (
-              items.map((item) => (
+              items.map((item) => {
+                const formatted = formatNotification(item, t);
+                return (
                 <button
                   key={item.id}
                   type="button"
@@ -201,17 +203,18 @@ export function NotificationPopover({
                           : 'text-[var(--foreground)] font-semibold'
                       }`}
                     >
-                      {item.title}
+                      {formatted.title}
                     </p>
                     <p className="text-[11px] text-[var(--muted-foreground)] line-clamp-2 mt-0.5">
-                      {item.message}
+                      {formatted.message}
                     </p>
                     <p className="text-[10px] text-[var(--subtle-foreground)] mt-1 tabular-nums">
                       {formatDateTime(item.created_at)}
                     </p>
                   </div>
                 </button>
-              ))
+                );
+              })
             )}
           </div>
 

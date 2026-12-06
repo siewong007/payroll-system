@@ -727,6 +727,7 @@ async fn opening_balances_dec2026_payroll_annual_reporting_and_cross_year_reset(
         company_a,
         emp_active,
         payroll_admin,
+        false,
         CreateTp1ClaimRequest {
             tax_year: 2026,
             claim_month: 12,
@@ -745,6 +746,7 @@ async fn opening_balances_dec2026_payroll_annual_reporting_and_cross_year_reset(
         company_a,
         emp_active,
         payroll_admin,
+        false,
         CreateCp38DirectiveRequest {
             tax_year: 2026,
             directive_reference: "CP38-2026-12-001".into(),
@@ -1108,6 +1110,7 @@ async fn external_verified_payroll_import_and_parallel_run_validation() {
             external_source_sha256: None,
             external_review_notes: None,
             notes: None,
+            consume_staged_inputs: true,
             items: vec![ExternalPayrollItemInput {
                 employee_id: emp_ext,
                 basic_salary: 500_000,
@@ -1158,6 +1161,7 @@ async fn external_verified_payroll_import_and_parallel_run_validation() {
             external_source_sha256: Some("a".repeat(64)),
             external_review_notes: Some("Checked against official e-PCB Plus".into()),
             notes: Some("Contingency external run".into()),
+            consume_staged_inputs: true,
             items: vec![ExternalPayrollItemInput {
                 employee_id: emp_ext,
                 basic_salary: 500_000,
@@ -1276,6 +1280,7 @@ async fn external_verified_payroll_import_and_parallel_run_validation() {
             external_source_sha256: None,
             external_review_notes: Some("Parallel validation fixture".into()),
             notes: None,
+            consume_staged_inputs: true,
             items: vec![ExternalPayrollItemInput {
                 employee_id: emp_par,
                 basic_salary: base_emp.basic_salary,

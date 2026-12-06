@@ -248,6 +248,8 @@ pub struct AttendanceListQuery {
     pub offsite_network_only: Option<bool>,
     /// Only records carrying one or more anti-buddy-punching anomaly flags.
     pub flagged_only: Option<bool>,
+    /// Filter records by whether an attendance verification photo was attached.
+    pub has_photo: Option<bool>,
     /// Page number (1-based, default 1)
     pub page: Option<i64>,
     /// Items per page (default 50, max 200)
@@ -326,6 +328,12 @@ pub struct QrTokenResponse {
     pub scan_url: String,
     /// Token lifetime in seconds — clients use this for progress bar calculations
     pub ttl_seconds: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub company_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub timezone: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pin_locked: Option<bool>,
 }
 
 // ─── Summary ───
@@ -368,6 +376,7 @@ pub struct AttendanceExportQuery {
     pub outside_geofence_only: Option<bool>,
     pub offsite_network_only: Option<bool>,
     pub flagged_only: Option<bool>,
+    pub has_photo: Option<bool>,
 }
 
 /// Response for the effective attendance method of a company. Also carries the
@@ -389,6 +398,7 @@ pub struct AttendanceMethodResponse {
     /// "none" | "optional" | "required"
     pub photo_mode: String,
     pub photo_retention_days: i32,
+    pub allow_split_shifts: bool,
     /// IANA timezone the company's attendance days are bucketed in
     pub timezone: String,
     /// Advisory default shift start time (`HH:MM:SS`) for employee check-in UI
@@ -468,6 +478,7 @@ pub struct AttendanceSecuritySettings {
     pub device_auto_approve_first: bool,
     pub photo_mode: String,
     pub photo_retention_days: i32,
+    pub allow_split_shifts: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -476,6 +487,8 @@ pub struct UpdateAttendanceSecuritySettingsRequest {
     pub device_auto_approve_first: Option<bool>,
     pub photo_mode: Option<String>,
     pub photo_retention_days: Option<i32>,
+    #[serde(default)]
+    pub allow_split_shifts: Option<bool>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -552,8 +565,9 @@ pub struct EmployeeAttendanceDeviceWithEmployee {
     pub created_at: OffsetDateTime,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Default, Deserialize)]
 pub struct RevokeDeviceRequest {
+    #[serde(default)]
     pub reason: Option<String>,
 }
 
@@ -610,4 +624,59 @@ pub struct AttendanceAnomaliesReport {
     pub summary: AnomalyReportSummary,
     pub shared_device_events: Vec<SharedDeviceEvent>,
     pub paired_checkins: Vec<PairedCheckInCluster>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
+pub struct AttendanceBreak {
+    pub id: Uuid,
+    pub company_id: Uuid,
+    pub attendance_record_id: Uuid,
+    pub employee_id: Uuid,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub started_at: OffsetDateTime,
+    #[serde(default, with = "crate::core::datetime::serde_rfc3339::option")]
+    pub ended_at: Option<OffsetDateTime>,
+    pub break_type: String,
+    pub notes: Option<String>,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub created_at: OffsetDateTime,
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub struct StartBreakRequest {
+    pub break_type: Option<String>,
+    pub notes: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct CurrentBreaksResponse {
+    pub attendance_record_id: Option<Uuid>,
+    pub open_break: Option<AttendanceBreak>,
+    pub breaks: Vec<AttendanceBreak>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
+pub struct AttendanceAnomalyDismissal {
+    pub id: Uuid,
+    pub company_id: Uuid,
+    pub employee_a_id: Uuid,
+    pub employee_b_id: Uuid,
+    pub employee_a_name: Option<String>,
+    pub employee_a_number: Option<String>,
+    pub employee_b_name: Option<String>,
+    pub employee_b_number: Option<String>,
+    pub reason: String,
+    pub dismissed_by: Uuid,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub dismissed_at: OffsetDateTime,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub expires_at: OffsetDateTime,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CreateAnomalyDismissalRequest {
+    pub employee_a_id: Uuid,
+    pub employee_b_id: Uuid,
+    pub reason: String,
+    pub valid_days: Option<i32>,
 }

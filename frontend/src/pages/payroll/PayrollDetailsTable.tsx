@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next';
-import { ChevronRight, Loader2, Pencil, Save, X } from 'lucide-react';
+import { ChevronRight, Download, Loader2, Pencil, Save, X } from 'lucide-react';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { formatMYR } from '@/lib/utils';
 import type { PayrollSummary } from '@/types';
@@ -18,6 +18,9 @@ export function PayrollDetailsTable({
   onStartEditPcb,
   onSavePcb,
   onCancelEditPcb,
+  canDownloadPayslip = false,
+  downloadingEmployeeId = null,
+  onDownloadPayslip,
 }: {
   items: PayrollSummary['items'];
   canEditPcb: boolean;
@@ -31,6 +34,9 @@ export function PayrollDetailsTable({
   onStartEditPcb: (employeeId: string, pcbAmount: number) => void;
   onSavePcb: (employeeId: string) => void;
   onCancelEditPcb: () => void;
+  canDownloadPayslip?: boolean;
+  downloadingEmployeeId?: string | null;
+  onDownloadPayslip?: (employeeId: string) => void;
 }) {
   const { t } = useTranslation();
   const isDesktop = useMediaQuery('(min-width: 768px)', true);
@@ -54,9 +60,9 @@ export function PayrollDetailsTable({
         {isDesktop ? (
         <div className="overflow-x-auto">
           <table className="w-full">
-            <thead className="bg-gray-50 dark:bg-slate-950/70 border-b border-gray-200 dark:border-slate-800">
+            <thead className="bg-[var(--surface-subtle)] border-b border-[var(--border)]">
               <tr>
-                <th className="sticky left-0 z-10 bg-gray-50 dark:bg-slate-950 text-left px-4 py-3 text-xs font-medium text-gray-500 dark:text-slate-400 uppercase whitespace-nowrap max-w-[160px] sm:max-w-xs">
+                <th className="sticky left-0 z-10 bg-[var(--surface-subtle)] text-left px-4 py-3 text-xs font-medium text-[var(--muted-foreground)] uppercase whitespace-nowrap max-w-[160px] sm:max-w-xs">
                   {t('employees.columns.employee')}
                 </th>
                 <th className="text-right px-4 py-3 text-xs font-medium text-gray-500 dark:text-slate-400 uppercase whitespace-nowrap">{t('payroll.cols.basic')}</th>
@@ -70,12 +76,17 @@ export function PayrollDetailsTable({
                 <th className="text-right px-4 py-3 text-xs font-medium text-gray-500 dark:text-slate-400 uppercase whitespace-nowrap">{t('payroll.cols.deductions')}</th>
                 <th className="text-right px-4 py-3 text-xs font-medium text-gray-500 dark:text-slate-400 uppercase whitespace-nowrap">{t('payroll.cols.claims')}</th>
                 <th className="text-right px-4 py-3 text-xs font-medium text-gray-500 dark:text-slate-400 uppercase whitespace-nowrap">{t('payroll.cols.net')}</th>
+                {canDownloadPayslip && onDownloadPayslip && (
+                  <th className="no-print text-right px-4 py-3 text-xs font-medium text-gray-500 dark:text-slate-400 uppercase whitespace-nowrap">
+                    {t('payroll.cols.payslip')}
+                  </th>
+                )}
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100 dark:divide-slate-800">
               {items.map((item) => (
                 <tr key={item.employee_id} className="group hover:bg-gray-50 dark:hover:bg-slate-800/50">
-                  <td className="sticky left-0 z-10 bg-white dark:bg-slate-900 group-hover:bg-gray-50 dark:group-hover:bg-slate-800 px-4 py-3 max-w-[160px] sm:max-w-xs whitespace-nowrap transition-colors">
+                  <td className="sticky left-0 z-10 bg-[var(--card)] group-hover:bg-[var(--surface-subtle)] px-4 py-3 max-w-[160px] sm:max-w-xs whitespace-nowrap transition-colors">
                     <button
                       type="button"
                       onClick={() => onSelectEmployee(item.employee_id)}
@@ -163,6 +174,24 @@ export function PayrollDetailsTable({
                     {item.total_claims > 0 ? <span className="text-blue-600 dark:text-blue-400">{formatMYR(item.total_claims)}</span> : '\u2014'}
                   </td>
                   <td className="px-4 py-3 text-sm text-right font-bold tabular-nums whitespace-nowrap text-emerald-700 dark:text-emerald-400">{formatMYR(item.net_salary)}</td>
+                  {canDownloadPayslip && onDownloadPayslip && (
+                    <td className="no-print px-4 py-3 text-right whitespace-nowrap">
+                      <button
+                        type="button"
+                        onClick={() => onDownloadPayslip(item.employee_id)}
+                        disabled={downloadingEmployeeId !== null}
+                        aria-label={t('payroll.detail.downloadEmployeePayslip', { name: item.employee_name })}
+                        title={t('payroll.detail.downloadEmployeePayslip', { name: item.employee_name })}
+                        className="inline-flex min-h-9 min-w-9 items-center justify-center rounded-lg text-gray-600 dark:text-slate-300 hover:bg-gray-100 dark:hover:bg-slate-800 disabled:opacity-50"
+                      >
+                        {downloadingEmployeeId === item.employee_id ? (
+                          <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                        ) : (
+                          <Download className="w-4 h-4" aria-hidden="true" />
+                        )}
+                      </button>
+                    </td>
+                  )}
                 </tr>
               ))}
             </tbody>
@@ -258,6 +287,23 @@ export function PayrollDetailsTable({
                   </div>
                 )}
               </div>
+              {canDownloadPayslip && onDownloadPayslip && (
+                <div className="no-print pt-1 flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() => onDownloadPayslip(item.employee_id)}
+                    disabled={downloadingEmployeeId !== null}
+                    className="btn-secondary min-h-9 !py-1 !px-2.5 !text-xs disabled:opacity-50"
+                  >
+                    {downloadingEmployeeId === item.employee_id ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                    ) : (
+                      <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                    )}
+                    {t('payroll.cols.payslip')}
+                  </button>
+                </div>
+              )}
             </div>
           ))}
         </div>

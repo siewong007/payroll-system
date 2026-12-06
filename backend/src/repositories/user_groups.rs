@@ -72,8 +72,9 @@ pub async fn get_scoped(
 ) -> AppResult<Option<UserGroup>> {
     let group = sqlx::query_as!(
         UserGroup,
-        r#"SELECT g.id, g.company_id, g.name, g.description, g.is_active,
-            g.created_at, g.updated_at,
+        r#"SELECT g.id AS "id!", g.company_id AS "company_id!", g.name AS "name!",
+            g.description, g.is_active AS "is_active!",
+            g.created_at AS "created_at!", g.updated_at AS "updated_at!",
             CASE
                 WHEN $3::bool AND cu.id IS NOT NULL AND cu.roles && ARRAY['admin', 'super_admin']::varchar[]
                 THEN NULL::uuid

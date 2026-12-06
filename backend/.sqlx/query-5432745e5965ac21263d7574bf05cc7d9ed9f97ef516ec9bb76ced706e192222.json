@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM payroll_opening_balance_batches WHERE id = $1 AND company_id = $2 AND status = 'draft'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5432745e5965ac21263d7574bf05cc7d9ed9f97ef516ec9bb76ced706e192222"
+}

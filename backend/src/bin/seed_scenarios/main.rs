@@ -17,9 +17,14 @@
 
 mod builders;
 mod cleanup;
+mod code_setup_components;
 mod helpers;
+mod merit_archive;
+mod payroll_launch;
 mod perf;
+mod shifts_attendance;
 mod statutory;
+mod wave4_wave5;
 
 use std::env;
 use std::process;
@@ -28,13 +33,19 @@ use payroll_system::core::crypto::{encrypt_secret_for_user, sha256_hex};
 use payroll_system::core::db::{create_pool, run_migrations};
 use rust_decimal_macros::dec;
 use serde_json::json;
+use sqlx::PgPool;
 use time::{Duration as TimeDuration, OffsetDateTime};
 
 use builders::*;
 use cleanup::*;
+use code_setup_components::*;
 use helpers::*;
+use merit_archive::*;
+use payroll_launch::*;
 use perf::*;
+use shifts_attendance::*;
 use statutory::*;
+use wave4_wave5::*;
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -235,7 +246,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     )
     .await?;
 
-    let _kl_exec_id = insert_user(
+    let kl_exec_id = insert_user(
         &pool,
         "kl-exec",
         "exec@aureliatech.test",
@@ -1724,11 +1735,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     // 10. Auth & MFA State (TOTP, Backup Codes, Passkeys, OAuth2, Challenges, Sessions, Tokens)
-    let totp_active_secret =
-        encrypt_secret_for_user("JBSWY3DPEHPK3PXP", &totp_key, super_admin_id)?;
-    let totp_locked_secret = encrypt_secret_for_user("KRSXG5CTMVRXEZLU", &totp_key, kl_finance_id)?;
-    let totp_pending_secret =
-        encrypt_secret_for_user("MFRGGZDFMZTWQ2LK", &totp_key, kl_employee_user_id)?;
+    let totp_active_secret = encrypt_secret_for_user(
+        "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP",
+        &totp_key,
+        super_admin_id,
+    )?;
+    let totp_locked_secret =
+        encrypt_secret_for_user("KRSXG5CTMVRXEZLUKRSXG5CTMVRXEZLU", &totp_key, kl_finance_id)?;
+    let totp_pending_secret = encrypt_secret_for_user(
+        "MFRGGZDFMZTWQ2LKMFRGGZDFMZTWQ2LK",
+        &totp_key,
+        kl_employee_user_id,
+    )?;
 
     for (ukey, uid, sec, enabled, confirmed, failed, locked_until) in [
         (
@@ -1807,14 +1825,19 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     sqlx::query(
         r#"
-        INSERT INTO passkey_credentials (id, user_id, credential_name, credential_json, last_used_at)
-        VALUES ($1, $2, 'MacBook Touch ID', $3, NOW() - INTERVAL '1 day')
+        INSERT INTO passkey_credentials (id, user_id, credential_name, credential_json, credential_id, last_used_at)
+        VALUES
+            ($1, $2, 'MacBook Touch ID', $3, 'dev-seed-passkey-sa', NOW() - INTERVAL '1 day'),
+            ($4, $5, 'Aisyah iPhone Passkey', $6, 'dev-seed-passkey-emp', NOW() - INTERVAL '3 days')
         ON CONFLICT DO NOTHING
         "#,
     )
     .bind(det_id("passkey:sa"))
     .bind(super_admin_id)
-    .bind(json!({"cred": {"id": "dev-seed-passkey-id", "public_key_alg": -7}}))
+    .bind(json!({"cred": {"cred_id": "dev-seed-passkey-sa", "public_key_alg": -7}}))
+    .bind(det_id("passkey:emp"))
+    .bind(kl_employee_user_id)
+    .bind(json!({"cred": {"cred_id": "dev-seed-passkey-emp", "public_key_alg": -7}}))
     .execute(&pool)
     .await?;
 
@@ -3502,10 +3525,67 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     .execute(&pool)
     .await?;
 
+    // 21. Shifts, Hospitality Tenant, Anti-Buddy-Punching Devices, Merit/Archive, Payroll Launch, Code Setup & Pay Components
+    let hotel = seed_shifts_and_attendance(
+        &pool,
+        &pw_hash,
+        super_admin_id,
+        kl_payroll_admin_id,
+        kl_finance_id,
+        kl_exec_id,
+        c_kl,
+        c_jb,
+        c_sg,
+        kl_admin_id,
+        emp_std,
+        kl_employee_user_id,
+        qr_kiosk_live,
+        None,
+    )
+    .await?;
+
+    seed_merit_and_archive(&pool, &pw_hash, c_kl, pg_kl_exec, kl_admin_id, &hotel).await?;
+
+    seed_payroll_launch_and_sod(
+        &pool,
+        c_kl,
+        c_jb,
+        pg_kl_exec,
+        kl_admin_id,
+        kl_payroll_admin_id,
+        kl_hr_manager_id,
+        kl_finance_id,
+        emp_std,
+        emp_married_zakat,
+        emp_high,
+        emp_jb_shift1,
+        &hotel,
+    )
+    .await?;
+
+    seed_code_setup_and_pay_components(&pool, super_admin_id, c_kl, c_jb, c_sg, &hotel, emp_std)
+        .await?;
+
+    seed_wave4_and_wave5(
+        &pool,
+        c_kl,
+        kl_admin_id,
+        kl_manager_id,
+        kl_hr_manager_id,
+        kl_employee_user_id,
+        emp_std,
+        emp_married_zakat,
+        kl_cin,
+        &hotel,
+    )
+    .await?;
+
     // Optional --scale=perf bulk dataset
     if opts.scale == Scale::Perf {
         seed_perf_scale(&pool, c_kl, pg_kl_exec, kl_lt_annual, kl_employee_user_id).await?;
     }
+
+    let covered_tables = verify_all_public_tables_seeded(&pool).await?;
 
     println!();
     println!("=== Scenario Seeder Complete ===");
@@ -3516,23 +3596,31 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
     println!("  2. Selatan Manufacturing Sdn Bhd (JB Sun-Thu, overnight shift) [{c_jb}]");
     println!("  3. Merlion Digital Pte Ltd (SG, Asia/Singapore) [{c_sg}]");
+    println!(
+        "  4. Salim Inn Hospitality Sdn Bhd (7-day ops, merit/demerit, ES256 device+photo) [{}]",
+        hotel.company_id
+    );
     println!("Key Logins:");
     println!(
-        "  super_admin   : superadmin@payrollmy.test (all 3 companies, TOTP active + passkey)"
+        "  super_admin   : superadmin@payrollmy.test (all 4 companies, TOTP active + passkey)"
     );
     println!("  admin         : admin@aureliatech.test (KL)");
-    println!("  payroll_admin : payroll@aureliatech.test (all 3 companies)");
+    println!("  payroll_admin : payroll@aureliatech.test (all 4 companies)");
     println!("  hr_manager    : hr@aureliatech.test (KL)");
-    println!("  finance       : finance@aureliatech.test (all 3 companies, TOTP locked)");
-    println!("  exec          : exec@aureliatech.test (all 3 companies, read-only)");
+    println!("  finance       : finance@aureliatech.test (all 4 companies, TOTP locked)");
+    println!("  exec          : exec@aureliatech.test (all 4 companies, read-only)");
     println!("  manager       : manager@aureliatech.test (Farid + additive approver group)");
     println!("  force-pwd-chg : newbie@aureliatech.test (must_change_password=true)");
     println!(
         "  employee      : employee@aureliatech.test (Aisyah, unconfirmed TOTP + Google OAuth2)"
     );
+    println!(
+        "  hotel logins  : admin@saliminn-demo.test | manager@saliminn-demo.test | hana@saliminn-demo.test | budi@saliminn-demo.test"
+    );
+    println!("  hotel kiosk   : secret=ksk-hotel-dev-seed-003 (PIN: 2468, split shifts enabled)");
     println!("  JB/SG admins  : admin@selatanmfg.test | admin@merliondigital.test");
     println!(
-        "Scale mode      : {}",
+        "Scale mode      : {} ({covered_tables}/{covered_tables} public tables populated)",
         if opts.scale == Scale::Perf {
             "perf"
         } else {
@@ -3544,4 +3632,37 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _ = jb_employee_user_id;
 
     Ok(())
+}
+
+async fn verify_all_public_tables_seeded(
+    pool: &PgPool,
+) -> Result<usize, Box<dyn std::error::Error>> {
+    let tables: Vec<String> = sqlx::query_scalar(
+        "SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename <> '_sqlx_migrations' ORDER BY tablename",
+    )
+    .fetch_all(pool)
+    .await?;
+
+    let mut empty_tables = Vec::new();
+    for table in &tables {
+        let query_str = format!("SELECT COUNT(*) FROM public.\"{table}\"");
+        let count: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(query_str))
+            .fetch_one(pool)
+            .await?;
+        if count <= 0 {
+            empty_tables.push(table.clone());
+        }
+    }
+
+    if !empty_tables.is_empty() {
+        return Err(format!(
+            "Seed coverage check failed — {} of {} public tables have 0 rows: {}",
+            empty_tables.len(),
+            tables.len(),
+            empty_tables.join(", ")
+        )
+        .into());
+    }
+
+    Ok(tables.len())
 }

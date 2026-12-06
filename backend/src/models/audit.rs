@@ -62,6 +62,8 @@ impl AuditRequestMeta {
 
 #[derive(Debug, Deserialize)]
 pub struct AuditLogQuery {
+    pub scope: Option<String>,
+    pub search: Option<String>,
     pub entity_type: Option<String>,
     /// Scope to one record's history — "who changed this, and why".
     pub entity_id: Option<Uuid>,
@@ -69,13 +71,36 @@ pub struct AuditLogQuery {
     pub user_id: Option<Uuid>,
     pub start_date: Option<Date>,
     pub end_date: Option<Date>,
+    pub date_from: Option<Date>,
+    pub date_to: Option<Date>,
     pub page: Option<i64>,
     pub per_page: Option<i64>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct AuditExportQuery {
+    pub scope: Option<String>,
+    pub search: Option<String>,
+    pub entity_type: Option<String>,
+    pub entity_id: Option<Uuid>,
+    pub action: Option<String>,
+    pub user_id: Option<Uuid>,
+    pub start_date: Option<Date>,
+    pub end_date: Option<Date>,
+    pub date_from: Option<Date>,
+    pub date_to: Option<Date>,
+    pub format: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct AuditFilterOptionsQuery {
+    pub scope: Option<String>,
 }
 
 #[derive(Debug, Serialize, sqlx::FromRow)]
 pub struct AuditLogWithUser {
     pub id: Uuid,
+    pub company_id: Option<Uuid>,
     pub user_id: Option<Uuid>,
     pub action: String,
     pub entity_type: String,

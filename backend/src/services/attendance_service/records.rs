@@ -213,6 +213,7 @@ pub async fn manual_attendance(
         status,
         req.notes.as_deref(),
         created_by,
+        &tz_str,
     )
     .await
     {
@@ -412,7 +413,7 @@ pub async fn update_attendance_record(
     }
 
     let record = match attendance_records::update(
-        &mut *tx, record_id, company_id, check_in, check_out, status, notes,
+        &mut *tx, record_id, company_id, check_in, check_out, status, notes, &tz_str,
     )
     .await
     {
@@ -706,6 +707,7 @@ pub(crate) async fn export_attendance_csv_bounded(
         outside_geofence_only: q.outside_geofence_only,
         offsite_network_only: q.offsite_network_only,
         flagged_only: q.flagged_only,
+        has_photo: q.has_photo,
     };
 
     // The read asks for one row more than the ceiling; its presence is the
@@ -719,5 +721,7 @@ pub(crate) async fn export_attendance_csv_bounded(
     }
 
     let zone = render_zone(&tz);
-    write_attendance_csv_rows(&records, zone)
+    tokio::task::spawn_blocking(move || write_attendance_csv_rows(&records, zone))
+        .await
+        .map_err(|e| AppError::Internal(format!("Attendance CSV task failed: {e}")))?
 }

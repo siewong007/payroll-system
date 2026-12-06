@@ -15,9 +15,9 @@ use crate::models::user_group::{
 };
 use crate::services::{audit_service::AuditRequestMeta, user_group_service, user_service};
 
-// Managing a group means handing out capabilities, so it is gated on the same
-// permission as managing users rather than a weaker one — a group is a way to
-// grant access, and anyone who can create one can grant themselves anything.
+// Managing a group means handing out capabilities, so it is gated on
+// `ManageCompanyGroups` and constrained by monotonic delegation — an actor can
+// never grant a capability they do not hold, nor any platform-only capability.
 
 pub async fn list_groups(
     State(state): State<AppState>,
@@ -57,7 +57,7 @@ pub async fn create_group(
     audit_meta: AuditRequestMeta,
     ValidatedJson(req): ValidatedJson<CreateUserGroupRequest>,
 ) -> AppResult<Json<UserGroup>> {
-    let company_id = auth.authorize(Permission::ManageUsers)?;
+    let company_id = auth.authorize(Permission::ManageCompanyGroups)?;
     crate::handlers::auth::require_step_up(
         &state,
         &auth,
@@ -86,7 +86,7 @@ pub async fn update_group(
     audit_meta: AuditRequestMeta,
     ValidatedJson(req): ValidatedJson<UpdateUserGroupRequest>,
 ) -> AppResult<Json<UserGroup>> {
-    let company_id = auth.authorize(Permission::ManageUsers)?;
+    let company_id = auth.authorize(Permission::ManageCompanyGroups)?;
     crate::handlers::auth::require_step_up(
         &state,
         &auth,
@@ -117,7 +117,7 @@ pub async fn delete_group(
     audit_meta: AuditRequestMeta,
     ValidatedJson(req): ValidatedJson<StepUpConfirmRequest>,
 ) -> AppResult<Json<serde_json::Value>> {
-    let company_id = auth.authorize(Permission::ManageUsers)?;
+    let company_id = auth.authorize(Permission::ManageCompanyGroups)?;
     crate::handlers::auth::require_step_up(
         &state,
         &auth,
@@ -156,7 +156,7 @@ pub async fn add_member(
     audit_meta: AuditRequestMeta,
     Json(req): Json<AddUserGroupMemberRequest>,
 ) -> AppResult<Json<serde_json::Value>> {
-    let company_id = auth.authorize(Permission::ManageUsers)?;
+    let company_id = auth.authorize(Permission::ManageCompanyGroups)?;
     crate::handlers::auth::require_step_up(
         &state,
         &auth,
@@ -184,7 +184,7 @@ pub async fn remove_member(
     audit_meta: AuditRequestMeta,
     ValidatedJson(req): ValidatedJson<StepUpConfirmRequest>,
 ) -> AppResult<Json<serde_json::Value>> {
-    let company_id = auth.authorize(Permission::ManageUsers)?;
+    let company_id = auth.authorize(Permission::ManageCompanyGroups)?;
     crate::handlers::auth::require_step_up(
         &state,
         &auth,

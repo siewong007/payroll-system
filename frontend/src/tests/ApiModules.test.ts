@@ -36,6 +36,9 @@ import {
   getStatutoryReport,
 } from '@/api/reports';
 import { getEmployee, getEmployees, updateEmployee } from '@/api/employees';
+import { createCodeItem, deleteCodeItem, getCodeGroups, getCodeItems, updateCodeItem } from '@/api/codeSetup';
+import { createPayComponent, deletePayComponent, getPayComponents, updatePayComponent } from '@/api/payComponents';
+import { itemsByGroup, localizeCodeLabel } from '@/hooks/useCodeItems';
 import { PAYROLL_SENSITIVE_EMPLOYEE_FIELDS, stripPayrollFields } from '@/lib/employeeFields';
 import type { UpdateEmployeeRequest } from '@/types';
 import { createKioskCredential, fetchKioskQr, revokeKioskCredential } from '@/api/kiosk';
@@ -375,23 +378,32 @@ describe('payroll-sensitive employee fields', () => {
       'bank_account_type',
       'bank_name',
       'basic_salary',
+      'bik_monthly_sen',
       'clear_bank_account_number',
       'clear_bank_name',
       'clear_epf_category',
       'daily_rate',
       'eis_number',
+      'eis_prior_contributor',
       'epf_category',
       'epf_number',
       'hourly_rate',
       'hrdf_contribution',
+      'is_disabled',
       'is_muslim',
+      'is_tax_resident',
       'lindung_24h_opted_out',
+      'num_children_18_plus_edu',
+      'num_disabled_children',
       'payroll_group_id',
       'ptptn_monthly_amount',
       'salary_group',
       'socso_number',
+      'socso_prior_contributor',
+      'spouse_disabled',
       'tabung_haji_amount',
       'tax_identification_number',
+      'vola_monthly_sen',
       'working_spouse',
       'zakat_eligible',
       'zakat_monthly_amount',
@@ -495,5 +507,96 @@ describe('pagination limits honoured by callers', () => {
     }
 
     expect(offenders).toEqual([]);
+  });
+});
+
+describe('codeSetup & payComponents APIs', () => {
+  it('routes code setup CRUD requests cleanly', async () => {
+    apiMocks.get.mockResolvedValueOnce({ data: [{ code: 'MY_BANK' }] });
+    await expect(getCodeGroups()).resolves.toEqual([{ code: 'MY_BANK' }]);
+    expect(apiMocks.get).toHaveBeenCalledWith('/codes/groups');
+
+    apiMocks.get.mockResolvedValueOnce({ data: [] });
+    await getCodeItems({ groups: ['MY_BANK', 'MY_STATE'], includeInactive: true });
+    expect(apiMocks.get).toHaveBeenCalledWith('/codes', {
+      params: { groups: 'MY_BANK,MY_STATE', include_inactive: true },
+    });
+
+    apiMocks.post.mockResolvedValueOnce({ data: { id: 'c1' } });
+    await createCodeItem({ group_code: 'DEPARTMENT', code: 'ENG', label: 'Engineering' });
+    expect(apiMocks.post).toHaveBeenCalledWith('/codes', {
+      group_code: 'DEPARTMENT',
+      code: 'ENG',
+      label: 'Engineering',
+    });
+
+    apiMocks.put.mockResolvedValueOnce({ data: { id: 'c1', label: 'Eng' } });
+    await updateCodeItem('c1', { label: 'Eng' });
+    expect(apiMocks.put).toHaveBeenCalledWith('/codes/c1', { label: 'Eng' });
+
+    apiMocks.delete.mockResolvedValueOnce({ data: { deleted: true, deactivated: false } });
+    await expect(deleteCodeItem('c1')).resolves.toEqual({ deleted: true, deactivated: false });
+    expect(apiMocks.delete).toHaveBeenCalledWith('/codes/c1');
+  });
+
+  it('routes pay components CRUD requests cleanly', async () => {
+    apiMocks.get.mockResolvedValueOnce({ data: [] });
+    await getPayComponents({ category: 'earning', includeInactive: true });
+    expect(apiMocks.get).toHaveBeenCalledWith('/pay-components', {
+      params: { category: 'earning', include_inactive: true },
+    });
+
+    apiMocks.post.mockResolvedValueOnce({ data: { id: 'p1' } });
+    await createPayComponent({
+      code: 'TRAVEL',
+      name: 'Travel Allowance',
+      category: 'earning',
+      item_type: 'monthly_allowance',
+    });
+    expect(apiMocks.post).toHaveBeenCalledWith('/pay-components', {
+      code: 'TRAVEL',
+      name: 'Travel Allowance',
+      category: 'earning',
+      item_type: 'monthly_allowance',
+    });
+
+    apiMocks.put.mockResolvedValueOnce({ data: { id: 'p1' } });
+    await updatePayComponent('p1', { subject_to_epf: false });
+    expect(apiMocks.put).toHaveBeenCalledWith('/pay-components/p1', { subject_to_epf: false });
+
+    apiMocks.delete.mockResolvedValueOnce({ data: { deleted: false, deactivated: true } });
+    await expect(deletePayComponent('p1')).resolves.toEqual({ deleted: false, deactivated: true });
+    expect(apiMocks.delete).toHaveBeenCalledWith('/pay-components/p1');
+  });
+
+  it('localizes code labels and falls back to static lists when backend items are empty', () => {
+    const sample = {
+      id: '1',
+      company_id: 'comp-1',
+      group_code: 'CLAIM_CATEGORY',
+      code: 'MEALS',
+      label: 'Meals',
+      labels_i18n: { ms: 'Makanan', 'zh-CN': '膳食', zh: '餐飲' },
+      metadata: {},
+      sort_order: 20,
+      is_system: false,
+      is_active: true,
+      effective_from: null,
+      effective_to: null,
+      created_by: null,
+      updated_by: null,
+      created_at: '',
+      updated_at: '',
+    };
+
+    expect(localizeCodeLabel(sample, 'ms')).toBe('Makanan');
+    expect(localizeCodeLabel(sample, 'zh-CN')).toBe('膳食');
+    expect(localizeCodeLabel(sample, 'zh-TW')).toBe('餐飲');
+    expect(localizeCodeLabel(sample, 'fr')).toBe('Meals');
+
+    expect(itemsByGroup([sample, { ...sample, id: '2', is_active: false }], 'CLAIM_CATEGORY')).toEqual([
+      sample,
+    ]);
+    expect(itemsByGroup([], 'MY_BANK').length).toBeGreaterThan(10);
   });
 });

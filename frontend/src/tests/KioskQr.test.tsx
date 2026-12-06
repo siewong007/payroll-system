@@ -1,11 +1,19 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const kioskMocks = vi.hoisted(() => ({ fetchKioskQr: vi.fn() }));
+const kioskMocks = vi.hoisted(() => ({
+  fetchKioskQr: vi.fn(),
+  submitKioskCheckIn: vi.fn(),
+  verifyKioskPin: vi.fn(),
+}));
 const qrMocks = vi.hoisted(() => ({ toCanvas: vi.fn() }));
 
-vi.mock('@/api/kiosk', () => ({ fetchKioskQr: kioskMocks.fetchKioskQr }));
+vi.mock('@/api/kiosk', () => ({
+  fetchKioskQr: kioskMocks.fetchKioskQr,
+  submitKioskCheckIn: kioskMocks.submitKioskCheckIn,
+  verifyKioskPin: kioskMocks.verifyKioskPin,
+}));
 // jsdom has no 2D canvas, and the QR bitmap is not what these tests are about.
 vi.mock('qrcode', () => ({ default: { toCanvas: qrMocks.toCanvas } }));
 
@@ -34,8 +42,12 @@ async function advance(ms: number) {
 beforeEach(() => {
   vi.useFakeTimers();
   clock = 0;
+  localStorage.clear();
+  sessionStorage.clear();
   vi.spyOn(performance, 'now').mockImplementation(() => clock);
   kioskMocks.fetchKioskQr.mockReset();
+  kioskMocks.submitKioskCheckIn.mockReset();
+  kioskMocks.verifyKioskPin.mockReset();
   qrMocks.toCanvas.mockReset();
 });
 
@@ -185,5 +197,47 @@ describe('public kiosk QR lifecycle', () => {
       document.head.removeChild(themeMeta);
       document.body.style.backgroundColor = prevBg;
     }
+  });
+
+  it('displays company metadata, remembers kiosk credential on demand, and gates mode switch with PIN', async () => {
+    kioskMocks.fetchKioskQr.mockResolvedValue({
+      token: 'tok-pin',
+      scan_url: 'https://payroll.example/attendance/scan?token=tok-pin',
+      expires_at: new Date().toISOString(),
+      ttl_seconds: 30,
+      company_name: 'Grand Horizon Hotel',
+      timezone: 'Asia/Kuala_Lumpur',
+      pin_locked: true,
+    });
+    kioskMocks.verifyKioskPin
+      .mockRejectedValueOnce(new Error('bad pin'))
+      .mockResolvedValueOnce({ valid: true });
+
+    renderKiosk();
+    await advance(0);
+
+    expect(screen.getByText('Grand Horizon Hotel')).toBeInTheDocument();
+
+    // Remember this kiosk writes the secret into localStorage; Unpair clears it (after PIN unlock).
+    const rememberBox = screen.getByRole('checkbox', { name: /remember this kiosk/i });
+    fireEvent.click(rememberBox);
+    expect(localStorage.getItem('kiosk_remember_v1')).toBe('1');
+    expect(localStorage.getItem('kiosk_secret_v1')).toBe('secret-1');
+
+    // Switching to Camera Check-In opens PIN unlock dialog when pin_locked is true.
+    fireEvent.click(screen.getByRole('button', { name: /camera check-in/i }));
+    const dialog = screen.getByRole('dialog', { name: /enter kiosk pin/i });
+    const pinInput = within(dialog).getByLabelText(/4–8 digit pin/i);
+    fireEvent.change(pinInput, { target: { value: '0000' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: /unlock kiosk mode/i }));
+    await advance(0);
+    expect(kioskMocks.verifyKioskPin).toHaveBeenCalledWith('secret-1', '0000');
+    expect(within(dialog).getByRole('alert')).toBeInTheDocument();
+
+    fireEvent.change(pinInput, { target: { value: '1357' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: /unlock kiosk mode/i }));
+    await advance(0);
+    expect(kioskMocks.verifyKioskPin).toHaveBeenCalledWith('secret-1', '1357');
+    expect(screen.queryByRole('dialog', { name: /enter kiosk pin/i })).not.toBeInTheDocument();
   });
 });

@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertCircle, Copy, Loader2, Plus, ShieldCheck, Trash2 } from 'lucide-react';
+import { AlertCircle, Copy, Loader2, Lock, Plus, ShieldCheck, Trash2 } from 'lucide-react';
 import {
   createKioskCredential,
   listKioskCredentials,
@@ -18,7 +18,7 @@ import { formatDateTime } from './attendanceHelpers';
 import type { StepUpCredentials } from '@/types';
 
 type PendingKioskAction =
-  | { kind: 'create'; label: string }
+  | { kind: 'create'; label: string; pin?: string }
   | { kind: 'revoke'; id: string; label: string }
   | null;
 
@@ -27,7 +27,9 @@ export function KioskCredentialsModal({ onClose }: { onClose: () => void }) {
   const confirmDialog = useConfirm();
   const queryClient = useQueryClient();
   const labelInputId = useId();
+  const pinInputId = useId();
   const [label, setLabel] = useState('');
+  const [pin, setPin] = useState('');
   const [created, setCreated] = useState<CreateKioskCredentialResponse | null>(null);
   const [copied, setCopied] = useState(false);
   const [hasCopied, setHasCopied] = useState(false);
@@ -51,13 +53,14 @@ export function KioskCredentialsModal({ onClose }: { onClose: () => void }) {
   });
 
   const createMut = useMutation({
-    mutationFn: ({ label: name, stepUp }: { label: string; stepUp: StepUpCredentials }) =>
-      createKioskCredential(name, stepUp),
+    mutationFn: ({ label: name, pin: kioskPin, stepUp }: { label: string; pin?: string; stepUp: StepUpCredentials }) =>
+      createKioskCredential(name, stepUp, kioskPin),
     onSuccess: (data) => {
       setCreated(data);
       setCopied(false);
       setHasCopied(false);
       setLabel('');
+      setPin('');
       setError('');
       setStepUpError('');
       setPendingAction(null);
@@ -181,25 +184,52 @@ export function KioskCredentialsModal({ onClose }: { onClose: () => void }) {
                 setError(t('attendance.kioskModal.nameRequired'));
                 return;
               }
+              const trimmedPin = pin.trim();
+              if (trimmedPin && !/^\d{4,8}$/.test(trimmedPin)) {
+                setError(t('attendance.kioskModal.pinInvalid'));
+                return;
+              }
               setError('');
               setStepUpError('');
-              setPendingAction({ kind: 'create', label: label.trim() });
+              setPendingAction({
+                kind: 'create',
+                label: label.trim(),
+                ...(trimmedPin ? { pin: trimmedPin } : {}),
+              });
             }}
-            className="mt-5 space-y-1.5"
+            className="mt-5 space-y-2.5"
           >
-            <label htmlFor={labelInputId} className="form-label">
-              {t('attendance.kioskModal.cols.label')}
-            </label>
-            <div className="flex flex-col sm:flex-row gap-2">
-              <input
-                id={labelInputId}
-                type="text"
-                value={label}
-                onChange={(e) => setLabel(e.target.value)}
-                placeholder={t('attendance.kioskModal.namePlaceholder')}
-                maxLength={100}
-                className="form-input flex-1 min-w-0"
-              />
+            <div className="grid grid-cols-1 sm:grid-cols-[1fr_11rem_auto] gap-2 items-end">
+              <div>
+                <label htmlFor={labelInputId} className="form-label">
+                  {t('attendance.kioskModal.cols.label')}
+                </label>
+                <input
+                  id={labelInputId}
+                  type="text"
+                  value={label}
+                  onChange={(e) => setLabel(e.target.value)}
+                  placeholder={t('attendance.kioskModal.namePlaceholder')}
+                  maxLength={100}
+                  className="form-input w-full min-w-0"
+                />
+              </div>
+              <div>
+                <label htmlFor={pinInputId} className="form-label">
+                  {t('attendance.kioskModal.pinLabel')}
+                </label>
+                <input
+                  id={pinInputId}
+                  type="password"
+                  inputMode="numeric"
+                  autoComplete="new-password"
+                  value={pin}
+                  onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 8))}
+                  placeholder={t('attendance.kioskModal.pinPlaceholder')}
+                  maxLength={8}
+                  className="form-input w-full min-w-0 tabular-nums"
+                />
+              </div>
               <button
                 type="submit"
                 disabled={createMut.isPending}
@@ -265,7 +295,18 @@ export function KioskCredentialsModal({ onClose }: { onClose: () => void }) {
                     <div key={c.id} className={`p-3.5 space-y-2 ${revoked ? 'opacity-75' : ''}`}>
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
-                          <p className="text-sm font-medium text-gray-900 dark:text-slate-100 truncate">{c.label}</p>
+                          <div className="flex items-center gap-1.5">
+                            <p className="text-sm font-medium text-gray-900 dark:text-slate-100 truncate">{c.label}</p>
+                            {c.has_pin && (
+                              <span
+                                title={t('attendance.kioskModal.pinProtected')}
+                                className="inline-flex items-center gap-0.5 rounded bg-gray-100 dark:bg-slate-800 px-1.5 py-0.5 text-[10px] font-medium text-gray-600 dark:text-slate-300"
+                              >
+                                <Lock className="w-2.5 h-2.5" aria-hidden="true" />
+                                PIN
+                              </span>
+                            )}
+                          </div>
                           <p className="text-xs font-mono text-gray-500 dark:text-slate-400">{c.token_prefix}…</p>
                         </div>
                         <div className="flex items-center gap-1.5 shrink-0">
@@ -354,7 +395,20 @@ export function KioskCredentialsModal({ onClose }: { onClose: () => void }) {
                       const revokeLabel = `${t('attendance.kioskModal.revoke')} \u2014 ${c.label}`;
                       return (
                         <tr key={c.id} className={revoked ? 'opacity-75' : ''}>
-                          <td className="px-3 py-2.5 text-gray-900 dark:text-slate-100 font-medium">{c.label}</td>
+                          <td className="px-3 py-2.5 text-gray-900 dark:text-slate-100 font-medium">
+                            <div className="flex items-center gap-1.5">
+                              <span>{c.label}</span>
+                              {c.has_pin && (
+                                <span
+                                  title={t('attendance.kioskModal.pinProtected')}
+                                  className="inline-flex items-center gap-0.5 rounded bg-gray-100 dark:bg-slate-800 px-1.5 py-0.5 text-[10px] font-medium text-gray-600 dark:text-slate-300"
+                                >
+                                  <Lock className="w-2.5 h-2.5" aria-hidden="true" />
+                                  PIN
+                                </span>
+                              )}
+                            </div>
+                          </td>
                           <td className="px-3 py-2.5 text-xs font-mono text-gray-500 dark:text-slate-400 whitespace-nowrap">
                             {c.token_prefix}…
                           </td>
@@ -443,7 +497,7 @@ export function KioskCredentialsModal({ onClose }: { onClose: () => void }) {
           if (!pendingAction) return;
           setStepUpError('');
           if (pendingAction.kind === 'create') {
-            createMut.mutate({ label: pendingAction.label, stepUp });
+            createMut.mutate({ label: pendingAction.label, pin: pendingAction.pin, stepUp });
           } else {
             revokeMut.mutate({ id: pendingAction.id, stepUp });
           }

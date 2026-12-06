@@ -1,0 +1,221 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT full_name, employee_number, ic_number, tax_identification_number,\n            epf_number, socso_number, address_line1, address_line2, city, state, postcode,\n            date_joined, date_resigned, designation, num_children, bik_monthly_sen, vola_monthly_sen\n        FROM employees WHERE id = $1 AND company_id = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "full_name",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "full_name"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "employee_number",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "employee_number"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "ic_number",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "ic_number"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "tax_identification_number",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "tax_identification_number"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "epf_number",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "epf_number"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "socso_number",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "socso_number"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "address_line1",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "address_line1"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "address_line2",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "address_line2"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "city",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "city"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "state",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "state"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "postcode",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "postcode"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "date_joined",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "date_joined"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "date_resigned",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "date_resigned"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "designation",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "designation"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "num_children",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "num_children"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "bik_monthly_sen",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "bik_monthly_sen"
+          }
+        }
+      },
+      {
+        "ordinal": 16,
+        "name": "vola_monthly_sen",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "vola_monthly_sen"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      false,
+      true,
+      true,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "ab85f5afb915c3adb8cb67b10ff81a7a44be11f8912405a8973eced84823d525"
+}

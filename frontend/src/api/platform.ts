@@ -26,6 +26,8 @@ export interface AdminJobsStatus {
   auto_absent: AdminJobHealth;
   email_outbox: AdminJobHealth;
   push_outbox: AdminJobHealth;
+  orphan_upload_sweep: AdminJobHealth;
+  compliance_alerts: AdminJobHealth;
 }
 
 export interface OperationalQueueCounts {

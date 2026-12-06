@@ -139,6 +139,7 @@ pub async fn get_attendance_bootstrap(
         device_auto_approve_first: security.device_auto_approve_first,
         photo_mode: security.photo_mode,
         photo_retention_days: security.photo_retention_days,
+        allow_split_shifts: security.allow_split_shifts,
         timezone,
         shift_start_time,
         grace_minutes,
@@ -204,4 +205,11 @@ pub(crate) async fn get_company_timezone(pool: &PgPool, company_id: Uuid) -> Str
             .await
             .unwrap_or(None),
     )
+}
+
+/// Current calendar date in the company's configured timezone.
+pub(crate) async fn company_today(pool: &PgPool, company_id: Uuid) -> time::Date {
+    let tz = get_company_timezone(pool, company_id).await;
+    let zone = timezone::parse(&tz).unwrap_or_else(timezone::default_zone);
+    timezone::local_date(time::OffsetDateTime::now_utc(), &zone)
 }

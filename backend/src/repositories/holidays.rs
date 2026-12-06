@@ -1,11 +1,23 @@
 //! Data access for the `holidays` table.
 
+use std::collections::HashMap;
+
+use serde::Deserialize;
 use sqlx::{Executor, Postgres};
 use time::Date;
 use uuid::Uuid;
 
 use crate::core::error::AppResult;
-use crate::models::calendar::Holiday;
+use crate::models::calendar::{Holiday, HolidayException};
+
+#[derive(Debug, Deserialize)]
+struct HolidayExceptionSpec {
+    occurrence_year: i32,
+    override_date: Option<Date>,
+    override_name: Option<String>,
+    override_holiday_type: Option<String>,
+    override_description: Option<String>,
+}
 
 pub async fn list_for_year(
     executor: impl Executor<'_, Database = Postgres>,
@@ -58,13 +70,35 @@ async fn list_in_span(
     start: Date,
     end: Date,
 ) -> AppResult<Vec<Holiday>> {
-    let rows = sqlx::query_as!(
-        Holiday,
-        r#"SELECT * FROM holidays
-        WHERE company_id = $1
-          AND date <= $3
-          AND (is_recurring = TRUE OR date >= $2)
-        ORDER BY date"#,
+    let rows = sqlx::query!(
+        r#"SELECT h.id, h.company_id, h.name, h.date, h.holiday_type, h.description,
+                  h.is_recurring, h.state, h.created_at, h.updated_at, h.created_by, h.updated_by,
+                  COALESCE(
+                      (SELECT jsonb_agg(jsonb_build_object(
+                          'occurrence_year', he.occurrence_year,
+                          'override_date', he.override_date,
+                          'override_name', he.override_name,
+                          'override_holiday_type', he.override_holiday_type,
+                          'override_description', he.override_description
+                      ))
+                      FROM holiday_exceptions he
+                      WHERE he.holiday_id = h.id
+                        AND he.occurrence_year BETWEEN (EXTRACT(YEAR FROM $2::date)::int - 1)
+                                                   AND (EXTRACT(YEAR FROM $3::date)::int + 1)),
+                      '[]'::jsonb
+                  ) AS "exceptions!"
+        FROM holidays h
+        WHERE h.company_id = $1
+          AND (
+              (h.is_recurring = FALSE AND h.date >= $2 AND h.date <= $3)
+              OR (h.is_recurring = TRUE AND h.date <= $3)
+              OR EXISTS (
+                  SELECT 1 FROM holiday_exceptions he
+                  WHERE he.holiday_id = h.id
+                    AND he.override_date BETWEEN $2 AND $3
+              )
+          )
+        ORDER BY h.date"#,
         company_id,
         start,
         end,
@@ -73,20 +107,82 @@ async fn list_in_span(
     .await?;
 
     let mut out = Vec::new();
-    for holiday in rows {
+    for row in rows {
+        let specs: Vec<HolidayExceptionSpec> =
+            serde_json::from_value(row.exceptions).unwrap_or_default();
+        let exc_map: HashMap<i32, HolidayExceptionSpec> =
+            specs.into_iter().map(|s| (s.occurrence_year, s)).collect();
+        let holiday = Holiday {
+            id: row.id,
+            company_id: row.company_id,
+            name: row.name,
+            date: row.date,
+            holiday_type: row.holiday_type,
+            description: row.description,
+            is_recurring: row.is_recurring,
+            state: row.state,
+            created_at: row.created_at,
+            updated_at: row.updated_at,
+            created_by: row.created_by,
+            updated_by: row.updated_by,
+        };
+
         if !holiday.is_recurring {
-            if holiday.date >= start {
+            if let Some(exc) = exc_map.get(&holiday.date.year()) {
+                if let Some(d) = exc.override_date
+                    && d >= start
+                    && d <= end
+                {
+                    out.push(Holiday {
+                        date: d,
+                        name: exc
+                            .override_name
+                            .clone()
+                            .unwrap_or_else(|| holiday.name.clone()),
+                        holiday_type: exc
+                            .override_holiday_type
+                            .clone()
+                            .unwrap_or_else(|| holiday.holiday_type.clone()),
+                        description: exc
+                            .override_description
+                            .clone()
+                            .or_else(|| holiday.description.clone()),
+                        ..holiday
+                    });
+                }
+            } else if holiday.date >= start && holiday.date <= end {
                 out.push(holiday);
             }
             continue;
         }
 
         let first_year = holiday.date.year();
-        let last_year = end.year();
-        let mut year = first_year.max(start.year());
+        let last_year = end.year() + 1;
+        let mut year = first_year.max(start.year() - 1);
         while year <= last_year {
-            // Feb-29 in a non-leap year yields None: skip, don't shift.
-            if let Some(occurrence) = crate::core::datetime::ymd(
+            if let Some(exc) = exc_map.get(&year) {
+                if let Some(d) = exc.override_date
+                    && d >= start
+                    && d <= end
+                {
+                    out.push(Holiday {
+                        date: d,
+                        name: exc
+                            .override_name
+                            .clone()
+                            .unwrap_or_else(|| holiday.name.clone()),
+                        holiday_type: exc
+                            .override_holiday_type
+                            .clone()
+                            .unwrap_or_else(|| holiday.holiday_type.clone()),
+                        description: exc
+                            .override_description
+                            .clone()
+                            .or_else(|| holiday.description.clone()),
+                        ..holiday.clone()
+                    });
+                }
+            } else if let Some(occurrence) = crate::core::datetime::ymd(
                 year,
                 crate::core::datetime::month_num(holiday.date),
                 u32::from(holiday.date.day()),
@@ -253,4 +349,42 @@ pub async fn find_existing_pairs(
     .fetch_all(executor)
     .await?;
     Ok(rows.into_iter().map(|r| (r.date, r.name)).collect())
+}
+
+#[allow(clippy::too_many_arguments)]
+pub async fn upsert_exception(
+    executor: impl Executor<'_, Database = Postgres>,
+    company_id: Uuid,
+    holiday_id: Uuid,
+    occurrence_year: i32,
+    override_date: Option<Date>,
+    override_name: Option<&str>,
+    override_holiday_type: Option<&str>,
+    override_description: Option<&str>,
+    created_by: Uuid,
+) -> AppResult<HolidayException> {
+    let row = sqlx::query_as!(
+        HolidayException,
+        r#"INSERT INTO holiday_exceptions (
+               company_id, holiday_id, occurrence_year, override_date,
+               override_name, override_holiday_type, override_description, created_by
+           ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+           ON CONFLICT (holiday_id, occurrence_year) DO UPDATE SET
+               override_date = EXCLUDED.override_date,
+               override_name = COALESCE(EXCLUDED.override_name, holiday_exceptions.override_name),
+               override_holiday_type = COALESCE(EXCLUDED.override_holiday_type, holiday_exceptions.override_holiday_type),
+               override_description = COALESCE(EXCLUDED.override_description, holiday_exceptions.override_description)
+           RETURNING *"#,
+        company_id,
+        holiday_id,
+        occurrence_year,
+        override_date,
+        override_name,
+        override_holiday_type,
+        override_description,
+        created_by,
+    )
+    .fetch_one(executor)
+    .await?;
+    Ok(row)
 }

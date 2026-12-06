@@ -10,6 +10,7 @@ import {
   ALL_SEVEN_DAYS,
   DAY_INDICES,
   DISPLAY_ORDER,
+  SUN_THU_WEEKDAYS,
   WEEKDAYS_ONLY,
   workingPattern,
 } from '@/components/calendar/workingDays';
@@ -45,6 +46,8 @@ export function WorkingDaysEditor({
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['working-days'] });
       void queryClient.invalidateQueries({ queryKey: ['month-calendar'] });
+      void queryClient.invalidateQueries({ queryKey: ['portal-working-day-config'] });
+      void queryClient.invalidateQueries({ queryKey: ['portal-working-days'] });
       toast.success(t('calendar.workingDaysSaved'));
     },
     onError: (err) => toast.error(getErrorMessage(err, t('calendar.workingDaysSaveFailed'))),
@@ -53,6 +56,7 @@ export function WorkingDaysEditor({
   const pattern = workingPattern(days);
   const isAllSeven = samePattern(pattern, ALL_SEVEN_DAYS);
   const isWeekdaysOnly = samePattern(pattern, WEEKDAYS_ONLY);
+  const isSunThu = samePattern(pattern, SUN_THU_WEEKDAYS);
 
   const save = (next: boolean[]) => {
     if (!canManage || mutation.isPending) return;
@@ -103,6 +107,15 @@ export function WorkingDaysEditor({
             className="btn-secondary min-h-11 sm:min-h-9 !py-1.5 justify-center"
           >
             {t('calendar.weekdaysOnly')}
+          </button>
+          <button
+            type="button"
+            aria-pressed={isSunThu}
+            disabled={mutation.isPending || isSunThu}
+            onClick={() => save(SUN_THU_WEEKDAYS)}
+            className="btn-secondary min-h-11 sm:min-h-9 !py-1.5 justify-center"
+          >
+            {t('calendar.sunThuWeekdays')}
           </button>
         </div>
       )}

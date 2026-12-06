@@ -4,12 +4,15 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Upload, X, FileText, Image, Loader2 } from 'lucide-react';
 import { createClaim, submitClaim, uploadFile } from '@/api/claims';
 import { PageHeader } from '@/components/ui/PageHeader';
+import { localizeCodeLabel, useCodeItems } from '@/hooks/useCodeItems';
 import { useToast } from '@/lib/toast';
-import { getErrorMessage, todayLocalDate } from '@/lib/utils';
-import { ALLOWED_CLAIM_EXT_RE, CATEGORIES, claimCategoryLabel, isImageFile } from './claimConstants';
+import { getErrorMessage, parseRmToSen, todayLocalDate } from '@/lib/utils';
+import { ALLOWED_CLAIM_EXT_RE, isImageFile } from './claimConstants';
 
 export function CreateClaimForm({ onClose }: { onClose: () => void }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const { getGroup } = useCodeItems(['CLAIM_CATEGORY']);
+  const claimCategories = getGroup('CLAIM_CATEGORY');
   const toast = useToast();
   const queryClient = useQueryClient();
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -114,8 +117,8 @@ export function CreateClaimForm({ onClose }: { onClose: () => void }) {
       setError(t('portal.claims.requiredFields'));
       return;
     }
-    const parsedAmount = Number(form.amount);
-    if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
+    const amountSen = parseRmToSen(form.amount);
+    if (amountSen === null || amountSen <= 0) {
       setError(t('portal.claims.amountPositive'));
       return;
     }
@@ -127,7 +130,7 @@ export function CreateClaimForm({ onClose }: { onClose: () => void }) {
     mutation.mutate({
       title: form.title.trim(),
       description: form.description || undefined,
-      amount: Math.round(parsedAmount * 100),
+      amount: amountSen,
       category: form.category || undefined,
       expense_date: form.expense_date,
       receipt_url: form.receipt_url || undefined,
@@ -312,7 +315,11 @@ export function CreateClaimForm({ onClose }: { onClose: () => void }) {
                 className="form-input"
               >
                 <option value="">{t('common.select')}</option>
-                {CATEGORIES.map((c) => <option key={c} value={c}>{claimCategoryLabel(c)}</option>)}
+                {claimCategories.map((c) => (
+                  <option key={c.id} value={c.code}>
+                    {localizeCodeLabel(c, i18n.language)}
+                  </option>
+                ))}
               </select>
             </div>
             <div>

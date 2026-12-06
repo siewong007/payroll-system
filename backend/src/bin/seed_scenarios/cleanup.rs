@@ -62,18 +62,32 @@ pub(super) async fn purge_company_children_batch(
         "DELETE FROM employee_allowances WHERE company_id = ANY($1)",
         "DELETE FROM salary_history WHERE company_id = ANY($1)",
         "DELETE FROM tp3_records WHERE company_id = ANY($1)",
+        "DELETE FROM employee_opening_balances WHERE company_id = ANY($1)",
+        "DELETE FROM payroll_opening_balance_batches WHERE company_id = ANY($1)",
+        "DELETE FROM employee_tp1_claims WHERE company_id = ANY($1)",
+        "DELETE FROM employee_cp38_directives WHERE company_id = ANY($1)",
+        "DELETE FROM merit_entries WHERE company_id = ANY($1)",
+        "DELETE FROM merit_items WHERE company_id = ANY($1)",
         "DELETE FROM documents WHERE company_id = ANY($1)",
         "DELETE FROM document_categories WHERE company_id = ANY($1)",
         "DELETE FROM email_logs WHERE company_id = ANY($1)",
         "DELETE FROM email_templates WHERE company_id = ANY($1)",
         "DELETE FROM notifications WHERE company_id = ANY($1)",
+        "DELETE FROM user_notification_preferences WHERE company_id = ANY($1)",
         "DELETE FROM team_members WHERE team_id IN (SELECT id FROM teams WHERE company_id = ANY($1))",
         "DELETE FROM teams WHERE company_id = ANY($1)",
+        "DELETE FROM holiday_exceptions WHERE company_id = ANY($1)",
         "DELETE FROM holidays WHERE company_id = ANY($1)",
         "DELETE FROM working_day_config WHERE company_id = ANY($1)",
         "DELETE FROM company_settings WHERE company_id = ANY($1)",
         "DELETE FROM bulk_import_sessions WHERE company_id = ANY($1)",
         "DELETE FROM background_jobs WHERE company_id = ANY($1)",
+        "DELETE FROM attendance_qr_token_claims WHERE company_id = ANY($1)",
+        "DELETE FROM attendance_device_challenges WHERE company_id = ANY($1)",
+        "DELETE FROM attendance_personal_qr_tokens WHERE company_id = ANY($1)",
+        "DELETE FROM employee_attendance_devices WHERE company_id = ANY($1)",
+        "DELETE FROM attendance_anomaly_dismissals WHERE company_id = ANY($1)",
+        "DELETE FROM attendance_breaks WHERE company_id = ANY($1)",
         "DELETE FROM attendance_records WHERE company_id = ANY($1)",
         "DELETE FROM attendance_qr_tokens WHERE company_id = ANY($1)",
         "DELETE FROM attendance_kiosk_credentials WHERE company_id = ANY($1)",
@@ -81,17 +95,42 @@ pub(super) async fn purge_company_children_batch(
         "DELETE FROM attendance_network_dismissals WHERE company_id = ANY($1)",
         "DELETE FROM company_networks WHERE company_id = ANY($1)",
         "DELETE FROM company_locations WHERE company_id = ANY($1)",
+        "DELETE FROM employee_dated_shifts WHERE company_id = ANY($1)",
+        "DELETE FROM employee_shift_off_days WHERE company_id = ANY($1)",
         "DELETE FROM employee_work_schedules WHERE company_id = ANY($1)",
+        "DELETE FROM shift_templates WHERE company_id = ANY($1)",
         "DELETE FROM company_work_schedules WHERE company_id = ANY($1)",
         "DELETE FROM audit_logs WHERE company_id = ANY($1)",
         "DELETE FROM push_outbox WHERE company_id = ANY($1)",
         "DELETE FROM uploaded_files WHERE company_id = ANY($1)",
+        "DELETE FROM approval_rules WHERE company_id = ANY($1)",
+        "DELETE FROM approval_delegations WHERE company_id = ANY($1)",
+        "DELETE FROM employee_change_requests WHERE company_id = ANY($1)",
+        "DELETE FROM shift_swaps WHERE company_id = ANY($1)",
         "DELETE FROM employees WHERE company_id = ANY($1)",
         "DELETE FROM payroll_groups WHERE company_id = ANY($1)",
         "DELETE FROM user_companies WHERE company_id = ANY($1)",
         "DELETE FROM user_groups WHERE company_id = ANY($1)",
     ] {
         sqlx::query(sql).bind(cids).execute(&mut **tx).await?;
+    }
+    for (tbl, sql) in [
+        (
+            "public.pay_components",
+            "DELETE FROM pay_components WHERE company_id = ANY($1)",
+        ),
+        (
+            "public.code_items",
+            "DELETE FROM code_items WHERE company_id = ANY($1)",
+        ),
+    ] {
+        let exists: Option<String> = sqlx::query_scalar("SELECT to_regclass($1)::text")
+            .bind(tbl)
+            .fetch_one(&mut **tx)
+            .await?;
+        if exists.is_some() {
+            sqlx::query(sql).bind(cids).execute(&mut **tx).await?;
+        }
     }
     Ok(())
 }
@@ -162,7 +201,8 @@ pub(super) async fn reset_seeded_data(pool: &PgPool) -> Result<(), Box<dyn std::
         ORDER BY CASE lower(name)
             WHEN 'merlion digital pte ltd' THEN 1
             WHEN 'selatan manufacturing sdn bhd' THEN 2
-            ELSE 3
+            WHEN 'salim inn hospitality sdn bhd' THEN 3
+            ELSE 4
         END
         "#,
     )
@@ -219,6 +259,7 @@ pub(super) async fn reset_seeded_data(pool: &PgPool) -> Result<(), Box<dyn std::
             "DELETE FROM epf_rates WHERE rule_set_id = ANY($1)",
             "DELETE FROM socso_rates WHERE rule_set_id = ANY($1)",
             "DELETE FROM eis_rates WHERE rule_set_id = ANY($1)",
+            "DELETE FROM lindung_24h_rates WHERE rule_set_id = ANY($1)",
             "DELETE FROM pcb_brackets WHERE rule_set_id = ANY($1)",
             "DELETE FROM pcb_reliefs WHERE rule_set_id = ANY($1)",
         ] {

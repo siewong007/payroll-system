@@ -21,6 +21,7 @@ import { usePwa } from '@/context/PwaContext';
 import { useTranslation } from 'react-i18next';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { useGlobalShortcuts } from '@/hooks/useGlobalShortcuts';
+import { useNotificationStream, isNotificationStreamLive } from '@/hooks/useNotificationStream';
 import { userCan } from '@/hooks/usePermissions';
 import { getNotificationCount } from '@/api/notifications';
 import { Sidebar } from './Sidebar';
@@ -31,6 +32,7 @@ import { PageTransition } from '@/components/ui/PageTransition';
 import { KeyboardShortcutsModal } from '@/components/ui/KeyboardShortcutsModal';
 import { PwaInstallBanner } from '@/components/pwa/PwaInstallBanner';
 import { AppearanceSwitcher } from '@/components/ui/AppearanceSwitcher';
+import { FestiveThemeSwitcher } from '@/components/ui/FestiveThemeSwitcher';
 import { LanguageSwitcher } from '@/components/ui/LanguageSwitcher';
 import { openCommandPalette } from '@/lib/commandPalette';
 import { recordRecentPage } from '@/lib/recentPages';
@@ -62,7 +64,7 @@ export function AppLayout() {
     queryKey: ['notification-count'],
     queryFn: getNotificationCount,
     staleTime: 25_000,
-    refetchInterval: 60_000,
+    refetchInterval: () => (isNotificationStreamLive() ? 300_000 : 60_000),
     enabled: isAuthenticated && Boolean(user?.company_id) && !user?.must_change_password,
   });
   const unreadCount = notifCount?.unread ?? 0;
@@ -73,6 +75,11 @@ export function AppLayout() {
 
   useDocumentTitle(unreadCount);
   useGlobalShortcuts(Boolean(isAuthenticated && user && canUseAdminConsole(user) && !user.must_change_password));
+  useNotificationStream({
+    enabled: Boolean(isAuthenticated && user?.company_id && !user?.must_change_password),
+    userId: user?.id,
+    companyId: user?.company_id,
+  });
 
   const quickCreateItems = useMemo(() => {
     if (!user?.company_id) return [];
@@ -136,7 +143,7 @@ export function AppLayout() {
 
   if (isLoading) {
     return (
-      <div className="theme-admin flex items-center justify-center min-h-screen bg-[var(--background)]">
+      <div className="theme-admin festive-shell relative z-[1] flex items-center justify-center min-h-screen bg-[var(--background)]">
         <div className="spinner" />
       </div>
     );
@@ -157,7 +164,7 @@ export function AppLayout() {
   const onNotificationsRoute = location.pathname === ROUTES.NOTIFICATIONS;
 
   return (
-    <div className="theme-admin relative isolate flex h-[100dvh] overflow-hidden bg-[var(--background)]">
+    <div className="theme-admin festive-shell relative z-[1] isolate flex h-[100dvh] overflow-hidden bg-[var(--background)]">
       <a
         href="#main-content"
         className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-md focus:bg-[var(--primary-bg)] focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-[var(--primary-fg)] focus:shadow-md"
@@ -282,9 +289,10 @@ export function AppLayout() {
                 </button>
 
                 {prefsOpen && (
-                  <div className="animate-drop-in absolute right-0 mt-1.5 w-[min(17.5rem,calc(100vw-2rem))] rounded-lg border border-[var(--border)] bg-[var(--card)] shadow-md z-40 py-1 overflow-hidden">
-                    <div className="space-y-2 px-3.5 py-2.5 border-b border-[var(--border)]">
+                  <div className="animate-drop-in absolute right-0 mt-1.5 w-[min(18.5rem,calc(100vw-2rem))] rounded-lg border border-[var(--border)] bg-[var(--card)] shadow-md z-40 py-1 overflow-hidden">
+                    <div className="space-y-2.5 px-3.5 py-2.5 border-b border-[var(--border)]">
                       <AppearanceSwitcher />
+                      <FestiveThemeSwitcher variant="panel" />
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-xs font-medium text-[var(--muted-foreground)]">
                           {t('language.label')}

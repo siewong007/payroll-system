@@ -10,7 +10,7 @@ use super::checkin::{
     push_unique_flag, redact_attendance_for_audit,
 };
 use super::photo::{cleanup_stored_photo, parse_photo_payload, store_attendance_photo};
-use super::settings::{get_company_timezone, get_effective_method, get_effective_method_on};
+use super::settings::{get_company_timezone, get_effective_method_on};
 use super::{
     CONSOLE_QR_TOKEN_TTL_SECONDS, CheckInContext, KIOSK_QR_TOKEN_TTL_SECONDS,
     MAX_ATTENDANCE_PHOTOS_PER_EMPLOYEE_PER_DAY, PERSONAL_QR_TOKEN_TTL_SECONDS,
@@ -22,7 +22,7 @@ use crate::models::attendance::{
     AttendanceRecord, ClaimQrResponse, CreatePersonalQrRequest, KioskCheckInRequest,
     KioskCheckInResponse, PersonalQrResponse, QrTokenResponse,
 };
-use crate::models::attendance_kiosk::KioskCredential;
+use crate::models::attendance_kiosk::{KioskCredential, VerifyKioskPinResponse};
 use crate::repositories::attendance_records::{CheckInInsertParams, CheckOutUpdateParams};
 use crate::repositories::{
     attendance_kiosk_credentials, attendance_personal_qr_tokens, attendance_qr_token_claims,
@@ -82,6 +82,9 @@ async fn mint_qr_token_on(
         expires_at,
         scan_url,
         ttl_seconds,
+        company_name: None,
+        timezone: None,
+        pin_locked: None,
     })
 }
 
@@ -467,10 +470,23 @@ pub(super) async fn mark_qr_token_consumed(
 /// Mint a kiosk credential. Returns the model and the plaintext secret. The plaintext
 /// is the only chance the caller has to learn the secret — the server stores only its
 /// hash. Caller must surface it to the admin once and then drop it.
+/// Create a named kiosk credential without a PIN lock.
 pub async fn create_kiosk_credential(
     pool: &PgPool,
     company_id: Uuid,
     label: &str,
+    created_by: Uuid,
+    audit_meta: Option<&AuditRequestMeta>,
+) -> AppResult<(KioskCredential, String)> {
+    create_kiosk_credential_with_pin(pool, company_id, label, None, created_by, audit_meta).await
+}
+
+/// Create a named kiosk credential with an optional 4–8 digit PIN lock.
+pub async fn create_kiosk_credential_with_pin(
+    pool: &PgPool,
+    company_id: Uuid,
+    label: &str,
+    pin: Option<&str>,
     created_by: Uuid,
     audit_meta: Option<&AuditRequestMeta>,
 ) -> AppResult<(KioskCredential, String)> {
@@ -480,6 +496,18 @@ pub async fn create_kiosk_credential(
             "Label must be 1–100 characters".into(),
         ));
     }
+
+    let pin_hash = match pin.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(p) => {
+            if !(4..=8).contains(&p.len()) || !p.chars().all(|c| c.is_ascii_digit()) {
+                return Err(AppError::BadRequest(
+                    "Kiosk PIN must be 4–8 numeric digits".into(),
+                ));
+            }
+            Some(crate::services::auth_service::hash_password(p).await?)
+        }
+        None => None,
+    };
 
     // 64 hex chars = ~244 bits of entropy (2 × Uuid v4). Mirrors the existing token
     // shape used by `generate_qr_token`. Way beyond brute-forceable, especially with
@@ -494,6 +522,7 @@ pub async fn create_kiosk_credential(
         label,
         &token_hash,
         &token_prefix,
+        pin_hash.as_deref(),
         created_by,
     )
     .await?;
@@ -598,8 +627,14 @@ pub async fn generate_qr_via_kiosk(
         }
     };
 
-    let resp = mint_qr_token_on(&mut tx, cred.company_id, frontend_url, Some(cred.id)).await?;
+    let mut resp = mint_qr_token_on(&mut tx, cred.company_id, frontend_url, Some(cred.id)).await?;
     tx.commit().await?;
+
+    let company_name = companies::get(pool, cred.company_id).await?.map(|c| c.name);
+    let timezone = get_company_timezone(pool, cred.company_id).await;
+    resp.company_name = company_name;
+    resp.timezone = Some(timezone);
+    resp.pin_locked = Some(cred.has_pin);
 
     // Best-effort heartbeat; failure to record this should not block the kiosk.
     if let Err(e) = attendance_kiosk_credentials::mark_used(pool, cred.id, client_ip).await {
@@ -607,6 +642,36 @@ pub async fn generate_qr_via_kiosk(
     }
 
     Ok((resp, cred.company_id))
+}
+
+/// Verify the optional PIN configured on a kiosk credential before unlocking
+/// mode-switching or unpairing on a shared kiosk tablet.
+pub async fn verify_kiosk_pin(
+    pool: &PgPool,
+    presented_secret: &str,
+    pin: &str,
+) -> AppResult<VerifyKioskPinResponse> {
+    let hash = sha256_hex(presented_secret.as_bytes());
+    let row = attendance_kiosk_credentials::find_pin_hash_by_token_hash(pool, &hash).await?;
+    let (_id, pin_hash) = match row {
+        Some(r) => r,
+        None => {
+            tokio::time::sleep(Duration::from_millis(150)).await;
+            return Err(AppError::Unauthorized("Invalid kiosk credential".into()));
+        }
+    };
+    let valid = match pin_hash {
+        Some(stored_hash) => {
+            crate::services::auth_service::verify_password(pin.trim(), &stored_hash)
+                .await
+                .unwrap_or(false)
+        }
+        None => true,
+    };
+    if !valid {
+        tokio::time::sleep(Duration::from_millis(150)).await;
+    }
+    Ok(VerifyKioskPinResponse { valid })
 }
 
 // ─── Personal Rotating QR & Kiosk Camera Check-In ───
@@ -640,14 +705,9 @@ pub async fn create_personal_qr_token(
     };
 
     let security = attendance_device_service::get_security_settings(pool, company_id).await?;
-    let effective = get_effective_method(pool, company_id).await?;
-    if action == "check_in"
-        && matches!(effective.method.as_str(), "face_id" | "qr_and_face_id")
-        && security.photo_mode == "none"
-    {
+    if action == "check_in" && security.photo_mode == "none" {
         return Err(AppError::Forbidden(
-            "Kiosk camera check-in requires live attendance photo verification when Face ID is enabled"
-                .into(),
+            "Kiosk camera check-in requires attendance photo verification to be enabled.".into(),
         ));
     }
 
@@ -817,6 +877,15 @@ pub async fn kiosk_camera_check_in(
         open
     } else {
         ensure_no_active_checkin(pool, personal.employee_id, &tz).await?;
+        if !security.allow_split_shifts
+            && attendance_records::exists_completed_checkin_today(pool, personal.employee_id, &tz)
+                .await?
+        {
+            return Err(AppError::BadRequest(
+                "You have already completed a shift today. Split shifts are disabled for this company."
+                    .into(),
+            ));
+        }
         None
     };
 
@@ -858,6 +927,22 @@ pub async fn kiosk_camera_check_in(
     let photo_url = stored_photo.as_ref().map(|(_, url)| url.as_str());
     let photo_captured = photo_url.is_some();
 
+    let cookie_changed = if let Some(dev_id) = personal.device_id {
+        crate::repositories::employee_attendance_devices::find_for_employee_by_id(
+            pool,
+            dev_id,
+            cred.company_id,
+            personal.employee_id,
+        )
+        .await?
+        .is_some_and(|d| {
+            d.cookie_device_id
+                .is_some_and(|stored| Some(stored) != personal.cookie_device_id)
+        })
+    } else {
+        false
+    };
+
     let outcome: Result<(AttendanceRecord, OffsetDateTime, String), AppError> = async {
         if personal.action == "check_out" {
             let max_overtime_hours = settings_service::overtime_settings(pool, cred.company_id)
@@ -867,6 +952,9 @@ pub async fn kiosk_camera_check_in(
             let mut flags = Vec::new();
             if untrusted {
                 push_unique_flag(&mut flags, "untrusted_device");
+            }
+            if cookie_changed {
+                push_unique_flag(&mut flags, "device_cookie_changed");
             }
             if let Some(ref open) = preloaded_open {
                 if let Some(in_dev) = open.check_in_device_id {
@@ -902,6 +990,7 @@ pub async fn kiosk_camera_check_in(
                     latitude: None,
                     longitude: None,
                     company_id: cred.company_id,
+                    tz: &tz,
                     outside_geofence: false,
                     offsite_network: offsite_network == Some(true),
                     max_overtime_hours,
@@ -945,6 +1034,9 @@ pub async fn kiosk_camera_check_in(
             let mut flags = Vec::new();
             if untrusted == Some(true) {
                 push_unique_flag(&mut flags, "untrusted_device");
+            }
+            if cookie_changed {
+                push_unique_flag(&mut flags, "device_cookie_changed");
             }
             if let Some(session_id) = personal.session_id
                 && user_sessions::is_fresh_with_prior_session(pool, personal.user_id, session_id)

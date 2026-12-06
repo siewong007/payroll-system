@@ -1,0 +1,169 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT h.id, h.company_id, h.name, h.date, h.holiday_type, h.description,\n                  h.is_recurring, h.state, h.created_at, h.updated_at, h.created_by, h.updated_by,\n                  COALESCE(\n                      (SELECT jsonb_agg(jsonb_build_object(\n                          'occurrence_year', he.occurrence_year,\n                          'override_date', he.override_date,\n                          'override_name', he.override_name,\n                          'override_holiday_type', he.override_holiday_type,\n                          'override_description', he.override_description\n                      ))\n                      FROM holiday_exceptions he\n                      WHERE he.holiday_id = h.id\n                        AND he.occurrence_year BETWEEN (EXTRACT(YEAR FROM $2::date)::int - 1)\n                                                   AND (EXTRACT(YEAR FROM $3::date)::int + 1)),\n                      '[]'::jsonb\n                  ) AS \"exceptions!\"\n        FROM holidays h\n        WHERE h.company_id = $1\n          AND (\n              (h.is_recurring = FALSE AND h.date >= $2 AND h.date <= $3)\n              OR (h.is_recurring = TRUE AND h.date <= $3)\n              OR EXISTS (\n                  SELECT 1 FROM holiday_exceptions he\n                  WHERE he.holiday_id = h.id\n                    AND he.override_date BETWEEN $2 AND $3\n              )\n          )\n        ORDER BY h.date",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "holidays",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "company_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "holidays",
+            "name": "company_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "name",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "holidays",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "date",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "holidays",
+            "name": "date"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "holiday_type",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "holidays",
+            "name": "holiday_type"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "description",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "holidays",
+            "name": "description"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "is_recurring",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "holidays",
+            "name": "is_recurring"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "state",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "holidays",
+            "name": "state"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "holidays",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "updated_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "holidays",
+            "name": "updated_at"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "created_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "holidays",
+            "name": "created_by"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "updated_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "holidays",
+            "name": "updated_by"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "exceptions!",
+        "type_info": "Jsonb",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Date",
+        "Date"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      true,
+      false,
+      false,
+      true,
+      true,
+      null
+    ]
+  },
+  "hash": "bebb987fb261964aec947584b8fb2a5431095d590861b618084c55ea8a755a6a"
+}

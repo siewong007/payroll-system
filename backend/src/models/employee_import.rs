@@ -117,6 +117,10 @@ pub struct ImportConfirmResponse {
     /// Per-row provisioning failures. The employees themselves committed;
     /// these are follow-ups an HR admin can redo from the UI.
     pub provisioning_warnings: Vec<String>,
+    /// True when temporary portal credentials are available in the short-lived
+    /// single-read server cache for CSV download (`GET /employees/import/jobs/{id}/credentials`).
+    #[serde(default)]
+    pub credentials_available: bool,
 }
 
 #[derive(Debug, Deserialize)]

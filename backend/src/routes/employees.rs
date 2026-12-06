@@ -15,10 +15,15 @@ pub(super) fn heavy_routes() -> Router<AppState> {
 }
 
 pub(super) fn export_routes() -> Router<AppState> {
-    Router::new().route(
-        "/employees/import/template",
-        get(employee_import::download_template),
-    )
+    Router::new()
+        .route(
+            "/employees/import/template",
+            get(employee_import::download_template),
+        )
+        .route(
+            "/employees/import/jobs/{id}/credentials",
+            get(employee_import::download_credentials),
+        )
 }
 
 pub(super) fn import_routes() -> Router<AppState> {
@@ -42,12 +47,24 @@ pub(super) fn routes() -> Router<AppState> {
         .route("/employees/{id}/archive", post(employee::archive))
         .route("/employees/{id}/unarchive", post(employee::unarchive))
         .route(
+            "/employees/{id}/provision-account",
+            post(employee::provision_account),
+        )
+        .route(
             "/employees/{id}/salary-history",
             get(employee::salary_history),
         )
         .route(
             "/employees/{id}/tp3",
             get(employee::list_tp3).post(employee::create_tp3),
+        )
+        .route(
+            "/employees/{id}/allowances",
+            get(employee::list_allowances).post(employee::create_allowance),
+        )
+        .route(
+            "/employees/{id}/allowances/{allowance_id}",
+            axum::routing::put(employee::update_allowance).delete(employee::delete_allowance),
         )
         .route(
             "/employees/{id}/leave-balances/initialize",
@@ -67,6 +84,10 @@ pub(super) fn routes() -> Router<AppState> {
         .route(
             "/documents/categories",
             get(document::list_categories).post(document::create_category),
+        )
+        .route(
+            "/documents/categories/{id}",
+            axum::routing::put(document::update_category).delete(document::delete_category),
         )
         .route("/documents/expiring", get(document::expiring))
         .route(

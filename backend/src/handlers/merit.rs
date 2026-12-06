@@ -10,25 +10,33 @@ use crate::core::app_state::AppState;
 use crate::core::auth::{AuthUser, Permission};
 use crate::core::error::AppResult;
 use crate::models::merit::{
-    CreateMeritItemRequest, MeritEntryView, MeritItem, MeritItemRemoval, MeritLateSuggestion,
-    MeritMonth, MeritMonthQuery, RecordMeritEntryRequest, UpdateMeritItemRequest,
+    BulkRecordMeritEntriesRequest, BulkRecordMeritEntriesResponse, CreateMeritItemRequest,
+    MeritEntryView, MeritItem, MeritItemRemoval, MeritLateSuggestion, MeritMonth, MeritMonthQuery,
+    RecordMeritEntryRequest, UpdateMeritItemRequest,
 };
 use crate::services::audit_service::AuditRequestMeta;
 use crate::services::merit_service;
+
+fn authorize_view(auth: &AuthUser) -> AppResult<Uuid> {
+    auth.require_permission(Permission::ViewMerit)?;
+    auth.company_id()
+}
 
 fn authorize(auth: &AuthUser) -> AppResult<Uuid> {
     auth.require_permission(Permission::ManageMerit)?;
     auth.company_id()
 }
 
-fn month_of(query: &MeritMonthQuery) -> String {
-    query
+async fn resolve_month(pool: &sqlx::PgPool, company_id: Uuid, query: &MeritMonthQuery) -> String {
+    match query
         .month
         .as_deref()
         .map(str::trim)
         .filter(|month| !month.is_empty())
-        .map(str::to_string)
-        .unwrap_or_else(merit_service::current_month)
+    {
+        Some(month) => month.to_string(),
+        None => merit_service::current_month_for_company(pool, company_id).await,
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -43,7 +51,7 @@ pub async fn list_items(
     auth: AuthUser,
     Query(query): Query<ItemListQuery>,
 ) -> AppResult<Json<Vec<MeritItem>>> {
-    let company_id = authorize(&auth)?;
+    let company_id = authorize_view(&auth)?;
     let items = merit_service::list_items(
         &state.pool,
         company_id,
@@ -122,10 +130,17 @@ pub async fn list_entries(
     auth: AuthUser,
     Query(query): Query<MeritMonthQuery>,
 ) -> AppResult<Json<Vec<MeritEntryView>>> {
-    let company_id = authorize(&auth)?;
-    let month = month_of(&query);
-    let rows =
-        merit_service::list_entries(&state.pool, company_id, &month, query.employee_id).await?;
+    let company_id = authorize_view(&auth)?;
+    let month = resolve_month(&state.pool, company_id, &query).await;
+    let hide_privileged = crate::services::user_service::hides_privileged_users(&auth);
+    let rows = merit_service::list_entries(
+        &state.pool,
+        company_id,
+        &month,
+        query.employee_id,
+        hide_privileged,
+    )
+    .await?;
     Ok(Json(rows))
 }
 
@@ -137,10 +152,38 @@ pub async fn record_entry(
     Json(req): Json<RecordMeritEntryRequest>,
 ) -> AppResult<Json<MeritEntryView>> {
     let company_id = authorize(&auth)?;
-    let entry =
-        merit_service::record_entry(&state.pool, company_id, req, auth.0.sub, Some(&audit_meta))
-            .await?;
+    let hide_privileged = crate::services::user_service::hides_privileged_users(&auth);
+    let entry = merit_service::record_entry(
+        &state.pool,
+        company_id,
+        req,
+        auth.0.sub,
+        hide_privileged,
+        Some(&audit_meta),
+    )
+    .await?;
     Ok(Json(entry))
+}
+
+/// POST /merit/entries/bulk
+pub async fn bulk_record_entries(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    audit_meta: AuditRequestMeta,
+    Json(req): Json<BulkRecordMeritEntriesRequest>,
+) -> AppResult<Json<BulkRecordMeritEntriesResponse>> {
+    let company_id = authorize(&auth)?;
+    let hide_privileged = crate::services::user_service::hides_privileged_users(&auth);
+    let res = merit_service::bulk_record_entries(
+        &state.pool,
+        company_id,
+        req,
+        auth.0.sub,
+        hide_privileged,
+        Some(&audit_meta),
+    )
+    .await?;
+    Ok(Json(res))
 }
 
 /// DELETE /merit/entries/{id}
@@ -151,7 +194,16 @@ pub async fn delete_entry(
     Path(id): Path<Uuid>,
 ) -> AppResult<Json<serde_json::Value>> {
     let company_id = authorize(&auth)?;
-    merit_service::delete_entry(&state.pool, company_id, id, auth.0.sub, Some(&audit_meta)).await?;
+    let hide_privileged = crate::services::user_service::hides_privileged_users(&auth);
+    merit_service::delete_entry(
+        &state.pool,
+        company_id,
+        id,
+        auth.0.sub,
+        hide_privileged,
+        Some(&audit_meta),
+    )
+    .await?;
     Ok(Json(json!({ "ok": true })))
 }
 
@@ -161,11 +213,17 @@ pub async fn summary(
     auth: AuthUser,
     Query(query): Query<MeritMonthQuery>,
 ) -> AppResult<Json<MeritMonth>> {
-    let company_id = authorize(&auth)?;
-    let month = month_of(&query);
-    let summary =
-        merit_service::month_summary(&state.pool, company_id, &month, query.department.as_deref())
-            .await?;
+    let company_id = authorize_view(&auth)?;
+    let month = resolve_month(&state.pool, company_id, &query).await;
+    let hide_privileged = crate::services::user_service::hides_privileged_users(&auth);
+    let summary = merit_service::month_summary(
+        &state.pool,
+        company_id,
+        &month,
+        query.department.as_deref(),
+        hide_privileged,
+    )
+    .await?;
     Ok(Json(summary))
 }
 
@@ -178,13 +236,15 @@ pub async fn export_csv(
     use axum::body::Body;
     use axum::http::{Response, StatusCode, header};
 
-    let company_id = authorize(&auth)?;
-    let month = month_of(&query);
+    let company_id = authorize_view(&auth)?;
+    let month = resolve_month(&state.pool, company_id, &query).await;
+    let hide_privileged = crate::services::user_service::hides_privileged_users(&auth);
     let bytes = merit_service::export_month_csv(
         &state.pool,
         company_id,
         &month,
         query.department.as_deref(),
+        hide_privileged,
     )
     .await?;
     let safe_month: String = month
@@ -208,8 +268,10 @@ pub async fn late_suggestions(
     auth: AuthUser,
     Query(query): Query<MeritMonthQuery>,
 ) -> AppResult<Json<Vec<MeritLateSuggestion>>> {
-    let company_id = authorize(&auth)?;
-    let month = month_of(&query);
-    let rows = merit_service::late_suggestions(&state.pool, company_id, &month).await?;
+    let company_id = authorize_view(&auth)?;
+    let month = resolve_month(&state.pool, company_id, &query).await;
+    let hide_privileged = crate::services::user_service::hides_privileged_users(&auth);
+    let rows =
+        merit_service::late_suggestions(&state.pool, company_id, &month, hide_privileged).await?;
     Ok(Json(rows))
 }

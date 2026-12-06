@@ -1,0 +1,208 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, company_id, name, description, default_days, is_paid, is_active,\n            max_carry_forward, carry_forward_expiry_months, is_system,\n            count_mode, prorate_mid_year, requires_attachment, tenure_tiers,\n            created_at, updated_at\n        FROM leave_types WHERE company_id = $1 AND is_active = TRUE ORDER BY name",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "leave_types",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "company_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "leave_types",
+            "name": "company_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "name",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "leave_types",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "description",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "leave_types",
+            "name": "description"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "default_days",
+        "type_info": "Numeric",
+        "origin": {
+          "Table": {
+            "table": "leave_types",
+            "name": "default_days"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "is_paid",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "leave_types",
+            "name": "is_paid"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "is_active",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "leave_types",
+            "name": "is_active"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "max_carry_forward",
+        "type_info": "Numeric",
+        "origin": {
+          "Table": {
+            "table": "leave_types",
+            "name": "max_carry_forward"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "carry_forward_expiry_months",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "leave_types",
+            "name": "carry_forward_expiry_months"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "is_system",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "leave_types",
+            "name": "is_system"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "count_mode",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "leave_types",
+            "name": "count_mode"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "prorate_mid_year",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "leave_types",
+            "name": "prorate_mid_year"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "requires_attachment",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "leave_types",
+            "name": "requires_attachment"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "tenure_tiers",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "leave_types",
+            "name": "tenure_tiers"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "leave_types",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "updated_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "leave_types",
+            "name": "updated_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "42556751a83b422c7a3ceb4b9363771d1a2e7f196ebc2d3e9944d0143b9c7db0"
+}

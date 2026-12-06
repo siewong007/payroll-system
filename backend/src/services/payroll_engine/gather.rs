@@ -6,7 +6,8 @@ use uuid::Uuid;
 use super::types::{RunInputs, RunPeriod, checked_add_money};
 use crate::core::error::{AppError, AppResult};
 use crate::models::payroll::{
-    BulkPayrollData, PayableClaim, PayableOvertime, PayslipSourceLine, Tp3Totals, YtdTotals,
+    BulkPayrollData, PayableClaim, PayableOvertime, PayslipSourceLine, SameMonthPriorTotals,
+    Tp3Totals, YtdTotals,
 };
 use crate::repositories::reads::payroll as payroll_reads;
 use crate::repositories::{
@@ -32,11 +33,13 @@ pub(super) async fn gather_run_inputs(
     company_id: Uuid,
     payroll_group_id: Uuid,
     period: &RunPeriod,
+    selected_employee_ids: Option<&[Uuid]>,
     lock_rows: bool,
 ) -> AppResult<RunInputs> {
     let RunPeriod {
         year,
         month,
+        run_type,
         tax_year,
         period_start,
         period_end,
@@ -44,12 +47,18 @@ pub(super) async fn gather_run_inputs(
         ..
     } = *period;
 
-    let mut employees = employee_repo::list_for_payroll_run(
+    let only_resigned_in_period = run_type == "final_settlement" && selected_employee_ids.is_none();
+    let is_regular_or_final = matches!(run_type, "regular" | "final_settlement");
+    let includes_claims = matches!(run_type, "regular" | "final_settlement" | "off_cycle");
+
+    let mut employees = employee_repo::list_for_payroll_run_filtered(
         &mut *conn,
         company_id,
         payroll_group_id,
         period_end,
         period_start,
+        selected_employee_ids,
+        only_resigned_in_period,
     )
     .await?;
 
@@ -58,12 +67,14 @@ pub(super) async fn gather_run_inputs(
         employee_repo::lock_many_for_update(&mut *conn, &initial_ids, company_id).await?;
         // Re-read under lock so edits committed immediately prior under READ COMMITTED
         // (salary, resignation, group assignment) are never read stale.
-        employees = employee_repo::list_for_payroll_run(
+        employees = employee_repo::list_for_payroll_run_filtered(
             &mut *conn,
             company_id,
             payroll_group_id,
             period_end,
             period_start,
+            selected_employee_ids,
+            only_resigned_in_period,
         )
         .await?;
         let final_ids: Vec<Uuid> = employees.iter().map(|e| e.id).collect();
@@ -75,13 +86,17 @@ pub(super) async fn gather_run_inputs(
     // The rows the population predicate holds out for an unexplained reason.
     // Not an error here — `preview_payroll` reports them per employee and
     // `process_payroll` refuses on them, so the operator sees who and why.
-    let excluded_inactive = employee_repo::list_inactive_without_resignation_for_run(
-        &mut *conn,
-        company_id,
-        payroll_group_id,
-        period_end,
-    )
-    .await?;
+    let excluded_inactive = if run_type == "regular" {
+        employee_repo::list_inactive_without_resignation_for_run(
+            &mut *conn,
+            company_id,
+            payroll_group_id,
+            period_end,
+        )
+        .await?
+    } else {
+        Vec::new()
+    };
 
     let employee_ids: Vec<Uuid> = employees.iter().map(|e| e.id).collect();
 
@@ -89,9 +104,13 @@ pub(super) async fn gather_run_inputs(
     // preview runs read-only and skips row locks so it never blocks active writes.
     // Canonical order: employees -> claims -> overtime_applications -> payroll_entries.
     if lock_rows {
-        claims::lock_payable(&mut *conn, &employee_ids, company_id, period_end).await?;
-        overtime_applications::lock_payable(&mut *conn, &employee_ids, company_id, period_end)
-            .await?;
+        if includes_claims {
+            claims::lock_payable(&mut *conn, &employee_ids, company_id, period_end).await?;
+        }
+        if is_regular_or_final {
+            overtime_applications::lock_payable(&mut *conn, &employee_ids, company_id, period_end)
+                .await?;
+        }
     }
 
     // Read path: a stored zone Postgres would reject degrades to the platform
@@ -105,30 +124,44 @@ pub(super) async fn gather_run_inputs(
     // period. `compute_payslip` prorates each against its own effective window
     // and sums the results, so there is no separate totals query to drift from.
     let mut recurring_lines_map: HashMap<Uuid, Vec<_>> = HashMap::new();
-    let recurring_lines = payroll_reads::recurring_allowance_lines(
-        &mut *conn,
-        &employee_ids,
-        period_start,
-        period_end,
-    )
-    .await?;
-    for line in recurring_lines {
-        recurring_lines_map
-            .entry(line.employee_id)
-            .or_default()
-            .push(line);
+    if is_regular_or_final {
+        let recurring_lines = payroll_reads::recurring_allowance_lines(
+            &mut *conn,
+            &employee_ids,
+            period_start,
+            period_end,
+        )
+        .await?;
+        for line in recurring_lines {
+            recurring_lines_map
+                .entry(line.employee_id)
+                .or_default()
+                .push(line);
+        }
     }
 
     // 2. Batch fetch staged payroll entries from one consistent snapshot.
-    let staged_rows = if lock_rows {
+    let staged_rows: Vec<_> = if lock_rows {
         payroll_reads::lock_and_load_staged_entries_for_run(&mut *conn, &employee_ids, year, month)
             .await?
     } else {
         payroll_reads::staged_entries_for_run(&mut *conn, &employee_ids, year, month).await?
-    };
+    }
+    .into_iter()
+    .filter(|row| match run_type {
+        "bonus" => row.item_type == "bonus",
+        "commission" => row.item_type == "commission",
+        "off_cycle" => row.item_type != "overtime",
+        _ => true,
+    })
+    .collect();
 
     let mut variable_earnings_map = HashMap::new();
     let mut taxable_variable_earnings_map = HashMap::new();
+    let mut epf_variable_earnings_map = HashMap::new();
+    let mut socso_variable_earnings_map = HashMap::new();
+    let mut eis_variable_earnings_map = HashMap::new();
+    let mut hrdf_variable_earnings_map = HashMap::new();
     let mut variable_deductions_map = HashMap::new();
     // Already counted inside `variable_deductions` above. Tracked separately so the
     // payslip can store the figure in its own column and label its own line,
@@ -138,6 +171,9 @@ pub(super) async fn gather_run_inputs(
     let mut monthly_allowances_map = HashMap::new();
     let mut bonus_commission_map: HashMap<Uuid, (i64, i64)> = HashMap::new();
     let mut taxable_bonus_commission_map: HashMap<Uuid, (i64, i64)> = HashMap::new();
+    let mut epf_additional_map = HashMap::new();
+    let mut socso_additional_map = HashMap::new();
+    let mut eis_additional_map = HashMap::new();
     let mut staged_entry_ids_map: HashMap<Uuid, Vec<Uuid>> = HashMap::new();
 
     for row in staged_rows {
@@ -162,6 +198,30 @@ pub(super) async fn gather_run_inputs(
                 *entry_tax_earn =
                     checked_add_money(*entry_tax_earn, row.amount, "taxable_variable_earnings")?;
             }
+            if row.subject_to_epf {
+                let slot = epf_variable_earnings_map
+                    .entry(row.employee_id)
+                    .or_insert(0);
+                *slot = checked_add_money(*slot, row.amount, "epf_variable_earnings")?;
+            }
+            if row.subject_to_socso {
+                let slot = socso_variable_earnings_map
+                    .entry(row.employee_id)
+                    .or_insert(0);
+                *slot = checked_add_money(*slot, row.amount, "socso_variable_earnings")?;
+            }
+            if row.subject_to_eis {
+                let slot = eis_variable_earnings_map
+                    .entry(row.employee_id)
+                    .or_insert(0);
+                *slot = checked_add_money(*slot, row.amount, "eis_variable_earnings")?;
+            }
+            if row.subject_to_hrdf {
+                let slot = hrdf_variable_earnings_map
+                    .entry(row.employee_id)
+                    .or_insert(0);
+                *slot = checked_add_money(*slot, row.amount, "hrdf_variable_earnings")?;
+            }
             if matches!(row.item_type.as_str(), "allowance" | "monthly_allowance") {
                 let entry_allow = monthly_allowances_map.entry(row.employee_id).or_insert(0);
                 *entry_allow = checked_add_money(*entry_allow, row.amount, "monthly_allowances")?;
@@ -176,6 +236,18 @@ pub(super) async fn gather_run_inputs(
                         .or_insert((0, 0));
                     tbc.0 = checked_add_money(tbc.0, row.amount, "taxable_bonus")?;
                 }
+                if row.subject_to_epf {
+                    let slot = epf_additional_map.entry(row.employee_id).or_insert(0);
+                    *slot = checked_add_money(*slot, row.amount, "epf_bonus")?;
+                }
+                if row.subject_to_socso {
+                    let slot = socso_additional_map.entry(row.employee_id).or_insert(0);
+                    *slot = checked_add_money(*slot, row.amount, "socso_bonus")?;
+                }
+                if row.subject_to_eis {
+                    let slot = eis_additional_map.entry(row.employee_id).or_insert(0);
+                    *slot = checked_add_money(*slot, row.amount, "eis_bonus")?;
+                }
             } else if row.item_type == "commission" {
                 let bc = bonus_commission_map
                     .entry(row.employee_id)
@@ -186,6 +258,18 @@ pub(super) async fn gather_run_inputs(
                         .entry(row.employee_id)
                         .or_insert((0, 0));
                     tbc.1 = checked_add_money(tbc.1, row.amount, "taxable_commission")?;
+                }
+                if row.subject_to_epf {
+                    let slot = epf_additional_map.entry(row.employee_id).or_insert(0);
+                    *slot = checked_add_money(*slot, row.amount, "epf_commission")?;
+                }
+                if row.subject_to_socso {
+                    let slot = socso_additional_map.entry(row.employee_id).or_insert(0);
+                    *slot = checked_add_money(*slot, row.amount, "socso_commission")?;
+                }
+                if row.subject_to_eis {
+                    let slot = eis_additional_map.entry(row.employee_id).or_insert(0);
+                    *slot = checked_add_money(*slot, row.amount, "eis_commission")?;
                 }
             }
         } else {
@@ -214,12 +298,19 @@ pub(super) async fn gather_run_inputs(
             .or_default()
             .push(PayslipSourceLine {
                 id: Some(row.id),
+                pay_component_id: row.pay_component_id,
                 employee_id: row.employee_id,
                 category: row.category,
                 item_type: row.item_type,
                 description: row.description,
                 amount: row.amount,
                 is_taxable: row.is_taxable,
+                subject_to_epf: row.subject_to_epf,
+                subject_to_socso: row.subject_to_socso,
+                subject_to_eis: row.subject_to_eis,
+                subject_to_hrdf: row.subject_to_hrdf,
+                tax_exempt_cap_sen: row.tax_exempt_cap_sen,
+                proration_mode: "none".into(),
                 effective_from: None,
                 effective_to: None,
             });
@@ -229,50 +320,65 @@ pub(super) async fn gather_run_inputs(
 
     // 3. Batch fetch attendance OT hours, bucketed by the local date's type
     let mut attendance_ot_map: HashMap<Uuid, Vec<(String, Decimal)>> = HashMap::new();
-    for row in payroll_reads::attendance_ot_hours(
-        &mut *conn,
-        company_id,
-        &employee_ids,
-        period_start,
-        period_end,
-        &tz,
-        ot_settings.max_overtime_hours_per_day,
-    )
-    .await?
-    {
-        if row.hours > Decimal::ZERO {
-            attendance_ot_map
-                .entry(row.employee_id)
-                .or_default()
-                .push((row.day_type, row.hours));
+    if is_regular_or_final {
+        for row in payroll_reads::attendance_ot_hours(
+            &mut *conn,
+            company_id,
+            &employee_ids,
+            period_start,
+            period_end,
+            &tz,
+            ot_settings.max_overtime_hours_per_day,
+        )
+        .await?
+        {
+            if row.hours > Decimal::ZERO {
+                attendance_ot_map
+                    .entry(row.employee_id)
+                    .or_default()
+                    .push((row.day_type, row.hours));
+            }
         }
     }
 
     // 3b. Batch fetch exact approved & unpaid overtime applications
     let mut approved_ot_map: HashMap<Uuid, Vec<PayableOvertime>> = HashMap::new();
-    for row in payroll_reads::payable_overtime_applications(
-        &mut *conn,
-        &employee_ids,
-        company_id,
-        period_end,
-    )
-    .await?
-    {
-        approved_ot_map
-            .entry(row.employee_id)
-            .or_default()
-            .push(row);
+    if is_regular_or_final {
+        for row in payroll_reads::payable_overtime_applications(
+            &mut *conn,
+            &employee_ids,
+            company_id,
+            period_end,
+        )
+        .await?
+        {
+            approved_ot_map
+                .entry(row.employee_id)
+                .or_default()
+                .push(row);
+        }
     }
 
     // 3c. Batch fetch the approved claims this run will reimburse. Carry-forward
     // rather than period-bounded, so a claim approved after its own expense
     // month closed is picked up here instead of never being paid at all.
     let mut claims_map: HashMap<Uuid, Vec<PayableClaim>> = HashMap::new();
-    for claim in
-        payroll_reads::payable_claims(&mut *conn, &employee_ids, company_id, period_end).await?
-    {
-        claims_map.entry(claim.employee_id).or_default().push(claim);
+    if includes_claims {
+        for claim in
+            payroll_reads::payable_claims(&mut *conn, &employee_ids, company_id, period_end).await?
+        {
+            claims_map.entry(claim.employee_id).or_default().push(claim);
+        }
     }
+
+    // For bonus/commission/off_cycle runs without an explicit employee list,
+    // retain only employees who actually have staged items or claims to settle.
+    if !is_regular_or_final && selected_employee_ids.is_none() {
+        employees.retain(|emp| {
+            staged_entry_ids_map.contains_key(&emp.id) || claims_map.contains_key(&emp.id)
+        });
+    }
+    let employee_ids: Vec<Uuid> = employees.iter().map(|e| e.id).collect();
 
     // 4. Batch fetch TP3 data (keyed by tax year)
     let tp3_map: HashMap<Uuid, Tp3Totals> =
@@ -298,9 +404,16 @@ pub(super) async fn gather_run_inputs(
     let mut taxable_ytd_gross_map: HashMap<Uuid, i64> = HashMap::new();
     let mut tp1_relief_ytd_map: HashMap<Uuid, i64> = HashMap::new();
 
-    for r in
-        payroll_reads::payroll_ytd(&mut *conn, company_id, &employee_ids, tax_year, year, month)
-            .await?
+    for r in payroll_reads::payroll_ytd_for_run(
+        &mut *conn,
+        company_id,
+        &employee_ids,
+        tax_year,
+        year,
+        month,
+        true,
+    )
+    .await?
     {
         ytd_map.insert(
             r.employee_id,
@@ -386,7 +499,60 @@ pub(super) async fn gather_run_inputs(
     // Read every rule table once. The per-employee calculators are pure over
     // this snapshot, so a run is not held open across ~15 statutory round trips
     // per employee.
-    let statutory = StatutoryTables::load_on(&mut *conn, effective_date).await?;
+    let ytd_component_earnings = payroll_reads::ytd_component_earnings(
+        &mut *conn,
+        company_id,
+        &employee_ids,
+        tax_year,
+        year,
+        month,
+    )
+    .await?
+    .into_iter()
+    .map(|row| ((row.employee_id, row.pay_component_id), row.total_amount))
+    .collect();
+    let same_month_prior: HashMap<Uuid, SameMonthPriorTotals> =
+        payroll_reads::same_month_prior_statutory(
+            &mut *conn,
+            company_id,
+            &employee_ids,
+            year,
+            month,
+            period.run_type != "regular",
+        )
+        .await?
+        .into_iter()
+        .map(|row| {
+            (
+                row.employee_id,
+                SameMonthPriorTotals {
+                    epf_wage: row.epf_wage,
+                    epf_employee: row.epf_employee,
+                    epf_employer: row.epf_employer,
+                    socso_wage: row.socso_wage,
+                    socso_employee: row.socso_employee,
+                    socso_employer: row.socso_employer,
+                    eis_wage: row.eis_wage,
+                    eis_employee: row.eis_employee,
+                    eis_employer: row.eis_employer,
+                    lindung_24h_employee: row.lindung_24h_employee,
+                    hrdf_wage: row.hrdf_wage,
+                    hrdf_levy: row.hrdf_levy,
+                },
+            )
+        })
+        .collect();
+    let (hrdf_enabled, _, hrdf_rate_percent) =
+        crate::services::statutory_export_service::resolve_hrdf_policy_on(&mut *conn, company_id)
+            .await?;
+
+    let statutory = StatutoryTables::load_on_for_tax_year(
+        &mut *conn,
+        effective_date,
+        period.pay_date,
+        tax_year,
+    )
+    .await?;
 
     Ok(RunInputs {
         employees,
@@ -395,6 +561,10 @@ pub(super) async fn gather_run_inputs(
             entry_lines: entry_lines_map,
             variable_earnings: variable_earnings_map,
             taxable_variable_earnings: taxable_variable_earnings_map,
+            epf_variable_earnings: epf_variable_earnings_map,
+            socso_variable_earnings: socso_variable_earnings_map,
+            eis_variable_earnings: eis_variable_earnings_map,
+            hrdf_variable_earnings: hrdf_variable_earnings_map,
             variable_deductions: variable_deductions_map,
             unpaid_leave: unpaid_leave_map,
             attendance_ot_hours: attendance_ot_map,
@@ -408,7 +578,14 @@ pub(super) async fn gather_run_inputs(
             monthly_allowances: monthly_allowances_map,
             bonus_commission: bonus_commission_map,
             taxable_bonus_commission: taxable_bonus_commission_map,
+            epf_additional: epf_additional_map,
+            socso_additional: socso_additional_map,
+            eis_additional: eis_additional_map,
             staged_entry_ids: staged_entry_ids_map,
+            ytd_component_earnings,
+            same_month_prior,
+            hrdf_enabled,
+            hrdf_rate_percent,
             ot_settings: ot_settings.clone(),
         },
         statutory,

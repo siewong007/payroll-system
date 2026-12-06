@@ -2,9 +2,9 @@ import { type KeyboardEvent, lazy, Suspense, useEffect, useId, useMemo, useRef, 
 import { useSearchParams } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { useQuery } from '@tanstack/react-query';
-import { AlertTriangle, Download, FileText, Loader2 } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Download, FileText, Loader2 } from 'lucide-react';
 import { usePermissions } from '@/hooks/usePermissions';
-import { getReportPeriods, getPayrollSummary, getPayrollByDepartment, getLeaveReport, getClaimsReport, getStatutoryReport, getHrdfSummary, downloadStatutoryExport, getEaEmployees, getFormESummary } from '@/api/reports';
+import { getReportPeriods, getPayrollSummary, getPayrollByDepartment, getLeaveReport, getClaimsReport, getStatutoryReport, getStatutoryPreflight, getHrdfSummary, downloadStatutoryExport, getEaEmployees, getFormESummary, listCp22Queue } from '@/api/reports';
 import { DataTable } from '@/components/ui/DataTable';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { PageHeader } from '@/components/ui/PageHeader';
@@ -29,6 +29,17 @@ const EaFormTab = lazy(() =>
 const FormETab = lazy(() =>
   import('./FormETab').then((m) => ({ default: m.FormETab }))
 );
+const Cp22QueueTab = lazy(() =>
+  import('./Cp22QueueTab').then((m) => ({ default: m.Cp22QueueTab }))
+);
+
+const STATUTORY_FORMAT_OPTIONS: Partial<Record<StatutoryFileType, readonly string[]>> = {
+  epf: ['iakaun', 'csv'],
+  socso: ['assist', 'csv'],
+  eis: ['assist', 'csv'],
+  pcb: ['ecp39', 'cp39', 'csv'],
+  hrdf: ['etris', 'csv'],
+};
 
 export function ReportsPage() {
   const { t } = useTranslation();
@@ -40,6 +51,14 @@ export function ReportsPage() {
   const canViewStatutory = can('view_statutory_exports');
   const [searchParams, setSearchParams] = useSearchParams();
   const [downloadingExport, setDownloadingExport] = useState<StatutoryFileType | null>(null);
+  const [statutoryFormats, setStatutoryFormats] = useState<Partial<Record<StatutoryFileType, string>>>({
+    epf: 'iakaun',
+    socso: 'assist',
+    eis: 'assist',
+    pcb: 'ecp39',
+    hrdf: 'etris',
+  });
+  const [showPreflightIssues, setShowPreflightIssues] = useState(false);
 
   const tabs = useMemo(() => {
     const list: { key: ReportTab; label: string }[] = [];
@@ -51,6 +70,7 @@ export function ReportsPage() {
       list.push({ key: 'statutory', label: t('reports.tabs.statutory') });
       list.push({ key: 'ea_form', label: t('reports.tabs.eaForm') });
       list.push({ key: 'form_e', label: t('reports.tabs.formE') });
+      list.push({ key: 'cp22', label: t('reports.tabs.cp22Queue') });
     }
     list.push({ key: 'leave', label: t('reports.tabs.leave') });
     list.push({ key: 'claims', label: t('reports.tabs.claims') });
@@ -233,6 +253,12 @@ export function ReportsPage() {
     enabled: tab === 'statutory' && canViewStatutory,
   });
 
+  const preflightQuery = useQuery({
+    queryKey: ['report-statutory-preflight', year, month],
+    queryFn: () => getStatutoryPreflight(year, month),
+    enabled: tab === 'statutory' && canViewStatutory,
+  });
+
   const leaveQuery = useQuery({
     queryKey: ['report-leave', year],
     queryFn: () => getLeaveReport(year),
@@ -257,6 +283,12 @@ export function ReportsPage() {
     enabled: tab === 'form_e' && canViewStatutory,
   });
 
+  const cp22QueueQuery = useQuery({
+    queryKey: ['report-cp22-queue', year],
+    queryFn: () => listCp22Queue(year),
+    enabled: tab === 'cp22' && canViewStatutory,
+  });
+
   // `@/lib/csv` is the single escaping authority — do not pre-quote a value on
   // the way in, or the helper doubles it. It mirrors the backend's
   // `csv_helpers`, so a report downloaded here and the same data pulled from the
@@ -267,7 +299,12 @@ export function ReportsPage() {
   const handleStatutoryExport = async (type: StatutoryFileType) => {
     setDownloadingExport(type);
     try {
-      await downloadStatutoryExport(type, year, month);
+      const fmt = statutoryFormats[type];
+      if (fmt) {
+        await downloadStatutoryExport(type, year, month, fmt);
+      } else {
+        await downloadStatutoryExport(type, year, month);
+      }
     } catch (err) {
       toast.error(getErrorMessage(err, t('reports.downloadFailed')));
     } finally {
@@ -423,7 +460,10 @@ export function ReportsPage() {
                       <SummaryField label={t('reports.cols.socsoEmployer')} value={fmt(r.total_socso_employer)} />
                       <SummaryField label={t('reports.cols.eisEmployee')} value={fmt(r.total_eis_employee)} />
                       <SummaryField label={t('reports.cols.eisEmployer')} value={fmt(r.total_eis_employer)} />
+                      <SummaryField label={t('payroll.fields.lindung24hShort')} value={fmt(r.total_lindung_24h_employee ?? 0)} />
                       <SummaryField label={t('reports.cols.pcb')} value={fmt(r.total_pcb)} />
+                      {/* i18n-ok: Malaysian statutory deduction code */}
+                      <SummaryField label="CP38" value={fmt(r.total_cp38 ?? 0)} />
                       <SummaryField label={t('reports.cols.zakat')} value={fmt(r.total_zakat)} />
                       <div className="col-span-2 pt-2 border-t border-gray-100 dark:border-slate-800">
                         <SummaryField label={t('reports.cols.totalEmployerCost')} value={fmt(r.total_employer_cost)} />
@@ -509,30 +549,120 @@ export function ReportsPage() {
         {/* Statutory Report */}
         {tab === 'statutory' && canViewStatutory && (
           <div className="space-y-3">
+            {preflightQuery.data && (
+              <div
+                className={`no-print rounded-xl border p-4 space-y-2 ${
+                  preflightQuery.data.ready
+                    ? 'border-emerald-200 bg-emerald-50/70 dark:border-emerald-500/30 dark:bg-emerald-950/20'
+                    : 'border-amber-200 bg-amber-50/70 dark:border-amber-500/30 dark:bg-amber-950/20'
+                }`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-sm font-medium text-gray-900 dark:text-slate-100">
+                    {preflightQuery.data.ready ? (
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+                    ) : (
+                      <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+                    )}
+                    <span>
+                      {preflightQuery.data.ready
+                        ? t('reports.preflight.ready', { count: preflightQuery.data.employee_count })
+                        : t('reports.preflight.issuesSummary', {
+                            errors: preflightQuery.data.error_count,
+                            warnings: preflightQuery.data.warning_count,
+                          })}
+                    </span>
+                  </div>
+                  {preflightQuery.data.issues.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setShowPreflightIssues((prev) => !prev)}
+                      className="btn-secondary min-h-8 !py-1 !px-2.5 !text-xs"
+                    >
+                      {showPreflightIssues
+                        ? t('reports.preflight.hideDetails')
+                        : t('reports.preflight.viewDetails', { count: preflightQuery.data.issues.length })}
+                    </button>
+                  )}
+                </div>
+                {showPreflightIssues && preflightQuery.data.issues.length > 0 && (
+                  <ul className="divide-y divide-amber-200/60 dark:divide-slate-700/60 text-xs max-h-56 overflow-y-auto">
+                    {preflightQuery.data.issues.map((issue, idx) => (
+                      <li key={idx} className="py-1.5 flex flex-wrap items-center gap-2">
+                        <span
+                          className={`px-1.5 py-0.5 rounded font-semibold uppercase text-[10px] ${
+                            issue.severity === 'error'
+                              ? 'bg-red-100 text-red-700 dark:bg-red-500/20 dark:text-red-300'
+                              : 'bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300'
+                          }`}
+                        >
+                          {issue.agency}
+                        </span>
+                        {issue.employee_name && (
+                          <span className="font-medium text-gray-800 dark:text-slate-200">
+                            {issue.employee_name}
+                            {issue.employee_number ? ` (${issue.employee_number})` : ''}
+                          </span>
+                        )}
+                        <span className="text-gray-600 dark:text-slate-300">{issue.message}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
             {/* Statutory Export Buttons */}
             <div className="no-print bg-white dark:bg-slate-900 rounded-xl border border-gray-200 dark:border-slate-800 p-4">
               <h3 className="text-sm font-medium text-gray-700 dark:text-slate-200 mb-3">
                 {t('reports.downloadSubmission', { month: monthShort(month), year })}
               </h3>
-              <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-2">
-                {(['epf', 'socso', 'eis', 'lindung-24h', 'pcb', 'hrdf'] as const).map((exportType) => (
-                  <button
-                    key={exportType}
-                    type="button"
-                    onClick={() => handleStatutoryExport(exportType)}
-                    disabled={downloadingExport !== null}
-                    className="btn-secondary min-h-11 sm:min-h-9 !py-1.5 !px-3 !text-xs w-full sm:w-auto disabled:opacity-50"
-                  >
-                    {downloadingExport === exportType ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
-                    ) : (
-                      <Download className="w-3.5 h-3.5" aria-hidden="true" />
-                    )}
-                    {downloadingExport === exportType
-                      ? t('common.downloading')
-                      : t(`reports.statutoryFiles.${exportType}`)}
-                  </button>
-                ))}
+              <div className="grid grid-cols-1 sm:flex sm:flex-wrap gap-2">
+                {(['epf', 'socso', 'eis', 'lindung-24h', 'pcb', 'hrdf'] as const).map((exportType) => {
+                  const hrdfBlocked =
+                    exportType === 'hrdf' && hrdfQuery.data?.hrdf_enabled === false;
+                  const formatOpts = STATUTORY_FORMAT_OPTIONS[exportType];
+                  return (
+                    <div key={exportType} className="inline-flex items-center gap-1">
+                      {formatOpts && (
+                        <select
+                          value={statutoryFormats[exportType] ?? formatOpts[0]}
+                          onChange={(e) =>
+                            setStatutoryFormats((prev) => ({
+                              ...prev,
+                              [exportType]: e.target.value,
+                            }))
+                          }
+                          aria-label={t('reports.formatFor', {
+                            file: t(`reports.statutoryFiles.${exportType}`),
+                          })}
+                          className="form-input !w-auto min-h-11 sm:min-h-9 !py-1 text-xs"
+                        >
+                          {formatOpts.map((fmtOpt) => (
+                            <option key={fmtOpt} value={fmtOpt}>
+                              {t(`reports.exportFormats.${fmtOpt}`)}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => handleStatutoryExport(exportType)}
+                        disabled={downloadingExport !== null || hrdfBlocked}
+                        title={hrdfBlocked ? t('reports.hrdfDisabled') : undefined}
+                        className="btn-secondary min-h-11 sm:min-h-9 !py-1.5 !px-3 !text-xs w-full sm:w-auto disabled:opacity-50"
+                      >
+                        {downloadingExport === exportType ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                        ) : (
+                          <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                        )}
+                        {downloadingExport === exportType
+                          ? t('common.downloading')
+                          : t(`reports.statutoryFiles.${exportType}`)}
+                      </button>
+                    </div>
+                  );
+                })}
               </div>
             </div>
 
@@ -702,6 +832,20 @@ export function ReportsPage() {
               isError={formEQuery.isError}
               error={formEQuery.error}
               onRetry={() => void formEQuery.refetch()}
+              year={year}
+            />
+          </Suspense>
+        )}
+
+        {/* CP22 / CP22A Filing Queue */}
+        {tab === 'cp22' && canViewStatutory && (
+          <Suspense fallback={null}>
+            <Cp22QueueTab
+              data={cp22QueueQuery.data}
+              isLoading={cp22QueueQuery.isLoading}
+              isError={cp22QueueQuery.isError}
+              error={cp22QueueQuery.error}
+              onRetry={() => void cp22QueueQuery.refetch()}
               year={year}
             />
           </Suspense>

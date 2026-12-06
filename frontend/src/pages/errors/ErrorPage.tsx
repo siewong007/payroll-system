@@ -37,7 +37,7 @@ export function ErrorPage({ status, title, description, homePath, path }: ErrorP
     typeof window === 'undefined' || !window.history.state || window.history.state.idx > 0;
 
   return (
-    <main className="relative flex min-h-[100dvh] items-center justify-center overflow-x-hidden bg-[var(--background)] px-4 pt-[max(3rem,env(safe-area-inset-top))] pb-[max(3rem,env(safe-area-inset-bottom))]">
+    <main className="festive-shell relative z-[1] flex min-h-[100dvh] items-center justify-center overflow-x-hidden bg-[var(--background)] px-4 pt-[max(3rem,env(safe-area-inset-top))] pb-[max(3rem,env(safe-area-inset-bottom))]">
       <section className="relative w-full max-w-lg text-center" aria-labelledby="error-title">
         <BrandLogo variant="lockup-auto" className="mx-auto mb-8 h-9 w-auto rounded-lg" />
 

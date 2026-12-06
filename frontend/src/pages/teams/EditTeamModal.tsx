@@ -1,7 +1,9 @@
+import { useId } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Loader2 } from 'lucide-react';
 import { FormField } from '@/components/ui/FormField';
 import { Modal } from '@/components/ui/Modal';
+import { useCodeItems } from '@/hooks/useCodeItems';
 import { getTagStyle } from './teamStyles';
 
 export function EditTeamModal({
@@ -38,6 +40,14 @@ export function EditTeamModal({
   onClose: () => void;
 }) {
   const { t } = useTranslation();
+  const tagListId = useId();
+  const { getGroup } = useCodeItems(['TEAM_TAG']);
+  const mergedTags = Array.from(
+    new Set([
+      ...existingTags,
+      ...getGroup('TEAM_TAG').map((item) => item.code),
+    ]),
+  );
   return (
       <Modal
         open={open}
@@ -98,19 +108,27 @@ export function EditTeamModal({
           <div>
             <FormField label={t('teams.tag')}>
               {(aria) => (
-                <input
-                  {...aria}
-                  type="text"
-                  value={teamTag}
-                  onChange={(e) => setTeamTag(e.target.value)}
-                  className="form-input"
-                  placeholder={t('teams.tagPlaceholder')}
-                />
+                <>
+                  <input
+                    {...aria}
+                    type="text"
+                    list={tagListId}
+                    value={teamTag}
+                    onChange={(e) => setTeamTag(e.target.value)}
+                    className="form-input"
+                    placeholder={t('teams.tagPlaceholder')}
+                  />
+                  <datalist id={tagListId}>
+                    {mergedTags.map((tag) => (
+                      <option key={tag} value={tag} />
+                    ))}
+                  </datalist>
+                </>
               )}
             </FormField>
-            {existingTags.length > 0 && (
+            {mergedTags.length > 0 && (
               <div className="flex gap-1.5 mt-2 overflow-x-auto pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0 scrollbar-thin">
-                {existingTags.map((tag) => {
+                {mergedTags.map((tag) => {
                   const style = getTagStyle(tag);
                   return (
                     <button

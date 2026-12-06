@@ -16,9 +16,9 @@ PostgreSQL 19 Beta 2 is a pre-release build: upstream advises against unattended
 
 `backend/migrations/` contains:
 
-1. `0001_schema.sql` — canonical fresh schema baseline generated from PostgreSQL 19 Beta 2 (`uuidv7()`, `pg_trgm`, `btree_gist`, tenant composite FKs, immutable `company_id` triggers, statutory/payroll constraints, and opening-balance/anti-buddy-punching tables).
+1. `0001_schema.sql` — canonical fresh schema baseline generated from PostgreSQL 19 Beta 2 (`uuidv7()`, `pg_trgm`, `btree_gist`, tenant composite FKs, immutable `company_id` triggers, statutory/payroll constraints, merit/demerit, leaver archive, per-staff shift schedules & templates, `ES256` device binding, security hardening, and opening-balance/anti-buddy-punching tables).
 2. `0002_seed.sql` — idempotent system/reference defaults (`platform_settings`) and explicitly unverified academic statutory fixtures (`legacy-prototype-*-2024`). Contains **no** demo company, personal data, known password, or privileged account.
-3. **Immutable forward migrations (`1043_*.sql` onward)** — versions 3, 4, and 1000–1042 belong to the retired chain, including any restored dump, so a new file must use a version above `1052`. `1043` through `1052` are already used (`1043` merit/demerit, `1044` leaver archive, `1045` QR token claims, `1046` per-staff shifts & templates, `1047` open attendance, `1048` one-date off days, `1049` dated shift assignments & `effective_employee_shift`, `1050` flexible shift templates, `1051` device key algorithm `ES256`, `1052` security hardening). `0003_*.sql` would collide with retired version 3 and would not create its tables.
+3. **Immutable forward migrations (above `1052`, starting at `1053_*.sql`)** — versions 3, 4, and 1000–1052 (`LEGACY_SQUASH_TIP = 1052`) belong to the retired squashed chain still present in restored dumps and production `_sqlx_migrations`, so new files must use versions above `1052` (local WIP uses `1053` unified Code Setup & `background_jobs_one_active_employee_import` `pending` index fix, and `1054` Pay Components catalog). `0003_*.sql` would collide with retired version 3 and would not create its tables.
 
 All migrations are embedded via `sqlx::migrate!("./migrations")` and recorded in `public._sqlx_migrations`. `core::db::run_migrations` rejects divergent mid-chain gaps while warning without aborting on strictly newer ahead-of-binary versions during rollback. Once deployed, every migration file is **strictly immutable** (enforced in CI by `backend-migrations`; returning to two files requires an explicit, tested rebaseline with `[migration-override]`).
 
@@ -30,11 +30,11 @@ For local development after a schema reset or clean rebuild, run `bun run db:res
 
 - `payroll_runs` — period, group, `tax_year`, `(contribution_year, contribution_month)`, `calculation_mode` (`engine` / `external_verified`), `external_source_*` provenance, totals (`total_lindung_24h_employee`, `total_cp38`), lifecycle timestamps, `submitted_by`, `cancelled_by`/`cancelled_at`/`cancel_reason` with consistency checks, `calculation_snapshot`, and partial unique index `payroll_runs_one_active_period` (`status <> 'cancelled'`).
 - `payroll_items` — per-employee committed figures including `taxable_gross`, `lindung_24h_employee`, `cp38_amount`, bounds checks (`1021`), and frozen `ytd_*` totals.
-- `payroll_item_details` — explainable earning/deduction/statutory line items behind each payslip.
-- `payroll_entries` — staged manual, OT, or unpaid-leave entries (`overtime_application_id`, `leave_request_id`, `is_processed`), reverted on run deletion, cancellation, or reversal.
+- `payroll_item_details` — explainable earning/deduction/statutory line items behind each payslip (with same-company optional `pay_component_id` FK and snapshot flags, `1054`).
+- `payroll_entries` — staged manual, OT, or unpaid-leave entries (`overtime_application_id`, `leave_request_id`, `pay_component_id`, `is_processed`), reverted on run deletion, cancellation, or reversal.
 - `payroll_opening_balance_batches`, `employee_opening_balances` (incl. `staged_side_effects` jsonb staging TP3/CP38/leave writes until reconciliation, `1052`), `employee_tp1_claims`, `employee_cp38_directives` — Jan–Nov YTD migration with 12-field control totals, four-eyes reconciliation, immutable `raw_source_json` evidence, TP1 relief claims, and CP38 arrears directives.
-- `payroll_groups`, `employee_allowances`, and `salary_history` (`change_type` vocabulary + `notes` + `approved_by`/`approved_at`), alongside `companies_unpaid_leave_divisor_chk` (`1..=31`) and non-negative financial amount CHECK constraints (`1052`).
-- `background_jobs` — tracks async `payroll_run` and `employee_import` jobs with partial unique indexes preventing concurrent runs for `(company_id, payroll_group_id, period_year, period_month)` and concurrent `employee_import` jobs per `(company_id, session_id)` (`1052`).
+- `payroll_groups`, `pay_components` (per-company earning/deduction catalog governing EPF/SOCSO/EIS/PCB/HRDF eligibility, annual tax-exempt caps, `proration_mode`, EA boxes, and GL codes, seeded via `provision_company_defaults`, `1054`), `employee_allowances` (with optional `pay_component_id`), and `salary_history` (`change_type` vocabulary + `notes` + `approved_by`/`approved_at`), alongside `companies_unpaid_leave_divisor_chk` (`1..=31`) and non-negative financial amount CHECK constraints (`1052`).
+- `background_jobs` — tracks async `payroll_run` and `employee_import` jobs with partial unique indexes preventing concurrent runs for `(company_id, payroll_group_id, period_year, period_month)` and concurrent active `employee_import` jobs per `(company_id, session_id)` (`status = 'pending'`, fixed in `1053` from `1052`'s `'queued'`).
 - `statutory_rule_sets` + `epf_rates` (`A`–`F`), `socso_rates`, `eis_rates`, `lindung_24h_rates`, `pcb_brackets`, `pcb_reliefs`, and `tp3_records`.
 
 ### Statutory data safety gate
@@ -56,6 +56,7 @@ For local development after a schema reset or clean rebuild, run `bun run db:res
 - `teams`, `team_members`, `documents`, `document_categories`, `email_templates`, `email_logs` — collaboration, documents (`/api/uploads/` or `https://` URL checks), and transactional email.
 - `users`, `user_companies`, `user_groups`, `user_group_members`, `user_group_permissions`, `user_sessions`, `refresh_tokens`, `mfa_challenges`, `passkey_credentials` (globally unique `credential_id`, `1052`), `user_totp`, `user_totp_backup_codes`, `oauth2_accounts`, `oauth2_states` — identity, tenancy, sessions, MFA, and OAuth2 state.
 - `audit_logs`, `platform_settings`, `background_jobs`, `bulk_import_sessions`, `uploaded_files` — audit, platform policy, async jobs, import sessions, and managed uploads (`NOT NULL` security booleans and `companies.logo_url` scheme checks enforced in `1052`).
+- `code_groups` & `code_items` (`1053`) — unified reference-code dictionary (`system`, `company`, and `hybrid` scopes via `code_items_scope_check`, immutable `company_id` trigger, JSONB i18n/metadata including `MY_BANK` BIC/IBG codes, and per-tenant defaults in `provision_company_defaults`).
 
 ### Notifications, uploads, and tenancy
 

@@ -242,7 +242,7 @@ export function QrPanel({ canGenerate, canManageKiosks = true }: { canGenerate: 
               role="progressbar"
               aria-label={t('attendance.qrPanel.expiresIn')}
               aria-valuemin={0}
-              aria-valuemax={token.ttl_seconds || 300}
+              aria-valuemax={token.ttl_seconds || 60}
               aria-valuenow={timeLeft}
               className="h-1.5 bg-[var(--surface-subtle)] rounded-full overflow-hidden"
             >

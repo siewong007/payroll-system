@@ -197,6 +197,8 @@ pub struct EndingProbationAlertRow {
 #[derive(Debug, Clone, Serialize)]
 pub struct HrComplianceAlerts {
     pub window_days: i32,
+    pub probation_window_days: i32,
+    pub expiry_window_days: i32,
     pub expiring_documents: Vec<ExpiringDocumentAlert>,
     pub ending_probations: Vec<EndingProbationAlert>,
 }

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, Check, Copy, KeyRound, Link2, Loader2, Users, Search, Plus, Pencil, Trash2 } from 'lucide-react';
@@ -44,6 +44,7 @@ export function UserManagement() {
   const actorTwoFactorEnabled = Boolean(currentUser?.two_factor_enabled);
 
   const [search, setSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState('all');
   const [companyFilter, setCompanyFilter] = useState('all');
   const [page, setPage] = useState(1);
@@ -62,6 +63,15 @@ export function UserManagement() {
   const [resetLinkResult, setResetLinkResult] = useState<PasswordResetLinkResponse | null>(null);
   const [resetLinkCopied, setResetLinkCopied] = useState(false);
 
+  useEffect(() => {
+    if (!search) {
+      setDebouncedSearch('');
+      return;
+    }
+    const timer = setTimeout(() => setDebouncedSearch(search), 250);
+    return () => clearTimeout(timer);
+  }, [search]);
+
   const {
     data: usersPage,
     isLoading,
@@ -69,12 +79,12 @@ export function UserManagement() {
     error: queryError,
     refetch,
   } = useQuery({
-    queryKey: ['admin-users', companyFilter, roleFilter, search, page],
+    queryKey: ['admin-users', companyFilter, roleFilter, debouncedSearch, page],
     queryFn: () =>
       listUsers({
         companyId: companyFilter === 'all' ? undefined : companyFilter,
         role: roleFilter === 'all' ? undefined : roleFilter,
-        search: search || undefined,
+        search: debouncedSearch || undefined,
         page,
         perPage: PER_PAGE,
       }),
@@ -198,9 +208,16 @@ export function UserManagement() {
       header: t('common.status'),
       align: 'center',
       render: (u) => (
-        <span className={`badge ${u.is_active !== false ? 'badge-approved' : 'badge-rejected'}`}>
-          {u.is_active !== false ? t('common.active') : t('common.inactive')}
-        </span>
+        <div className="inline-flex flex-wrap items-center justify-center gap-1.5">
+          <span className={`badge ${u.is_active !== false ? 'badge-approved' : 'badge-rejected'}`}>
+            {u.is_active !== false ? t('common.active') : t('common.inactive')}
+          </span>
+          {u.two_factor_enabled === true && (
+            <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-blue-50 dark:bg-blue-500/15 text-blue-700 dark:text-blue-300">
+              {t('users.twoFactorEnabledBadge')}
+            </span>
+          )}
+        </div>
       ),
     },
   ];
@@ -301,7 +318,7 @@ export function UserManagement() {
               >
                 <Pencil className="w-3.5 h-3.5" aria-hidden="true" /> {t('common.edit')}
               </button>
-              {isSuperAdmin && u.id !== currentUser?.id && (
+              {isSuperAdmin && u.id !== currentUser?.id && u.two_factor_enabled !== false && (
                 <button
                   type="button"
                   onClick={() => {

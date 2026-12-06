@@ -1,0 +1,73 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT req.emp_id AS \"employee_id!\", req.day AS \"date!\",\n                  s.is_active AS \"is_active!\", s.is_day_off AS \"is_day_off!\",\n                  s.is_open AS \"is_open!\", s.start_time AS \"start_time!\",\n                  s.end_time AS \"end_time!\", s.grace_minutes AS \"grace_minutes!\"\n           FROM unnest($1::uuid[], $2::date[]) AS req(emp_id, day)\n           CROSS JOIN LATERAL effective_employee_shift(req.emp_id, req.day) s",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "employee_id!",
+        "type_info": "Uuid",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "date!",
+        "type_info": "Date",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "is_active!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "is_day_off!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "is_open!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "start_time!",
+        "type_info": "Time",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "end_time!",
+        "type_info": "Time",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "grace_minutes!",
+        "type_info": "Int4",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "DateArray"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "951c490b7eb01fa3cadb6dd1d431a257e31df9d3d9ad39cd92b4eea11a9808a2"
+}

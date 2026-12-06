@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use sqlx::PgPool;
 use time::{Date, Duration, OffsetDateTime};
@@ -7,8 +7,9 @@ use uuid::Uuid;
 use crate::core::error::{AppError, AppResult};
 use crate::core::timezone;
 use crate::models::merit::{
-    CreateMeritItemRequest, MeritEntryView, MeritItem, MeritItemRemoval, MeritLateSuggestion,
-    MeritMonth, MeritScore, MeritTemplateUpsert, RecordMeritEntryRequest, UpdateMeritItemRequest,
+    BulkRecordMeritEntriesRequest, BulkRecordMeritEntriesResponse, CreateMeritItemRequest,
+    MeritEntryView, MeritItem, MeritItemRemoval, MeritLateSuggestion, MeritMonth, MeritScore,
+    MeritTemplateUpsert, RecordMeritEntryRequest, UpdateMeritItemRequest,
 };
 use crate::repositories::{merit_entries, merit_items};
 use crate::services::audit_service::{self, AuditRequestMeta};
@@ -58,6 +59,13 @@ pub fn month_bounds(month: &str) -> AppResult<(Date, Date)> {
 
 pub fn current_month() -> String {
     let today = OffsetDateTime::now_utc().date();
+    format!("{:04}-{:02}", today.year(), u8::from(today.month()))
+}
+
+pub async fn current_month_for_company(pool: &PgPool, company_id: Uuid) -> String {
+    let tz_name = attendance_service::get_company_timezone(pool, company_id).await;
+    let parsed_tz = timezone::parse(&tz_name).unwrap_or_else(timezone::default_zone);
+    let today = timezone::local_date(OffsetDateTime::now_utc(), &parsed_tz);
     format!("{:04}-{:02}", today.year(), u8::from(today.month()))
 }
 
@@ -264,9 +272,10 @@ pub async fn list_entries(
     company_id: Uuid,
     month: &str,
     employee_id: Option<Uuid>,
+    hide_privileged: bool,
 ) -> AppResult<Vec<MeritEntryView>> {
     let (start, end) = month_bounds(month)?;
-    merit_entries::list_for_month(pool, company_id, start, end, employee_id).await
+    merit_entries::list_for_month(pool, company_id, start, end, employee_id, hide_privileged).await
 }
 
 pub async fn record_entry(
@@ -274,6 +283,7 @@ pub async fn record_entry(
     company_id: Uuid,
     req: RecordMeritEntryRequest,
     actor_id: Uuid,
+    hide_privileged: bool,
     audit_meta: Option<&AuditRequestMeta>,
 ) -> AppResult<MeritEntryView> {
     let item = merit_items::get(pool, company_id, req.item_id)
@@ -310,10 +320,11 @@ pub async fn record_entry(
         points_applied,
         note.as_deref(),
         actor_id,
+        hide_privileged,
     )
     .await?
     .ok_or_else(|| AppError::NotFound("Employee not found".into()))?;
-    let view = merit_entries::get_view(pool, company_id, inserted.id)
+    let view = merit_entries::get_view(pool, company_id, inserted.id, hide_privileged)
         .await?
         .ok_or_else(|| AppError::NotFound("Merit entry not found".into()))?;
     let _ = audit_service::log_action_with_metadata(
@@ -332,14 +343,171 @@ pub async fn record_entry(
     Ok(view)
 }
 
+pub async fn bulk_record_entries(
+    pool: &PgPool,
+    company_id: Uuid,
+    req: BulkRecordMeritEntriesRequest,
+    actor_id: Uuid,
+    hide_privileged: bool,
+    audit_meta: Option<&AuditRequestMeta>,
+) -> AppResult<BulkRecordMeritEntriesResponse> {
+    if req.entries.is_empty() {
+        return Err(AppError::Validation(
+            "Provide at least one merit entry to record".into(),
+        ));
+    }
+    if req.entries.len() > 200 {
+        return Err(AppError::Validation(
+            "Bulk merit recording is limited to 200 entries per request".into(),
+        ));
+    }
+
+    let items: HashMap<Uuid, MeritItem> = merit_items::list(pool, company_id, None, true)
+        .await?
+        .into_iter()
+        .map(|i| (i.id, i))
+        .collect();
+
+    let is_super_admin = crate::repositories::users::get_by_id(pool, actor_id)
+        .await?
+        .is_some_and(|u| u.roles.iter().any(|r| r == "super_admin"));
+
+    struct PreparedEntry {
+        employee_id: Uuid,
+        item_id: Uuid,
+        occurred_on: Date,
+        quantity: i32,
+        points_applied: i32,
+        note: Option<String>,
+        is_per_minute: bool,
+    }
+
+    let mut unique_emps = HashSet::with_capacity(req.entries.len());
+    let mut prepared = Vec::with_capacity(req.entries.len());
+    let mut min_date: Option<Date> = None;
+    let mut max_date: Option<Date> = None;
+    let mut has_per_minute = false;
+
+    for entry in &req.entries {
+        let item = items
+            .get(&entry.item_id)
+            .ok_or_else(|| AppError::NotFound("Merit item not found".into()))?;
+        let quantity = quantity_for(&item.score_mode, entry.quantity)?;
+        let points_applied = item.points.checked_mul(quantity).ok_or_else(|| {
+            AppError::Validation("That quantity makes the score too large".into())
+        })?;
+        let note = clean_note(entry.note.as_deref())?;
+        unique_emps.insert(entry.employee_id);
+        let is_per_minute = item.score_mode == "per_minute";
+        if is_per_minute {
+            has_per_minute = true;
+            min_date = Some(min_date.map_or(entry.occurred_on, |m| m.min(entry.occurred_on)));
+            max_date = Some(max_date.map_or(entry.occurred_on, |m| m.max(entry.occurred_on)));
+        }
+        prepared.push(PreparedEntry {
+            employee_id: entry.employee_id,
+            item_id: entry.item_id,
+            occurred_on: entry.occurred_on,
+            quantity,
+            points_applied,
+            note,
+            is_per_minute,
+        });
+    }
+
+    if !is_super_admin {
+        for emp_id in unique_emps {
+            if crate::repositories::users::is_employee_owned_by_user(
+                pool, actor_id, emp_id, company_id,
+            )
+            .await?
+            {
+                return Err(AppError::Forbidden(
+                    "You cannot record a merit entry on your own employee record".into(),
+                ));
+            }
+        }
+    }
+
+    let mut recorded_per_minute: HashSet<(Uuid, Date)> =
+        if has_per_minute && let (Some(min_d), Some(max_d)) = (min_date, max_date) {
+            let end_excl = max_d.next_day().unwrap_or(max_d);
+            merit_entries::recorded_per_minute_keys(pool, company_id, min_d, end_excl)
+                .await?
+                .into_iter()
+                .collect()
+        } else {
+            HashSet::new()
+        };
+
+    let mut tx = pool.begin().await?;
+    let mut created = Vec::new();
+    let mut skipped_duplicates = 0usize;
+
+    for item in prepared {
+        if item.is_per_minute && !recorded_per_minute.insert((item.employee_id, item.occurred_on)) {
+            skipped_duplicates += 1;
+            continue;
+        }
+        let inserted = merit_entries::insert(
+            &mut *tx,
+            company_id,
+            item.employee_id,
+            item.item_id,
+            item.occurred_on,
+            item.quantity,
+            item.points_applied,
+            item.note.as_deref(),
+            actor_id,
+            hide_privileged,
+        )
+        .await?
+        .ok_or_else(|| AppError::NotFound("Employee not found".into()))?;
+        let view = merit_entries::get_view(&mut *tx, company_id, inserted.id, hide_privileged)
+            .await?
+            .ok_or_else(|| AppError::NotFound("Merit entry not found".into()))?;
+        created.push(view);
+    }
+
+    tx.commit().await?;
+
+    if !created.is_empty() {
+        let _ = audit_service::log_action_with_metadata(
+            pool,
+            Some(company_id),
+            Some(actor_id),
+            "bulk_create",
+            ENTRY_ENTITY,
+            None,
+            None,
+            Some(serde_json::json!({
+                "created_count": created.len(),
+                "skipped_duplicates": skipped_duplicates,
+            })),
+            Some(&format!(
+                "Bulk recorded {} merit entry/entries",
+                created.len()
+            )),
+            audit_meta,
+        )
+        .await;
+    }
+
+    Ok(BulkRecordMeritEntriesResponse {
+        created,
+        skipped_duplicates,
+    })
+}
+
 pub async fn delete_entry(
     pool: &PgPool,
     company_id: Uuid,
     entry_id: Uuid,
     actor_id: Uuid,
+    hide_privileged: bool,
     audit_meta: Option<&AuditRequestMeta>,
 ) -> AppResult<()> {
-    let existing = merit_entries::get_view(pool, company_id, entry_id)
+    let existing = merit_entries::get_view(pool, company_id, entry_id, hide_privileged)
         .await?
         .ok_or_else(|| AppError::NotFound("Merit entry not found".into()))?;
     if let Some(actor) = crate::repositories::users::get_by_id(pool, actor_id).await?
@@ -381,11 +549,18 @@ pub async fn month_summary(
     company_id: Uuid,
     month: &str,
     department: Option<&str>,
+    hide_privileged: bool,
 ) -> AppResult<MeritMonth> {
     let (start, end) = month_bounds(month)?;
-    let totals =
-        merit_entries::month_totals(pool, company_id, start, end, blank_as_none(department))
-            .await?;
+    let totals = merit_entries::month_totals(
+        pool,
+        company_id,
+        start,
+        end,
+        blank_as_none(department),
+        hide_privileged,
+    )
+    .await?;
     let rows = totals
         .into_iter()
         .map(|row| {
@@ -514,8 +689,9 @@ pub async fn export_month_csv(
     company_id: Uuid,
     month: &str,
     department: Option<&str>,
+    hide_privileged: bool,
 ) -> AppResult<Vec<u8>> {
-    let summary = month_summary(pool, company_id, month, department).await?;
+    let summary = month_summary(pool, company_id, month, department, hide_privileged).await?;
     let mut wtr = csv::Writer::from_writer(Vec::new());
     wtr.write_record([
         "Month",
@@ -583,6 +759,7 @@ pub async fn late_suggestions(
     pool: &PgPool,
     company_id: Uuid,
     month: &str,
+    hide_privileged: bool,
 ) -> AppResult<Vec<MeritLateSuggestion>> {
     let (start, end) = month_bounds(month)?;
     let tz_name = attendance_service::get_company_timezone(pool, company_id).await;
@@ -591,7 +768,13 @@ pub async fn late_suggestions(
     let end_utc = timezone::local_midnight_utc(end, &parsed_tz);
 
     let (records, recorded, items) = tokio::try_join!(
-        merit_entries::late_attendance_in_bounds(pool, company_id, start_utc, end_utc),
+        merit_entries::late_attendance_in_bounds(
+            pool,
+            company_id,
+            start_utc,
+            end_utc,
+            hide_privileged
+        ),
         merit_entries::recorded_per_minute_keys(pool, company_id, start, end),
         merit_items::list(pool, company_id, None, true),
     )?;
@@ -602,20 +785,44 @@ pub async fn late_suggestions(
         .filter(|i| i.score_mode == "per_minute" && i.polarity == "demerit")
         .collect();
 
-    let mut suggestions = Vec::with_capacity(records.len());
+    let mut local_rows = Vec::with_capacity(records.len());
+    let mut schedule_pairs: Vec<(Uuid, Date)> = Vec::with_capacity(records.len() * 3);
     for row in records {
         let (local_date, local_time) = timezone::local_naive_date_time(row.check_in_at, &parsed_tz);
         if local_date < start || local_date >= end {
             continue;
         }
-        let dates = [
+        schedule_pairs.push((
+            row.employee_id,
             local_date.previous_day().unwrap_or(local_date),
-            local_date,
-            local_date.next_day().unwrap_or(local_date),
+        ));
+        schedule_pairs.push((row.employee_id, local_date));
+        schedule_pairs.push((row.employee_id, local_date.next_day().unwrap_or(local_date)));
+        local_rows.push((row, local_date, local_time));
+    }
+
+    let plan_map =
+        shift_schedule_service::resolve_day_plans_batch(pool, company_id, &schedule_pairs).await?;
+
+    let mut suggestions = Vec::with_capacity(local_rows.len());
+    for (row, local_date, local_time) in local_rows {
+        let plans = [
+            plan_map
+                .get(&(
+                    row.employee_id,
+                    local_date.previous_day().unwrap_or(local_date),
+                ))
+                .copied()
+                .unwrap_or(DayPlan::Unscheduled),
+            plan_map
+                .get(&(row.employee_id, local_date))
+                .copied()
+                .unwrap_or(DayPlan::Unscheduled),
+            plan_map
+                .get(&(row.employee_id, local_date.next_day().unwrap_or(local_date)))
+                .copied()
+                .unwrap_or(DayPlan::Unscheduled),
         ];
-        let plans =
-            shift_schedule_service::resolve_day_plans(pool, row.employee_id, company_id, &dates)
-                .await?;
         let late_minutes = compute_late_minutes(local_date, local_time, &plans);
         let matched_item = row
             .department

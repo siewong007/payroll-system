@@ -47,9 +47,9 @@ pub async fn create_pool(database_url: &str) -> PgPool {
 
 pub async fn run_migrations(pool: &PgPool) {
     // The canonical PostgreSQL 19 baseline is 0001_schema.sql and 0002_seed.sql.
-    // Versions 3, 4, and 1000–1042 are the retired chain. The live table may
-    // only contain versions 1 and 2, but a restored dump still has those rows,
-    // so the next forward migration is 1043 — never 0003.
+    // Versions 3, 4, and 1000–1052 are the retired chain. Production still has
+    // those rows in `_sqlx_migrations`, so forward migrations iterate from
+    // 1053 onward — never 0003.
     let mut migrator = sqlx::migrate!("./migrations");
     reject_unknown_migration_history(pool, &migrator).await;
     adopt_squashed_baseline_checksums(pool, &migrator).await;
@@ -65,7 +65,7 @@ pub async fn run_migrations(pool: &PgPool) {
 /// A database that has applied this version already has the schema those two
 /// files describe. Replaying them hits `VersionMismatch`, because versions 1
 /// and 2 are the retired pre-1000 chain still stored in `_sqlx_migrations`.
-const LEGACY_SQUASH_TIP: i64 = 1042;
+const LEGACY_SQUASH_TIP: i64 = 1052;
 
 /// What to do with one embedded migration on a database that already applied
 /// the pre-squash chain.
@@ -106,11 +106,11 @@ fn baseline_checksum_action(
     }
 }
 
-/// Production still has the retired v1–v4 checksums plus migrations 1000–1042.
+/// Production still has the retired v1–v4 checksums plus migrations 1000–1052.
 /// The squash reused versions 1 and 2 for the full schema, so a normal migrate
 /// refuses to start (`VersionMismatch(1)`) and `deploy.sh` rolls back.
 ///
-/// When 1042 succeeded, the live schema is already the squashed baseline.
+/// When 1052 succeeded, the live schema is already the squashed baseline.
 /// Retarget those history rows (or insert a missing one) without replaying
 /// SQL. A later boot leaves the row alone only when both the description and
 /// the checksum already match this binary. CI still rejects edits to an
@@ -242,9 +242,9 @@ fn is_squashed_baseline_version(version: i64) -> bool {
     version == 1 || version == 2
 }
 
-/// Versions 3, 4, and 1000–1042 are the pre-squash history still stored on
+/// Versions 3, 4, and 1000–1052 are the pre-squash history still stored on
 /// databases that applied `LEGACY_SQUASH_TIP`. They are not files in this
-/// binary. Once a migration above 1042 is embedded, those rows sit below the
+/// binary. Once a migration above 1052 is embedded, those rows sit below the
 /// new ceiling and would otherwise look like a deleted middle of the chain.
 fn is_retired_squash_history(version: i64) -> bool {
     matches!(version, 3 | 4) || (1000..=LEGACY_SQUASH_TIP).contains(&version)
@@ -386,8 +386,8 @@ mod tests {
 
     #[test]
     fn retired_squash_history_is_not_a_gap_under_a_later_migration() {
-        let applied = [1, 2, 3, 4, 1000, 1042, 1043];
-        let embedded = [1, 2, 1043];
+        let applied = [1, 2, 3, 4, 1000, 1042, 1043, 1052, 1053];
+        let embedded = [1, 2, 1053];
         let visible: Vec<i64> = applied
             .into_iter()
             .filter(|version| !is_retired_squash_history(*version))
@@ -400,8 +400,8 @@ mod tests {
 
     #[test]
     fn a_deleted_migration_after_the_squash_is_still_divergent() {
-        let applied = [1, 2, 3, 1043, 1044];
-        let embedded = [1, 2, 1044];
+        let applied = [1, 2, 3, 1052, 1053, 1054];
+        let embedded = [1, 2, 1054];
         let visible: Vec<i64> = applied
             .into_iter()
             .filter(|version| !is_retired_squash_history(*version))
@@ -409,7 +409,7 @@ mod tests {
 
         let (ahead, divergent) = classify_unexpected_migrations(&visible, &embedded);
         assert!(ahead.is_empty());
-        assert_eq!(divergent, [1043]);
+        assert_eq!(divergent, [1053]);
     }
 
     #[test]
@@ -417,6 +417,6 @@ mod tests {
         assert!(is_squashed_baseline_version(1));
         assert!(is_squashed_baseline_version(2));
         assert!(!is_squashed_baseline_version(3));
-        assert!(!is_squashed_baseline_version(1043));
+        assert!(!is_squashed_baseline_version(1053));
     }
 }

@@ -1,0 +1,138 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT e.employee_number, e.full_name AS employee_name,\n            e.ic_number, e.passport_number, e.email,\n            pi.bank_name,\n            ci.metadata->>'swift_bic' AS bank_bic,\n            ci.metadata->>'ibg_code' AS bank_ibg_code,\n            pi.bank_account_number, pi.bank_account_type,\n            pi.net_salary\n        FROM payroll_items pi\n        JOIN employees e ON pi.employee_id = e.id\n        LEFT JOIN code_items ci\n          ON ci.company_id IS NULL\n         AND ci.group_code = 'MY_BANK'\n         AND ci.is_active = TRUE\n         AND pi.bank_name IS NOT NULL\n         AND (\n             lower(ci.label) = lower(btrim(pi.bank_name))\n             OR lower(ci.code) = lower(btrim(pi.bank_name))\n         )\n        WHERE pi.payroll_run_id = $1\n        ORDER BY e.employee_number",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "employee_number",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "employee_number"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "employee_name",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "full_name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "ic_number",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "ic_number"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "passport_number",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "passport_number"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "email",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "email"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "bank_name",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "payroll_items",
+            "name": "bank_name"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "bank_bic",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "bank_ibg_code",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 8,
+        "name": "bank_account_number",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "payroll_items",
+            "name": "bank_account_number"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "bank_account_type",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "payroll_items",
+            "name": "bank_account_type"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "net_salary",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "payroll_items",
+            "name": "net_salary"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      null,
+      null,
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "e7faadeb51733c9a62aeac21a1a22f31ac73c622e2ca7823841707c0c4535fc5"
+}

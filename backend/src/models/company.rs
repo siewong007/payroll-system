@@ -23,6 +23,9 @@ pub struct Company {
     pub logo_url: Option<String>,
     pub hrdf_enabled: Option<bool>,
     pub unpaid_leave_divisor: Option<i32>,
+    pub bank_originator_code: Option<String>,
+    pub payslip_mask_sensitive: bool,
+    pub payslip_pdf_password_mode: String,
     pub is_active: Option<bool>,
     #[serde(with = "crate::core::datetime::serde_rfc3339")]
     pub created_at: OffsetDateTime,
@@ -62,6 +65,9 @@ pub struct UpdateCompanyRequest {
     pub hrdf_enabled: Option<bool>,
     pub unpaid_leave_divisor: Option<i32>,
     pub clear_unpaid_leave_divisor: Option<bool>,
+    pub bank_originator_code: Option<String>,
+    pub payslip_mask_sensitive: Option<bool>,
+    pub payslip_pdf_password_mode: Option<String>,
 }
 
 #[derive(Debug, Serialize)]

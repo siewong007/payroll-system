@@ -1,0 +1,197 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT r.id, r.company_id, r.employee_id, r.requested_by,\n               r.request_type, r.payload, r.reason, r.status,\n               r.reviewed_by, r.reviewed_at, r.review_notes,\n               r.created_at, r.updated_at,\n               e.full_name AS \"employee_name?\",\n               e.employee_number AS \"employee_number?\"\n           FROM employee_change_requests r\n           JOIN employees e ON e.id = r.employee_id AND e.deleted_at IS NULL AND e.archived_at IS NULL\n           WHERE r.company_id = $1\n             AND ($2::text IS NULL OR r.status = $2)\n           ORDER BY r.created_at DESC",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "employee_change_requests",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "company_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "employee_change_requests",
+            "name": "company_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "employee_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "employee_change_requests",
+            "name": "employee_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "requested_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "employee_change_requests",
+            "name": "requested_by"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "request_type",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "employee_change_requests",
+            "name": "request_type"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "payload",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "employee_change_requests",
+            "name": "payload"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "reason",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "employee_change_requests",
+            "name": "reason"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "status",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "employee_change_requests",
+            "name": "status"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "reviewed_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "employee_change_requests",
+            "name": "reviewed_by"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "reviewed_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "employee_change_requests",
+            "name": "reviewed_at"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "review_notes",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "employee_change_requests",
+            "name": "review_notes"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "employee_change_requests",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "updated_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "employee_change_requests",
+            "name": "updated_at"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "employee_name?",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "full_name"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "employee_number?",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "employee_number"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      true,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "df6900ecb4dd20a1ac3e2266b633e05cff0d94bdc5b1899fd3757186ba09d967"
+}

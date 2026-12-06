@@ -24,6 +24,7 @@ pub async fn create_company(
     let mut tx = pool.begin().await?;
     let company = companies::insert(&mut *tx, &req, created_by).await?;
     companies::provision_defaults(&mut *tx, company.id, Some(created_by)).await?;
+    crate::repositories::user_companies::insert(&mut *tx, created_by, company.id).await?;
     audit_service::log_action_with_metadata(
         &mut *tx,
         Some(company.id),
@@ -62,6 +63,24 @@ pub async fn update_company(
     {
         return Err(AppError::BadRequest(
             "Unpaid leave divisor must be between 1 and 31".into(),
+        ));
+    }
+    if req
+        .bank_originator_code
+        .as_deref()
+        .is_some_and(|c| c.trim().chars().count() > 50)
+    {
+        return Err(AppError::Validation(
+            "Bank originator code must be at most 50 characters".into(),
+        ));
+    }
+    if req
+        .payslip_pdf_password_mode
+        .as_deref()
+        .is_some_and(|m| !matches!(m, "none" | "ic_last6"))
+    {
+        return Err(AppError::Validation(
+            "Payslip PDF password mode must be 'none' or 'ic_last6'".into(),
         ));
     }
 

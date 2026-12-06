@@ -1,0 +1,66 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT s.is_active AS \"is_active!\", s.is_day_off AS \"is_day_off!\",\n                  s.is_open AS \"is_open!\", s.start_time AS \"start_time!\",\n                  s.end_time AS \"end_time!\", s.grace_minutes AS \"grace_minutes!\",\n                  s.shift_template_id\n           FROM effective_employee_shift($1, $2) s",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "is_active!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "is_day_off!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "is_open!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "start_time!",
+        "type_info": "Time",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "end_time!",
+        "type_info": "Time",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "grace_minutes!",
+        "type_info": "Int4",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "shift_template_id",
+        "type_info": "Uuid",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Date"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "801c11ffb42267248b076b168da4d533094d1980bf435256a9682c1f675c629b"
+}

@@ -1,0 +1,66 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT user_id, in_app_enabled, push_enabled, email_enabled\n           FROM user_notification_preferences\n           WHERE company_id = $1\n             AND category = $2\n             AND user_id = ANY($3::uuid[])",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "user_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "user_notification_preferences",
+            "name": "user_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "in_app_enabled",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "user_notification_preferences",
+            "name": "in_app_enabled"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "push_enabled",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "user_notification_preferences",
+            "name": "push_enabled"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "email_enabled",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "user_notification_preferences",
+            "name": "email_enabled"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "6166a95d089cf3bb6ae258ff1ffdc46ea398d010b7ced8ffe5372ad17f120c60"
+}

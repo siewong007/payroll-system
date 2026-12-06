@@ -1,0 +1,32 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT COUNT(*) AS \"count!\" FROM audit_logs al\n        LEFT JOIN users u ON al.user_id = u.id\n        WHERE (\n            ($2::text = 'company' AND al.company_id = $1)\n            OR ($2::text = 'platform' AND al.company_id IS NULL)\n            OR ($2::text = 'all')\n        )\n        AND ($3::text IS NULL OR al.entity_type = $3)\n        AND ($4::uuid IS NULL OR al.entity_id = $4)\n        AND ($5::text IS NULL OR al.action = $5)\n        AND ($6::uuid IS NULL OR al.user_id = $6)\n        AND ($7::timestamptz IS NULL OR al.created_at >= $7)\n        AND ($8::timestamptz IS NULL OR al.created_at < $8)\n        AND ($9::text IS NULL OR (\n            COALESCE(al.description, '') ILIKE $9 ESCAPE '\\'\n            OR al.action ILIKE $9 ESCAPE '\\'\n            OR al.entity_type ILIKE $9 ESCAPE '\\'\n            OR COALESCE(u.email, '') ILIKE $9 ESCAPE '\\'\n            OR COALESCE(u.full_name, '') ILIKE $9 ESCAPE '\\'\n            OR COALESCE(al.ip_address, '') ILIKE $9 ESCAPE '\\'\n        ))\n        AND NOT (\n            $10::bool AND (\n                (u.id IS NOT NULL AND u.roles && ARRAY['admin', 'super_admin']::varchar[])\n                OR u.archived_at IS NOT NULL\n                OR EXISTS (\n                    SELECT 1 FROM employees ae\n                    WHERE ae.id = al.entity_id AND ae.archived_at IS NOT NULL\n                )\n                OR (\n                    (al.old_values->>'employee_id') ~ '^[0-9a-fA-F-]{36}$'\n                    AND EXISTS (\n                        SELECT 1 FROM employees ae\n                        WHERE ae.id = (al.old_values->>'employee_id')::uuid AND ae.archived_at IS NOT NULL\n                    )\n                )\n                OR (\n                    (al.new_values->>'employee_id') ~ '^[0-9a-fA-F-]{36}$'\n                    AND EXISTS (\n                        SELECT 1 FROM employees ae\n                        WHERE ae.id = (al.new_values->>'employee_id')::uuid AND ae.archived_at IS NOT NULL\n                    )\n                )\n                OR EXISTS (\n                    SELECT 1 FROM users au\n                    WHERE au.id = al.entity_id AND au.archived_at IS NOT NULL\n                )\n                OR (\n                    al.entity_type = 'user' AND (\n                        (al.old_values->'roles') ?| ARRAY['admin', 'super_admin']\n                        OR (al.new_values->'roles') ?| ARRAY['admin', 'super_admin']\n                    )\n                )\n            )\n        )",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "count!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Uuid",
+        "Text",
+        "Uuid",
+        "Timestamptz",
+        "Timestamptz",
+        "Text",
+        "Bool"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "54da72d5cf2a6394c0ab94530f6e1ff7139e665bd9311b0164fc2d4c45e7afbb"
+}

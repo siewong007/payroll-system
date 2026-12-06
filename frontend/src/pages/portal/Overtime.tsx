@@ -23,6 +23,7 @@ const statusBadge = (status: string) => {
     pending: 'badge-pending',
     approved: 'badge-approved',
     rejected: 'badge-rejected',
+    processed: 'badge-processed',
     cancelled: 'badge-cancelled',
   };
   return (
@@ -44,6 +45,7 @@ const STATUS_FILTERS = [
   { key: 'pending', labelKey: 'enums.requestStatus.pending' },
   { key: 'approved', labelKey: 'enums.requestStatus.approved' },
   { key: 'rejected', labelKey: 'enums.requestStatus.rejected' },
+  { key: 'processed', labelKey: 'enums.requestStatus.processed' },
   { key: 'cancelled', labelKey: 'enums.requestStatus.cancelled' },
 ] as const;
 
@@ -198,7 +200,9 @@ export function Overtime() {
   const someDisplayedSelected = selectedDisplayedIds.length > 0 && !allDisplayedSelected;
   const selectedApplications = applications.filter((app) => selectedOvertimeIds.includes(app.id));
   const selectedCancelableIds = selectedApplications.filter(canCancel).map((app) => app.id);
-  const selectedDeletableIds = selectedApplications.filter((app) => app.status === 'cancelled').map((app) => app.id);
+  const selectedDeletableIds = selectedApplications
+    .filter((app) => app.status === 'cancelled' && !app.reviewed_at)
+    .map((app) => app.id);
 
   useEffect(() => {
     if (selectAllRef.current) {
@@ -434,7 +438,7 @@ export function Overtime() {
                         <X className="w-4 h-4" aria-hidden="true" />
                       </button>
                     )}
-                    {app.status === 'cancelled' && (
+                    {app.status === 'cancelled' && !app.reviewed_at && (
                       <button
                         type="button"
                         onClick={() => handleDelete(app)}

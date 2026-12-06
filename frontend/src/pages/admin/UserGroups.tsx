@@ -8,6 +8,7 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { StepUpConfirmModal } from '@/components/ui/StepUpConfirmModal';
+import { useAuth } from '@/context/AuthContext';
 import { usePermissions } from '@/hooks/usePermissions';
 import { useToast } from '@/lib/toast';
 import { getErrorMessage } from '@/lib/utils';
@@ -25,7 +26,8 @@ import { GroupMembersModal } from './GroupMembersModal';
  * capability a role confers, so the answer to "why can this person do X?" is
  * always a union and never an ordering.
  */
-const PLATFORM_ONLY_PERMISSIONS = new Set<PermissionKey>([
+const NON_DELEGABLE_PERMISSIONS = new Set<PermissionKey>([
+  'manage_company_groups',
   'manage_users',
   'manage_companies',
   'manage_backups',
@@ -35,8 +37,14 @@ const PLATFORM_ONLY_PERMISSIONS = new Set<PermissionKey>([
 export function UserGroups() {
   const { t } = useTranslation();
   const toast = useToast();
+  const { user } = useAuth();
   const { can } = usePermissions();
-  const canManageUsers = can('manage_users');
+  const canManageGroups = can('manage_company_groups');
+  const userRoles = user?.roles;
+  const userPermissions = user?.permissions;
+  const isSuperAdmin = Boolean(userRoles?.includes('super_admin'));
+  const canEditGroup = (group: UserGroup) =>
+    canManageGroups && (isSuperAdmin || group.permissions.every((p) => can(p)));
   const queryClient = useQueryClient();
   const [editing, setEditing] = useState<UserGroup | null>(null);
   const [creating, setCreating] = useState(false);
@@ -72,14 +80,16 @@ export function UserGroups() {
 
   const permissionsByGroup = useMemo(() => {
     const grouped = new Map<string, PermissionDescriptor[]>();
+    const allowAll = Boolean(userRoles?.includes('super_admin'));
     for (const permission of matrix.data?.permissions ?? []) {
-      if (PLATFORM_ONLY_PERMISSIONS.has(permission.key)) continue;
+      if (NON_DELEGABLE_PERMISSIONS.has(permission.key)) continue;
+      if (!allowAll && !(userPermissions?.includes(permission.key) ?? false)) continue;
       const list = grouped.get(permission.group) ?? [];
       list.push(permission);
       grouped.set(permission.group, list);
     }
     return grouped;
-  }, [matrix.data]);
+  }, [matrix.data, userRoles, userPermissions]);
 
   const labelFor = useMemo(() => {
     const labels = new Map<string, string>();
@@ -142,7 +152,7 @@ export function UserGroups() {
         title={t('userGroups.title')}
         subtitle={t('userGroups.subtitle')}
         actions={
-          canManageUsers ? (
+          canManageGroups ? (
             <button type="button" className="btn-primary w-full sm:w-auto" onClick={() => setCreating(true)}>
               <Plus className="w-4 h-4" aria-hidden="true" />
               {t('userGroups.newGroup')}
@@ -157,7 +167,7 @@ export function UserGroups() {
             icon={Users}
             title={t('userGroups.empty')}
             action={
-              canManageUsers ? (
+              canManageGroups ? (
                 <button type="button" className="btn-primary" onClick={() => setCreating(true)}>
                   <Plus className="w-4 h-4" aria-hidden="true" />
                   {t('userGroups.newGroup')}
@@ -184,7 +194,7 @@ export function UserGroups() {
                     {t('userGroups.suspended')}
                   </span>
                 )}
-                {canManageUsers && (
+                {canEditGroup(group) && (
                   <button
                     type="button"
                     className="min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 inline-flex items-center justify-center p-1.5 text-gray-500 dark:text-slate-400 hover:text-red-700 dark:hover:text-red-400 rounded-lg hover:bg-red-50 dark:hover:bg-red-500/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] disabled:opacity-50 transition-colors"
@@ -234,7 +244,7 @@ export function UserGroups() {
                   <Users className="w-3.5 h-3.5" aria-hidden="true" />
                   {t('userGroups.members')}
                 </button>
-                {canManageUsers && (
+                {canEditGroup(group) && (
                   <button
                     type="button"
                     className="btn-secondary text-xs min-h-11 sm:min-h-9"
@@ -270,7 +280,7 @@ export function UserGroups() {
       {membersGroup && (
         <GroupMembersModal
           group={membersGroup}
-          canManageUsers={canManageUsers}
+          canManageUsers={canEditGroup(membersGroup)}
           onClose={() => setMembersGroup(null)}
         />
       )}

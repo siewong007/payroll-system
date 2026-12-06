@@ -73,6 +73,8 @@ pub enum Permission {
     ManageCompanySettings,
     ManageWorkSchedules,
     ManageGeofence,
+    ManageCompanyGroups,
+    ViewMerit,
     ManageMerit,
 
     // ─── Platform administration ───
@@ -119,6 +121,8 @@ impl Permission {
         Permission::ManageCompanySettings,
         Permission::ManageWorkSchedules,
         Permission::ManageGeofence,
+        Permission::ManageCompanyGroups,
+        Permission::ViewMerit,
         Permission::ManageMerit,
         Permission::ViewUserDirectory,
         Permission::ManageUsers,
@@ -163,6 +167,8 @@ impl Permission {
             Permission::ManageCompanySettings => "manage_company_settings",
             Permission::ManageWorkSchedules => "manage_work_schedules",
             Permission::ManageGeofence => "manage_geofence",
+            Permission::ManageCompanyGroups => "manage_company_groups",
+            Permission::ViewMerit => "view_merit",
             Permission::ManageMerit => "manage_merit",
             Permission::ViewUserDirectory => "view_user_directory",
             Permission::ManageUsers => "manage_users",
@@ -208,6 +214,8 @@ impl Permission {
             Permission::ManageCompanySettings => "Manage company settings",
             Permission::ManageWorkSchedules => "Manage work schedules",
             Permission::ManageGeofence => "Manage geofencing",
+            Permission::ManageCompanyGroups => "Manage company groups",
+            Permission::ViewMerit => "View merit and demerit",
             Permission::ManageMerit => "Manage merit and demerit",
             Permission::ViewUserDirectory => "View user directory",
             Permission::ManageUsers => "Manage users",
@@ -247,6 +255,8 @@ impl Permission {
             Permission::ManageCompanySettings
             | Permission::ManageWorkSchedules
             | Permission::ManageGeofence
+            | Permission::ManageCompanyGroups
+            | Permission::ViewMerit
             | Permission::ManageMerit => "Company configuration",
             Permission::ViewUserDirectory
             | Permission::ManageUsers
@@ -301,6 +311,7 @@ impl Permission {
                 | Permission::ViewStatutoryExports
                 | Permission::ViewDocuments
                 | Permission::ViewEmailLogs
+                | Permission::ViewMerit
                 | Permission::ViewUserDirectory
                 | Permission::ViewAuditLog
         )
@@ -318,7 +329,7 @@ pub fn filter_group_permissions_for_roles(roles: &[String], keys: &[String]) -> 
 
     keys.iter()
         .filter_map(|key| Permission::ALL.iter().find(|p| p.as_str() == key).copied())
-        .filter(|p| !p.is_platform_only())
+        .filter(|p| !p.is_platform_only() && *p != Permission::ManageCompanyGroups)
         .filter(|p| !has_restricted_payroll || !p.is_payroll_capability())
         .filter(|p| !is_exec_only || !p.is_write_capability())
         .collect()
@@ -371,6 +382,8 @@ const ADMIN: &[Permission] = &[
     P::ManageCompanySettings,
     P::ManageWorkSchedules,
     P::ManageGeofence,
+    P::ManageCompanyGroups,
+    P::ViewMerit,
     P::ManageMerit,
     P::ViewUserDirectory,
     P::ViewAuditLog,
@@ -410,6 +423,8 @@ const MANAGER: &[Permission] = &[
     P::ManageCompanySettings,
     P::ManageWorkSchedules,
     P::ManageGeofence,
+    P::ManageCompanyGroups,
+    P::ViewMerit,
     P::ManageMerit,
     P::ViewUserDirectory,
     P::ViewAuditLog,
@@ -466,6 +481,7 @@ const HR_MANAGER: &[Permission] = &[
     P::SendLetters,
     P::ManageWorkSchedules,
     P::ManageGeofence,
+    P::ViewMerit,
 ];
 
 /// Approves and pays payroll it did not prepare. Deliberately excluded from
@@ -626,6 +642,7 @@ mod tests {
             P::GenerateAttendanceQr,
             P::ManageKiosks,
             P::ManageCompanySettings,
+            P::ManageCompanyGroups,
             P::ManageUsers,
             P::ManageCompanies,
             P::ManageBackups,
@@ -734,10 +751,18 @@ mod tests {
         assert!(role_permissions("super_admin").contains(&P::ManageMerit));
         assert!(role_permissions("admin").contains(&P::ManageMerit));
         assert!(role_permissions("manager").contains(&P::ManageMerit));
+        assert!(role_permissions("hr_manager").contains(&P::ViewMerit));
+        assert!(!P::ViewMerit.is_write_capability());
         for role in ["payroll_admin", "hr_manager", "finance", "exec", "employee"] {
             assert!(
                 !role_permissions(role).contains(&P::ManageMerit),
                 "{role} must not manage merit"
+            );
+        }
+        for role in ["payroll_admin", "finance", "exec", "employee"] {
+            assert!(
+                !role_permissions(role).contains(&P::ViewMerit),
+                "{role} must not view merit"
             );
         }
         assert!(!P::ManageMerit.is_payroll_capability());

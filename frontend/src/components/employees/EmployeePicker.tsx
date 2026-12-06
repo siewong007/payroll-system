@@ -33,6 +33,7 @@ interface EmployeePickerProps {
    * do not.
    */
   isActive?: boolean | null;
+  excludeIds?: string[];
   disabled?: boolean;
   'aria-describedby'?: string;
   'aria-invalid'?: boolean;
@@ -50,6 +51,7 @@ export function EmployeePicker({
   placeholder,
   initialLabel,
   isActive = true,
+  excludeIds,
   disabled = false,
   'aria-describedby': ariaDescribedBy,
   'aria-invalid': ariaInvalid,
@@ -87,7 +89,10 @@ export function EmployeePicker({
     enabled: open && !disabled,
     placeholderData: keepPreviousData,
   });
-  const employees = data?.data ?? [];
+  const rawEmployees = data?.data ?? [];
+  const employees = excludeIds?.length
+    ? rawEmployees.filter((emp) => !excludeIds.includes(emp.id))
+    : rawEmployees;
   const safeActiveIndex = open && employees.length > 0
     ? Math.min(activeIndex, employees.length - 1)
     : -1;

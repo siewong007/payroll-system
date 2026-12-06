@@ -5,6 +5,7 @@ import { AlertTriangle, CalendarDays, ChevronLeft, ChevronRight, Download, Loade
 import { getHolidays, createHoliday, updateHoliday, deleteHoliday, getWorkingDays, getMonthCalendar } from '@/api/calendar';
 import { WorkingDaysEditor } from '@/components/calendar/WorkingDaysEditor';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { Modal } from '@/components/ui/Modal';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { useConfirm } from '@/lib/confirm';
@@ -12,7 +13,7 @@ import { usePermissions } from '@/hooks/usePermissions';
 import { useToast } from '@/lib/toast';
 import { getErrorMessage } from '@/lib/utils';
 import { formatDateLong, monthName, weekdayName } from '@/lib/format';
-import type { Holiday, CreateHolidayRequest } from '@/types';
+import type { CalendarLeaveOverlay, Holiday, CreateHolidayRequest, UpdateHolidayRequest } from '@/types';
 import { HolidayModal } from './HolidayModal';
 import { ImportIcsModal } from './ImportIcsModal';
 import { DAY_INDICES, holidayChipClass, holidayDotClass, parseYmd } from './calendarUtils';
@@ -32,6 +33,11 @@ export function CalendarPage() {
   const [showImportModal, setShowImportModal] = useState(false);
   const [editingHoliday, setEditingHoliday] = useState<Holiday | null>(null);
   const [deletingHolidayId, setDeletingHolidayId] = useState<string | null>(null);
+  const [recurringPrompt, setRecurringPrompt] = useState<
+    | { kind: 'edit'; holiday: Holiday; data: Partial<CreateHolidayRequest> }
+    | { kind: 'delete'; holiday: Holiday }
+    | null
+  >(null);
   const [activeTab, setActiveTab] = useState<'calendar' | 'holidays' | 'working-days'>('calendar');
   const isCurrentMonth = selectedYear === now.getFullYear() && selectedMonth === now.getMonth() + 1;
   const queryClient = useQueryClient();
@@ -78,7 +84,7 @@ export function CalendarPage() {
   });
 
   const updateMutation = useMutation({
-    mutationFn: ({ id, data }: { id: string; data: Partial<CreateHolidayRequest> }) =>
+    mutationFn: ({ id, data }: { id: string; data: UpdateHolidayRequest }) =>
       updateHoliday(id, data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['holidays'] });
@@ -86,17 +92,27 @@ export function CalendarPage() {
       queryClient.invalidateQueries({ queryKey: ['month-calendar'] });
       setShowHolidayModal(false);
       setEditingHoliday(null);
+      setRecurringPrompt(null);
       toast.success(t('calendar.holidaySaved'));
     },
     onError: (err) => toast.error(getErrorMessage(err, t('calendar.holidaySaveFailed'))),
   });
 
   const deleteMutation = useMutation({
-    mutationFn: deleteHoliday,
+    mutationFn: ({
+      id,
+      scope,
+      occurrence_year,
+    }: {
+      id: string;
+      scope?: 'all' | 'this_year';
+      occurrence_year?: number;
+    }) => deleteHoliday(id, scope ? { scope, occurrence_year } : undefined),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['holidays'] });
       queryClient.invalidateQueries({ queryKey: ['portal-holidays'] });
       queryClient.invalidateQueries({ queryKey: ['month-calendar'] });
+      setRecurringPrompt(null);
       toast.success(t('calendar.holidayDeleted'));
     },
     onError: (err) => toast.error(getErrorMessage(err, t('calendar.holidayDeleteFailed'))),
@@ -119,6 +135,23 @@ export function CalendarPage() {
     return map;
   }, [holidays, monthCal?.holidays, selectedMonth, selectedYear]);
 
+  const leaveMap = useMemo(() => {
+    const map = new Map<number, CalendarLeaveOverlay[]>();
+    const leaves = monthCal?.leaves ?? [];
+    const daysInMonth = new Date(selectedYear, selectedMonth, 0).getDate();
+    for (const leave of leaves) {
+      for (let day = 1; day <= daysInMonth; day++) {
+        const ymd = `${selectedYear}-${String(selectedMonth).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+        if (ymd >= leave.start_date && ymd <= leave.end_date) {
+          const existing = map.get(day);
+          if (existing) existing.push(leave);
+          else map.set(day, [leave]);
+        }
+      }
+    }
+    return map;
+  }, [monthCal?.leaves, selectedMonth, selectedYear]);
+
   const isWorkingDay = (dow: number) => {
     const config = workingDays.find((d) => d.day_of_week === dow);
     return config ? config.is_working_day : dow >= 1 && dow <= 5;
@@ -130,6 +163,7 @@ export function CalendarPage() {
   );
 
   const selectedDayHolidays = selectedDay ? (holidayMap.get(selectedDay) ?? []) : [];
+  const selectedDayLeaves = selectedDay ? (leaveMap.get(selectedDay) ?? []) : [];
 
   const handlePrevMonth = () => {
     setSelectedDay(null);
@@ -177,6 +211,7 @@ export function CalendarPage() {
     for (let day = 1; day <= daysInMonth; day++) {
       const dow = (startDow + day - 1) % 7;
       const dayHolidays = holidayMap.get(day) || [];
+      const dayLeaves = leaveMap.get(day) || [];
       const isOff = !isWorkingDay(dow);
       const isToday =
         day === now.getDate() &&
@@ -237,6 +272,14 @@ export function CalendarPage() {
             {dayHolidays.length > 2 && (
               <div className="text-[10px] text-gray-500 dark:text-slate-400 px-1 truncate tabular-nums">
                 {t('calendar.moreCount', { count: dayHolidays.length - 2 })}
+              </div>
+            )}
+            {dayLeaves.length > 0 && (
+              <div
+                className="text-[10px] px-1 py-0.5 rounded truncate bg-teal-50 dark:bg-teal-500/15 text-teal-700 dark:text-teal-300"
+                title={dayLeaves.map((l) => `${l.employee_name} (${l.leave_type_name})`).join(', ')}
+              >
+                {t('calendar.leaveCount', { count: dayLeaves.length })}
               </div>
             )}
           </div>
@@ -473,6 +516,26 @@ export function CalendarPage() {
                       ))}
                     </div>
                   )}
+                  {selectedDayLeaves.length > 0 && (
+                    <div className="mt-3 pt-3 border-t border-gray-200 dark:border-slate-700 space-y-1.5">
+                      <p className="text-xs font-semibold text-gray-600 dark:text-slate-300 uppercase tracking-wider">
+                        {t('calendar.approvedLeaves')}
+                      </p>
+                      {selectedDayLeaves.map((leave) => (
+                        <div
+                          key={leave.id}
+                          className="flex items-center justify-between gap-2 text-xs rounded-lg bg-teal-50/70 dark:bg-teal-500/10 border border-teal-100 dark:border-teal-500/20 px-3 py-1.5"
+                        >
+                          <span className="font-medium text-gray-900 dark:text-slate-100 truncate">
+                            {leave.employee_name}
+                          </span>
+                          <span className="text-teal-700 dark:text-teal-300 shrink-0">
+                            {leave.leave_type_name}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -615,13 +678,17 @@ export function CalendarPage() {
                           type="button"
                           disabled={isDeletingRow}
                           onClick={async () => {
+                            if (h.is_recurring) {
+                              setRecurringPrompt({ kind: 'delete', holiday: h });
+                              return;
+                            }
                             const ok = await confirmDialog({
                               description: t('calendar.deleteConfirm', { name: h.name }),
                               variant: 'danger',
                             });
                             if (ok) {
                               setDeletingHolidayId(h.id);
-                              deleteMutation.mutate(h.id);
+                              deleteMutation.mutate({ id: h.id });
                             }
                           }}
                           className="min-h-11 sm:min-h-8 px-3 py-1.5 text-xs font-medium text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-500/15 rounded-lg disabled:opacity-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] inline-flex items-center gap-1.5"
@@ -660,7 +727,11 @@ export function CalendarPage() {
         }}
         onSave={(data) => {
           if (editingHoliday) {
-            updateMutation.mutate({ id: editingHoliday.id, data });
+            if (editingHoliday.is_recurring) {
+              setRecurringPrompt({ kind: 'edit', holiday: editingHoliday, data });
+            } else {
+              updateMutation.mutate({ id: editingHoliday.id, data });
+            }
           } else {
             createMutation.mutate(data as CreateHolidayRequest);
           }
@@ -687,6 +758,80 @@ export function CalendarPage() {
           queryClient.invalidateQueries({ queryKey: ['month-calendar'] });
         }}
       />
+
+      {recurringPrompt && (
+        <Modal
+          open
+          onClose={() => setRecurringPrompt(null)}
+          title={t('calendar.recurringScopeTitle')}
+          maxWidth="max-w-md"
+        >
+          <div className="space-y-4">
+            <p className="text-sm text-gray-600 dark:text-slate-300">
+              {t('calendar.recurringScopeBody', {
+                name: recurringPrompt.holiday.name,
+                year: selectedYear,
+              })}
+            </p>
+            <div className="flex flex-col sm:flex-row justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setRecurringPrompt(null)}
+                className="btn-secondary"
+              >
+                {t('common.cancel')}
+              </button>
+              <button
+                type="button"
+                disabled={updateMutation.isPending || deleteMutation.isPending}
+                onClick={() => {
+                  if (recurringPrompt.kind === 'edit') {
+                    updateMutation.mutate({
+                      id: recurringPrompt.holiday.id,
+                      data: {
+                        ...recurringPrompt.data,
+                        scope: 'this_year',
+                        occurrence_year: selectedYear,
+                      },
+                    });
+                  } else {
+                    setDeletingHolidayId(recurringPrompt.holiday.id);
+                    deleteMutation.mutate({
+                      id: recurringPrompt.holiday.id,
+                      scope: 'this_year',
+                      occurrence_year: selectedYear,
+                    });
+                  }
+                }}
+                className="btn-secondary"
+              >
+                {t('calendar.thisYearOnly', { year: selectedYear })}
+              </button>
+              <button
+                type="button"
+                disabled={updateMutation.isPending || deleteMutation.isPending}
+                onClick={() => {
+                  if (recurringPrompt.kind === 'edit') {
+                    updateMutation.mutate({
+                      id: recurringPrompt.holiday.id,
+                      data: { ...recurringPrompt.data, scope: 'all' },
+                    });
+                  } else {
+                    setDeletingHolidayId(recurringPrompt.holiday.id);
+                    deleteMutation.mutate({
+                      id: recurringPrompt.holiday.id,
+                      scope: 'all',
+                    });
+                  }
+                }}
+                className="btn-primary"
+              >
+                {t('calendar.allYears')}
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
     </div>
   );
 }

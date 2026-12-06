@@ -377,23 +377,20 @@ pub async fn link_google(
     audit_meta: AuditRequestMeta,
     ValidatedJson(body): ValidatedJson<LinkGoogleRequest>,
 ) -> AppResult<Response> {
-    let mut clear_headers = HeaderMap::new();
-    for (name, value) in cookie::clear_oauth_state_cookie_headers(&state.config.frontend_url) {
-        if let Ok(header_value) = value.parse() {
-            clear_headers.append(name, header_value);
-        }
-    }
-
-    if let Err(err) = crate::handlers::auth::require_step_up(
+    crate::handlers::auth::require_step_up(
         &state,
         &auth,
         Some(&body.password),
         body.totp_code.as_deref(),
         Some(&audit_meta),
     )
-    .await
-    {
-        return Ok((clear_headers, err.into_response()).into_response());
+    .await?;
+
+    let mut clear_headers = HeaderMap::new();
+    for (name, value) in cookie::clear_oauth_state_cookie_headers(&state.config.frontend_url) {
+        if let Ok(header_value) = value.parse() {
+            clear_headers.append(name, header_value);
+        }
     }
 
     let client_id = state

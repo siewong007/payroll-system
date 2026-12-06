@@ -85,7 +85,15 @@ pub async fn update(
         updated_by,
     )
     .fetch_optional(executor)
-    .await?;
+    .await
+    .map_err(|e| match e {
+        sqlx::Error::Database(ref db_err)
+            if db_err.constraint() == Some("teams_company_id_name_key") =>
+        {
+            AppError::Conflict("A team with this name already exists".into())
+        }
+        _ => AppError::Database(e),
+    })?;
     Ok(team)
 }
 

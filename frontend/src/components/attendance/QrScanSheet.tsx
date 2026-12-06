@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
-import type { Html5Qrcode as Html5QrcodeInstance } from 'html5-qrcode';
 import { AlertCircle, Camera, Flashlight, Keyboard, Loader2, RefreshCw, X } from 'lucide-react';
+import { useQrCameraScanner } from '@/hooks/useQrCameraScanner';
 import { parseScanToken } from '@/lib/attendance';
 import { getErrorMessage } from '@/lib/utils';
 
@@ -33,21 +33,15 @@ interface QrScanSheetProps {
  */
 export function QrScanSheet({ onClose, onToken, onRetryScan, onCameraReady, busy, errorText, errorHint }: QrScanSheetProps) {
   const { t } = useTranslation();
-  // html5-qrcode addresses its mount point by id, so give each instance its own.
-  const readerId = `qr-reader-${useId().replace(/:/g, '')}`;
 
-  const [phase, setPhase] = useState<'starting' | 'scanning' | 'failed'>('starting');
-  const [cameraAttempt, setCameraAttempt] = useState(0);
   const [cameraError, setCameraError] = useState('');
   const [scanError, setScanError] = useState('');
-  const [torchOn, setTorchOn] = useState(false);
-  const [torchAvailable, setTorchAvailable] = useState(false);
   const [manualOpen, setManualOpen] = useState(false);
   const [manualCode, setManualCode] = useState('');
 
   const dialogRef = useRef<HTMLDivElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
-  const scannerRef = useRef<Html5QrcodeInstance | null>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
   // The success callback fires repeatedly while the code stays in frame.
   const claimedRef = useRef(false);
   const lastSubmittedTokenRef = useRef<string | null>(null);
@@ -101,102 +95,49 @@ export function QrScanSheet({ onClose, onToken, onRetryScan, onCameraReady, busy
     };
   }, []);
 
-  useEffect(() => {
-    let cancelled = false;
+  const handleDecoded = useCallback((decodedText: string) => {
+    if (claimedRef.current) return;
+    const parsed = parseScanToken(decodedText);
+    if ('error' in parsed) {
+      // Keep the camera running — the employee just needs a different code.
+      setScanError(parsed.error);
+      return;
+    }
+    if (parsed.token === lastRejectedTokenRef.current) {
+      return;
+    }
+    claimedRef.current = true;
+    lastSubmittedTokenRef.current = parsed.token;
+    setScanError('');
+    onTokenRef.current(parsed.token);
+  }, []);
 
-    const handleDecoded = (decodedText: string) => {
-      if (cancelled || claimedRef.current) return;
-      const parsed = parseScanToken(decodedText);
-      if ('error' in parsed) {
-        // Keep the camera running — the employee just needs a different code.
-        setScanError(parsed.error);
-        return;
-      }
-      if (parsed.token === lastRejectedTokenRef.current) {
-        return;
-      }
-      claimedRef.current = true;
-      lastSubmittedTokenRef.current = parsed.token;
-      setScanError('');
-      onTokenRef.current(parsed.token);
-    };
+  const handleCameraReady = useCallback(() => {
+    onCameraReadyRef.current?.();
+  }, []);
 
-    const start = async () => {
-      try {
-        const { Html5Qrcode, Html5QrcodeSupportedFormats } = await import('html5-qrcode');
-        if (cancelled) return;
-        const scanner = new Html5Qrcode(readerId, {
-          verbose: false,
-          // Decoding only QR is markedly faster than sweeping every barcode family,
-          // and the native detector (where present) beats the JS decoder outright.
-          formatsToSupport: [Html5QrcodeSupportedFormats.QR_CODE],
-          useBarCodeDetectorIfSupported: true,
-        });
-        scannerRef.current = scanner;
+  const handleCameraError = useCallback(
+    (err: unknown) => {
+      setCameraError(getErrorMessage(err, t('attendance.qr.cameraFailed')));
+    },
+    [t],
+  );
 
-        await scanner.start(
-          { facingMode: 'environment' },
-          {
-            fps: 10,
-            // Track the viewport instead of a fixed 280 px box, which overflowed
-            // small screens and wasted the frame on large ones.
-            qrbox: (w, h) => {
-              const edge = Math.max(160, Math.round(Math.min(w, h) * 0.72));
-              return { width: edge, height: edge };
-            },
-            aspectRatio: 1,
-          },
-          handleDecoded,
-          () => {
-            /* fires once per undecoded frame — not an error */
-          }
-        );
-        if (cancelled) {
-          await scanner.stop().catch(() => {});
-          try {
-            scanner.clear();
-          } catch {
-            /* already cleared */
-          }
-          return;
-        }
-        setPhase('scanning');
-        onCameraReadyRef.current?.();
-
-        try {
-          const caps: MediaTrackCapabilities = scanner.getRunningTrackCapabilities();
-          if (caps && 'torch' in caps) setTorchAvailable(true);
-        } catch {
-          /* capability probing is best-effort */
-        }
-      } catch (err: unknown) {
-        if (cancelled) return;
-        setPhase('failed');
-        setCameraError(
-          getErrorMessage(err, t('attendance.qr.cameraFailed'))
-        );
-      }
-    };
-
-    void start();
-
-    return () => {
-      cancelled = true;
-      const active = scannerRef.current;
-      scannerRef.current = null;
-      if (!active) return;
-      if (active.isScanning) {
-        active.stop().then(() => active.clear()).catch(() => { /* already torn down */ });
-      } else {
-        try {
-          active.clear();
-        } catch {
-          /* nothing rendered yet */
-        }
-      }
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- t is stable; adding it would restart the camera
-  }, [readerId, cameraAttempt]);
+  const {
+    phase,
+    torchAvailable,
+    torchOn,
+    toggleTorch,
+    retry: retryCamera,
+  } = useQrCameraScanner({
+    enabled: true,
+    paused: Boolean(busy) || manualOpen,
+    facingMode: 'environment',
+    videoRef,
+    onDecoded: handleDecoded,
+    onReady: handleCameraReady,
+    onError: handleCameraError,
+  });
 
   // Prevent 10fps infinite resubmission of the same rejected token while still
   // allowing a different QR token immediately or the same one after "Scan again".
@@ -208,20 +149,6 @@ export function QrScanSheet({ onClose, onToken, onRetryScan, onCameraReady, busy
       lastRejectedTokenRef.current = null;
     }
   }, [errorText]);
-
-  const toggleTorch = useCallback(async () => {
-    const scanner = scannerRef.current;
-    if (!scanner) return;
-    const next = !torchOn;
-    try {
-      await scanner.applyVideoConstraints({
-        advanced: [{ torch: next }],
-      } as unknown as MediaTrackConstraints);
-      setTorchOn(next);
-    } catch {
-      setTorchAvailable(false);
-    }
-  }, [torchOn]);
 
   const submitManual = () => {
     if (busy || claimedRef.current || !manualCode.trim()) return;
@@ -239,11 +166,8 @@ export function QrScanSheet({ onClose, onToken, onRetryScan, onCameraReady, busy
 
   const handleRetryCamera = () => {
     setCameraError('');
-    setTorchAvailable(false);
-    setTorchOn(false);
-    setPhase('starting');
     setManualOpen(false);
-    setCameraAttempt((n) => n + 1);
+    retryCamera();
   };
 
   const handleScanAgain = () => {
@@ -282,7 +206,13 @@ export function QrScanSheet({ onClose, onToken, onRetryScan, onCameraReady, busy
 
       {/* Camera */}
       <div className="relative flex-1 min-h-0 overflow-hidden">
-        <div id={readerId} className="w-full h-full [&_video]:w-full [&_video]:h-full [&_video]:object-cover" />
+        <video
+          ref={videoRef}
+          playsInline
+          muted
+          autoPlay
+          className="w-full h-full object-cover"
+        />
 
         {phase === 'starting' && (
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black">

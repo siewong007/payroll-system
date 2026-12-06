@@ -11,9 +11,12 @@ vi.mock('@/api/uploads', async (importOriginal) => ({
   fetchUploadObjectUrl: uploadMocks.fetchUploadObjectUrl,
 }));
 
+import { AppearanceSwitcher } from '@/components/ui/AppearanceSwitcher';
 import { AttachmentLink } from '@/components/ui/AttachmentPreview';
+import { BrandLogo } from '@/components/ui/BrandLogo';
 import { Modal } from '@/components/ui/Modal';
 import { TimeSelector } from '@/components/ui/TimeSelector';
+import { ThemeProvider } from '@/context/ThemeProvider';
 
 beforeEach(() => {
   uploadMocks.fetchUploadObjectUrl.mockReset();
@@ -146,6 +149,116 @@ describe('AttachmentLink', () => {
       expect(fakeTab.location.href).toBe('blob:https://payrollmy.com/photo-1');
     } finally {
       openSpy.mockRestore();
+    }
+  });
+});
+
+describe('BrandLogo', () => {
+  it('renders a single img for auto variants and swaps src when switching between light and dark', async () => {
+    const user = userEvent.setup();
+    localStorage.removeItem('payroll-appearance');
+    document.documentElement.classList.remove('dark');
+
+    try {
+      render(
+        <ThemeProvider>
+          <AppearanceSwitcher />
+          <BrandLogo variant="lockup-auto" alt="Lockup Logo" />
+          <BrandLogo variant="icon-auto" alt="Icon Logo" />
+        </ThemeProvider>,
+      );
+
+      await user.click(screen.getByRole('button', { name: 'Light' }));
+
+      const lightLockups = screen.getAllByAltText('Lockup Logo');
+      const lightIcons = screen.getAllByAltText('Icon Logo');
+      expect(lightLockups).toHaveLength(1);
+      expect(lightIcons).toHaveLength(1);
+      expect(lightLockups[0]).toHaveAttribute('src', '/branding/payrollmy-lockup-light.svg');
+      expect(lightIcons[0]).toHaveAttribute('src', '/branding/payrollmy-icon-primary.svg');
+
+      await user.click(screen.getByRole('button', { name: 'Dark' }));
+
+      const darkLockups = screen.getAllByAltText('Lockup Logo');
+      const darkIcons = screen.getAllByAltText('Icon Logo');
+      expect(darkLockups).toHaveLength(1);
+      expect(darkIcons).toHaveLength(1);
+      expect(darkLockups[0]).toHaveAttribute('src', '/branding/payrollmy-lockup-dark.svg');
+      expect(darkIcons[0]).toHaveAttribute('src', '/branding/payrollmy-icon-dark.svg');
+    } finally {
+      localStorage.removeItem('payroll-appearance');
+      document.documentElement.classList.remove('dark');
+    }
+  });
+
+  it('forwards caller responsive classes verbatim without injecting dark display utilities', () => {
+    localStorage.removeItem('payroll-appearance');
+    document.documentElement.classList.remove('dark');
+
+    try {
+      render(
+        <ThemeProvider>
+          <BrandLogo variant="icon-auto" alt="Mobile Icon" className="sm:hidden h-6 w-6 shrink-0" />
+          <BrandLogo
+            variant="lockup-auto"
+            alt="Tablet Lockup"
+            className="hidden sm:block md:hidden h-6 w-auto shrink-0"
+          />
+        </ThemeProvider>,
+      );
+
+      const mobileIcon = screen.getByAltText('Mobile Icon');
+      const tabletLockup = screen.getByAltText('Tablet Lockup');
+
+      expect(mobileIcon).toHaveAttribute('class', 'sm:hidden h-6 w-6 shrink-0');
+      expect(mobileIcon.className).not.toContain('dark:hidden');
+      expect(mobileIcon.className).not.toContain('dark:block');
+
+      expect(tabletLockup).toHaveAttribute('class', 'hidden sm:block md:hidden h-6 w-auto shrink-0');
+      expect(tabletLockup.className).not.toContain('dark:hidden');
+      expect(tabletLockup.className).not.toContain('dark:block');
+    } finally {
+      localStorage.removeItem('payroll-appearance');
+      document.documentElement.classList.remove('dark');
+    }
+  });
+
+  it('keeps explicit non-auto variants fixed regardless of theme', async () => {
+    const user = userEvent.setup();
+    localStorage.removeItem('payroll-appearance');
+    document.documentElement.classList.remove('dark');
+
+    try {
+      render(
+        <ThemeProvider>
+          <AppearanceSwitcher />
+          <BrandLogo variant="icon-primary" alt="Primary Icon" />
+          <BrandLogo variant="lockup-dark" alt="Dark Lockup" />
+        </ThemeProvider>,
+      );
+
+      await user.click(screen.getByRole('button', { name: 'Light' }));
+      expect(screen.getByAltText('Primary Icon')).toHaveAttribute(
+        'src',
+        '/branding/payrollmy-icon-primary.svg',
+      );
+      expect(screen.getByAltText('Dark Lockup')).toHaveAttribute(
+        'src',
+        '/branding/payrollmy-lockup-dark.svg',
+      );
+
+      await user.click(screen.getByRole('button', { name: 'Dark' }));
+      expect(screen.getByAltText('Primary Icon')).toHaveAttribute(
+        'src',
+        '/branding/payrollmy-icon-primary.svg',
+      );
+      expect(screen.getByAltText('Dark Lockup')).toHaveAttribute(
+        'src',
+        '/branding/payrollmy-lockup-dark.svg',
+      );
+    } finally {
+      localStorage.removeItem('payroll-appearance');
+      document.documentElement.classList.remove('dark');
     }
   });
 });

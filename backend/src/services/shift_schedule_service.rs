@@ -10,25 +10,31 @@ pub(crate) mod import;
 mod import_settings;
 pub use bulk::{preview_bulk, publish_bulk};
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use sqlx::PgPool;
-use time::{Date, Time};
+use time::{Date, Duration, PrimitiveDateTime, Time};
 use uuid::Uuid;
 
 use crate::core::error::{AppError, AppResult};
 use crate::models::shift::{
-    CompanyDefaultTiming, EmployeeScheduleRow, EmployeeShiftDetail, EmployeeShiftOverview,
-    SaveEmployeeShiftsRequest, ScheduleVersion, SetShiftOffDaysRequest, SetShiftOffDaysResult,
-    ShiftDay, ShiftDayMode, ShiftOverviewResponse, ShiftTemplate, ShiftTemplateRequest,
+    CompanyDefaultTiming, CopyWeekRequest, CopyWeekResult, DailyCoverageSummary,
+    EmployeeScheduleRow, EmployeeShiftDetail, EmployeeShiftOverview, EmployeeShiftRangeRow,
+    PortalShiftDay, PortalShiftsResponse, SaveEmployeeShiftsRequest, ScheduleVersion,
+    SetDatedShiftRequest, SetDatedShiftResult, SetShiftOffDaysRequest, SetShiftOffDaysResult,
+    ShiftComplianceWarning, ShiftDay, ShiftDayMode, ShiftOverviewResponse, ShiftTemplate,
+    ShiftTemplateRequest, TemplateCoverageCount, WeekRosterCell, WeekRosterEmployee,
+    WeekRosterResponse,
 };
 use crate::repositories::employee_work_schedules::{self, NewScheduleRow};
 use crate::repositories::reads::shifts as shift_reads;
 use crate::repositories::{
-    attendance_records, clock, company_work_schedules, employees, shift_off_days, shift_templates,
+    attendance_records, clock, company_work_schedules, employees, holidays, shift_off_days,
+    shift_templates, working_day_config,
 };
 use crate::services::attendance_service::get_company_timezone;
 use crate::services::audit_service::{self, AuditRequestMeta};
+use crate::services::notification_service;
 use crate::services::shift_rules::{DayPlan, ShiftTiming};
 
 /// How far ahead a shift change may be scheduled.
@@ -98,6 +104,48 @@ pub async fn resolve_day_plans(
                 DayPlan::Work(ShiftTiming::new(r.start_time, r.end_time, r.grace_minutes))
             }
             _ => default_plan,
+        })
+        .collect())
+}
+
+/// Batched effective day-plan resolution across many `(employee_id, date)` pairs.
+pub async fn resolve_day_plans_batch(
+    pool: &PgPool,
+    company_id: Uuid,
+    pairs: &[(Uuid, Date)],
+) -> AppResult<std::collections::HashMap<(Uuid, Date), DayPlan>> {
+    let mut unique_pairs: Vec<(Uuid, Date)> = pairs.to_vec();
+    unique_pairs.sort_unstable();
+    unique_pairs.dedup();
+    if unique_pairs.is_empty() {
+        return Ok(std::collections::HashMap::new());
+    }
+
+    let (rows, default_timing) = tokio::try_join!(
+        employee_work_schedules::find_effective_for_employee_dates(pool, &unique_pairs),
+        company_work_schedules::find_default_timing(pool, company_id),
+    )?;
+
+    let default_plan = match default_timing {
+        Some((start, end, grace)) => DayPlan::Work(ShiftTiming::new(start, end, grace)),
+        None => DayPlan::Unscheduled,
+    };
+
+    let row_map: std::collections::HashMap<(Uuid, Date), employee_work_schedules::EffectiveDayRow> =
+        rows.into_iter().map(|(id, r)| ((id, r.date), r)).collect();
+
+    Ok(unique_pairs
+        .into_iter()
+        .map(|key| {
+            let plan = match row_map.get(&key) {
+                Some(r) if r.is_open => DayPlan::Open,
+                Some(r) if r.is_active && r.is_day_off => DayPlan::Off,
+                Some(r) if r.is_active => {
+                    DayPlan::Work(ShiftTiming::new(r.start_time, r.end_time, r.grace_minutes))
+                }
+                _ => default_plan,
+            };
+            (key, plan)
         })
         .collect())
 }
@@ -174,8 +222,16 @@ fn validate_template(req: &ShiftTemplateRequest) -> AppResult<shift_templates::T
             start: Time::MIDNIGHT,
             end: Time::MIDNIGHT,
             grace: 0,
+            unpaid_break_minutes: None,
             is_open: true,
         });
+    }
+    if let Some(break_mins) = req.unpaid_break_minutes
+        && !(0..=480).contains(&break_mins)
+    {
+        return Err(AppError::BadRequest(
+            "Unpaid break minutes must be between 0 and 480".into(),
+        ));
     }
     let start = parse_time(&req.start_time)?;
     let end = parse_time(&req.end_time)?;
@@ -186,6 +242,7 @@ fn validate_template(req: &ShiftTemplateRequest) -> AppResult<shift_templates::T
         start,
         end,
         grace,
+        unpaid_break_minutes: req.unpaid_break_minutes,
         is_open: false,
     })
 }
@@ -548,6 +605,16 @@ pub async fn save_employee_shifts(
         audit_meta,
     )
     .await;
+    let _ = notification_service::notify_shift_published(
+        pool,
+        company_id,
+        &[employee_id],
+        &format!(
+            "Your weekly shift schedule effective {} has been updated.",
+            req.effective_from
+        ),
+    )
+    .await;
     Ok(detail)
 }
 
@@ -657,6 +724,13 @@ pub async fn set_off_days(
         audit_meta,
     )
     .await;
+    let summary = if req.off {
+        format!("{} has been marked as a rest day for you.", req.date)
+    } else {
+        format!("Your rest day override on {} has been removed.", req.date)
+    };
+    let _ =
+        notification_service::notify_shift_published(pool, company_id, &matched, &summary).await;
     Ok(SetShiftOffDaysResult {
         date: req.date,
         updated: i64::try_from(updated).unwrap_or(i64::MAX),
@@ -722,6 +796,824 @@ pub async fn overview(
         date,
         company_default: default,
         employees,
+    })
+}
+
+fn shift_duration_minutes(start: Time, end: Time, unpaid_break_minutes: i32) -> i32 {
+    let start_secs =
+        start.hour() as i32 * 3600 + start.minute() as i32 * 60 + start.second() as i32;
+    let end_secs = end.hour() as i32 * 3600 + end.minute() as i32 * 60 + end.second() as i32;
+    let gross_mins = if end_secs <= start_secs {
+        ((end_secs + 86_400) - start_secs) / 60
+    } else {
+        (end_secs - start_secs) / 60
+    };
+    (gross_mins - unpaid_break_minutes.max(0)).max(0)
+}
+
+#[allow(clippy::type_complexity)]
+fn resolve_range_cell(
+    r: &EmployeeShiftRangeRow,
+    default_sched: Option<&crate::models::work_schedule::WorkSchedule>,
+    working_days: &HashMap<i16, bool>,
+    holiday_map: &HashMap<Date, String>,
+) -> WeekRosterCell {
+    let dow = r.work_date.weekday().number_days_from_sunday() as i16;
+    let own = r.row_is_active == Some(true);
+    let default_break = default_sched.map(|d| d.unpaid_break_minutes).unwrap_or(0);
+    let holiday_name = holiday_map.get(&r.work_date).cloned();
+    let is_holiday = holiday_name.is_some();
+    let on_leave = r.leave_status.as_deref() == Some("approved");
+
+    let (mode, start, end, grace, unpaid_break, template_id, template_name, scheduled_minutes) =
+        if own && r.row_is_day_off == Some(true) {
+            (ShiftDayMode::Off, None, None, None, None, None, None, 0)
+        } else if r.row_is_open == Some(true) {
+            (
+                ShiftDayMode::Open,
+                None,
+                None,
+                None,
+                None,
+                r.row_template_id,
+                r.row_template_name.clone(),
+                0,
+            )
+        } else if own {
+            let brk = r.row_template_unpaid_break_minutes.unwrap_or(default_break);
+            let mins = match (r.row_start_time, r.row_end_time) {
+                (Some(s), Some(e)) => shift_duration_minutes(s, e, brk),
+                _ => 0,
+            };
+            (
+                ShiftDayMode::Work,
+                r.row_start_time,
+                r.row_end_time,
+                r.row_grace_minutes,
+                Some(brk),
+                r.row_template_id,
+                r.row_template_name.clone(),
+                mins,
+            )
+        } else {
+            let company_is_working = working_days.get(&dow).copied().unwrap_or(true);
+            let mins = if company_is_working {
+                default_sched
+                    .map(|d| {
+                        shift_duration_minutes(d.start_time, d.end_time, d.unpaid_break_minutes)
+                    })
+                    .unwrap_or(0)
+            } else {
+                0
+            };
+            (
+                ShiftDayMode::Default,
+                default_sched.map(|d| d.start_time),
+                default_sched.map(|d| d.end_time),
+                default_sched.map(|d| d.grace_minutes),
+                default_sched.map(|d| d.unpaid_break_minutes),
+                None,
+                None,
+                mins,
+            )
+        };
+
+    WeekRosterCell {
+        date: r.work_date,
+        day_of_week: dow,
+        mode,
+        start_time: start,
+        end_time: end,
+        grace_minutes: grace,
+        unpaid_break_minutes: unpaid_break,
+        shift_template_id: template_id,
+        template_name,
+        scheduled_minutes,
+        off_once: r.off_once,
+        has_date_override: r.has_date_override,
+        is_holiday,
+        holiday_name,
+        on_leave,
+        leave_type_name: r.leave_type_name.clone(),
+        leave_status: r.leave_status.clone(),
+    }
+}
+
+fn build_compliance_warnings(
+    days: &[WeekRosterCell],
+    weekly_scheduled_minutes: i32,
+    rest_days_count: i32,
+    monthly_ot_minutes: i64,
+) -> Vec<ShiftComplianceWarning> {
+    let mut warnings = Vec::new();
+    // EA 1955 s.60A(1): normal hours of work limit = 45 hours/week (2700 minutes)
+    if weekly_scheduled_minutes > 45 * 60 {
+        warnings.push(ShiftComplianceWarning {
+            code: "weekly_hours_exceeded".into(),
+            severity: "warning".into(),
+            date: None,
+            details: serde_json::json!({
+                "scheduled_minutes": weekly_scheduled_minutes,
+                "limit_minutes": 45 * 60,
+            }),
+        });
+    }
+    // EA 1955 s.59(1): at least 1 rest day in every 7-day week
+    if rest_days_count == 0 {
+        warnings.push(ShiftComplianceWarning {
+            code: "no_weekly_rest_day".into(),
+            severity: "warning".into(),
+            date: None,
+            details: serde_json::json!({}),
+        });
+    }
+    // Turnaround < 8 hours between consecutive fixed shifts
+    for pair in days.windows(2) {
+        let prev = &pair[0];
+        let next = &pair[1];
+        if prev.scheduled_minutes > 0
+            && next.scheduled_minutes > 0
+            && !prev.on_leave
+            && !next.on_leave
+            && let (Some(ps), Some(pe), Some(ns)) =
+                (prev.start_time, prev.end_time, next.start_time)
+        {
+            let prev_end_date = if pe <= ps {
+                prev.date + Duration::days(1)
+            } else {
+                prev.date
+            };
+            let prev_end_dt = PrimitiveDateTime::new(prev_end_date, pe);
+            let next_start_dt = PrimitiveDateTime::new(next.date, ns);
+            let gap_minutes = (next_start_dt - prev_end_dt).whole_minutes();
+            if gap_minutes < 8 * 60 {
+                warnings.push(ShiftComplianceWarning {
+                    code: "short_turnaround".into(),
+                    severity: "warning".into(),
+                    date: Some(next.date),
+                    details: serde_json::json!({
+                        "rest_minutes": gap_minutes,
+                        "minimum_minutes": 8 * 60,
+                    }),
+                });
+            }
+        }
+    }
+    // Employment (Limitation of Overtime Work) Regulations 1980: 104 hours/month
+    if monthly_ot_minutes > 104 * 60 {
+        warnings.push(ShiftComplianceWarning {
+            code: "monthly_ot_limit_exceeded".into(),
+            severity: "critical".into(),
+            date: None,
+            details: serde_json::json!({
+                "monthly_ot_minutes": monthly_ot_minutes,
+                "limit_minutes": 104 * 60,
+            }),
+        });
+    } else if monthly_ot_minutes >= 90 * 60 {
+        warnings.push(ShiftComplianceWarning {
+            code: "monthly_ot_limit_near".into(),
+            severity: "warning".into(),
+            date: None,
+            details: serde_json::json!({
+                "monthly_ot_minutes": monthly_ot_minutes,
+                "limit_minutes": 104 * 60,
+            }),
+        });
+    }
+    warnings
+}
+
+/// 7-day hospitality roster view with leave/holiday overlays, EA 1955 warnings,
+/// and per-day template coverage summary.
+pub async fn week_roster(
+    pool: &PgPool,
+    company_id: Uuid,
+    start_date: Option<Date>,
+    hide_archived: bool,
+) -> AppResult<WeekRosterResponse> {
+    let tz = get_company_timezone(pool, company_id).await;
+    let (today, _) = clock::date_and_time_in_tz(pool, &tz).await?;
+    let week_start = match start_date {
+        Some(d) => d,
+        None => {
+            let offset = i64::from(today.weekday().number_days_from_monday());
+            today - Duration::days(offset)
+        }
+    };
+    let week_end = week_start + Duration::days(6);
+
+    let default_sched = company_work_schedules::get_default(pool, company_id).await?;
+    let company_default = default_sched.as_ref().map(|d| CompanyDefaultTiming {
+        start_time: d.start_time,
+        end_time: d.end_time,
+        grace_minutes: d.grace_minutes,
+    });
+
+    let working_days: HashMap<i16, bool> = working_day_config::list_for_company(pool, company_id)
+        .await?
+        .into_iter()
+        .map(|w| (w.day_of_week, w.is_working_day))
+        .collect();
+
+    let mut holiday_map: HashMap<Date, String> = HashMap::new();
+    for h in holidays::list_for_range(pool, company_id, week_start, week_end).await? {
+        holiday_map.entry(h.date).or_insert(h.name);
+    }
+
+    let month_start = Date::from_calendar_date(week_start.year(), week_start.month(), 1)
+        .map_err(|e| AppError::Internal(e.to_string()))?;
+    let (next_year, next_month) = if week_start.month() == time::Month::December {
+        (week_start.year() + 1, time::Month::January)
+    } else {
+        (week_start.year(), week_start.month().next())
+    };
+    let next_month_start = Date::from_calendar_date(next_year, next_month, 1)
+        .map_err(|e| AppError::Internal(e.to_string()))?;
+
+    let ot_map: HashMap<Uuid, i64> = shift_reads::monthly_ot_minutes_for_company(
+        pool,
+        company_id,
+        &tz,
+        month_start,
+        next_month_start,
+    )
+    .await?
+    .into_iter()
+    .map(|r| (r.employee_id, r.ot_minutes))
+    .collect();
+
+    let rows = shift_reads::overview_for_date_range(
+        pool,
+        company_id,
+        week_start,
+        week_end,
+        None,
+        hide_archived,
+    )
+    .await?;
+
+    struct EmpAcc {
+        employee_id: Uuid,
+        full_name: String,
+        employee_number: String,
+        department: Option<String>,
+        current_effective_from: Option<Date>,
+        next_effective_from: Option<Date>,
+        days: Vec<WeekRosterCell>,
+    }
+
+    let mut accs: Vec<EmpAcc> = Vec::new();
+    let mut emp_idx: HashMap<Uuid, usize> = HashMap::new();
+    for r in rows {
+        let idx = if let Some(&i) = emp_idx.get(&r.employee_id) {
+            i
+        } else {
+            let i = accs.len();
+            emp_idx.insert(r.employee_id, i);
+            accs.push(EmpAcc {
+                employee_id: r.employee_id,
+                full_name: r.full_name.clone(),
+                employee_number: r.employee_number.clone(),
+                department: r.department.clone(),
+                current_effective_from: r.current_effective_from,
+                next_effective_from: r.next_effective_from,
+                days: Vec::with_capacity(7),
+            });
+            i
+        };
+        let cell = resolve_range_cell(&r, default_sched.as_ref(), &working_days, &holiday_map);
+        accs[idx].days.push(cell);
+    }
+
+    type DailyCountBucket = (i64, i64, i64, BTreeMap<(Option<Uuid>, String), i64>);
+    let mut daily_counts: Vec<DailyCountBucket> = vec![(0, 0, 0, BTreeMap::new()); 7];
+
+    let employees: Vec<WeekRosterEmployee> = accs
+        .into_iter()
+        .map(|emp| {
+            let mut weekly_scheduled_minutes = 0;
+            let mut rest_days_count = 0;
+            for (day_i, cell) in emp.days.iter().enumerate() {
+                let dow = cell.day_of_week;
+                let default_working = working_days.get(&dow).copied().unwrap_or(true);
+                let is_rest = cell.mode == ShiftDayMode::Off
+                    || (cell.mode == ShiftDayMode::Default && !default_working);
+                if is_rest {
+                    rest_days_count += 1;
+                }
+                if !cell.on_leave {
+                    weekly_scheduled_minutes += cell.scheduled_minutes;
+                }
+                if let Some((sched, off, leave, by_tpl)) = daily_counts.get_mut(day_i) {
+                    if cell.on_leave {
+                        *leave += 1;
+                    } else if is_rest {
+                        *off += 1;
+                    } else {
+                        *sched += 1;
+                        let key = match cell.mode {
+                            ShiftDayMode::Work => (
+                                cell.shift_template_id,
+                                cell.template_name
+                                    .clone()
+                                    .unwrap_or_else(|| "Custom shift".to_string()),
+                            ),
+                            ShiftDayMode::Open => (
+                                cell.shift_template_id,
+                                cell.template_name
+                                    .clone()
+                                    .unwrap_or_else(|| "Flexible / Open".to_string()),
+                            ),
+                            ShiftDayMode::Default => (None, "Company default".to_string()),
+                            ShiftDayMode::Off => (None, "Off".to_string()),
+                        };
+                        *by_tpl.entry(key).or_insert(0) += 1;
+                    }
+                }
+            }
+            let monthly_ot_minutes = ot_map.get(&emp.employee_id).copied().unwrap_or(0);
+            let warnings = build_compliance_warnings(
+                &emp.days,
+                weekly_scheduled_minutes,
+                rest_days_count,
+                monthly_ot_minutes,
+            );
+            WeekRosterEmployee {
+                employee_id: emp.employee_id,
+                full_name: emp.full_name,
+                employee_number: emp.employee_number,
+                department: emp.department,
+                has_own_schedule: emp.current_effective_from.is_some(),
+                current_effective_from: emp.current_effective_from,
+                next_effective_from: emp.next_effective_from,
+                weekly_scheduled_minutes,
+                rest_days_count,
+                monthly_ot_minutes,
+                warnings,
+                days: emp.days,
+            }
+        })
+        .collect();
+
+    let daily_coverage: Vec<DailyCoverageSummary> = (0..7)
+        .map(|day_i| {
+            let date = week_start + Duration::days(day_i as i64);
+            let (scheduled_count, off_count, leave_count, by_tpl) = daily_counts
+                .get(day_i)
+                .cloned()
+                .unwrap_or((0, 0, 0, BTreeMap::new()));
+            let holiday_name = holiday_map.get(&date).cloned();
+            let by_template = by_tpl
+                .into_iter()
+                .map(
+                    |((template_id, template_name), count)| TemplateCoverageCount {
+                        template_id,
+                        template_name,
+                        count,
+                    },
+                )
+                .collect();
+            DailyCoverageSummary {
+                date,
+                scheduled_count,
+                off_count,
+                leave_count,
+                is_holiday: holiday_name.is_some(),
+                holiday_name,
+                by_template,
+            }
+        })
+        .collect();
+
+    Ok(WeekRosterResponse {
+        start_date: week_start,
+        end_date: week_end,
+        today,
+        company_default,
+        employees,
+        daily_coverage,
+    })
+}
+
+fn build_dated_row(
+    req: &SetDatedShiftRequest,
+    templates: &[ShiftTemplate],
+) -> AppResult<NewScheduleRow> {
+    let dow = req.date.weekday().number_days_from_sunday() as i16;
+    let placeholder = crate::core::datetime::hms(0, 0, 0).expect("midnight");
+    let linked = req
+        .shift_template_id
+        .map(|id| {
+            templates
+                .iter()
+                .find(|t| t.id == id)
+                .ok_or_else(|| AppError::BadRequest("Shift template not found".into()))
+        })
+        .transpose()?;
+    Ok(match req.mode {
+        ShiftDayMode::Default | ShiftDayMode::Open => NewScheduleRow {
+            day_of_week: dow,
+            is_active: req.mode == ShiftDayMode::Open,
+            is_day_off: false,
+            is_open: req.mode == ShiftDayMode::Open,
+            start_time: placeholder,
+            end_time: placeholder,
+            grace_minutes: 0,
+            shift_template_id: linked
+                .filter(|t| req.mode == ShiftDayMode::Open && t.is_open)
+                .map(|t| t.id),
+        },
+        ShiftDayMode::Off => NewScheduleRow {
+            day_of_week: dow,
+            is_active: true,
+            is_day_off: true,
+            is_open: false,
+            start_time: placeholder,
+            end_time: placeholder,
+            grace_minutes: 0,
+            shift_template_id: None,
+        },
+        ShiftDayMode::Work => {
+            let template = linked;
+            let start = match (&req.start_time, template) {
+                (Some(s), _) => parse_time(s)?,
+                (None, Some(t)) => t.start_time,
+                (None, None) => {
+                    return Err(AppError::BadRequest(
+                        "Each working day needs a start and end time".into(),
+                    ));
+                }
+            };
+            let end = match (&req.end_time, template) {
+                (Some(s), _) => parse_time(s)?,
+                (None, Some(t)) => t.end_time,
+                (None, None) => {
+                    return Err(AppError::BadRequest(
+                        "Each working day needs a start and end time".into(),
+                    ));
+                }
+            };
+            let grace = req
+                .grace_minutes
+                .or(template.map(|t| t.grace_minutes))
+                .unwrap_or(15);
+            validate_timing(start, end, grace)?;
+            NewScheduleRow {
+                day_of_week: dow,
+                is_active: true,
+                is_day_off: false,
+                is_open: false,
+                start_time: start,
+                end_time: end,
+                grace_minutes: grace,
+                shift_template_id: template.map(|t| t.id),
+            }
+        }
+    })
+}
+
+/// Set or override a shift for specific employees on one calendar date only.
+pub async fn set_dated_shifts(
+    pool: &PgPool,
+    company_id: Uuid,
+    req: &SetDatedShiftRequest,
+    actor_id: Uuid,
+    audit_meta: Option<&AuditRequestMeta>,
+) -> AppResult<SetDatedShiftResult> {
+    let mut ids = req.employee_ids.clone();
+    ids.sort();
+    ids.dedup();
+    if ids.is_empty() || ids.len() > 200 {
+        return Err(AppError::BadRequest(
+            "Select between 1 and 200 distinct employees".into(),
+        ));
+    }
+    let tz = get_company_timezone(pool, company_id).await;
+    let (today, _) = clock::date_and_time_in_tz(pool, &tz).await?;
+    ensure_editable_date(req.date, today)?;
+
+    let templates = shift_templates::list(pool, company_id).await?;
+    let row = build_dated_row(req, &templates)?;
+
+    let mut tx = pool.begin().await?;
+    let matched = shift_off_days::matching_employees(&mut *tx, company_id, &ids).await?;
+    if matched.is_empty() {
+        return Err(AppError::NotFound("Employee not found".into()));
+    }
+    employees::lock_many_for_update(&mut *tx, &matched, company_id).await?;
+
+    for &emp_id in &matched {
+        employee_work_schedules::upsert_date(&mut tx, company_id, emp_id, req.date, actor_id, &row)
+            .await?;
+        if req.date == today && (row.is_day_off || row.is_open) {
+            attendance_records::delete_auto_absent_today(&mut *tx, emp_id, &tz).await?;
+        }
+    }
+    tx.commit().await?;
+
+    let updated = i64::try_from(matched.len()).unwrap_or(i64::MAX);
+    let _ = audit_service::log_action_with_metadata(
+        pool,
+        Some(company_id),
+        Some(actor_id),
+        "update",
+        "employee_dated_shift",
+        None,
+        None,
+        Some(serde_json::json!({
+            "date": req.date,
+            "mode": req.mode,
+            "shift_template_id": row.shift_template_id,
+            "employee_ids": matched,
+        })),
+        Some("Dated shift override saved for one date"),
+        audit_meta,
+    )
+    .await;
+
+    let _ = notification_service::notify_shift_published(
+        pool,
+        company_id,
+        &matched,
+        &format!("Your shift for {} has been updated.", req.date),
+    )
+    .await;
+
+    Ok(SetDatedShiftResult {
+        date: req.date,
+        updated,
+    })
+}
+
+/// Copy one 7-day week's effective roster assignments onto another week starting today or later.
+pub async fn copy_previous_week(
+    pool: &PgPool,
+    company_id: Uuid,
+    req: &CopyWeekRequest,
+    actor_id: Uuid,
+    audit_meta: Option<&AuditRequestMeta>,
+) -> AppResult<CopyWeekResult> {
+    if req.source_start_date == req.target_start_date {
+        return Err(AppError::BadRequest(
+            "Source week and target week must be different".into(),
+        ));
+    }
+    let tz = get_company_timezone(pool, company_id).await;
+    let (today, _) = clock::date_and_time_in_tz(pool, &tz).await?;
+    ensure_editable_date(req.target_start_date, today)?;
+    ensure_editable_date(req.target_start_date + Duration::days(6), today)?;
+
+    let source_end = req.source_start_date + Duration::days(6);
+    let default_sched = company_work_schedules::get_default(pool, company_id).await?;
+    let working_days: HashMap<i16, bool> = working_day_config::list_for_company(pool, company_id)
+        .await?
+        .into_iter()
+        .map(|w| (w.day_of_week, w.is_working_day))
+        .collect();
+    let rows = shift_reads::overview_for_date_range(
+        pool,
+        company_id,
+        req.source_start_date,
+        source_end,
+        None,
+        false,
+    )
+    .await?;
+
+    let filter_ids: Option<HashSet<Uuid>> = req
+        .employee_ids
+        .as_ref()
+        .map(|ids| ids.iter().copied().collect());
+    if let Some(ref f) = filter_ids
+        && (f.is_empty() || f.len() > 200)
+    {
+        return Err(AppError::BadRequest(
+            "Select between 1 and 200 distinct employees".into(),
+        ));
+    }
+
+    let placeholder = crate::core::datetime::hms(0, 0, 0).expect("midnight");
+    let holiday_map = HashMap::new();
+    let mut ops: Vec<(Uuid, Date, NewScheduleRow)> = Vec::new();
+    let mut emp_set: HashSet<Uuid> = HashSet::new();
+
+    for r in &rows {
+        if let Some(ref f) = filter_ids
+            && !f.contains(&r.employee_id)
+        {
+            continue;
+        }
+        let offset = (r.work_date - req.source_start_date).whole_days();
+        if !(0..=6).contains(&offset) {
+            continue;
+        }
+        let target_date = req.target_start_date + Duration::days(offset);
+        let cell = resolve_range_cell(r, default_sched.as_ref(), &working_days, &holiday_map);
+        let target_dow = target_date.weekday().number_days_from_sunday() as i16;
+        let sched_row = match cell.mode {
+            ShiftDayMode::Default => NewScheduleRow {
+                day_of_week: target_dow,
+                is_active: false,
+                is_day_off: false,
+                is_open: false,
+                start_time: placeholder,
+                end_time: placeholder,
+                grace_minutes: 0,
+                shift_template_id: None,
+            },
+            ShiftDayMode::Off => NewScheduleRow {
+                day_of_week: target_dow,
+                is_active: true,
+                is_day_off: true,
+                is_open: false,
+                start_time: placeholder,
+                end_time: placeholder,
+                grace_minutes: 0,
+                shift_template_id: None,
+            },
+            ShiftDayMode::Open => NewScheduleRow {
+                day_of_week: target_dow,
+                is_active: true,
+                is_day_off: false,
+                is_open: true,
+                start_time: placeholder,
+                end_time: placeholder,
+                grace_minutes: 0,
+                shift_template_id: cell.shift_template_id,
+            },
+            ShiftDayMode::Work => NewScheduleRow {
+                day_of_week: target_dow,
+                is_active: true,
+                is_day_off: false,
+                is_open: false,
+                start_time: cell.start_time.unwrap_or(placeholder),
+                end_time: cell.end_time.unwrap_or(placeholder),
+                grace_minutes: cell.grace_minutes.unwrap_or(15),
+                shift_template_id: cell.shift_template_id,
+            },
+        };
+        emp_set.insert(r.employee_id);
+        ops.push((r.employee_id, target_date, sched_row));
+    }
+
+    let mut locked_ids: Vec<Uuid> = emp_set.into_iter().collect();
+    locked_ids.sort();
+    if locked_ids.is_empty() {
+        return Err(AppError::NotFound("Employee not found".into()));
+    }
+
+    let mut tx = pool.begin().await?;
+    employees::lock_many_for_update(&mut *tx, &locked_ids, company_id).await?;
+    for (emp_id, target_date, sched_row) in &ops {
+        employee_work_schedules::upsert_date(
+            &mut tx,
+            company_id,
+            *emp_id,
+            *target_date,
+            actor_id,
+            sched_row,
+        )
+        .await?;
+        if *target_date == today && (sched_row.is_day_off || sched_row.is_open) {
+            attendance_records::delete_auto_absent_today(&mut *tx, *emp_id, &tz).await?;
+        }
+    }
+    tx.commit().await?;
+
+    let updated_employees = locked_ids.len();
+    let updated_days = ops.len();
+    let _ = audit_service::log_action_with_metadata(
+        pool,
+        Some(company_id),
+        Some(actor_id),
+        "create",
+        "employee_week_copy",
+        None,
+        None,
+        Some(serde_json::json!({
+            "source_start_date": req.source_start_date,
+            "target_start_date": req.target_start_date,
+            "updated_employees": updated_employees,
+            "updated_days": updated_days,
+        })),
+        Some("Copied weekly shift roster"),
+        audit_meta,
+    )
+    .await;
+
+    let _ = notification_service::notify_shift_published(
+        pool,
+        company_id,
+        &locked_ids,
+        &format!(
+            "Your shift schedule for week starting {} has been published.",
+            req.target_start_date
+        ),
+    )
+    .await;
+
+    Ok(CopyWeekResult {
+        source_start_date: req.source_start_date,
+        target_start_date: req.target_start_date,
+        updated_employees,
+        updated_days,
+    })
+}
+
+/// Self-service upcoming shifts for the signed-in employee.
+pub async fn get_my_shifts(
+    pool: &PgPool,
+    company_id: Uuid,
+    employee_id: Uuid,
+    start_date: Option<Date>,
+    days: Option<i64>,
+) -> AppResult<PortalShiftsResponse> {
+    let tz = get_company_timezone(pool, company_id).await;
+    let (today, _) = clock::date_and_time_in_tz(pool, &tz).await?;
+    let start = start_date.unwrap_or(today);
+    let num_days = days.unwrap_or(14).clamp(1, 60);
+    let end = start + Duration::days(num_days - 1);
+
+    let default_sched = company_work_schedules::get_default(pool, company_id).await?;
+    let company_default = default_sched.as_ref().map(|d| CompanyDefaultTiming {
+        start_time: d.start_time,
+        end_time: d.end_time,
+        grace_minutes: d.grace_minutes,
+    });
+    let working_days: HashMap<i16, bool> = working_day_config::list_for_company(pool, company_id)
+        .await?
+        .into_iter()
+        .map(|w| (w.day_of_week, w.is_working_day))
+        .collect();
+
+    let mut holiday_map: HashMap<Date, String> = HashMap::new();
+    for h in holidays::list_for_range(pool, company_id, start, end).await? {
+        holiday_map.entry(h.date).or_insert(h.name);
+    }
+
+    let rows = shift_reads::overview_for_date_range(
+        pool,
+        company_id,
+        start,
+        end,
+        Some(employee_id),
+        false,
+    )
+    .await?;
+
+    let days_out = rows
+        .iter()
+        .map(|r| {
+            let cell = resolve_range_cell(r, default_sched.as_ref(), &working_days, &holiday_map);
+            let default_working = working_days.get(&cell.day_of_week).copied().unwrap_or(true);
+            let mode = if cell.mode == ShiftDayMode::Default && !default_working {
+                ShiftDayMode::Off
+            } else {
+                cell.mode
+            };
+            PortalShiftDay {
+                date: cell.date,
+                day_of_week: cell.day_of_week,
+                mode,
+                start_time: if mode == ShiftDayMode::Off {
+                    None
+                } else {
+                    cell.start_time
+                },
+                end_time: if mode == ShiftDayMode::Off {
+                    None
+                } else {
+                    cell.end_time
+                },
+                grace_minutes: if mode == ShiftDayMode::Off {
+                    None
+                } else {
+                    cell.grace_minutes
+                },
+                unpaid_break_minutes: if mode == ShiftDayMode::Off {
+                    None
+                } else {
+                    cell.unpaid_break_minutes
+                },
+                template_name: cell.template_name,
+                off_once: cell.off_once,
+                has_date_override: cell.has_date_override,
+                is_holiday: cell.is_holiday,
+                holiday_name: cell.holiday_name,
+                on_leave: cell.on_leave,
+                leave_type_name: cell.leave_type_name,
+                leave_status: cell.leave_status,
+            }
+        })
+        .collect();
+
+    Ok(PortalShiftsResponse {
+        start_date: start,
+        end_date: end,
+        timezone: tz,
+        company_default,
+        days: days_out,
     })
 }
 
@@ -815,6 +1707,7 @@ mod tests {
             start_time: crate::core::datetime::hms(23, 0, 0).unwrap(),
             end_time: crate::core::datetime::hms(8, 0, 0).unwrap(),
             grace_minutes: 5,
+            unpaid_break_minutes: None,
             created_at: time::OffsetDateTime::UNIX_EPOCH,
             updated_at: time::OffsetDateTime::UNIX_EPOCH,
         };

@@ -1,7 +1,7 @@
 //! Scheduling helpers for the background tasks spawned from `main.rs`.
 //!
-//! The daily auto-absent job must wake at a fixed UTC time of day. Computing
-//! that instant is kept as a pure function so the "next run is strictly in the
+//! The daily / hourly jobs must wake at a fixed UTC boundary. Computing that
+//! instant is kept as a pure function so the "next run is strictly in the
 //! future" invariant can be unit-tested: a zero or negative sleep duration in a
 //! scheduling loop degrades into a busy spin that starves the runtime, which is
 //! exactly the failure mode these tests pin down.
@@ -31,6 +31,23 @@ pub fn next_daily_run_utc(now: OffsetDateTime, hour: u32, minute: u32) -> Offset
         today_target
     } else {
         today_target + Duration::days(1)
+    }
+}
+
+/// Next occurrence of `:minute:00` UTC strictly after `now` (hourly tick).
+pub fn next_hourly_run_utc(now: OffsetDateTime, minute: u32) -> OffsetDateTime {
+    let m = u8::try_from(minute).expect("valid wall-clock minute");
+    let utc = now.to_offset(UtcOffset::UTC);
+    let this_hour_target = utc
+        .date()
+        .with_hms(utc.hour(), m, 0)
+        .expect("valid wall-clock time of hour")
+        .assume_utc();
+
+    if this_hour_target > now {
+        this_hour_target
+    } else {
+        this_hour_target + Duration::hours(1)
     }
 }
 
@@ -96,5 +113,14 @@ mod tests {
                 assert!(delay <= Duration::days(1), "over-long delay at {now}");
             }
         }
+    }
+
+    #[test]
+    fn hourly_scheduler_advances_strictly_into_future() {
+        let now = at(2026, 7, 26, 4, 35, 0);
+        let next = next_hourly_run_utc(now, 35);
+        assert_eq!(next, at(2026, 7, 26, 5, 35, 0));
+        let same_hour = next_hourly_run_utc(at(2026, 7, 26, 4, 10, 0), 35);
+        assert_eq!(same_hour, at(2026, 7, 26, 4, 35, 0));
     }
 }

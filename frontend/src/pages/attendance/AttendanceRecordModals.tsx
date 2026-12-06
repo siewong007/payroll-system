@@ -26,8 +26,12 @@ import { EmployeePicker } from '@/components/employees/EmployeePicker';
 import { AttachmentPreview } from '@/components/ui/AttachmentPreview';
 import { FormField } from '@/components/ui/FormField';
 import { Modal } from '@/components/ui/Modal';
-import { zonedDateKey } from '@/lib/attendance';
-import { getErrorMessage, toDateTimeLocalValue } from '@/lib/utils';
+import {
+  toZonedDateTimeLocalValue,
+  zonedDateKey,
+  zonedDateTimeLocalToIso,
+} from '@/lib/attendance';
+import { getErrorMessage } from '@/lib/utils';
 import {
   METHOD_CONFIG,
   STATUS_COLORS,
@@ -40,16 +44,18 @@ import {
 export function ManualEntryModal({
   onClose,
   presetEmployee,
+  timeZone = 'Asia/Kuala_Lumpur',
 }: {
   onClose: () => void;
   presetEmployee?: { id: string; label: string };
+  timeZone?: string;
 }) {
   const { t } = useTranslation();
   const formId = useId();
   const queryClient = useQueryClient();
   const [form, setForm] = useState({
     employee_id: presetEmployee?.id ?? '',
-    check_in_at: toDateTimeLocalValue(new Date()),
+    check_in_at: toZonedDateTimeLocalValue(new Date(), timeZone),
     check_out_at: '',
     status: 'present',
     notes: '',
@@ -74,21 +80,21 @@ export function ManualEntryModal({
       setError(t('attendance.manual.employeeRequired'));
       return;
     }
-    const checkInDate = form.check_in_at ? new Date(form.check_in_at) : null;
-    if (!checkInDate || Number.isNaN(checkInDate.getTime())) {
+    const checkInIso = form.check_in_at ? zonedDateTimeLocalToIso(form.check_in_at, timeZone) : null;
+    if (!checkInIso) {
       setError(t('attendance.edit.checkInRequired'));
       return;
     }
-    const checkOutDate = form.check_out_at ? new Date(form.check_out_at) : null;
-    if (checkOutDate && Number.isNaN(checkOutDate.getTime())) {
+    const checkOutIso = form.check_out_at ? zonedDateTimeLocalToIso(form.check_out_at, timeZone) : null;
+    if (form.check_out_at && !checkOutIso) {
       setError(t('attendance.manual.createFailed'));
       return;
     }
     setError('');
     mutation.mutate({
       employee_id: form.employee_id.trim(),
-      check_in_at: checkInDate.toISOString(),
-      check_out_at: checkOutDate ? checkOutDate.toISOString() : undefined,
+      check_in_at: checkInIso,
+      check_out_at: checkOutIso ?? undefined,
       status: form.status,
       notes: form.notes || undefined,
     });
@@ -211,16 +217,18 @@ export function ManualEntryModal({
 export function EditAttendanceModal({
   record,
   onClose,
+  timeZone = 'Asia/Kuala_Lumpur',
 }: {
   record: AttendanceRecordWithEmployee;
   onClose: () => void;
+  timeZone?: string;
 }) {
   const { t } = useTranslation();
   const formId = useId();
   const queryClient = useQueryClient();
   const [form, setForm] = useState({
-    check_in_at: toDateTimeLocalValue(record.check_in_at),
-    check_out_at: record.check_out_at ? toDateTimeLocalValue(record.check_out_at) : '',
+    check_in_at: toZonedDateTimeLocalValue(record.check_in_at, timeZone),
+    check_out_at: record.check_out_at ? toZonedDateTimeLocalValue(record.check_out_at, timeZone) : '',
     status: record.status,
     notes: record.notes ?? '',
     reason: '',
@@ -231,16 +239,27 @@ export function EditAttendanceModal({
   const hadNotes = (record.notes ?? '') !== '';
 
   const mutation = useMutation({
-    mutationFn: () =>
-      updateAttendanceRecord(record.id, {
-        check_in_at: new Date(form.check_in_at).toISOString(),
-        check_out_at: form.check_out_at ? new Date(form.check_out_at).toISOString() : undefined,
+    mutationFn: () => {
+      const checkInIso = zonedDateTimeLocalToIso(form.check_in_at, timeZone);
+      if (!checkInIso) {
+        return Promise.reject(new Error(t('attendance.edit.checkInRequired')));
+      }
+      const checkOutIso = form.check_out_at
+        ? zonedDateTimeLocalToIso(form.check_out_at, timeZone)
+        : undefined;
+      if (form.check_out_at && !checkOutIso) {
+        return Promise.reject(new Error(t('attendance.edit.updateFailed')));
+      }
+      return updateAttendanceRecord(record.id, {
+        check_in_at: checkInIso,
+        check_out_at: checkOutIso ?? undefined,
         status: form.status,
         notes: form.notes || undefined,
         clear_check_out: hadCheckOut && !form.check_out_at ? true : undefined,
         clear_notes: hadNotes && !form.notes ? true : undefined,
         reason: form.reason.trim(),
-      }),
+      });
+    },
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['attendance-records'] });
       void queryClient.invalidateQueries({ queryKey: ['attendance-summary'] });
@@ -253,8 +272,8 @@ export function EditAttendanceModal({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const checkInDate = form.check_in_at ? new Date(form.check_in_at) : null;
-    if (!checkInDate || Number.isNaN(checkInDate.getTime())) {
+    const checkInIso = form.check_in_at ? zonedDateTimeLocalToIso(form.check_in_at, timeZone) : null;
+    if (!checkInIso) {
       setError(t('attendance.edit.checkInRequired'));
       return;
     }
@@ -587,12 +606,15 @@ export function RecordCard({
 
 export function AttendancePhotoModal({
   record,
+  timeZone = 'Asia/Kuala_Lumpur',
   onClose,
 }: {
   record: AttendanceRecordWithEmployee;
+  timeZone?: string;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
+  const statusCfg = STATUS_COLORS[record.status as keyof typeof STATUS_COLORS];
 
   return (
     <Modal
@@ -609,6 +631,35 @@ export function AttendancePhotoModal({
       }
     >
       <div className="space-y-5">
+        <div className="rounded-xl border border-gray-100 dark:border-slate-800 bg-gray-50/70 dark:bg-slate-800/40 p-3 text-xs space-y-1.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-medium text-gray-800 dark:text-slate-100">
+              {record.employee_number} · {attMethodLabel(record.method)}
+            </span>
+            {statusCfg && (
+              <span className={`px-2 py-0.5 rounded-full font-medium ${statusCfg}`}>
+                {attStatusLabel(record.status)}
+              </span>
+            )}
+          </div>
+          <div className="text-gray-500 dark:text-slate-400 tabular-nums">
+            {formatDate(record.check_in_at, timeZone)} · {formatTime(record.check_in_at, timeZone)}
+            {record.check_out_at ? ` – ${formatTime(record.check_out_at, timeZone)}` : ''}
+          </div>
+          {record.anomaly_flags && record.anomaly_flags.length > 0 && (
+            <div className="flex flex-wrap gap-1 pt-1">
+              {record.anomaly_flags.map((flag) => (
+                <span
+                  key={flag}
+                  className="inline-flex items-center gap-1 rounded-full bg-red-50 dark:bg-red-500/15 px-2 py-0.5 text-[11px] font-medium text-red-700 dark:text-red-300"
+                >
+                  <ShieldAlert className="w-3 h-3" aria-hidden="true" />
+                  {t(`attendance.anomalies.flags.${flag}`, { defaultValue: flag })}
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
         <div>
           <p className="text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-slate-400 mb-2">
             {t('attendance.records.checkIn')}

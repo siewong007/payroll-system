@@ -1,8 +1,9 @@
-import { useState, useRef } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Download, Upload, FileJson, CheckCircle2, AlertTriangle, Loader2, X } from 'lucide-react';
-import { exportCompanyBackup, importCompanyBackup } from '@/api/backup';
+import { exportCompanyBackup, importCompanyBackup, importCompanyBackupAsync } from '@/api/backup';
+import { getJob } from '@/api/jobs';
 import { listCompanies } from '@/api/admin';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { StepUpConfirmModal } from '@/components/ui/StepUpConfirmModal';
@@ -12,7 +13,7 @@ import { formatDateTime, formatNumber } from '@/lib/format';
 import { useAuth } from '@/context/AuthContext';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { hasAnyRole } from '@/lib/roles';
-import type { ImportResult, StepUpCredentials } from '@/types';
+import type { BackgroundJob, ImportResult, StepUpCredentials } from '@/types';
 
 const BACKUP_FILE_MAX_BYTES = 100 * 1024 * 1024;
 
@@ -21,6 +22,7 @@ interface BackupPreviewMetadata {
   exported_at: string;
   source_company_name: string;
   total_records: number;
+  export_warnings: string[];
 }
 
 export function BackupPage() {
@@ -38,6 +40,7 @@ export function BackupPage() {
   const [exportError, setExportError] = useState('');
 
   const [importing, setImporting] = useState(false);
+  const [importJob, setImportJob] = useState<BackgroundJob | null>(null);
   const [importResult, setImportResult] = useState<ImportResult | null>(null);
   const [importError, setImportError] = useState('');
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
@@ -50,6 +53,14 @@ export function BackupPage() {
   const [mobileSection, setMobileSection] = useState<'export' | 'import'>('export');
   const fileInputRef = useRef<HTMLInputElement>(null);
   const fileReadSeqRef = useRef(0);
+  const unmountedRef = useRef(false);
+
+  useEffect(() => {
+    unmountedRef.current = false;
+    return () => {
+      unmountedRef.current = true;
+    };
+  }, []);
 
   const {
     data: companies,
@@ -125,6 +136,7 @@ export function BackupPage() {
           exported_at?: unknown;
           source_company_name?: unknown;
           record_counts?: Record<string, unknown>;
+          export_warnings?: unknown;
         };
       };
       const meta = parsed?.metadata;
@@ -139,11 +151,15 @@ export function BackupPage() {
       }
       const counts = meta.record_counts && typeof meta.record_counts === 'object' ? Object.values(meta.record_counts) : [];
       const totalRecordsCount = counts.reduce<number>((sum, n) => sum + (Number.isFinite(Number(n)) ? Number(n) : 0), 0);
+      const exportWarnings = Array.isArray(meta.export_warnings)
+        ? meta.export_warnings.filter((w): w is string => typeof w === 'string' && w.trim().length > 0)
+        : [];
       setPreview({
         format_version: meta.format_version,
         exported_at: meta.exported_at,
         source_company_name: meta.source_company_name,
         total_records: totalRecordsCount,
+        export_warnings: exportWarnings,
       });
     } catch {
       if (fileReadSeqRef.current !== seq) return;
@@ -167,17 +183,43 @@ export function BackupPage() {
   const handleImport = async (stepUp: StepUpCredentials) => {
     if (!selectedFile || !preview || previewError || overwriteBlocked) return;
     setImporting(true);
+    setImportJob(null);
     setImportResult(null);
     setImportError('');
     setStepUpError('');
     try {
-      const result = await importCompanyBackup(
-        selectedFile,
-        isSuperAdmin && !createNewCompany ? importCompanyId : undefined,
-        isSuperAdmin && createNewCompany,
-        stepUp,
-      );
+      const needsSyncNewCompany = isSuperAdmin && createNewCompany && !user?.company_id;
+      let result: ImportResult;
+      if (needsSyncNewCompany) {
+        result = await importCompanyBackup(
+          selectedFile,
+          undefined,
+          true,
+          stepUp,
+        );
+      } else {
+        let job = await importCompanyBackupAsync(
+          selectedFile,
+          isSuperAdmin && !createNewCompany ? importCompanyId : undefined,
+          isSuperAdmin && createNewCompany,
+          stepUp,
+        );
+        setImportJob(job);
+        setPendingAction(null);
+        while (!unmountedRef.current && (job.status === 'pending' || job.status === 'running')) {
+          await new Promise((resolve) => window.setTimeout(resolve, 400));
+          if (unmountedRef.current) return;
+          job = await getJob(job.id);
+          setImportJob(job);
+        }
+        if (unmountedRef.current) return;
+        if (job.status === 'failed' || !job.result) {
+          throw new Error(job.error || t('backup.importFailed'));
+        }
+        result = job.result as ImportResult;
+      }
       setImportResult(result);
+      setImportJob(null);
       setPendingAction(null);
       clearSelectedFile();
       await queryClient.invalidateQueries();
@@ -186,6 +228,7 @@ export function BackupPage() {
       const msg = getErrorMessage(err, t('backup.importFailed'));
       setStepUpError(msg);
       setImportError(msg);
+      setImportJob(null);
       toast.error(msg);
     } finally {
       setImporting(false);
@@ -456,6 +499,19 @@ export function BackupPage() {
                       <span className="font-medium tabular-nums text-gray-900 dark:text-slate-100">{formatNumber(preview.total_records)}</span>
                     </div>
                   </div>
+                  {preview.export_warnings.length > 0 && (
+                    <div className="mt-2 p-2.5 rounded-lg bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/25 text-xs text-amber-800 dark:text-amber-300 space-y-1">
+                      <p className="font-medium flex items-center gap-1.5">
+                        <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                        {t('backup.exportWarningsTitle')}
+                      </p>
+                      <ul className="list-disc list-inside space-y-0.5">
+                        {preview.export_warnings.map((w, idx) => (
+                          <li key={idx}>{w}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -498,6 +554,16 @@ export function BackupPage() {
                 )}
                 {importing ? t('common.importing') : t('backup.importBackup')}
               </button>
+              {importJob && (
+                <div role="status" className="p-3 bg-blue-50 dark:bg-blue-500/10 text-blue-700 dark:text-blue-300 text-xs rounded-xl border border-blue-100 dark:border-blue-500/25 flex items-center gap-2">
+                  <Loader2 className="w-4 h-4 animate-spin shrink-0" aria-hidden="true" />
+                  <span>
+                    {importJob.status === 'pending'
+                      ? t('backup.importQueued')
+                      : t('backup.importRunning')}
+                  </span>
+                </div>
+              )}
             </div>
 
             {importError && (

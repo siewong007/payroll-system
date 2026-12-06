@@ -638,9 +638,16 @@ async fn both_archive_format_versions_restore_and_nothing_else_does() {
 
     let current = export_company(&pool, source).await.expect("export");
     assert_eq!(
-        current.metadata.format_version, "1.1",
-        "the exporter writes the version that carries the attendance config"
+        current.metadata.format_version, "1.2",
+        "the exporter writes the latest archive format version"
     );
+
+    let mut v11 = export_company(&pool, source).await.expect("export");
+    v11.metadata.format_version = "1.1".into();
+    v11.company.name = restored_name();
+    import_company(&pool, v11, None, actor, None)
+        .await
+        .expect("a 1.1 archive must still restore");
 
     let mut legacy = export_company(&pool, source).await.expect("export");
     legacy.metadata.format_version = "1.0".into();

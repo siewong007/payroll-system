@@ -1,6 +1,6 @@
 use axum::{
     Json,
-    extract::{Multipart, Query, State},
+    extract::{Multipart, Path, Query, State},
     http::header,
     response::IntoResponse,
 };
@@ -56,7 +56,9 @@ pub async fn download_template(
             ))
         }
         _ => {
-            let data = employee_import_service::generate_template_xlsx()?;
+            let data = tokio::task::spawn_blocking(employee_import_service::generate_template_xlsx)
+                .await
+                .map_err(|e| AppError::Internal(format!("Template task failed: {e}")))??;
             Ok((
                 [
                     (
@@ -164,4 +166,34 @@ pub async fn confirm_import(
     .await?;
 
     Ok((axum::http::StatusCode::ACCEPTED, Json(job)))
+}
+
+/// Download the one-time CSV of temporary portal passwords created during an
+/// async bulk import when welcome emails were disabled or SMTP is off.
+pub async fn download_credentials(
+    auth: AuthUser,
+    Path(job_id): Path<Uuid>,
+) -> Result<impl IntoResponse, AppError> {
+    let (company_id, _user_id) = require_payroll_admin(&auth)?;
+    let csv = employee_import_service::take_import_credentials_csv(job_id, company_id).ok_or_else(
+        || {
+            AppError::NotFound(
+                "Import credentials have expired, were already downloaded, or do not exist.".into(),
+            )
+        },
+    )?;
+    Ok((
+        [
+            (header::CONTENT_TYPE, "text/csv; charset=utf-8".to_string()),
+            (
+                header::CONTENT_DISPOSITION,
+                format!("attachment; filename=\"employee-credentials-{job_id}.csv\""),
+            ),
+            (
+                header::CACHE_CONTROL,
+                "no-store, private, no-transform".to_string(),
+            ),
+        ],
+        csv,
+    ))
 }

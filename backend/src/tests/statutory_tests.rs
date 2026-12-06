@@ -306,15 +306,69 @@ async fn socso_wage_ceiling_at_rm6000() {
 }
 
 #[tokio::test]
-async fn socso_foreigner_fails_closed_without_eligibility_data() {
+async fn socso_foreigner_categories_by_effective_date() {
     let Some(pool) = skip_if_no_db().await else {
         return;
     };
 
-    let err = socso_service::calculate_socso(&pool, 250_000, 30, true, test_date())
-        .await
-        .unwrap_err();
-    assert!(format!("{err:?}").contains("foreign workers"));
+    // Before 2024-07-01: Employment Injury only (SecondCat).
+    let pre = socso_service::calculate_socso(
+        &pool,
+        250_000,
+        30,
+        true,
+        crate::core::datetime::ymd(2024, 6, 30).unwrap(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        pre.category,
+        crate::models::statutory::SocsoCategory::SecondCategory
+    );
+    assert_eq!(pre.employee, 0);
+
+    // From 2024-07-01: under 55/60 covered under FirstCategory like citizens.
+    let post = socso_service::calculate_socso(
+        &pool,
+        250_000,
+        30,
+        true,
+        crate::core::datetime::ymd(2024, 7, 1).unwrap(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        post.category,
+        crate::models::statutory::SocsoCategory::FirstCategory
+    );
+    assert!(post.employee > 0);
+}
+
+#[tokio::test]
+async fn socso_age_55_to_59_respects_prior_contributor_flag() {
+    let Some(pool) = skip_if_no_db().await else {
+        return;
+    };
+
+    let without_prior =
+        socso_service::calculate_socso_with_prior(&pool, 250_000, 57, false, false, test_date())
+            .await
+            .unwrap();
+    assert_eq!(
+        without_prior.category,
+        crate::models::statutory::SocsoCategory::SecondCategory
+    );
+    assert_eq!(without_prior.employee, 0);
+
+    let with_prior =
+        socso_service::calculate_socso_with_prior(&pool, 250_000, 57, false, true, test_date())
+            .await
+            .unwrap();
+    assert_eq!(
+        with_prior.category,
+        crate::models::statutory::SocsoCategory::FirstCategory
+    );
+    assert!(with_prior.employee > 0);
 }
 
 // ---------------------------------------------------------------------------
@@ -350,15 +404,24 @@ async fn eis_wage_ceiling_at_rm5000() {
 }
 
 #[tokio::test]
-async fn eis_age_57_without_contribution_history_fails_closed() {
+async fn eis_age_57_to_59_respects_prior_contributor_flag() {
     let Some(pool) = skip_if_no_db().await else {
         return;
     };
 
-    let err = eis_service::calculate_eis(&pool, 250_000, 57, false, test_date())
-        .await
-        .unwrap_err();
-    assert!(format!("{err:?}").contains("prior EIS contribution status"));
+    let without_prior =
+        eis_service::calculate_eis_with_prior(&pool, 250_000, 57, false, false, test_date())
+            .await
+            .unwrap();
+    assert_eq!(without_prior.employee, 0);
+    assert_eq!(without_prior.employer, 0);
+
+    let with_prior =
+        eis_service::calculate_eis_with_prior(&pool, 250_000, 57, false, true, test_date())
+            .await
+            .unwrap();
+    assert_eq!(with_prior.employee, 490);
+    assert_eq!(with_prior.employer, 490);
 }
 
 #[tokio::test]
@@ -402,6 +465,14 @@ fn pcb_input_defaults(monthly_normal_remuneration: i64) -> PcbInput {
         ytd_zakat: 0,
         tp1_relief_ytd: 0,
         bonus_amount: 0,
+        is_tax_resident: true,
+        is_disabled: false,
+        spouse_disabled: false,
+        num_disabled_children: 0,
+        num_children_18_plus_edu: 0,
+        bik_monthly: 0,
+        vola_monthly: 0,
+        epf_additional_monthly: 0,
     }
 }
 
@@ -527,8 +598,8 @@ async fn pcb_canonical_rm5000_single_january() {
     .unwrap();
 
     assert_eq!(
-        pcb, 10_900,
-        "regression guard: canonical RM5,000/month PCB must be RM109 (see derivation above)"
+        pcb, 10_835,
+        "regression guard: canonical RM5,000/month PCB rounds up to nearest 5 sen (RM108.35)"
     );
 }
 
@@ -630,7 +701,7 @@ async fn a_bonus_is_taxed_as_additional_remuneration_not_annualised() {
         .unwrap();
 
     assert_eq!(
-        base, 10_900,
+        base, 10_835,
         "the no-bonus case is the pinned canonical run"
     );
     assert!(
@@ -673,8 +744,8 @@ async fn bonus_pcb_is_only_the_schedule_2_differential() {
     let differential = bonused - base;
     assert!(differential > 0, "a RM3,000 bonus must attract some tax");
     assert!(
-        differential % 100 == 0,
-        "the Schedule 2 differential is rounded to whole ringgit: {differential}"
+        differential % 5 == 0,
+        "the Schedule 2 differential is rounded up to the nearest 5 sen: {differential}"
     );
     assert!(
         differential < 300_000,
@@ -924,6 +995,14 @@ impl PcbVector {
             ytd_zakat: self.ytd_zakat,
             tp1_relief_ytd: 0,
             bonus_amount: self.bonus_amount,
+            is_tax_resident: true,
+            is_disabled: false,
+            spouse_disabled: false,
+            num_disabled_children: 0,
+            num_children_18_plus_edu: 0,
+            bik_monthly: 0,
+            vola_monthly: 0,
+            epf_additional_monthly: 0,
         }
     }
 }
@@ -1017,10 +1096,90 @@ async fn pcb_gate_stays_closed_without_the_platform_setting() {
 
 /// Rounding helper stays pinned while it is exported for the vectors.
 #[test]
-fn round_up_to_ringgit_rounds_positive_values_only() {
+fn round_up_to_ringgit_and_5_sen_round_positive_values_only() {
     assert_eq!(round_up_to_ringgit(0), 0);
     assert_eq!(round_up_to_ringgit(-500), 0);
     assert_eq!(round_up_to_ringgit(1), 100);
     assert_eq!(round_up_to_ringgit(199), 200);
     assert_eq!(round_up_to_ringgit(200), 200);
+
+    assert_eq!(pcb_calculator::round_up_to_5_sen(0), 0);
+    assert_eq!(pcb_calculator::round_up_to_5_sen(-10), 0);
+    assert_eq!(pcb_calculator::round_up_to_5_sen(1), 5);
+    assert_eq!(pcb_calculator::round_up_to_5_sen(5), 5);
+    assert_eq!(pcb_calculator::round_up_to_5_sen(6), 10);
+    assert_eq!(pcb_calculator::round_up_to_5_sen(10_831), 10_835);
+}
+
+#[tokio::test]
+async fn pcb_wave3_non_resident_spouse_rebate_disability_schedule2_and_rm10_floor() {
+    let Some(pool) = skip_if_no_db().await else {
+        return;
+    };
+    let tables = StatutoryTables::load(&pool, crate::core::datetime::ymd(2024, 6, 30).unwrap())
+        .await
+        .expect("load tables");
+
+    // 1. Non-resident flat 30% on total monthly taxable remuneration (normal + bonus + BIK + VOLA).
+    let mut non_res = pcb_input_defaults(300_000);
+    non_res.is_tax_resident = false;
+    non_res.bonus_amount = 100_000;
+    non_res.bik_monthly = 50_000;
+    let nr_pcb = pcb_calculator::calculate_pcb_with(&tables, &non_res).expect("non resident");
+    assert_eq!(nr_pcb, 135_000); // 30% of RM4,500 = RM1,350
+
+    // 2. Non-working spouse grants RM400 tax rebate alongside RM400 individual rebate
+    // when chargeable income <= RM35,000.
+    let mut single = pcb_input_defaults(300_000);
+    single.months_worked = 6;
+    single.epf_employee_monthly = 2_200;
+    single.socso_employee_monthly = 220;
+    single.eis_employee_monthly = 110;
+    let single_pcb = pcb_calculator::calculate_pcb_with(&tables, &single).expect("single");
+    let mut married = single.clone();
+    married.marital_status = "married".into();
+    married.working_spouse = false;
+    let married_pcb = pcb_calculator::calculate_pcb_with(&tables, &married).expect("married");
+    assert!(
+        married_pcb <= single_pcb,
+        "married non-working spouse should not owe more tax ({married_pcb} <= {single_pcb})"
+    );
+
+    // 3. Disabled self/spouse/child + child 18+ higher education reduce PCB vs baseline.
+    let mut base_high = pcb_input_defaults(800_000);
+    base_high.epf_employee_monthly = 88_000;
+    base_high.socso_employee_monthly = 2_975;
+    base_high.eis_employee_monthly = 1_190;
+    let base_pcb = pcb_calculator::calculate_pcb_with(&tables, &base_high).expect("base high");
+    let mut relieved = base_high.clone();
+    relieved.marital_status = "married".into();
+    relieved.is_disabled = true;
+    relieved.spouse_disabled = true;
+    relieved.num_disabled_children = 1;
+    relieved.num_children_18_plus_edu = 1;
+    let relieved_pcb =
+        pcb_calculator::calculate_pcb_with(&tables, &relieved).expect("disabled reliefs");
+    assert!(relieved_pcb < base_pcb);
+
+    // 4. Schedule 2 K_t (bonus EPF) uses leftover annual RM4,000 EPF relief headroom,
+    // reducing bonus PCB relative to epf_additional_monthly = 0.
+    let mut bonus_no_kt = base_high.clone();
+    bonus_no_kt.epf_employee_monthly = 15_000;
+    bonus_no_kt.bonus_amount = 500_000;
+    let mut bonus_with_kt = bonus_no_kt.clone();
+    bonus_with_kt.epf_additional_monthly = 55_000;
+    let pcb_no_kt = pcb_calculator::calculate_pcb_with(&tables, &bonus_no_kt).expect("no kt");
+    let pcb_with_kt = pcb_calculator::calculate_pcb_with(&tables, &bonus_with_kt).expect("with kt");
+    assert!(pcb_with_kt < pcb_no_kt);
+
+    // 5. RM10 minimum threshold: calculated MTD < 1_000 sen returns 0 (only CP38 applies separately).
+    let mut low = pcb_input_defaults(300_000);
+    low.months_worked = 1;
+    low.epf_employee_monthly = 33_000;
+    low.socso_employee_monthly = 1_475;
+    low.eis_employee_monthly = 590;
+    let low_pcb = pcb_calculator::calculate_pcb_with(&tables, &low).expect("below rm10");
+    if low_pcb > 0 {
+        assert!(low_pcb >= 1_000, "MTD < RM10 must return 0, got {low_pcb}");
+    }
 }

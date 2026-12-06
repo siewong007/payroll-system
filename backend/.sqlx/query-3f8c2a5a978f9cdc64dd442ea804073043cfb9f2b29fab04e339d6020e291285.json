@@ -1,0 +1,48 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO notifications (user_id, company_id, notification_type, title, message, entity_type, entity_id, template_key, params_json)\n        SELECT DISTINCT u.id, $1::uuid, $3::varchar, $4::varchar, $5::text, $6::varchar, $7::uuid, $8::varchar, $9::jsonb\n        FROM users u\n        JOIN user_companies uc ON uc.user_id = u.id AND uc.company_id = $1\n        WHERE u.employee_id = ANY($2)\n          AND u.is_active = TRUE\n          AND u.deleted_at IS NULL\n          AND u.archived_at IS NULL\n          AND COALESCE(\n              (SELECT unp.in_app_enabled\n               FROM user_notification_preferences unp\n               WHERE unp.user_id = u.id\n                 AND unp.company_id = $1\n                 AND unp.category = (\n                     CASE\n                         WHEN LOWER($3::varchar) LIKE 'payroll_%' OR LOWER($3::varchar) LIKE 'payslip_%' THEN 'payroll'\n                         WHEN LOWER($3::varchar) LIKE 'leave_%' OR LOWER($3::varchar) LIKE 'claim_%' OR LOWER($3::varchar) LIKE 'overtime_%' OR LOWER($3::varchar) LIKE 'salary_change_%' OR LOWER($3::varchar) LIKE 'profile_change_%' THEN 'approvals'\n                         WHEN LOWER($3::varchar) LIKE 'shift_%' THEN 'shifts'\n                         WHEN LOWER($3::varchar) LIKE 'attendance_%' OR LOWER($3::varchar) LIKE 'device_%' OR LOWER($3::varchar) = 'auto_absent' THEN 'attendance'\n                         WHEN LOWER($3::varchar) LIKE 'compliance_%' THEN 'compliance'\n                         ELSE 'system'\n                     END\n                 )),\n              TRUE\n          ) = TRUE\n        RETURNING id, user_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "notifications",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "user_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "notifications",
+            "name": "user_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "UuidArray",
+        "Varchar",
+        "Varchar",
+        "Text",
+        "Varchar",
+        "Uuid",
+        "Varchar",
+        "Jsonb"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "3f8c2a5a978f9cdc64dd442ea804073043cfb9f2b29fab04e339d6020e291285"
+}

@@ -62,7 +62,9 @@ pub(super) async fn collect_backup_files(
     leave_requests: &[LeaveRequestExport],
     claims: &[ClaimExport],
 ) -> HashMap<String, String> {
-    collect_backup_files_inner(None, documents, leave_requests, claims).await
+    collect_backup_files_inner(None, documents, leave_requests, claims)
+        .await
+        .0
 }
 
 async fn collect_backup_files_inner(
@@ -70,7 +72,7 @@ async fn collect_backup_files_inner(
     documents: &[DocumentExport],
     leave_requests: &[LeaveRequestExport],
     claims: &[ClaimExport],
-) -> HashMap<String, String> {
+) -> (HashMap<String, String>, Vec<String>) {
     let mut urls: Vec<&String> = Vec::new();
     if let Some(url) = company_logo_url {
         urls.push(url);
@@ -93,6 +95,7 @@ async fn collect_backup_files_inner(
     }
 
     let mut files = HashMap::new();
+    let mut warnings = Vec::new();
     let mut total_bytes: usize = 0;
     let b64 = base64::engine::general_purpose::STANDARD;
 
@@ -101,32 +104,54 @@ async fn collect_backup_files_inner(
             continue;
         }
         match upload_path::local_upload_path(url) {
-            Ok(Some(path)) => {
-                if let Ok(confined) = upload_path::confine_existing_file(&path)
-                    && let Ok(data) = tokio::fs::read(&confined).await
-                {
-                    if total_bytes.saturating_add(data.len()) > MAX_BACKUP_EXPORT_BLOB_BYTES {
-                        tracing::warn!(
-                            file_url = %short_label(url),
-                            size_bytes = data.len(),
-                            "skipping backup attachment after reaching 70 MiB archive blob cap"
-                        );
-                        continue;
+            Ok(Some(path)) => match upload_path::confine_existing_file(&path) {
+                Ok(confined) => match tokio::fs::read(&confined).await {
+                    Ok(data) => {
+                        if total_bytes.saturating_add(data.len()) > MAX_BACKUP_EXPORT_BLOB_BYTES {
+                            tracing::warn!(
+                                file_url = %short_label(url),
+                                size_bytes = data.len(),
+                                "skipping backup attachment after reaching 70 MiB archive blob cap"
+                            );
+                            warnings.push(format!(
+                                "Skipped attachment \"{}\" because embedding it would exceed the 70 MiB archive cap.",
+                                short_label(url)
+                            ));
+                            continue;
+                        }
+                        total_bytes += data.len();
+                        files.insert(url.clone(), b64.encode(&data));
                     }
-                    total_bytes += data.len();
-                    files.insert(url.clone(), b64.encode(&data));
+                    Err(_) => {
+                        warnings.push(format!(
+                            "Attachment \"{}\" could not be read on disk and was omitted.",
+                            short_label(url)
+                        ));
+                    }
+                },
+                Err(_) => {
+                    warnings.push(format!(
+                        "Attachment \"{}\" is missing on disk and was omitted.",
+                        short_label(url)
+                    ));
                 }
-            }
+            },
             // An external link: there is no local file to embed.
             Ok(None) => {}
-            Err(_) => tracing::warn!(
-                file_url = %short_label(url),
-                "refusing to export a stored file URL that does not name a safe upload"
-            ),
+            Err(_) => {
+                tracing::warn!(
+                    file_url = %short_label(url),
+                    "refusing to export a stored file URL that does not name a safe upload"
+                );
+                warnings.push(format!(
+                    "Skipped unsafe attachment path \"{}\".",
+                    short_label(url)
+                ));
+            }
         }
     }
 
-    files
+    (files, warnings)
 }
 
 /// Export variant that also collects `companies.logo_url` under the shared 70 MiB
@@ -139,8 +164,8 @@ pub(super) async fn collect_backup_files_for_company(
     documents: &[DocumentExport],
     leave_requests: &[LeaveRequestExport],
     claims: &[ClaimExport],
-) -> AppResult<HashMap<String, String>> {
-    let files =
+) -> AppResult<(HashMap<String, String>, Vec<String>)> {
+    let (files, mut warnings) =
         collect_backup_files_inner(company_logo_url, documents, leave_requests, claims).await;
 
     let mut checked = HashMap::with_capacity(files.len());
@@ -153,12 +178,16 @@ pub(super) async fn collect_backup_files_for_company(
                 file_url = %short_label(&url),
                 "refusing to export uploaded file owned by another company"
             );
+            warnings.push(format!(
+                "Skipped attachment \"{}\" because it belongs to another company.",
+                short_label(&url)
+            ));
             continue;
         }
         checked.insert(url, encoded);
     }
 
-    Ok(checked)
+    Ok((checked, cap_warnings(warnings, "skipped export file(s)")))
 }
 
 /// Where each archived blob will be written — and which ones will not be.

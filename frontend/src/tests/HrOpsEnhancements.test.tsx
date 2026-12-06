@@ -36,6 +36,8 @@ const reportsMocks = vi.hoisted(() => ({
 const employeeMocks = vi.hoisted(() => ({
   listTp1Claims: vi.fn(),
   createTp1Claim: vi.fn(),
+  deleteTp1Claim: vi.fn(),
+  getTp1Catalog: vi.fn(),
   listCp38Directives: vi.fn(),
   createCp38Directive: vi.fn(),
   deactivateCp38Directive: vi.fn(),
@@ -137,6 +139,7 @@ beforeEach(async () => {
   payrollMocks.deletePayrollGroup.mockResolvedValue({ deleted: true, deactivated: false });
 
   employeeMocks.listTp1Claims.mockResolvedValue([]);
+  employeeMocks.getTp1Catalog.mockResolvedValue([]);
   employeeMocks.listCp38Directives.mockResolvedValue([]);
   employeeMocks.listTp3Records.mockResolvedValue([]);
   reportsMocks.downloadCp22Form.mockResolvedValue(undefined);

@@ -383,7 +383,7 @@ export function AttendanceScanPage() {
   };
 
   return (
-    <main className="theme-portal min-h-[100dvh] bg-[var(--background)] text-[var(--foreground)] flex items-center justify-center px-4 py-6 pt-[max(1.5rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))]">
+    <main className="theme-portal festive-shell relative z-[1] min-h-[100dvh] bg-[var(--background)] text-[var(--foreground)] flex items-center justify-center px-4 py-6 pt-[max(1.5rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))]">
       <div className="w-full max-w-sm">
 
         {/* Logo */}

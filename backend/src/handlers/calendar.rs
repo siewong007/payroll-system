@@ -9,7 +9,7 @@ use crate::core::auth::{AuthUser, Permission};
 use crate::core::error::{AppError, AppResult, multipart_error, payload_too_large};
 use crate::core::http_client;
 use crate::models::calendar::{
-    CreateHolidayRequest, Holiday, ImportIcsRequest, MonthCalendar, MonthQuery,
+    CreateHolidayRequest, DeleteHolidayQuery, Holiday, ImportIcsRequest, MonthCalendar, MonthQuery,
     UpdateHolidayRequest, UpdateWorkingDaysRequest, WorkingDayConfig, YearQuery,
 };
 use crate::services::audit_service::AuditRequestMeta;
@@ -92,6 +92,8 @@ pub async fn update_holiday(
         req.description.as_deref(),
         req.is_recurring,
         req.state.as_deref(),
+        req.scope.as_deref(),
+        req.occurrence_year,
         auth.0.sub,
         Some(&audit_meta),
     )
@@ -104,10 +106,19 @@ pub async fn delete_holiday(
     auth: AuthUser,
     audit_meta: AuditRequestMeta,
     Path(id): Path<Uuid>,
+    Query(q): Query<DeleteHolidayQuery>,
 ) -> AppResult<Json<serde_json::Value>> {
     let company_id = auth.authorize(Permission::ManageCalendar)?;
-    calendar_service::delete_holiday(&state.pool, company_id, id, auth.0.sub, Some(&audit_meta))
-        .await?;
+    calendar_service::delete_holiday(
+        &state.pool,
+        company_id,
+        id,
+        q.scope.as_deref(),
+        q.occurrence_year,
+        auth.0.sub,
+        Some(&audit_meta),
+    )
+    .await?;
     Ok(Json(serde_json::json!({"success": true})))
 }
 
@@ -153,8 +164,15 @@ pub async fn get_month_calendar(
     Query(q): Query<MonthQuery>,
 ) -> AppResult<Json<MonthCalendar>> {
     let company_id = auth.authorize(Permission::ViewCalendar)?;
-    let cal =
-        calendar_service::get_month_calendar(&state.pool, company_id, q.year, q.month).await?;
+    let hide_archived = crate::services::user_service::hides_privileged_users(&auth);
+    let cal = calendar_service::get_month_calendar(
+        &state.pool,
+        company_id,
+        q.year,
+        q.month,
+        hide_archived,
+    )
+    .await?;
     Ok(Json(cal))
 }
 

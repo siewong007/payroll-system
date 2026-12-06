@@ -1,5 +1,5 @@
 import api from './client';
-import type { LeaveType } from '@/types';
+import type { LeaveCountMode, LeaveTenureTier, LeaveType } from '@/types';
 
 export interface CreateLeaveTypeRequest {
   name: string;
@@ -8,6 +8,10 @@ export interface CreateLeaveTypeRequest {
   is_paid: boolean;
   max_carry_forward?: string;
   carry_forward_expiry_months?: number;
+  count_mode?: LeaveCountMode;
+  prorate_mid_year?: boolean;
+  requires_attachment?: boolean;
+  tenure_tiers?: LeaveTenureTier[];
 }
 
 export interface UpdateLeaveTypeRequest {
@@ -19,6 +23,11 @@ export interface UpdateLeaveTypeRequest {
   is_active?: boolean;
   max_carry_forward?: string;
   carry_forward_expiry_months?: number;
+  count_mode?: LeaveCountMode;
+  prorate_mid_year?: boolean;
+  requires_attachment?: boolean;
+  tenure_tiers?: LeaveTenureTier[];
+  clear_tenure_tiers?: boolean;
 }
 
 export interface DeleteLeaveTypeOutcome {

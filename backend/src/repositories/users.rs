@@ -1,6 +1,7 @@
 //! Data access for the `users` table.
 
 use sqlx::{Executor, Postgres};
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::core::error::AppResult;
@@ -538,7 +539,15 @@ pub async fn update_password(
     password_hash: &str,
 ) -> AppResult<()> {
     sqlx::query!(
-        "UPDATE users SET password_hash = $1, must_change_password = FALSE, updated_at = NOW() WHERE id = $2",
+        r#"UPDATE users
+           SET password_hash = $1,
+               must_change_password = FALSE,
+               failed_login_attempts = 0,
+               login_locked_until = NULL,
+               step_up_failed_attempts = 0,
+               step_up_locked_until = NULL,
+               updated_at = NOW()
+           WHERE id = $2"#,
         password_hash,
         id,
     )
@@ -555,7 +564,15 @@ pub async fn set_password(
     password_hash: &str,
 ) -> AppResult<()> {
     sqlx::query!(
-        "UPDATE users SET password_hash = $2, must_change_password = FALSE, updated_at = NOW() WHERE id = $1",
+        r#"UPDATE users
+           SET password_hash = $2,
+               must_change_password = FALSE,
+               failed_login_attempts = 0,
+               login_locked_until = NULL,
+               step_up_failed_attempts = 0,
+               step_up_locked_until = NULL,
+               updated_at = NOW()
+           WHERE id = $1"#,
         id,
         password_hash,
     )
@@ -1125,4 +1142,33 @@ pub async fn privileged_user_ids(
     .fetch_all(executor)
     .await?;
     Ok(ids.into_iter().collect())
+}
+
+pub async fn get_two_factor_grace_until(
+    executor: impl Executor<'_, Database = Postgres>,
+    user_id: Uuid,
+) -> AppResult<Option<OffsetDateTime>> {
+    let grace = sqlx::query_scalar!(
+        r#"SELECT two_factor_grace_until FROM users WHERE id = $1"#,
+        user_id,
+    )
+    .fetch_optional(executor)
+    .await?
+    .flatten();
+    Ok(grace)
+}
+
+pub async fn set_two_factor_grace_until(
+    executor: impl Executor<'_, Database = Postgres>,
+    user_id: Uuid,
+    until: Option<OffsetDateTime>,
+) -> AppResult<()> {
+    sqlx::query!(
+        r#"UPDATE users SET two_factor_grace_until = $2, updated_at = NOW() WHERE id = $1"#,
+        user_id,
+        until,
+    )
+    .execute(executor)
+    .await?;
+    Ok(())
 }

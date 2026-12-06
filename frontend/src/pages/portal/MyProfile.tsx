@@ -14,6 +14,7 @@ import { LinkedAccounts } from '@/components/security/LinkedAccounts';
 import { AppInstallCard } from '@/components/pwa/AppInstallCard';
 import { NotificationActivationCard } from '@/components/pwa/NotificationActivationCard';
 import { CheckInCard } from '@/components/attendance/CheckInCard';
+import { ProfileChangeRequestsCard } from '@/components/portal/ProfileChangeRequestsCard';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { Skeleton } from '@/components/ui/Skeleton';
@@ -206,6 +207,10 @@ function ProfileDetails({
             </div>
           </div>
         </div>
+      </div>
+
+      <div className={mobileTab === 'security' ? 'hidden lg:block' : ''}>
+        <ProfileChangeRequestsCard profile={profile} />
       </div>
 
       {/* Security & Devices */}

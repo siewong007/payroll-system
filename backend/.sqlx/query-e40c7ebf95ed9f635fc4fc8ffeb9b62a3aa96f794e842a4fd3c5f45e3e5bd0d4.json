@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE employee_change_requests\n           SET status = 'cancelled', updated_at = NOW()\n           WHERE id = $1 AND company_id = $2 AND employee_id = $3 AND status = 'pending'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e40c7ebf95ed9f635fc4fc8ffeb9b62a3aa96f794e842a4fd3c5f45e3e5bd0d4"
+}

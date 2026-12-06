@@ -210,6 +210,37 @@ pub(super) async fn insert_company_with_defaults(
     Ok(id)
 }
 
+pub(super) async fn configure_company_attendance_security(
+    pool: &PgPool,
+    company_id: Uuid,
+    logo_url: Option<&str>,
+    device_mode: &str,
+    auto_approve_first: bool,
+    photo_mode: &str,
+    retention_days: i32,
+) -> Result<(), Box<dyn std::error::Error>> {
+    sqlx::query(
+        r#"
+        UPDATE companies
+        SET logo_url = COALESCE($2, logo_url),
+            attendance_device_mode = $3,
+            attendance_device_auto_approve_first = $4,
+            attendance_photo_mode = $5,
+            attendance_photo_retention_days = $6
+        WHERE id = $1
+        "#,
+    )
+    .bind(company_id)
+    .bind(logo_url)
+    .bind(device_mode)
+    .bind(auto_approve_first)
+    .bind(photo_mode)
+    .bind(retention_days)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn insert_user(
     pool: &PgPool,

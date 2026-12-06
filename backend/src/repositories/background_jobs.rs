@@ -58,17 +58,44 @@ pub async fn get(
     Ok(row)
 }
 
-/// Flip `pending` → `running`. Returns false when another executor already
-/// claimed the row, so a duplicated spawn cannot run the same job twice.
+/// Flip `pending` → `running` and acquire a timed lease. Returns false when
+/// another executor already claimed the row.
 pub async fn mark_running(
     executor: impl Executor<'_, Database = Postgres>,
     id: Uuid,
+    worker_id: &str,
+    lease_seconds: i32,
 ) -> AppResult<bool> {
     let done = sqlx::query!(
         r#"UPDATE background_jobs
-        SET status = 'running', started_at = now()
+        SET status = 'running',
+            started_at = now(),
+            worker_id = $2,
+            lease_expires_at = now() + make_interval(secs => $3)
         WHERE id = $1 AND status = 'pending'"#,
         id,
+        worker_id,
+        lease_seconds as f64,
+    )
+    .execute(executor)
+    .await?;
+    Ok(done.rows_affected() == 1)
+}
+
+/// Extend an active worker lease while `execute()` is still running.
+pub async fn renew_lease(
+    executor: impl Executor<'_, Database = Postgres>,
+    id: Uuid,
+    worker_id: &str,
+    lease_seconds: i32,
+) -> AppResult<bool> {
+    let done = sqlx::query!(
+        r#"UPDATE background_jobs
+        SET lease_expires_at = now() + make_interval(secs => $3)
+        WHERE id = $1 AND status = 'running' AND worker_id = $2"#,
+        id,
+        worker_id,
+        lease_seconds as f64,
     )
     .execute(executor)
     .await?;
@@ -105,7 +132,7 @@ pub async fn succeed(
 ) -> AppResult<()> {
     sqlx::query!(
         r#"UPDATE background_jobs
-        SET status = 'succeeded', result = $2, finished_at = now()
+        SET status = 'succeeded', result = $2, finished_at = now(), lease_expires_at = NULL
         WHERE id = $1"#,
         id,
         result,
@@ -124,7 +151,7 @@ pub async fn fail(
 ) -> AppResult<()> {
     sqlx::query!(
         r#"UPDATE background_jobs
-        SET status = 'failed', error = $2, finished_at = now()
+        SET status = 'failed', error = $2, finished_at = now(), lease_expires_at = NULL
         WHERE id = $1"#,
         id,
         error,
@@ -150,16 +177,36 @@ pub async fn count_active_for_company(
     Ok(count)
 }
 
-/// Startup recovery: every job left `pending`/`running` died with the last
-/// process — the executor is in-memory, so nothing will ever finish them.
-/// Marking them failed (rather than re-queuing) keeps submission semantics:
-/// a payroll run that was mid-transaction rolled back cleanly, and re-running
-/// is a deliberate operator act, not an automatic retry.
+/// Startup recovery: fail legacy/expired jobs without disrupting live leased
+/// workers running during a rolling deploy.
 pub async fn fail_stale(executor: impl Executor<'_, Database = Postgres>) -> AppResult<u64> {
     let done = sqlx::query!(
         r#"UPDATE background_jobs
-        SET status = 'failed', error = 'The server restarted before this job finished.', finished_at = now()
-        WHERE status IN ('pending', 'running')"#,
+        SET status = 'failed',
+            error = 'The server restarted before this job finished.',
+            finished_at = now(),
+            lease_expires_at = NULL
+        WHERE (status = 'running' AND (lease_expires_at IS NULL OR lease_expires_at < NOW()))
+           OR (status = 'pending' AND created_at < NOW() - INTERVAL '15 minutes')"#,
+    )
+    .execute(executor)
+    .await?;
+    Ok(done.rows_affected())
+}
+
+/// Periodic lease reaper: fail running jobs whose worker lease expired or
+/// pending jobs stuck longer than 15 minutes.
+pub async fn fail_expired_leases(
+    executor: impl Executor<'_, Database = Postgres>,
+) -> AppResult<u64> {
+    let done = sqlx::query!(
+        r#"UPDATE background_jobs
+        SET status = 'failed',
+            error = 'The background job lease expired before it finished.',
+            finished_at = now(),
+            lease_expires_at = NULL
+        WHERE (status = 'running' AND lease_expires_at IS NOT NULL AND lease_expires_at < NOW())
+           OR (status = 'pending' AND created_at < NOW() - INTERVAL '15 minutes')"#,
     )
     .execute(executor)
     .await?;

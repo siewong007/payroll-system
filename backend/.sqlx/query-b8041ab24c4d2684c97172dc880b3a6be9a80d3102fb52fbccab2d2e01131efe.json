@@ -1,0 +1,136 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, company_id, holiday_id, occurrence_year, override_date,\n                  override_name, override_holiday_type, override_description,\n                  created_at, created_by\n           FROM holiday_exceptions WHERE company_id = $1 ORDER BY id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "holiday_exceptions",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "company_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "holiday_exceptions",
+            "name": "company_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "holiday_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "holiday_exceptions",
+            "name": "holiday_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "occurrence_year",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "holiday_exceptions",
+            "name": "occurrence_year"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "override_date",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "holiday_exceptions",
+            "name": "override_date"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "override_name",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "holiday_exceptions",
+            "name": "override_name"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "override_holiday_type",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "holiday_exceptions",
+            "name": "override_holiday_type"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "override_description",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "holiday_exceptions",
+            "name": "override_description"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "holiday_exceptions",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "created_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "holiday_exceptions",
+            "name": "created_by"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      false,
+      true
+    ]
+  },
+  "hash": "b8041ab24c4d2684c97172dc880b3a6be9a80d3102fb52fbccab2d2e01131efe"
+}

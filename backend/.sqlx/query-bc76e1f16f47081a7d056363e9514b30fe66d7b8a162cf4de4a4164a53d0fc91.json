@@ -1,0 +1,149 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, company_id, entity_type, min_amount_sen, min_days,\n               required_levels, escalate_role, is_active, created_by, created_at, updated_at\n           FROM approval_rules\n           WHERE company_id = $1 AND entity_type = $2 AND is_active = TRUE\n           ORDER BY required_levels DESC, min_amount_sen DESC, min_days DESC",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "approval_rules",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "company_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "approval_rules",
+            "name": "company_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "entity_type",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "approval_rules",
+            "name": "entity_type"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "min_amount_sen",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "approval_rules",
+            "name": "min_amount_sen"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "min_days",
+        "type_info": "Numeric",
+        "origin": {
+          "Table": {
+            "table": "approval_rules",
+            "name": "min_days"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "required_levels",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "approval_rules",
+            "name": "required_levels"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "escalate_role",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "approval_rules",
+            "name": "escalate_role"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "is_active",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "approval_rules",
+            "name": "is_active"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "created_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "approval_rules",
+            "name": "created_by"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "approval_rules",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "updated_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "approval_rules",
+            "name": "updated_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "bc76e1f16f47081a7d056363e9514b30fe66d7b8a162cf4de4a4164a53d0fc91"
+}

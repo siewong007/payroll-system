@@ -6,10 +6,12 @@ use uuid::Uuid;
 
 use super::helpers::det_id;
 
-async fn ensure_rule_set(
+async fn ensure_rule_set_window(
     pool: &PgPool,
     dataset_key: &str,
     rule_code: &str,
+    effective_from: &str,
+    effective_to: &str,
 ) -> Result<Uuid, Box<dyn std::error::Error>> {
     if let Some(existing) =
         sqlx::query_scalar::<_, Uuid>("SELECT id FROM statutory_rule_sets WHERE dataset_key = $1")
@@ -20,6 +22,26 @@ async fn ensure_rule_set(
         return Ok(existing);
     }
 
+    if let Some(overlapping_verified) = sqlx::query_scalar::<_, Uuid>(
+        r#"
+        SELECT id FROM statutory_rule_sets
+        WHERE rule_code = $1
+          AND status = 'verified'
+          AND daterange(effective_from, COALESCE(effective_to, 'infinity'::date), '[]'::text)
+              && daterange($2::date, $3::date, '[]'::text)
+        ORDER BY effective_from DESC
+        LIMIT 1
+        "#,
+    )
+    .bind(rule_code)
+    .bind(effective_from)
+    .bind(effective_to)
+    .fetch_optional(pool)
+    .await?
+    {
+        return Ok(overlapping_verified);
+    }
+
     let id = det_id(&format!("rule-set:{dataset_key}"));
     let sha = sha256_hex(dataset_key.as_bytes());
     sqlx::query(
@@ -28,8 +50,8 @@ async fn ensure_rule_set(
             id, dataset_key, rule_code, effective_from, effective_to, status,
             source_url, source_version, source_sha256, verification_notes, verified_at
         )
-        VALUES ($1, $2, $3, DATE '2026-01-01', DATE '2026-12-31', 'verified',
-                'https://example.invalid/dev-seed-2026', '2026.1-dev-seed', $4,
+        VALUES ($1, $2, $3, $4::date, $5::date, 'verified',
+                'https://example.invalid/dev-seed-2026', '2026.1-dev-seed', $6,
                 'Non-production development & benchmark fixture (2026)', NOW())
         ON CONFLICT (dataset_key) DO NOTHING
         "#,
@@ -37,11 +59,21 @@ async fn ensure_rule_set(
     .bind(id)
     .bind(dataset_key)
     .bind(rule_code)
+    .bind(effective_from)
+    .bind(effective_to)
     .bind(&sha)
     .execute(pool)
     .await?;
 
     Ok(id)
+}
+
+async fn ensure_rule_set(
+    pool: &PgPool,
+    dataset_key: &str,
+    rule_code: &str,
+) -> Result<Uuid, Box<dyn std::error::Error>> {
+    ensure_rule_set_window(pool, dataset_key, rule_code, "2026-01-01", "2026-12-31").await
 }
 
 fn build_epf_bands_for_category(category: &str) -> Vec<(i64, i64, i64, i64)> {
@@ -104,26 +136,38 @@ fn build_epf_bands_for_category(category: &str) -> Vec<(i64, i64, i64, i64)> {
 }
 
 pub(super) async fn seed_statutory_2026(pool: &PgPool) -> Result<(), Box<dyn std::error::Error>> {
-    // Platform settings (non-destructive if already populated)
+    // Dev-seed platform settings: enable company overrides & PCB engine for local scenario runs
     for (k, v) in [
         ("allow_company_override", "true"),
         ("attendance_method", "face_id"),
-        ("enforce_2fa", "false"),
         ("pcb_calculator_status", "enabled"),
     ] {
         sqlx::query(
-            "INSERT INTO platform_settings (key, value) VALUES ($1, $2) ON CONFLICT (key) DO NOTHING",
+            "INSERT INTO platform_settings (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()",
         )
         .bind(k)
         .bind(v)
         .execute(pool)
         .await?;
     }
+    sqlx::query(
+        "INSERT INTO platform_settings (key, value) VALUES ('enforce_2fa', 'false') ON CONFLICT (key) DO NOTHING",
+    )
+    .execute(pool)
+    .await?;
 
     let epf_rs = ensure_rule_set(pool, "dev-seed-epf-2026", "epf").await?;
     let socso_rs = ensure_rule_set(pool, "dev-seed-socso-2026", "socso").await?;
     let eis_rs = ensure_rule_set(pool, "dev-seed-eis-2026", "eis").await?;
     let pcb_rs = ensure_rule_set(pool, "dev-seed-pcb-2026", "pcb").await?;
+    let lindung_rs = ensure_rule_set_window(
+        pool,
+        "dev-seed-lindung-24h-2026",
+        "lindung_24h",
+        "2026-06-01",
+        "2026-12-31",
+    )
+    .await?;
 
     // EPF rates (Parts A..F up to RM50,000)
     let epf_exists: i64 =
@@ -287,40 +331,47 @@ pub(super) async fn seed_statutory_2026(pool: &PgPool) -> Result<(), Box<dyn std
     }
 
     // PCB brackets (2026 contiguous from 0 .. 9_999_999_999)
-    let brackets: [(i64, i64, Decimal, i64); 10] = [
-        (0, 500_000, dec!(0.00), 0),
-        (500_001, 2_000_000, dec!(1.00), 0),
-        (2_000_001, 3_500_000, dec!(3.00), 15_000),
-        (3_500_001, 5_000_000, dec!(6.00), 60_000),
-        (5_000_001, 7_000_000, dec!(11.00), 150_000),
-        (7_000_001, 10_000_000, dec!(19.00), 370_000),
-        (10_000_001, 40_000_000, dec!(25.00), 940_000),
-        (40_000_001, 60_000_000, dec!(26.00), 8_440_000),
-        (60_000_001, 200_000_000, dec!(28.00), 13_640_000),
-        (200_000_001, 9_999_999_999, dec!(30.00), 52_840_000),
-    ];
-    for (idx, (from, to, rate, cum)) in brackets.iter().enumerate() {
-        sqlx::query(
-            r#"
-            INSERT INTO pcb_brackets (
-                id, chargeable_income_from, chargeable_income_to, tax_rate_percent,
-                cumulative_tax, effective_year, rule_set_id
-            ) VALUES ($1, $2, $3, $4, $5, 2026, $6)
-            ON CONFLICT DO NOTHING
-            "#,
-        )
-        .bind(det_id(&format!("pcb-bracket-2026:{idx}")))
-        .bind(*from)
-        .bind(*to)
-        .bind(*rate)
-        .bind(*cum)
-        .bind(pcb_rs)
-        .execute(pool)
-        .await?;
+    let pcb_brackets_exists: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM pcb_brackets WHERE rule_set_id = $1")
+            .bind(pcb_rs)
+            .fetch_one(pool)
+            .await?;
+    if pcb_brackets_exists == 0 {
+        let brackets: [(i64, i64, Decimal, i64); 10] = [
+            (0, 500_000, dec!(0.00), 0),
+            (500_001, 2_000_000, dec!(1.00), 0),
+            (2_000_001, 3_500_000, dec!(3.00), 15_000),
+            (3_500_001, 5_000_000, dec!(6.00), 60_000),
+            (5_000_001, 7_000_000, dec!(11.00), 150_000),
+            (7_000_001, 10_000_000, dec!(19.00), 370_000),
+            (10_000_001, 40_000_000, dec!(25.00), 940_000),
+            (40_000_001, 60_000_000, dec!(26.00), 8_440_000),
+            (60_000_001, 200_000_000, dec!(28.00), 13_640_000),
+            (200_000_001, 9_999_999_999, dec!(30.00), 52_840_000),
+        ];
+        for (idx, (from, to, rate, cum)) in brackets.iter().enumerate() {
+            sqlx::query(
+                r#"
+                INSERT INTO pcb_brackets (
+                    id, chargeable_income_from, chargeable_income_to, tax_rate_percent,
+                    cumulative_tax, effective_year, rule_set_id
+                ) VALUES ($1, $2, $3, $4, $5, 2026, $6)
+                ON CONFLICT DO NOTHING
+                "#,
+            )
+            .bind(det_id(&format!("pcb-bracket-2026:{idx}")))
+            .bind(*from)
+            .bind(*to)
+            .bind(*rate)
+            .bind(*cum)
+            .bind(pcb_rs)
+            .execute(pool)
+            .await?;
+        }
     }
 
-    // All 14 statutory PCB relief keys for 2026
-    let reliefs: [(&str, i64, &str); 14] = [
+    // All 16 statutory PCB relief keys for 2026 (including Wave 3 LHDN MTD keys)
+    let reliefs: [(&str, i64, &str); 16] = [
         (
             "individual",
             900_000,
@@ -335,17 +386,26 @@ pub(super) async fn seed_statutory_2026(pool: &PgPool) -> Result<(), Box<dyn std
         ),
         (
             "disabled_individual",
-            600_000,
-            "Disabled individual additional relief",
+            700_000,
+            "Additional disabled individual relief RM7,000",
         ),
         (
             "disabled_spouse",
-            500_000,
-            "Disabled spouse additional relief",
+            600_000,
+            "Additional disabled spouse relief RM6,000",
         ),
-        ("disabled_child", 600_000, "Disabled child relief"),
+        (
+            "disabled_child",
+            800_000,
+            "Additional disabled child relief RM8,000",
+        ),
         ("socso_relief", 35_000, "SOCSO contribution relief cap"),
         ("eis_relief", 35_000, "EIS contribution relief cap"),
+        (
+            "socso_eis_combined_relief",
+            35_000,
+            "Combined SOCSO & EIS relief cap RM350 (ITA 1967 s.46(1)(n))",
+        ),
         (
             "epf_additional",
             400_000,
@@ -367,6 +427,11 @@ pub(super) async fn seed_statutory_2026(pool: &PgPool) -> Result<(), Box<dyn std
             40_000,
             "Individual tax rebate (chargeable <= RM35k)",
         ),
+        (
+            "tax_rebate_spouse",
+            40_000,
+            "Spouse tax rebate RM400 if chargeable income <= RM35,000 (ITA 1967 s.6A(2))",
+        ),
     ];
     for (rtype, amt, desc) in reliefs {
         sqlx::query(
@@ -383,6 +448,39 @@ pub(super) async fn seed_statutory_2026(pool: &PgPool) -> Result<(), Box<dyn std
         .bind(pcb_rs)
         .execute(pool)
         .await?;
+    }
+
+    // Verified dev-seed LINDUNG 24 JAM (SKBBK) bands effective 2026-06-01..2026-12-31
+    let lindung_exists: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM lindung_24h_rates WHERE rule_set_id = $1")
+            .bind(lindung_rs)
+            .fetch_one(pool)
+            .await?;
+    if lindung_exists == 0 {
+        let mut from = 1_i64;
+        let mut band_idx = 0_usize;
+        while from <= 600_000 {
+            let to = (from + 49_999).min(600_000);
+            let contrib = (50 + (band_idx as i64 * 25)).min(350);
+            sqlx::query(
+                r#"
+                INSERT INTO lindung_24h_rates (
+                    id, rule_set_id, wage_from, wage_to, employee_contribution,
+                    effective_from, effective_to
+                ) VALUES ($1, $2, $3, $4, $5, DATE '2026-06-01', DATE '2026-12-31')
+                ON CONFLICT DO NOTHING
+                "#,
+            )
+            .bind(det_id(&format!("lindung-2026:{from}")))
+            .bind(lindung_rs)
+            .bind(from)
+            .bind(to)
+            .bind(contrib)
+            .execute(pool)
+            .await?;
+            from = to + 1;
+            band_idx += 1;
+        }
     }
 
     Ok(())

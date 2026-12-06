@@ -8,6 +8,7 @@ WORKDIR /app
 # ─── Stage 1: Plan the dependency recipe ───
 FROM chef AS planner
 COPY backend/Cargo.toml backend/Cargo.lock ./
+COPY backend/crates ./crates
 COPY backend/src ./src
 RUN cargo chef prepare --recipe-path recipe.json
 
@@ -15,13 +16,15 @@ RUN cargo chef prepare --recipe-path recipe.json
 FROM chef AS builder
 # Build (and cache) dependencies only — reused unless Cargo.lock changes.
 COPY --from=planner /app/recipe.json recipe.json
-RUN cargo chef cook --release --recipe-path recipe.json
+RUN cargo chef cook --release --bin payroll-system --recipe-path recipe.json
 
 # Build the real application. sqlx query!/query_as! macros are verified against
 # the committed .sqlx offline cache (no database available during the build).
 ENV SQLX_OFFLINE=true
 COPY backend/Cargo.toml backend/Cargo.lock ./
+COPY backend/crates ./crates
 COPY backend/src ./src
+COPY backend/assets ./assets
 COPY backend/migrations ./migrations
 COPY backend/.sqlx ./.sqlx
 ARG GIT_SHA=dev

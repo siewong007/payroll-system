@@ -33,6 +33,9 @@ export interface Company {
   logo_url: string | null;
   hrdf_enabled: boolean | null;
   unpaid_leave_divisor: number | null;
+  bank_originator_code: string | null;
+  payslip_mask_sensitive: boolean;
+  payslip_pdf_password_mode: 'none' | 'ic_last6' | string;
   is_active: boolean | null;
   created_at: string;
   updated_at: string;
@@ -58,6 +61,9 @@ export interface UpdateCompanyRequest {
   hrdf_enabled?: boolean;
   unpaid_leave_divisor?: number;
   clear_unpaid_leave_divisor?: boolean;
+  bank_originator_code?: string;
+  payslip_mask_sensitive?: boolean;
+  payslip_pdf_password_mode?: 'none' | 'ic_last6';
 }
 
 export interface CompanyStats {
@@ -116,6 +122,8 @@ export interface UpdateHolidayRequest {
   description?: string;
   is_recurring?: boolean;
   state?: string;
+  scope?: 'all' | 'this_year';
+  occurrence_year?: number;
 }
 
 export interface WorkingDayConfig {
@@ -131,12 +139,26 @@ export interface UpdateWorkingDaysRequest {
   days: { day_of_week: number; is_working_day: boolean }[];
 }
 
+export interface CalendarLeaveOverlay {
+  id: string;
+  employee_id: string;
+  employee_name: string;
+  employee_number: string;
+  department: string | null;
+  leave_type_name: string;
+  start_date: string;
+  end_date: string;
+  days: number;
+  half_day_session: string | null;
+}
+
 export interface MonthCalendar {
   year: number;
   month: number;
   working_days: number;
   holidays: Holiday[];
   working_day_config: WorkingDayConfig[];
+  leaves?: CalendarLeaveOverlay[];
 }
 
 // Teams

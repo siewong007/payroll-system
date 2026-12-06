@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT COUNT(*) AS \"count!\" FROM overtime_applications oa\n        JOIN employees e ON e.id = oa.employee_id AND e.archived_at IS NULL\n        WHERE oa.company_id = $1\n        AND ($2::text IS NULL OR oa.status = $2)\n        AND ($3::text IS NULL OR e.full_name ILIKE $3 ESCAPE '\\' OR e.employee_number ILIKE $3 ESCAPE '\\' OR COALESCE(oa.reason, '') ILIKE $3 ESCAPE '\\')\n        AND ($4::text IS NULL OR LOWER(COALESCE(e.department, '')) = LOWER($4))\n        AND ($5::date IS NULL OR oa.ot_date >= $5)\n        AND ($6::date IS NULL OR oa.ot_date <= $6)\n        AND ($7::text IS NULL OR LOWER(oa.ot_type) = LOWER($7))\n        AND ($8::uuid[] IS NULL OR e.manager_id = ANY($8))",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "count!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Text",
+        "Date",
+        "Date",
+        "Text",
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "688db1586c907bfe87b93c9130e9d08d798e422541496d7eadd5c67eb3ea753c"
+}

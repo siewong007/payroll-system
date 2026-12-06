@@ -5,9 +5,58 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::core::error::{AppError, AppResult};
-use crate::models::portal::{CreateLeaveTypeRequest, LeaveType, UpdateLeaveTypeRequest};
+use crate::models::portal::{
+    CreateLeaveTypeRequest, LeaveTenureTier, LeaveType, UpdateLeaveTypeRequest,
+};
 use crate::repositories::leave_types;
 use crate::services::audit_service::{self, AuditRequestMeta};
+
+fn validate_count_mode(raw: Option<&str>, fallback: &str) -> AppResult<String> {
+    let mode = raw.map(str::trim).unwrap_or(fallback);
+    if !matches!(mode, "working_days" | "calendar_days") {
+        return Err(AppError::Validation(
+            "Leave count mode must be 'working_days' or 'calendar_days'.".into(),
+        ));
+    }
+    Ok(mode.to_string())
+}
+
+fn validate_tenure_tiers(tiers: &[LeaveTenureTier]) -> AppResult<Option<serde_json::Value>> {
+    if tiers.is_empty() {
+        return Ok(None);
+    }
+    let mut sorted = tiers.to_vec();
+    sorted.sort_by_key(|t| t.min_years);
+    for (idx, tier) in sorted.iter().enumerate() {
+        if tier.min_years < 0 {
+            return Err(AppError::Validation(
+                "Tenure tier minimum years must be 0 or greater.".into(),
+            ));
+        }
+        if let Some(max_y) = tier.max_years
+            && max_y <= tier.min_years
+        {
+            return Err(AppError::Validation(
+                "Tenure tier max years must be greater than min years.".into(),
+            ));
+        }
+        validate_non_negative_days(tier.days, "tier.days")?;
+        if let Some(next) = sorted.get(idx + 1) {
+            let overlaps = match tier.max_years {
+                None => true,
+                Some(max_y) => next.min_years < max_y,
+            };
+            if overlaps {
+                return Err(AppError::Validation(
+                    "Tenure tiers must not overlap.".into(),
+                ));
+            }
+        }
+    }
+    let val = serde_json::to_value(&sorted)
+        .map_err(|e| AppError::Internal(format!("Serialize tenure_tiers: {e}")))?;
+    Ok(Some(val))
+}
 
 fn validate_non_negative_days(value: Decimal, field: &str) -> AppResult<Decimal> {
     let min = Decimal::ZERO;
@@ -77,6 +126,13 @@ pub async fn create(
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(ToOwned::to_owned);
+    let count_mode = validate_count_mode(req.count_mode.as_deref(), "working_days")?;
+    let prorate_mid_year = req.prorate_mid_year.unwrap_or(true);
+    let requires_attachment = req.requires_attachment.unwrap_or(false);
+    let tenure_tiers = match req.tenure_tiers.as_deref() {
+        Some(tiers) => validate_tenure_tiers(tiers)?,
+        None => None,
+    };
 
     let mut tx = pool.begin().await?;
     let created = leave_types::insert(
@@ -88,6 +144,10 @@ pub async fn create(
         req.is_paid,
         max_carry_forward,
         carry_expiry,
+        &count_mode,
+        prorate_mid_year,
+        requires_attachment,
+        tenure_tiers,
     )
     .await
     .map_err(map_unique_conflict)?;
@@ -176,6 +236,18 @@ pub async fn update(
         existing.description.clone()
     };
     let next_paid = req.is_paid.unwrap_or(existing.is_paid);
+    let next_count_mode = validate_count_mode(req.count_mode.as_deref(), &existing.count_mode)?;
+    let next_prorate = req.prorate_mid_year.unwrap_or(existing.prorate_mid_year);
+    let next_requires_att = req
+        .requires_attachment
+        .unwrap_or(existing.requires_attachment);
+    let next_tenure_tiers = if req.clear_tenure_tiers.unwrap_or(false) {
+        None
+    } else if let Some(ref tiers) = req.tenure_tiers {
+        validate_tenure_tiers(tiers)?
+    } else {
+        existing.tenure_tiers.clone()
+    };
 
     let updated = leave_types::update(
         &mut *tx,
@@ -188,6 +260,10 @@ pub async fn update(
         next_active,
         next_max_cf,
         next_expiry,
+        &next_count_mode,
+        next_prorate,
+        next_requires_att,
+        next_tenure_tiers,
     )
     .await
     .map_err(map_unique_conflict)?;

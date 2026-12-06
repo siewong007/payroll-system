@@ -54,6 +54,29 @@ pub struct UpdateHolidayRequest {
     pub description: Option<String>,
     pub is_recurring: Option<bool>,
     pub state: Option<String>,
+    pub scope: Option<String>,
+    pub occurrence_year: Option<i32>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub struct DeleteHolidayQuery {
+    pub scope: Option<String>,
+    pub occurrence_year: Option<i32>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
+pub struct HolidayException {
+    pub id: Uuid,
+    pub company_id: Uuid,
+    pub holiday_id: Uuid,
+    pub occurrence_year: i32,
+    pub override_date: Option<Date>,
+    pub override_name: Option<String>,
+    pub override_holiday_type: Option<String>,
+    pub override_description: Option<String>,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub created_at: OffsetDateTime,
+    pub created_by: Option<Uuid>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
@@ -79,6 +102,20 @@ pub struct WorkingDayEntry {
     pub is_working_day: bool,
 }
 
+#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+pub struct CalendarLeaveOverlay {
+    pub id: Uuid,
+    pub employee_id: Uuid,
+    pub employee_name: String,
+    pub employee_number: String,
+    pub department: Option<String>,
+    pub leave_type_name: String,
+    pub start_date: Date,
+    pub end_date: Date,
+    pub days: rust_decimal::Decimal,
+    pub half_day_session: Option<String>,
+}
+
 /// Calendar summary for a given month
 #[derive(Debug, Serialize)]
 pub struct MonthCalendar {
@@ -87,4 +124,5 @@ pub struct MonthCalendar {
     pub working_days: i32,
     pub holidays: Vec<Holiday>,
     pub working_day_config: Vec<WorkingDayConfig>,
+    pub leaves: Vec<CalendarLeaveOverlay>,
 }

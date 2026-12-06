@@ -13,7 +13,7 @@ use crate::models::payroll::{
     checked_round_sen,
 };
 use crate::repositories::reads::{attendance as attendance_reads, payroll as payroll_reads};
-use crate::repositories::{companies, employees, payroll_entries};
+use crate::repositories::{companies, employees, pay_components, payroll_entries};
 use crate::services::audit_service::{self, AuditRequestMeta};
 use crate::services::{attendance_service, calendar_service};
 
@@ -48,10 +48,21 @@ fn validate_payroll_entry(
     }
     if matches!(
         normalized_type.as_str(),
-        "overtime" | "claim_reimbursement" | "unpaid_leave"
+        "overtime"
+            | "claim_reimbursement"
+            | "unpaid_leave"
+            | "attendance_unpaid_absence"
+            | "pcb"
+            | "epf"
+            | "socso"
+            | "eis"
+            | "lindung_24h"
+            | "cp38"
+            | "basic_salary"
+            | "net_salary"
     ) {
         return Err(AppError::BadRequest(format!(
-            "Item type '{normalized_type}' is managed automatically by approvals and cannot be created manually"
+            "Item type '{normalized_type}' is managed automatically by the system and cannot be created manually"
         )));
     }
 
@@ -169,11 +180,31 @@ pub async fn create_entry(
     actor_id: Uuid,
     audit_meta: Option<&AuditRequestMeta>,
 ) -> AppResult<PayrollEntry> {
+    let (category, item_type, is_taxable) = if let Some(pc_id) = req.pay_component_id {
+        let component = pay_components::get_for_company(pool, pc_id, company_id)
+            .await?
+            .ok_or_else(|| {
+                AppError::NotFound("Pay component not found in the active company".into())
+            })?;
+        if !component.is_active {
+            return Err(AppError::Validation(
+                "Selected pay component is inactive".into(),
+            ));
+        }
+        (
+            component.category,
+            component.item_type,
+            req.is_taxable.or(Some(component.subject_to_pcb)),
+        )
+    } else {
+        (req.category, req.item_type, req.is_taxable)
+    };
+
     validate_payroll_entry(
         req.period_year,
         req.period_month,
-        &req.category,
-        &req.item_type,
+        &category,
+        &item_type,
         &req.description,
         req.amount,
         req.quantity,
@@ -182,20 +213,21 @@ pub async fn create_entry(
     ensure_employee_in_company(pool, company_id, req.employee_id).await?;
     ensure_not_self_payroll_entry(pool, actor_id, req.employee_id, company_id).await?;
 
-    let normalized_type = req.item_type.trim().to_ascii_lowercase();
+    let normalized_type = item_type.trim().to_ascii_lowercase();
     let entry = payroll_entries::insert(
         pool,
         req.employee_id,
         company_id,
         req.period_year,
         req.period_month,
-        req.category.trim(),
+        category.trim(),
         &normalized_type,
         req.description.trim(),
         req.amount,
         req.quantity,
         req.rate,
-        req.is_taxable,
+        is_taxable,
+        req.pay_component_id,
         actor_id,
     )
     .await?;
@@ -236,8 +268,37 @@ pub async fn update_entry(
     let employee_id = req.employee_id.unwrap_or(current.employee_id);
     let period_year = req.period_year.unwrap_or(current.period_year);
     let period_month = req.period_month.unwrap_or(current.period_month);
-    let category = req.category.unwrap_or_else(|| current.category.clone());
-    let item_type = req.item_type.unwrap_or_else(|| current.item_type.clone());
+    let pay_component_id = if req.clear_pay_component == Some(true) {
+        None
+    } else {
+        req.pay_component_id.or(current.pay_component_id)
+    };
+
+    let (category, item_type, is_taxable) = if let Some(pc_id) = pay_component_id {
+        let component = pay_components::get_for_company(pool, pc_id, company_id)
+            .await?
+            .ok_or_else(|| {
+                AppError::NotFound("Pay component not found in the active company".into())
+            })?;
+        if !component.is_active && current.pay_component_id != Some(pc_id) {
+            return Err(AppError::Validation(
+                "Selected pay component is inactive".into(),
+            ));
+        }
+        let taxable = if current.pay_component_id != Some(pc_id) {
+            req.is_taxable.or(Some(component.subject_to_pcb))
+        } else {
+            req.is_taxable
+        };
+        (component.category, component.item_type, taxable)
+    } else {
+        (
+            req.category.unwrap_or_else(|| current.category.clone()),
+            req.item_type.unwrap_or_else(|| current.item_type.clone()),
+            req.is_taxable,
+        )
+    };
+
     let description = req
         .description
         .unwrap_or_else(|| current.description.clone());
@@ -283,7 +344,8 @@ pub async fn update_entry(
         amount,
         quantity,
         rate,
-        req.is_taxable,
+        is_taxable,
+        pay_component_id,
         actor_id,
     )
     .await?
@@ -492,6 +554,18 @@ pub async fn apply_attendance_staging(
     }
 
     let mut tx = pool.begin().await?;
+    employees::lock_many_for_update(&mut *tx, &selected, company_id).await?;
+    let already_staged_set: HashSet<Uuid> =
+        payroll_entries::staged_attendance_absence_employee_ids(
+            &mut *tx,
+            company_id,
+            req.period_year,
+            req.period_month,
+        )
+        .await?
+        .into_iter()
+        .collect();
+
     let mut staged_count = 0usize;
     let mut skipped_count = 0usize;
     let mut total_deduction_sen = 0i64;
@@ -501,7 +575,11 @@ pub async fn apply_attendance_staging(
             skipped_count += 1;
             continue;
         };
-        if c.already_staged || c.absent_days <= 0 || c.suggested_deduction_sen <= 0 {
+        if already_staged_set.contains(employee_id)
+            || c.already_staged
+            || c.absent_days <= 0
+            || c.suggested_deduction_sen <= 0
+        {
             skipped_count += 1;
             continue;
         }
@@ -522,6 +600,7 @@ pub async fn apply_attendance_staging(
             Some(Decimal::from(c.absent_days)),
             Some(c.daily_rate_sen),
             Some(false),
+            None,
             actor_id,
         )
         .await?;

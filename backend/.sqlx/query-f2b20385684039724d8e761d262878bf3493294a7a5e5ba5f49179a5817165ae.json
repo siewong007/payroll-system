@@ -1,0 +1,139 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT lr.id, lr.employee_id, e.full_name AS employee_name,\n                  e.employee_number, e.department, lt.name AS leave_type_name,\n                  lr.start_date, lr.end_date, lr.days, lr.half_day_session\n           FROM leave_requests lr\n           JOIN employees e ON e.id = lr.employee_id\n           JOIN leave_types lt ON lt.id = lr.leave_type_id\n           WHERE lr.company_id = $1\n             AND lr.status = 'approved'\n             AND lr.start_date <= $3\n             AND lr.end_date >= $2\n             AND e.deleted_at IS NULL\n             AND e.archived_at IS NULL\n             AND ($4::bool IS NOT TRUE OR NOT EXISTS (\n                 SELECT 1 FROM users u\n                 WHERE u.employee_id = e.id\n                   AND u.company_id = $1\n                   AND u.deleted_at IS NULL\n                   AND u.roles && ARRAY['admin', 'super_admin']::varchar[]\n             ))\n           ORDER BY lr.start_date ASC, e.full_name ASC",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "leave_requests",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "employee_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "leave_requests",
+            "name": "employee_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "employee_name",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "full_name"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "employee_number",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "employee_number"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "department",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "department"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "leave_type_name",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "leave_types",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "start_date",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "leave_requests",
+            "name": "start_date"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "end_date",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "leave_requests",
+            "name": "end_date"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "days",
+        "type_info": "Numeric",
+        "origin": {
+          "Table": {
+            "table": "leave_requests",
+            "name": "days"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "half_day_session",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "leave_requests",
+            "name": "half_day_session"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Date",
+        "Date",
+        "Bool"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "f2b20385684039724d8e761d262878bf3493294a7a5e5ba5f49179a5817165ae"
+}

@@ -469,7 +469,9 @@ pub async fn download_template(
             .cmp(&right.full_name)
             .then(left.employee_number.cmp(&right.employee_number))
     });
-    build_roster_workbook(start, &rows, &templates)
+    tokio::task::spawn_blocking(move || build_roster_workbook(start, &rows, &templates))
+        .await
+        .map_err(|e| AppError::Internal(format!("Roster template task failed: {e}")))?
 }
 
 fn monday_on_or_before(date: Date) -> Date {
@@ -717,7 +719,10 @@ fn classify_cell(
         return Ok(Some(Assignment::Default));
     }
     let name = value.strip_prefix("Shift: ").unwrap_or(value);
-    if let Some(template) = templates.iter().find(|item| item.name == name) {
+    if let Some(template) = templates
+        .iter()
+        .find(|item| item.name.to_lowercase() == name.to_lowercase())
+    {
         return Ok(Some(Assignment::Template(template.id)));
     }
     if let Some((start, end, grace)) = custom_times(value) {
@@ -894,7 +899,7 @@ pub async fn publish_import(
         ));
     }
     settings.save(&mut tx, actor, audit_meta).await?;
-    let result = super::bulk::apply_plan(
+    let (result, notified_ids) = super::bulk::apply_plan(
         &mut tx,
         company,
         request.batch.effective_from,
@@ -911,6 +916,18 @@ pub async fn publish_import(
     )
     .await?;
     tx.commit().await?;
+    if !notified_ids.is_empty() {
+        let _ = crate::services::notification_service::notify_shift_published(
+            pool,
+            company,
+            &notified_ids,
+            &format!(
+                "Your shift roster starting {} has been published.",
+                request.batch.effective_from
+            ),
+        )
+        .await;
+    }
     Ok(result)
 }
 
@@ -938,6 +955,7 @@ mod tests {
             start_time: crate::core::datetime::hms(9, 0, 0).unwrap(),
             end_time: crate::core::datetime::hms(18, 0, 0).unwrap(),
             grace_minutes: 15,
+            unpaid_break_minutes: None,
             created_at: at,
             updated_at: at,
         }

@@ -12,6 +12,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from './AuthContext';
 import { PwaContext, type InstallOutcome, type PwaContextValue } from './PwaContext';
+import { isNotificationStreamLive } from '@/hooks/useNotificationStream';
 import {
   getNotificationCount,
   getNotifications,
@@ -52,6 +53,7 @@ import {
   type NotificationStatus,
 } from '@/lib/pwa';
 import { toast } from '@/lib/toast';
+import { getErrorMessage } from '@/lib/utils';
 
 const InstallAppModal = lazy(() =>
   import('@/components/pwa/InstallAppModal').then((m) => ({ default: m.InstallAppModal })),
@@ -573,8 +575,11 @@ export function PwaProvider({
             toast.success(t('pwa.notifications.testSentToast'));
             return true;
           }
-        } catch {
-          // Fall through to local notification fallback or error toast.
+          toast.warning(t('pwa.notifications.testZeroSentToast'));
+          return false;
+        } catch (err) {
+          toast.error(getErrorMessage(err, t('pwa.notifications.testFailedToast')));
+          return false;
         }
       }
     }
@@ -696,7 +701,7 @@ function NotificationBadgeSync({
     queryKey: ['notification-count'],
     queryFn: getNotificationCount,
     staleTime: 25_000,
-    refetchInterval: 60_000,
+    refetchInterval: () => (isNotificationStreamLive() ? 300_000 : 60_000),
     enabled,
   });
 
@@ -725,7 +730,7 @@ function NotificationBadgeSync({
             return showLocalNotification(latest.title, {
               body: latest.message,
               tag: `notif-${latest.id}`,
-              url: '/portal/notifications',
+              url: window.location.pathname.startsWith('/portal') ? '/portal/notifications' : '/notifications',
             });
           }
           return false;

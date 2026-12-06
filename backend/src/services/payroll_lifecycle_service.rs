@@ -80,6 +80,20 @@ pub async fn submit_for_approval(
 
     tx.commit().await?;
 
+    let _ = crate::services::notification_service::notify_admins(
+        pool,
+        company_id,
+        "payroll_submitted",
+        "Payroll Submitted for Approval",
+        &format!(
+            "Payroll run for {:02}/{} has been submitted for approval.",
+            run.period_month, run.period_year
+        ),
+        Some("payroll_run"),
+        Some(run.id),
+    )
+    .await;
+
     Ok(run)
 }
 
@@ -173,6 +187,32 @@ pub async fn approve(
 
     tx.commit().await?;
 
+    let mut recipients = Vec::new();
+    for uid in [old_run.processed_by, old_run.submitted_by]
+        .into_iter()
+        .flatten()
+    {
+        if uid != actor_user_id && !recipients.contains(&uid) {
+            recipients.push(uid);
+        }
+    }
+    for uid in recipients {
+        let _ = crate::services::notification_service::create_notification(
+            pool,
+            uid,
+            company_id,
+            "payroll_approved",
+            "Payroll Run Approved",
+            &format!(
+                "Payroll run for {:02}/{} has been approved and is ready to be marked paid.",
+                run.period_month, run.period_year
+            ),
+            Some("payroll_run"),
+            Some(run.id),
+        )
+        .await;
+    }
+
     Ok(run)
 }
 
@@ -224,6 +264,39 @@ pub async fn return_for_changes(
     .await?;
 
     tx.commit().await?;
+
+    let return_msg = match reason.as_deref() {
+        Some(r) => format!(
+            "Payroll run for {:02}/{} was returned for changes: {r}",
+            old_run.period_month, old_run.period_year
+        ),
+        None => format!(
+            "Payroll run for {:02}/{} was returned for changes.",
+            old_run.period_month, old_run.period_year
+        ),
+    };
+    let mut recipients = Vec::new();
+    for uid in [old_run.processed_by, old_run.submitted_by]
+        .into_iter()
+        .flatten()
+    {
+        if uid != actor_user_id && !recipients.contains(&uid) {
+            recipients.push(uid);
+        }
+    }
+    for uid in recipients {
+        let _ = crate::services::notification_service::create_notification(
+            pool,
+            uid,
+            company_id,
+            "payroll_returned",
+            "Payroll Run Returned",
+            &return_msg,
+            Some("payroll_run"),
+            Some(run.id),
+        )
+        .await;
+    }
 
     Ok(run)
 }
@@ -349,6 +422,36 @@ pub async fn lock_as_paid(
     actor_user_id: Uuid,
     audit_meta: Option<&AuditRequestMeta>,
 ) -> AppResult<PayrollRun> {
+    lock_as_paid_inner(pool, None, company_id, run_id, actor_user_id, audit_meta).await
+}
+
+pub async fn lock_as_paid_with_mailer(
+    pool: &PgPool,
+    mailer: &crate::services::email_service::SharedMailer,
+    company_id: Uuid,
+    run_id: Uuid,
+    actor_user_id: Uuid,
+    audit_meta: Option<&AuditRequestMeta>,
+) -> AppResult<PayrollRun> {
+    lock_as_paid_inner(
+        pool,
+        Some(mailer),
+        company_id,
+        run_id,
+        actor_user_id,
+        audit_meta,
+    )
+    .await
+}
+
+async fn lock_as_paid_inner(
+    pool: &PgPool,
+    mailer: Option<&crate::services::email_service::SharedMailer>,
+    company_id: Uuid,
+    run_id: Uuid,
+    actor_user_id: Uuid,
+    audit_meta: Option<&AuditRequestMeta>,
+) -> AppResult<PayrollRun> {
     let mut tx = pool.begin().await?;
     let old_run = payroll_runs::get_for_company_locked(&mut *tx, run_id, company_id)
         .await?
@@ -389,6 +492,26 @@ pub async fn lock_as_paid(
         run.period_year,
     )
     .await;
+
+    if let Some(mailer) = mailer
+        && crate::services::settings_service::bool_setting(
+            pool,
+            company_id,
+            "notifications",
+            "email_payslip",
+            true,
+        )
+        .await
+    {
+        let _ = crate::services::email_service::dispatch_run_payslip_emails(
+            pool,
+            mailer,
+            company_id,
+            run.id,
+            actor_user_id,
+        )
+        .await;
+    }
 
     Ok(run)
 }
@@ -471,6 +594,20 @@ pub async fn reverse_paid_run(
     .await?;
 
     tx.commit().await?;
+
+    let _ = crate::services::notification_service::notify_admins(
+        pool,
+        company_id,
+        "payroll_reversed",
+        "Paid Payroll Run Reversed",
+        &format!(
+            "Paid payroll run for {:02}/{} was reversed: {reason}",
+            run.period_month, run.period_year
+        ),
+        Some("payroll_run"),
+        Some(run.id),
+    )
+    .await;
 
     Ok(run)
 }

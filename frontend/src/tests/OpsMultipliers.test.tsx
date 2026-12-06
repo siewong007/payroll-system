@@ -38,9 +38,12 @@ const reportsMocks = vi.hoisted(() => ({
   downloadEaForm: vi.fn(),
   downloadBatchEaForms: vi.fn(),
   getFormESummary: vi.fn(),
+  downloadFormEPdf: vi.fn(),
   downloadCp8dExport: vi.fn(),
   downloadCp22Form: vi.fn(),
   downloadCp22aForm: vi.fn(),
+  getStatutoryPreflight: vi.fn(),
+  listCp22Queue: vi.fn(),
 }));
 const employeeMocks = vi.hoisted(() => ({
   getFinalSettlementPreview: vi.fn(),
@@ -172,6 +175,16 @@ beforeEach(() => {
     employees: [],
   });
   reportsMocks.downloadStatutoryExport.mockResolvedValue(undefined);
+  reportsMocks.getStatutoryPreflight.mockResolvedValue({
+    year: 2026,
+    month: 11,
+    employee_count: 3,
+    ready: true,
+    error_count: 0,
+    warning_count: 0,
+    issues: [],
+  });
+  reportsMocks.listCp22Queue.mockResolvedValue([]);
 
   employeeMocks.getFinalSettlementPreview.mockResolvedValue({
     employee_id: 'e3',
@@ -270,7 +283,7 @@ describe('Milestone 5 operational multipliers UI', () => {
     await user.click(hrdfBtn);
 
     await waitFor(() =>
-      expect(reportsMocks.downloadStatutoryExport).toHaveBeenCalledWith('hrdf', 2026, 11),
+      expect(reportsMocks.downloadStatutoryExport).toHaveBeenCalledWith('hrdf', 2026, 11, 'etris'),
     );
   });
 

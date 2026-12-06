@@ -7,6 +7,7 @@ import {
   hhmm,
   isOvernight,
   saveEmployeeShifts,
+  setDatedShifts,
   setShiftOffDays,
   type CellChoice,
   type ShiftDayMode,
@@ -17,7 +18,7 @@ import { formatDateMedium, formatDateWeekday } from '@/lib/format';
 import { getErrorMessage } from '@/lib/utils';
 import { datesThroughSunday, saveBody } from './shiftDraft';
 
-type Scope = 'day' | 'week' | 'everyone';
+type Scope = 'day' | 'date_only' | 'week' | 'everyone';
 
 export function ShiftCellMenu({
   employeeId,
@@ -60,6 +61,7 @@ export function ShiftCellMenu({
     },
     onSettled: async () => {
       await queryClient.invalidateQueries({ queryKey: ['shift-overview'] });
+      await queryClient.invalidateQueries({ queryKey: ['shift-week-roster'] });
       await queryClient.invalidateQueries({ queryKey: ['employee-shifts'] });
     },
     onError: (error) =>
@@ -67,14 +69,37 @@ export function ShiftCellMenu({
   });
   const save = useMutation({
     mutationFn: async (choice: CellChoice) => {
+      if (scope === 'date_only' || scope === 'everyone') {
+        const employee_ids =
+          scope === 'everyone'
+            ? [...new Set([employeeId, ...staff.map((person) => person.employee_id)])]
+            : [employeeId];
+        if (choice.mode === 'template') {
+          const tpl = choice.template;
+          return setDatedShifts({
+            date,
+            employee_ids,
+            mode: tpl.is_open ? 'open' : 'work',
+            shift_template_id: tpl.id,
+            ...(tpl.is_open
+              ? {}
+              : {
+                  start_time: hhmm(tpl.start_time),
+                  end_time: hhmm(tpl.end_time),
+                  grace_minutes: tpl.grace_minutes,
+                }),
+          });
+        }
+        return setDatedShifts({
+          date,
+          employee_ids,
+          mode: choice.mode,
+        });
+      }
       const dates = scope === 'week' ? datesThroughSunday(date) : [date];
       const weekdays = dates.map((day) => new Date(`${day}T00:00:00Z`).getUTCDay());
-      const people =
-        scope === 'everyone' ? staff : [{ employee_id: employeeId, full_name: employeeName }];
-      for (const person of people) {
-        const detail = await getEmployeeShifts(person.employee_id);
-        await saveEmployeeShifts(person.employee_id, saveBody(detail, dates[0], weekdays, choice));
-      }
+      const detail = await getEmployeeShifts(employeeId);
+      return saveEmployeeShifts(employeeId, saveBody(detail, dates[0], weekdays, choice));
     },
     onSuccess: () => {
       toast.success(t('attendance.shifts.editor.saved'));
@@ -82,6 +107,7 @@ export function ShiftCellMenu({
     },
     onSettled: async () => {
       await queryClient.invalidateQueries({ queryKey: ['shift-overview'] });
+      await queryClient.invalidateQueries({ queryKey: ['shift-week-roster'] });
       await queryClient.invalidateQueries({ queryKey: ['employee-shifts'] });
     },
     onError: (error) =>
@@ -110,6 +136,7 @@ export function ShiftCellMenu({
   ];
   const scopes: { id: Scope; label: string }[] = [
     { id: 'day', label: t('attendance.shifts.cell.thisDay') },
+    { id: 'date_only', label: t('attendance.shifts.cell.thisDateOnly') },
     { id: 'week', label: t('attendance.shifts.cell.restOfWeek') },
     { id: 'everyone', label: t('attendance.shifts.cell.everyone', { count: staff.length }) },
   ];

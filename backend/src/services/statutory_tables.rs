@@ -62,19 +62,62 @@ impl StatutoryTables {
     /// because it issues six sequential queries and `Executor` is consumed by
     /// value.
     pub async fn load_on(conn: &mut sqlx::PgConnection, effective_date: Date) -> AppResult<Self> {
-        let tax_year = effective_date.year();
+        Self::load_on_for_tax_year(conn, effective_date, effective_date, effective_date.year())
+            .await
+    }
 
+    /// Read statutory tables for a payroll run where `tax_year` / `pay_date`
+    /// may differ from `effective_date` (e.g., December wages paid in January).
+    ///
+    /// When verified `tax_year` PCB schedules exist on `pay_date` (or `tax_year-01-01`
+    /// if `pay_date` is outside `tax_year`), those govern PCB brackets/reliefs;
+    /// otherwise it falls back to `effective_date`'s year so December runs remain
+    /// processable before next year's PCB budget tables are verified.
+    pub async fn load_on_for_tax_year(
+        conn: &mut sqlx::PgConnection,
+        effective_date: Date,
+        pay_date: Date,
+        requested_tax_year: i32,
+    ) -> AppResult<Self> {
         let epf_all = epf_rates::list_bands(&mut *conn, effective_date).await?;
         let epf = newest_epf_by_category(epf_all);
         let socso_all = socso_rates::list_bands(&mut *conn, effective_date).await?;
         let eis_all = eis_rates::list_bands(&mut *conn, effective_date).await?;
         let lindung_all = lindung_24h_rates::list_bands(&mut *conn, effective_date).await?;
-        let pcb_brackets =
-            pcb_brackets::list_for_year(&mut *conn, tax_year, effective_date).await?;
-        let pcb_reliefs = pcb_reliefs::list_for_year(&mut *conn, tax_year, effective_date)
-            .await?
-            .into_iter()
-            .collect();
+
+        let mut tax_year = effective_date.year();
+        let mut pcb_brackets = Vec::new();
+        let mut pcb_reliefs: HashMap<String, i64> = HashMap::new();
+
+        if requested_tax_year != effective_date.year() {
+            let pcb_lookup_date = if pay_date.year() == requested_tax_year {
+                pay_date
+            } else {
+                crate::core::datetime::ymd(requested_tax_year, 1, 1).unwrap_or(effective_date)
+            };
+            let cross_brackets =
+                pcb_brackets::list_for_year(&mut *conn, requested_tax_year, pcb_lookup_date)
+                    .await?;
+            if !cross_brackets.is_empty() {
+                tax_year = requested_tax_year;
+                pcb_brackets = cross_brackets;
+                pcb_reliefs =
+                    pcb_reliefs::list_for_year(&mut *conn, requested_tax_year, pcb_lookup_date)
+                        .await?
+                        .into_iter()
+                        .collect();
+            }
+        }
+
+        if pcb_brackets.is_empty() {
+            pcb_brackets =
+                pcb_brackets::list_for_year(&mut *conn, tax_year, effective_date).await?;
+            pcb_reliefs = pcb_reliefs::list_for_year(&mut *conn, tax_year, effective_date)
+                .await?
+                .into_iter()
+                .collect();
+        }
+
         let rule_sets = statutory_rule_sets::verified_for_date(&mut *conn, effective_date).await?;
 
         let socso = newest_schedule(socso_all, |band| band.effective_from);
@@ -182,8 +225,6 @@ impl StatutoryTables {
         let mut missing = Vec::new();
         for relief in [
             "individual",
-            "socso_relief",
-            "eis_relief",
             "spouse",
             "child_under_18",
             "tax_rebate_individual",
@@ -191,6 +232,13 @@ impl StatutoryTables {
             if self.pcb_relief(relief).is_none() {
                 missing.push(relief);
             }
+        }
+        if self
+            .pcb_relief("socso_eis_combined_relief")
+            .or_else(|| self.pcb_relief("socso_relief"))
+            .is_none()
+        {
+            missing.push("socso_relief");
         }
 
         let epf_cap = self

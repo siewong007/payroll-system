@@ -49,6 +49,27 @@ pub async fn export_company(pool: &PgPool, company_id: Uuid) -> AppResult<Compan
     let company_settings = backup_repo::company_settings(&mut *tx, company_id).await?;
     let company_work_schedules = backup_repo::company_work_schedules(&mut *tx, company_id).await?;
     let company_locations = backup_repo::company_locations(&mut *tx, company_id).await?;
+    let code_items = backup_repo::code_items(&mut *tx, company_id).await?;
+    let pay_components = backup_repo::pay_components(&mut *tx, company_id).await?;
+    let employee_tp1_claims = backup_repo::employee_tp1_claims(&mut *tx, company_id).await?;
+    let employee_cp38_directives =
+        backup_repo::employee_cp38_directives(&mut *tx, company_id).await?;
+    let payroll_opening_balance_batches =
+        backup_repo::payroll_opening_balance_batches(&mut *tx, company_id).await?;
+    let employee_opening_balances =
+        backup_repo::employee_opening_balances(&mut *tx, company_id).await?;
+    let shift_templates = backup_repo::shift_templates(&mut *tx, company_id).await?;
+    let employee_work_schedules =
+        backup_repo::employee_work_schedules(&mut *tx, company_id).await?;
+    let employee_shift_off_days =
+        backup_repo::employee_shift_off_days(&mut *tx, company_id).await?;
+    let employee_dated_shifts = backup_repo::employee_dated_shifts(&mut *tx, company_id).await?;
+    let holiday_exceptions = backup_repo::holiday_exceptions(&mut *tx, company_id).await?;
+    let merit_items = backup_repo::merit_items(&mut *tx, company_id).await?;
+    let merit_entries = backup_repo::merit_entries(&mut *tx, company_id).await?;
+    let company_networks = backup_repo::company_networks(&mut *tx, company_id).await?;
+    let user_groups = backup_repo::user_groups(&mut *tx, company_id).await?;
+    let user_group_permissions = backup_repo::user_group_permissions(&mut *tx, company_id).await?;
 
     tx.commit().await?;
 
@@ -80,20 +101,42 @@ pub async fn export_company(pool: &PgPool, company_id: Uuid) -> AppResult<Compan
         company_work_schedules.len(),
     );
     record_counts.insert("company_locations".into(), company_locations.len());
+    record_counts.insert("code_items".into(), code_items.len());
+    record_counts.insert("pay_components".into(), pay_components.len());
+    record_counts.insert("employee_tp1_claims".into(), employee_tp1_claims.len());
+    record_counts.insert(
+        "employee_cp38_directives".into(),
+        employee_cp38_directives.len(),
+    );
+    record_counts.insert(
+        "payroll_opening_balance_batches".into(),
+        payroll_opening_balance_batches.len(),
+    );
+    record_counts.insert(
+        "employee_opening_balances".into(),
+        employee_opening_balances.len(),
+    );
+    record_counts.insert("shift_templates".into(), shift_templates.len());
+    record_counts.insert(
+        "employee_work_schedules".into(),
+        employee_work_schedules.len(),
+    );
+    record_counts.insert(
+        "employee_shift_off_days".into(),
+        employee_shift_off_days.len(),
+    );
+    record_counts.insert("employee_dated_shifts".into(), employee_dated_shifts.len());
+    record_counts.insert("holiday_exceptions".into(), holiday_exceptions.len());
+    record_counts.insert("merit_items".into(), merit_items.len());
+    record_counts.insert("merit_entries".into(), merit_entries.len());
+    record_counts.insert("company_networks".into(), company_networks.len());
+    record_counts.insert("user_groups".into(), user_groups.len());
+    record_counts.insert(
+        "user_group_permissions".into(),
+        user_group_permissions.len(),
+    );
 
-    // 1.1 adds the attendance configuration: the three `companies` scalars plus
-    // `company_work_schedules` and `company_locations`. The importer accepts
-    // both versions — a 1.0 archive simply cannot speak to those settings, which
-    // is a different fact from them being unset, and it is treated as such.
-    let metadata = BackupMetadata {
-        format_version: "1.1".into(),
-        exported_at: OffsetDateTime::now_utc(),
-        source_company_id: company_id,
-        source_company_name: company.name.clone(),
-        record_counts,
-    };
-
-    let files = files::collect_backup_files_for_company(
+    let (files, export_warnings) = files::collect_backup_files_for_company(
         pool,
         company_id,
         company.logo_url.as_ref(),
@@ -102,6 +145,17 @@ pub async fn export_company(pool: &PgPool, company_id: Uuid) -> AppResult<Compan
         &claims,
     )
     .await?;
+
+    // 1.2 adds TP1/CP38/opening balances, hospitality shift templates/rosters/off-days,
+    // recurring holiday exceptions, merit catalog/entries, office networks, and permission groups.
+    let metadata = BackupMetadata {
+        format_version: "1.2".into(),
+        exported_at: OffsetDateTime::now_utc(),
+        source_company_id: company_id,
+        source_company_name: company.name.clone(),
+        record_counts,
+        export_warnings,
+    };
 
     Ok(CompanyBackup {
         metadata,
@@ -130,6 +184,22 @@ pub async fn export_company(pool: &PgPool, company_id: Uuid) -> AppResult<Compan
         company_settings,
         company_work_schedules,
         company_locations,
+        code_items,
+        pay_components,
+        employee_tp1_claims,
+        employee_cp38_directives,
+        payroll_opening_balance_batches,
+        employee_opening_balances,
+        shift_templates,
+        employee_work_schedules,
+        employee_shift_off_days,
+        employee_dated_shifts,
+        holiday_exceptions,
+        merit_items,
+        merit_entries,
+        company_networks,
+        user_groups,
+        user_group_permissions,
         files,
     })
 }

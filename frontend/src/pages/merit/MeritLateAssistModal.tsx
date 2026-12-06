@@ -3,7 +3,12 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Check, Clock, Loader2 } from 'lucide-react';
 import { Modal } from '@/components/ui/Modal';
-import { getMeritLateSuggestions, recordMeritEntry, type MeritLateSuggestion } from '@/api/merit';
+import {
+  bulkRecordMeritEntries,
+  getMeritLateSuggestions,
+  recordMeritEntry,
+  type MeritLateSuggestion,
+} from '@/api/merit';
 import { useToast } from '@/lib/toast';
 import { formatDate, getErrorMessage } from '@/lib/utils';
 
@@ -47,6 +52,32 @@ export function MeritLateAssistModal({ open, onClose, month }: MeritLateAssistMo
   });
 
   const rows = suggestionsQuery.data ?? [];
+  const recordableRows = rows.filter((s) => !s.already_recorded && s.suggested_item_id);
+
+  const bulkMutation = useMutation({
+    mutationFn: () =>
+      bulkRecordMeritEntries(
+        recordableRows.map((s) => ({
+          employee_id: s.employee_id,
+          item_id: s.suggested_item_id!,
+          occurred_on: s.occurred_on,
+          quantity: s.late_minutes,
+          note: t('merit.lateMinutes', { minutes: s.late_minutes }),
+        })),
+      ),
+    onSuccess: async (res) => {
+      toast.success(
+        t('merit.bulkRecorded', {
+          count: res.created.length,
+          skipped: res.skipped_duplicates,
+        }),
+      );
+      await queryClient.invalidateQueries({ queryKey: ['merit-late-suggestions'] });
+      await queryClient.invalidateQueries({ queryKey: ['merit-summary'] });
+      await queryClient.invalidateQueries({ queryKey: ['merit-entries'] });
+    },
+    onError: (err) => toast.error(getErrorMessage(err, t('merit.recordFailed'))),
+  });
 
   return (
     <Modal
@@ -63,7 +94,20 @@ export function MeritLateAssistModal({ open, onClose, month }: MeritLateAssistMo
       }
     >
       <div className="space-y-4">
-        <p className="text-sm text-[var(--muted-foreground)]">{t('merit.lateAssistBody')}</p>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-sm text-[var(--muted-foreground)]">{t('merit.lateAssistBody')}</p>
+          {recordableRows.length > 0 && (
+            <button
+              type="button"
+              disabled={bulkMutation.isPending}
+              onClick={() => bulkMutation.mutate()}
+              className="btn-primary !py-1.5 !px-3 text-xs shrink-0"
+            >
+              {bulkMutation.isPending && <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />}
+              {t('merit.recordAll', { count: recordableRows.length })}
+            </button>
+          )}
+        </div>
 
         {suggestionsQuery.isLoading ? (
           <div className="flex items-center justify-center py-8 text-sm text-[var(--muted-foreground)] gap-2">
@@ -81,7 +125,7 @@ export function MeritLateAssistModal({ open, onClose, month }: MeritLateAssistMo
         ) : (
           <div className="divide-y divide-[var(--border)] border border-[var(--border)] rounded-xl overflow-hidden">
             {rows.map((s) => {
-              const rowKey = `${s.employee_id}:${s.occurred_on}`;
+              const rowKey = `${s.employee_id}:${s.check_in_at}`;
               const isRecording = recordingKey === rowKey && recordMutation.isPending;
               return (
                 <div

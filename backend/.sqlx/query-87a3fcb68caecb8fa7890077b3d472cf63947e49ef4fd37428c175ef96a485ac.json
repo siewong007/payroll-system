@@ -1,0 +1,165 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH ins AS (\n               INSERT INTO attendance_anomaly_dismissals\n                   (company_id, employee_a_id, employee_b_id, reason, dismissed_by, dismissed_at, expires_at)\n               VALUES (\n                   $1, $2, $3, $4, $5, NOW(),\n                   NOW() + make_interval(days => $6)\n               )\n               ON CONFLICT (company_id, employee_a_id, employee_b_id) DO UPDATE\n               SET reason = EXCLUDED.reason,\n                   dismissed_by = EXCLUDED.dismissed_by,\n                   dismissed_at = NOW(),\n                   expires_at = EXCLUDED.expires_at\n               RETURNING id, company_id, employee_a_id, employee_b_id, reason, dismissed_by, dismissed_at, expires_at\n           )\n           SELECT ins.id AS \"id!\", ins.company_id AS \"company_id!\",\n               ins.employee_a_id AS \"employee_a_id!\", ins.employee_b_id AS \"employee_b_id!\",\n               ea.full_name AS \"employee_a_name?\", ea.employee_number AS \"employee_a_number?\",\n               eb.full_name AS \"employee_b_name?\", eb.employee_number AS \"employee_b_number?\",\n               ins.reason AS \"reason!\", ins.dismissed_by AS \"dismissed_by!\",\n               ins.dismissed_at AS \"dismissed_at!\", ins.expires_at AS \"expires_at!\"\n           FROM ins\n           JOIN employees ea ON ea.id = ins.employee_a_id\n           JOIN employees eb ON eb.id = ins.employee_b_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "attendance_anomaly_dismissals",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "company_id!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "attendance_anomaly_dismissals",
+            "name": "company_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "employee_a_id!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "attendance_anomaly_dismissals",
+            "name": "employee_a_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "employee_b_id!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "attendance_anomaly_dismissals",
+            "name": "employee_b_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "employee_a_name?",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "full_name"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "employee_a_number?",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "employee_number"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "employee_b_name?",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "full_name"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "employee_b_number?",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "employee_number"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "reason!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "attendance_anomaly_dismissals",
+            "name": "reason"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "dismissed_by!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "attendance_anomaly_dismissals",
+            "name": "dismissed_by"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "dismissed_at!",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "attendance_anomaly_dismissals",
+            "name": "dismissed_at"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "expires_at!",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "attendance_anomaly_dismissals",
+            "name": "expires_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Uuid",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "87a3fcb68caecb8fa7890077b3d472cf63947e49ef4fd37428c175ef96a485ac"
+}

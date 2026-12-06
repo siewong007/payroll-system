@@ -292,6 +292,60 @@ pub async fn set_cancelled(
 }
 
 /// Approve a pending claim. `None` if not found or not pending.
+pub async fn set_required_levels(
+    executor: impl Executor<'_, Database = Postgres>,
+    claim_id: Uuid,
+    company_id: Uuid,
+    required_levels: i32,
+) -> AppResult<()> {
+    sqlx::query!(
+        "UPDATE claims SET required_approval_levels = $3 WHERE id = $1 AND company_id = $2",
+        claim_id,
+        company_id,
+        required_levels,
+    )
+    .execute(executor)
+    .await?;
+    Ok(())
+}
+
+/// Advance a 2-level pending claim from level 1 to level 2.
+pub async fn advance_level1(
+    executor: impl Executor<'_, Database = Postgres>,
+    claim_id: Uuid,
+    company_id: Uuid,
+    reviewer_id: Uuid,
+    notes: Option<&str>,
+) -> AppResult<Option<Claim>> {
+    let claim = sqlx::query_as!(
+        Claim,
+        r#"UPDATE claims c SET
+            current_approval_level = 2,
+            level1_reviewed_by = $3,
+            level1_reviewed_at = NOW(),
+            level1_review_notes = $4,
+            updated_at = NOW()
+        WHERE c.id = $1 AND c.company_id = $2 AND c.status = 'pending'
+          AND c.current_approval_level < c.required_approval_levels
+          AND EXISTS (
+              SELECT 1 FROM employees e
+              WHERE e.id = c.employee_id
+                AND e.company_id = $2
+                AND e.deleted_at IS NULL
+                AND e.archived_at IS NULL
+          )
+        RETURNING c.*"#,
+        claim_id,
+        company_id,
+        reviewer_id,
+        notes,
+    )
+    .fetch_optional(executor)
+    .await?;
+    Ok(claim)
+}
+
+/// Approve a pending claim. `None` if not found or not pending.
 pub async fn set_approved(
     executor: impl Executor<'_, Database = Postgres>,
     claim_id: Uuid,
@@ -305,6 +359,7 @@ pub async fn set_approved(
             status = 'approved', reviewed_by = $3, reviewed_at = NOW(),
             review_notes = $4, updated_at = NOW()
         WHERE c.id = $1 AND c.company_id = $2 AND c.status = 'pending'
+          AND c.current_approval_level = c.required_approval_levels
           AND EXISTS (
               SELECT 1 FROM employees e
               WHERE e.id = c.employee_id

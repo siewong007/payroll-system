@@ -101,10 +101,10 @@ export function CheckInClockDisplay({
   );
 }
 
-/** Brand navy card shell so white ink maintains crisp contrast without decorative gradients. */
+/** Hero card shell so white ink maintains crisp contrast across all seasonal and dark themes. */
 export function Shell({ children }: { children: React.ReactNode }) {
   return (
-    <section className="rounded-xl border border-white/10 bg-[#1B2E4B] dark:bg-[#141417] text-white p-4 sm:p-6">
+    <section className="rounded-xl border border-white/10 bg-[var(--hero-surface)] text-white p-4 sm:p-6">
       {children}
     </section>
   );
@@ -115,7 +115,7 @@ export function Spinner({ dark }: { dark?: boolean }) {
     <span
       aria-hidden
       className={`inline-block h-4 w-4 animate-spin rounded-full border-2 border-transparent ${
-        dark ? 'border-t-[#1B2E4B] border-r-[#1B2E4B]/40' : 'border-t-white border-r-white/40'
+        dark ? 'border-t-[var(--hero-cta-fg)] border-r-[var(--hero-cta-fg)]/40' : 'border-t-white border-r-white/40'
       }`}
     />
   );

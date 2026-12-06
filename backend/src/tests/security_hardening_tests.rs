@@ -346,12 +346,22 @@ async fn must_change_password_enforced_and_onboarding_uses_csprng_password() {
         num_children: None,
         epf_category: Some("A".into()),
         lindung_24h_opted_out: None,
+        socso_prior_contributor: None,
+        eis_prior_contributor: None,
+        is_tax_resident: None,
+        is_disabled: None,
+        spouse_disabled: None,
+        num_disabled_children: None,
+        num_children_18_plus_edu: None,
+        bik_monthly_sen: None,
+        vola_monthly_sen: None,
         is_muslim: None,
         zakat_eligible: None,
         zakat_monthly_amount: None,
         ptptn_monthly_amount: None,
         tabung_haji_amount: None,
         payroll_group_id: None,
+        manager_id: None,
         salary_group: None,
     };
     let (_emp, account_info) =
@@ -961,6 +971,7 @@ async fn maker_checker_blocks_creator_and_editor_self_approval_on_leave_claim_an
             start_date: crate::core::datetime::ymd(2026, 3, 11).unwrap(),
             end_date: crate::core::datetime::ymd(2026, 3, 11).unwrap(),
             days: dec!(1),
+            half_day_session: None,
             reason: Some("Personal".into()),
             attachment_url: None,
             attachment_name: None,
@@ -982,6 +993,7 @@ async fn maker_checker_blocks_creator_and_editor_self_approval_on_leave_claim_an
             start_date: None,
             end_date: None,
             days: None,
+            half_day_session: None,
             reason: Some("Edited by reviewer".into()),
             attachment_url: None,
             attachment_name: None,
@@ -1582,6 +1594,7 @@ async fn audit_redacts_extended_sensitive_keys_and_run_audit_masks_privileged_ac
     let mut rows = vec![
         AuditLogWithUser {
             id: Uuid::new_v4(),
+            company_id: None,
             user_id: Some(admin_id),
             action: "update".into(),
             entity_type: "employee".into(),
@@ -1996,6 +2009,7 @@ async fn payroll_entry_multi_editor_sod_retains_original_author_after_second_edi
         None,
         None,
         Some(true),
+        None,
         user_a,
     )
     .await
@@ -2016,6 +2030,7 @@ async fn payroll_entry_multi_editor_sod_retains_original_author_after_second_edi
         None,
         None,
         Some(true),
+        None,
         user_b,
     )
     .await
@@ -2111,6 +2126,7 @@ fn upload_url_https_only_ipv6_allowlist_and_audit_redaction_hardening() {
     let mut logs = vec![
         AuditLogWithUser {
             id: Uuid::new_v4(),
+            company_id: None,
             user_id: Some(priv_user),
             action: "send".into(),
             entity_type: "letter".into(),
@@ -2131,6 +2147,7 @@ fn upload_url_https_only_ipv6_allowlist_and_audit_redaction_hardening() {
         },
         AuditLogWithUser {
             id: Uuid::new_v4(),
+            company_id: None,
             user_id: Some(priv_user),
             action: "update".into(),
             entity_type: "payroll_entry".into(),
@@ -2256,6 +2273,7 @@ fn audit_redaction_masks_foreign_company_ids_and_opening_balance_payroll_fields(
     let mut logs = vec![
         AuditLogWithUser {
             id: Uuid::new_v4(),
+            company_id: None,
             user_id: None,
             action: "create".into(),
             entity_type: "opening_balance_batch".into(),
@@ -2277,6 +2295,7 @@ fn audit_redaction_masks_foreign_company_ids_and_opening_balance_payroll_fields(
         },
         AuditLogWithUser {
             id: Uuid::new_v4(),
+            company_id: None,
             user_id: None,
             action: "update".into(),
             entity_type: "user".into(),
@@ -2389,6 +2408,7 @@ async fn merit_self_targeting_and_external_payroll_pcb_mutations_are_blocked() {
             note: None,
         },
         admin_id,
+        false,
         None,
     )
     .await

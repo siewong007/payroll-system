@@ -1,3 +1,11 @@
+export interface LeaveTenureTier {
+  min_years: number;
+  days: string | number;
+}
+
+export type LeaveCountMode = 'working_days' | 'calendar_days';
+export type HalfDaySession = 'am' | 'pm';
+
 // Portal (Employee Self-Service)
 export interface LeaveType {
   id: string;
@@ -10,6 +18,10 @@ export interface LeaveType {
   max_carry_forward: string;
   carry_forward_expiry_months: number;
   is_system: boolean;
+  count_mode?: LeaveCountMode;
+  prorate_mid_year?: boolean;
+  requires_attachment?: boolean;
+  tenure_tiers?: LeaveTenureTier[] | null;
 }
 
 export interface LeaveBalance {
@@ -22,6 +34,8 @@ export interface LeaveBalance {
   taken_days: string;
   pending_days: string;
   carried_forward: string;
+  available_carried_forward?: string;
+  carry_forward_expires_at?: string | null;
 }
 
 export interface LeaveRequest {
@@ -41,6 +55,13 @@ export interface LeaveRequest {
   attachment_name: string | null;
   created_at: string;
   leave_type_name: string | null;
+  half_day_session?: HalfDaySession | null;
+  year_allocations?: { year: number; days: string }[] | null;
+  current_approval_level?: number;
+  required_approval_levels?: number;
+  level1_reviewed_by?: string | null;
+  level1_reviewed_at?: string | null;
+  level1_review_notes?: string | null;
 }
 
 export interface CreateLeaveRequest {
@@ -51,6 +72,7 @@ export interface CreateLeaveRequest {
   reason?: string;
   attachment_url?: string;
   attachment_name?: string;
+  half_day_session?: HalfDaySession;
 }
 
 export interface UpdateLeaveRequest {
@@ -62,6 +84,7 @@ export interface UpdateLeaveRequest {
   reason?: string;
   attachment_url?: string;
   attachment_name?: string;
+  half_day_session?: HalfDaySession;
 }
 
 export interface AdminCreateLeaveRequest extends CreateLeaveRequest {
@@ -91,6 +114,11 @@ export interface Claim {
    * outstanding while this is null regardless of how long ago it was approved.
    */
   payroll_run_id: string | null;
+  current_approval_level?: number;
+  required_approval_levels?: number;
+  level1_reviewed_by?: string | null;
+  level1_reviewed_at?: string | null;
+  level1_review_notes?: string | null;
 }
 
 export interface CreateClaimRequest {
@@ -136,6 +164,11 @@ export interface OvertimeApplication {
   created_at: string;
   updated_at: string;
   payroll_run_id?: string | null;
+  current_approval_level?: number;
+  required_approval_levels?: number;
+  level1_reviewed_by?: string | null;
+  level1_reviewed_at?: string | null;
+  level1_review_notes?: string | null;
 }
 
 export interface OvertimeWithEmployee extends OvertimeApplication {

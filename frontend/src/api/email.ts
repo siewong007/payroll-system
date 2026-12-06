@@ -5,6 +5,8 @@ import type {
   UpdateEmailTemplateRequest,
   EmailLog,
   SendLetterRequest,
+  SendBulkLettersRequest,
+  SendBulkLettersResponse,
   PreviewLetterRequest,
   PreviewLetterResponse,
   PaginatedResponse,
@@ -41,12 +43,27 @@ export async function sendLetter(req: SendLetterRequest): Promise<EmailLog> {
   return data;
 }
 
+export async function sendBulkLetters(req: SendBulkLettersRequest): Promise<SendBulkLettersResponse> {
+  const { data } = await api.post<SendBulkLettersResponse>('/email/send-bulk', req);
+  return data;
+}
+
 // Logs
 export async function getEmailLogs(params?: {
   employee_id?: string;
+  status?: string;
+  search?: string;
+  letter_type?: string;
+  date_from?: string;
+  date_to?: string;
   page?: number;
   per_page?: number;
 }): Promise<PaginatedResponse<EmailLog>> {
   const { data } = await api.get('/email/logs', { params });
+  return data;
+}
+
+export async function retryEmailLog(id: string): Promise<EmailLog> {
+  const { data } = await api.post<EmailLog>(`/email/logs/${id}/retry`);
   return data;
 }

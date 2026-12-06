@@ -6,7 +6,163 @@ use super::templates::{escape_html, redact_smtp_error, sanitize_header_text};
 use crate::core::config::AppConfig;
 use crate::core::error::{AppError, AppResult};
 use crate::models::email::EmailLog;
-use crate::repositories::email_logs;
+use crate::repositories::{email_logs, notification_preferences, users};
+
+pub async fn should_email_employee(
+    pool: &PgPool,
+    company_id: Uuid,
+    employee_id: Uuid,
+    category: &str,
+) -> bool {
+    let Ok(Some(user_id)) = users::active_id_for_employee(pool, employee_id).await else {
+        return true;
+    };
+    let Ok(map) =
+        notification_preferences::get_channels_for_users(pool, company_id, &[user_id], category)
+            .await
+    else {
+        return true;
+    };
+    map.get(&user_id).is_none_or(|&(_, _, email)| email)
+}
+
+pub fn rejection_email_html(
+    employee_name: &str,
+    company_name: &str,
+    request_type: &str,
+    details: &[(&str, &str)],
+    notes: Option<&str>,
+) -> String {
+    let note_section = match notes.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(n) => format!(
+            r#"<p style="font-size: 13px; color: #991b1b; background: #fef2f2; padding: 10px 14px; border-radius: 8px;"><strong>Reason:</strong> {}</p>"#,
+            escape_html(n)
+        ),
+        None => String::new(),
+    };
+    let req_escaped = escape_html(request_type);
+    let req_lower = escape_html(&request_type.to_lowercase());
+    let employee_name = escape_html(employee_name);
+    let company_name = escape_html(company_name);
+    let details_html = details
+        .iter()
+        .map(|(k, v)| format!("<strong>{}:</strong> {}", escape_html(k), escape_html(v)))
+        .collect::<Vec<_>>()
+        .join("<br>");
+
+    format!(
+        r#"<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8"></head>
+<body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; color: #333;">
+  <div style="background: #000; color: #fff; padding: 24px; border-radius: 12px 12px 0 0; text-align: center;">
+    <h1 style="margin: 0; font-size: 24px;">{req_escaped} Not Approved</h1>
+  </div>
+  <div style="border: 1px solid #e5e7eb; border-top: none; padding: 24px; border-radius: 0 0 12px 12px;">
+    <p>Dear <strong>{employee_name}</strong>,</p>
+    <p>Your {req_lower} request has been <span style="color: #dc2626; font-weight: 600;">declined</span>.</p>
+    <div style="background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 8px; padding: 16px; margin: 16px 0;">
+      <p style="margin: 0; font-size: 14px;">{details_html}</p>
+    </div>
+    {note_section}
+    <p style="margin-top: 24px;">Best regards,<br><strong>{company_name} HR Team</strong></p>
+  </div>
+  <p style="text-align: center; font-size: 12px; color: #9ca3af; margin-top: 16px;">
+    This is an automated message from PayrollMY.
+  </p>
+</body>
+</html>"#
+    )
+}
+
+pub async fn dispatch_shift_published_emails(
+    mailer: &SharedMailer,
+    config: &AppConfig,
+    pool: &PgPool,
+    company_id: Uuid,
+    employee_ids: &[Uuid],
+    summary: &str,
+    actor_id: Uuid,
+) {
+    if employee_ids.is_empty() || !mailer.is_enabled() {
+        return;
+    }
+    let Ok(company) = crate::services::company_service::get_company(pool, company_id).await else {
+        return;
+    };
+    for &emp_id in employee_ids {
+        if !should_email_employee(pool, company_id, emp_id, "shifts").await {
+            continue;
+        }
+        let Ok(Some(emp)) =
+            crate::repositories::reads::approvals::employee_email_info(pool, emp_id).await
+        else {
+            continue;
+        };
+        let Some(recipient_email) = emp.email.as_deref().filter(|e| !e.trim().is_empty()) else {
+            continue;
+        };
+        let body = shift_published_email_html(
+            &emp.full_name,
+            &company.name,
+            summary,
+            &config.frontend_url,
+        );
+        let _ = crate::services::email_service::enqueue_email_with_mailer(
+            mailer,
+            pool,
+            company_id,
+            Some(emp_id),
+            None,
+            "shift_published",
+            recipient_email,
+            &emp.full_name,
+            "Work Schedule Updated",
+            &body,
+            actor_id,
+        )
+        .await;
+    }
+}
+
+pub fn shift_published_email_html(
+    employee_name: &str,
+    company_name: &str,
+    summary: &str,
+    portal_url: &str,
+) -> String {
+    let employee_name = escape_html(employee_name);
+    let company_name = escape_html(company_name);
+    let summary = escape_html(summary);
+    let shifts_url = escape_html(&format!(
+        "{}/portal/shifts",
+        portal_url.trim_end_matches('/')
+    ));
+    format!(
+        r#"<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8"></head>
+<body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; color: #333;">
+  <div style="background: #000; color: #fff; padding: 24px; border-radius: 12px 12px 0 0; text-align: center;">
+    <h1 style="margin: 0; font-size: 24px;">Work Schedule Updated</h1>
+  </div>
+  <div style="border: 1px solid #e5e7eb; border-top: none; padding: 24px; border-radius: 0 0 12px 12px;">
+    <p>Hi <strong>{employee_name}</strong>,</p>
+    <p>{summary}</p>
+    <p style="text-align: center; margin: 24px 0;">
+      <a href="{shifts_url}" style="background: #000; color: #fff; padding: 12px 32px; border-radius: 8px; text-decoration: none; font-weight: 600; display: inline-block;">
+        View My Shifts
+      </a>
+    </p>
+    <p style="margin-top: 24px;">Best regards,<br><strong>{company_name} HR Team</strong></p>
+  </div>
+  <p style="text-align: center; font-size: 12px; color: #9ca3af; margin-top: 16px;">
+    This is an automated message from PayrollMY.
+  </p>
+</body>
+</html>"#
+    )
+}
 
 pub fn password_reset_html(user_name: &str, reset_url: &str) -> String {
     let user_name = escape_html(user_name);

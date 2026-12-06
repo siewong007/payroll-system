@@ -1,5 +1,13 @@
 // Email / Letters
-export type LetterType = 'welcome' | 'offer' | 'appointment' | 'warning' | 'termination' | 'promotion' | 'general';
+export type LetterType =
+  | 'welcome'
+  | 'offer'
+  | 'appointment'
+  | 'warning'
+  | 'termination'
+  | 'promotion'
+  | 'general'
+  | (string & {});
 
 export interface EmailTemplate {
   id: string;
@@ -44,6 +52,10 @@ export interface EmailLog {
   sent_at: string | null;
   created_at: string;
   created_by: string | null;
+  cc_emails?: string | null;
+  bcc_emails?: string | null;
+  reply_to?: string | null;
+  attachment_filename?: string | null;
 }
 
 export interface SendLetterRequest {
@@ -54,6 +66,35 @@ export interface SendLetterRequest {
   subject: string;
   body_html: string;
   template_id?: string;
+  cc_emails?: string;
+  bcc_emails?: string;
+  reply_to?: string;
+  attachment_url?: string;
+  attachment_filename?: string;
+}
+
+export interface SendBulkLettersRequest {
+  employee_ids: string[];
+  letter_type: LetterType;
+  subject: string;
+  body_html: string;
+  template_id?: string;
+  cc_emails?: string;
+  bcc_emails?: string;
+  reply_to?: string;
+  attachment_url?: string;
+  attachment_filename?: string;
+}
+
+export interface BulkLetterFailure {
+  employee_id: string;
+  error: string;
+}
+
+export interface SendBulkLettersResponse {
+  queued: number;
+  skipped: number;
+  errors: BulkLetterFailure[];
 }
 
 export interface PreviewLetterRequest {

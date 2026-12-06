@@ -32,9 +32,12 @@ pub async fn statutory_rows(
     let rows = sqlx::query_as!(
         StatutoryRow,
         r#"SELECT
-            e.full_name AS employee_name, e.ic_number, e.passport_number,
+            e.id AS employee_id, e.employee_number, e.full_name AS employee_name,
+            e.residency_status::text AS "residency_status!",
+            e.ic_number, e.passport_number,
             e.tax_identification_number, e.epf_number, e.socso_number, e.eis_number,
             pi.gross_salary, pi.total_overtime, pi.unpaid_leave_deduction,
+            pi.epf_wage, pi.socso_wage, pi.eis_wage, pi.hrdf_wage, pi.hrdf_levy,
             pi.epf_employee, pi.epf_employer,
             pi.socso_employee, pi.socso_employer,
             pi.eis_employee, pi.eis_employer,
@@ -160,6 +163,8 @@ pub struct HrdfWageRow {
     pub ic_number: Option<String>,
     pub gross_salary: i64,
     pub unpaid_leave_deduction: i64,
+    pub hrdf_wage: Option<i64>,
+    pub hrdf_levy: i64,
 }
 
 pub async fn hrdf_liable_rows(
@@ -175,7 +180,9 @@ pub async fn hrdf_liable_rows(
                   e.full_name AS employee_name,
                   e.ic_number,
                   pi.gross_salary,
-                  pi.unpaid_leave_deduction
+                  pi.unpaid_leave_deduction,
+                  pi.hrdf_wage,
+                  pi.hrdf_levy
            FROM payroll_items pi
            JOIN payroll_runs pr ON pi.payroll_run_id = pr.id
            JOIN employees e ON pi.employee_id = e.id
@@ -206,7 +213,9 @@ pub async fn hrdf_liable_rows_for_run(
                   e.full_name AS employee_name,
                   e.ic_number,
                   pi.gross_salary,
-                  pi.unpaid_leave_deduction
+                  pi.unpaid_leave_deduction,
+                  pi.hrdf_wage,
+                  pi.hrdf_levy
            FROM payroll_items pi
            JOIN employees e ON pi.employee_id = e.id
            WHERE pi.payroll_run_id = $1

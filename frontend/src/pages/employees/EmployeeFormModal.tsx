@@ -8,14 +8,15 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { FormField } from '@/components/ui/FormField';
 import { Modal } from '@/components/ui/Modal';
 import { Skeleton } from '@/components/ui/Skeleton';
-import { stripPayrollFields } from '@/lib/employeeFields';
+import { formatEmployeeLabel, stripPayrollFields } from '@/lib/employeeFields';
 import { usePermissions } from '@/hooks/usePermissions';
+import { useCodeItems } from '@/hooks/useCodeItems';
 import { useConfirm } from '@/lib/confirm';
 import { useToast } from '@/lib/toast';
 import { useUnsavedChanges } from '@/hooks/useUnsavedChanges';
-import { getErrorMessage, todayLocalDate } from '@/lib/utils';
+import { getErrorMessage, parseRmToSen, todayLocalDate } from '@/lib/utils';
 import type { CreateEmployeeRequest, Employee, UpdateEmployeeRequest } from '@/types';
-import { type EmployeeFormState, employeeToForm } from './employeeFormConfig';
+import { type EmployeeFormState, employeeToForm, parseOptionalMoneyToSen } from './employeeFormConfig';
 import { EmployeeAccountDialog } from './EmployeeAccountDialog';
 import { EmployeeStatutorySections } from './EmployeeStatutorySections';
 
@@ -50,6 +51,15 @@ export function EmployeeFormModal({
     queryFn: getPayrollGroups,
     enabled: canViewPayroll,
   });
+
+  const { data: existingManager } = useQuery({
+    queryKey: ['employee', existingEmployee?.manager_id],
+    queryFn: () => getEmployee(existingEmployee!.manager_id!),
+    enabled: Boolean(existingEmployee?.manager_id),
+  });
+  const initialManagerLabel = existingManager
+    ? formatEmployeeLabel(existingManager.full_name, existingManager.employee_number)
+    : undefined;
 
   const title = mode === 'create' ? t('employees.createTitle') : t('employees.editTitle');
 
@@ -91,6 +101,7 @@ export function EmployeeFormModal({
       employeeId={employeeId}
       initialData={existingEmployee}
       payrollGroups={payrollGroups}
+      initialManagerLabel={initialManagerLabel}
       onClose={onClose}
       queryClient={queryClient}
       canViewPayroll={canViewPayroll}
@@ -103,6 +114,7 @@ function EmployeeFormContent({
   employeeId,
   initialData,
   payrollGroups,
+  initialManagerLabel,
   onClose,
   queryClient,
   canViewPayroll,
@@ -111,6 +123,7 @@ function EmployeeFormContent({
   employeeId?: string;
   initialData?: Employee;
   payrollGroups?: { id: string; name: string }[];
+  initialManagerLabel?: string;
   onClose: () => void;
   queryClient: ReturnType<typeof useQueryClient>;
   canViewPayroll?: boolean;
@@ -119,6 +132,8 @@ function EmployeeFormContent({
   const toast = useToast();
   const confirm = useConfirm();
   const formId = useId();
+  const stateListId = useId();
+  const { getGroup } = useCodeItems(['MY_STATE']);
   const errorRef = useRef<HTMLDivElement>(null);
   const [defaultJoinedDate] = useState(() => todayLocalDate());
 
@@ -132,15 +147,25 @@ function EmployeeFormContent({
         basic_salary: 0,
       } satisfies EmployeeFormState,
       salaryDisplay: '',
+      hourlyRateDisplay: '',
+      dailyRateDisplay: '',
       zakatDisplay: '',
       ptptnDisplay: '',
+      tabungHajiDisplay: '',
+      bikDisplay: '',
+      volaDisplay: '',
     };
   }, [initialData, defaultJoinedDate]);
 
   const [form, setForm] = useState<EmployeeFormState>(initialState.form);
   const [salaryDisplay, setSalaryDisplay] = useState(initialState.salaryDisplay);
+  const [hourlyRateDisplay, setHourlyRateDisplay] = useState(initialState.hourlyRateDisplay);
+  const [dailyRateDisplay, setDailyRateDisplay] = useState(initialState.dailyRateDisplay);
   const [zakatDisplay, setZakatDisplay] = useState(initialState.zakatDisplay);
   const [ptptnDisplay, setPtptnDisplay] = useState(initialState.ptptnDisplay);
+  const [tabungHajiDisplay, setTabungHajiDisplay] = useState(initialState.tabungHajiDisplay);
+  const [bikDisplay, setBikDisplay] = useState(initialState.bikDisplay);
+  const [volaDisplay, setVolaDisplay] = useState(initialState.volaDisplay);
   const [accountDialog, setAccountDialog] = useState<EmployeeAccountInfo | null>(null);
 
   const createMutation = useMutation({
@@ -176,8 +201,13 @@ function EmployeeFormContent({
     !mutation.isSuccess &&
     (JSON.stringify(form) !== JSON.stringify(initialState.form) ||
       salaryDisplay !== initialState.salaryDisplay ||
+      hourlyRateDisplay !== initialState.hourlyRateDisplay ||
+      dailyRateDisplay !== initialState.dailyRateDisplay ||
       zakatDisplay !== initialState.zakatDisplay ||
-      ptptnDisplay !== initialState.ptptnDisplay);
+      ptptnDisplay !== initialState.ptptnDisplay ||
+      tabungHajiDisplay !== initialState.tabungHajiDisplay ||
+      bikDisplay !== initialState.bikDisplay ||
+      volaDisplay !== initialState.volaDisplay);
 
   useUnsavedChanges(isDirty);
 
@@ -207,43 +237,42 @@ function EmployeeFormContent({
 
   const handleSalaryChange = (value: string) => {
     setSalaryDisplay(value);
-    const parsed = parseFloat(value);
-    const ringgit = Number.isFinite(parsed) ? Math.max(0, parsed) : 0;
-    updateField('basic_salary', Math.round(ringgit * 100));
+    updateField('basic_salary', parseRmToSen(value) ?? 0);
   };
 
   const handleZakatChange = (value: string) => {
     setZakatDisplay(value);
-    if (!value.trim()) {
-      updateField('zakat_monthly_amount', mode === 'edit' ? 0 : undefined);
-      return;
-    }
-    const parsed = parseFloat(value);
-    updateField(
-      'zakat_monthly_amount',
-      Number.isFinite(parsed)
-        ? Math.round(Math.max(0, parsed) * 100)
-        : mode === 'edit'
-          ? 0
-          : undefined,
-    );
+    updateField('zakat_monthly_amount', parseOptionalMoneyToSen(value, mode === 'edit'));
   };
 
   const handlePtptnChange = (value: string) => {
     setPtptnDisplay(value);
-    if (!value.trim()) {
-      updateField('ptptn_monthly_amount', mode === 'edit' ? 0 : undefined);
-      return;
-    }
-    const parsed = parseFloat(value);
-    updateField(
-      'ptptn_monthly_amount',
-      Number.isFinite(parsed)
-        ? Math.round(Math.max(0, parsed) * 100)
-        : mode === 'edit'
-          ? 0
-          : undefined,
-    );
+    updateField('ptptn_monthly_amount', parseOptionalMoneyToSen(value, mode === 'edit'));
+  };
+
+  const handleHourlyRateChange = (value: string) => {
+    setHourlyRateDisplay(value);
+    updateField('hourly_rate', parseOptionalMoneyToSen(value, mode === 'edit'));
+  };
+
+  const handleDailyRateChange = (value: string) => {
+    setDailyRateDisplay(value);
+    updateField('daily_rate', parseOptionalMoneyToSen(value, mode === 'edit'));
+  };
+
+  const handleTabungHajiChange = (value: string) => {
+    setTabungHajiDisplay(value);
+    updateField('tabung_haji_amount', parseOptionalMoneyToSen(value, mode === 'edit'));
+  };
+
+  const handleBikChange = (value: string) => {
+    setBikDisplay(value);
+    updateField('bik_monthly_sen', parseOptionalMoneyToSen(value, mode === 'edit'));
+  };
+
+  const handleVolaChange = (value: string) => {
+    setVolaDisplay(value);
+    updateField('vola_monthly_sen', parseOptionalMoneyToSen(value, mode === 'edit'));
   };
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -320,6 +349,10 @@ function EmployeeFormContent({
     if (canViewPayroll && initialData?.salary_group && !form.salary_group) {
       delete payload.salary_group;
       payload.clear_salary_group = true;
+    }
+    if (initialData?.manager_id && !form.manager_id) {
+      delete payload.manager_id;
+      payload.clear_manager_id = true;
     }
     updateMutation.mutate(payload);
   };
@@ -443,6 +476,17 @@ function EmployeeFormContent({
                   onChange={(e) => updateField('ic_number', e.target.value || undefined)}
                   className="form-input tabular-nums"
                   placeholder={t('employees.form.icNumberPlaceholder')}
+                />
+              )}
+            </FormField>
+            <FormField label={t('employees.fields.passportNumber')}>
+              {(aria) => (
+                <input
+                  {...aria}
+                  type="text"
+                  value={form.passport_number || ''}
+                  onChange={(e) => updateField('passport_number', e.target.value || undefined)}
+                  className="form-input"
                 />
               )}
             </FormField>
@@ -583,13 +627,21 @@ function EmployeeFormContent({
             </FormField>
             <FormField label={t('employees.form.state')}>
               {(aria) => (
-                <input
-                  {...aria}
-                  type="text"
-                  value={form.state || ''}
-                  onChange={(e) => updateField('state', e.target.value || undefined)}
-                  className="form-input"
-                />
+                <>
+                  <input
+                    {...aria}
+                    type="text"
+                    list={stateListId}
+                    value={form.state || ''}
+                    onChange={(e) => updateField('state', e.target.value || undefined)}
+                    className="form-input"
+                  />
+                  <datalist id={stateListId}>
+                    {getGroup('MY_STATE').map((item) => (
+                      <option key={item.id} value={item.label} />
+                    ))}
+                  </datalist>
+                </>
               )}
             </FormField>
             <FormField label={t('employees.form.postcode')}>
@@ -609,17 +661,29 @@ function EmployeeFormContent({
 
         <EmployeeStatutorySections
           mode={mode}
+          employeeId={employeeId}
           form={form}
           updateField={updateField}
           payrollGroups={payrollGroups}
+          initialManagerLabel={initialManagerLabel}
           canViewPayroll={canViewPayroll}
           salaryDisplay={salaryDisplay}
           handleSalaryChange={handleSalaryChange}
+          hourlyRateDisplay={hourlyRateDisplay}
+          handleHourlyRateChange={handleHourlyRateChange}
+          dailyRateDisplay={dailyRateDisplay}
+          handleDailyRateChange={handleDailyRateChange}
           zakatDisplay={zakatDisplay}
           setZakatDisplay={setZakatDisplay}
           handleZakatChange={handleZakatChange}
           ptptnDisplay={ptptnDisplay}
           handlePtptnChange={handlePtptnChange}
+          tabungHajiDisplay={tabungHajiDisplay}
+          handleTabungHajiChange={handleTabungHajiChange}
+          bikDisplay={bikDisplay}
+          handleBikChange={handleBikChange}
+          volaDisplay={volaDisplay}
+          handleVolaChange={handleVolaChange}
           sectionClass={sectionClass}
           sectionTitleClass={sectionTitleClass}
           employmentSectionId={`${formId}-employment`}

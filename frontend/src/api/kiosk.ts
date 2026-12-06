@@ -12,6 +12,7 @@ export interface KioskCredential {
   last_used_at: string | null;
   last_used_ip: string | null;
   revoked_at: string | null;
+  has_pin: boolean;
 }
 
 export interface CreateKioskCredentialResponse {
@@ -28,8 +29,15 @@ export function listKioskCredentials(): Promise<KioskCredential[]> {
 export function createKioskCredential(
   label: string,
   stepUp: StepUpCredentials,
+  pin?: string,
 ): Promise<CreateKioskCredentialResponse> {
-  return api.post('/attendance/kiosks', { label, ...stepUp }).then((r) => r.data);
+  return api
+    .post('/attendance/kiosks', {
+      label,
+      ...(pin?.trim() ? { pin: pin.trim() } : {}),
+      ...stepUp,
+    })
+    .then((r) => r.data);
 }
 
 export function revokeKioskCredential(id: string, stepUp: StepUpCredentials): Promise<void> {
@@ -73,5 +81,15 @@ export function submitKioskCheckIn(
     .post('/attendance/kiosk/check-in', payload, {
       headers: { Authorization: `Kiosk ${kioskKey}` },
     })
+    .then((r) => r.data);
+}
+
+export function verifyKioskPin(kioskKey: string, pin: string): Promise<{ valid: boolean }> {
+  return api
+    .post(
+      '/attendance/kiosk/verify-pin',
+      { pin },
+      { headers: { Authorization: `Kiosk ${kioskKey}` } },
+    )
     .then((r) => r.data);
 }

@@ -16,22 +16,38 @@ use crate::services::statutory_tables::StatutoryTables;
 /// of remuneration (`pay_date`'s year by default under LHDN cash/payment basis);
 /// `(contribution_year, contribution_month)` identifies the statutory
 /// remittance month for EPF/SOCSO/EIS/LINDUNG 24h.
+pub(crate) fn normalize_run_type(raw: &str) -> AppResult<&'static str> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "" | "regular" => Ok("regular"),
+        "bonus" => Ok("bonus"),
+        "commission" => Ok("commission"),
+        "off_cycle" => Ok("off_cycle"),
+        "final_settlement" => Ok("final_settlement"),
+        _ => Err(AppError::BadRequest(format!(
+            "Unsupported payroll run_type '{raw}'. Allowed values: regular, bonus, commission, off_cycle, final_settlement."
+        ))),
+    }
+}
+
 #[derive(Debug, Clone, Copy)]
 pub(super) struct RunPeriod {
     pub(super) year: i32,
     pub(super) month: i32,
+    pub(super) run_type: &'static str,
     pub(super) tax_year: i32,
     pub(super) contribution_year: i32,
     pub(super) contribution_month: i32,
     pub(super) period_start: Date,
     pub(super) period_end: Date,
+    pub(super) pay_date: Date,
     pub(super) effective_date: Date,
 }
 
 impl RunPeriod {
-    pub(super) fn resolve_with_dimensions(
+    pub(super) fn resolve_with_dimensions_and_type(
         year: i32,
         month: i32,
+        run_type: &'static str,
         pay_date: Date,
         tax_year: Option<i32>,
         contribution_year: Option<i32>,
@@ -70,11 +86,13 @@ impl RunPeriod {
         Ok(Self {
             year,
             month,
+            run_type,
             tax_year: resolved_tax_year,
             contribution_year: resolved_contribution_year,
             contribution_month: resolved_contribution_month,
             period_start,
             period_end,
+            pay_date,
             effective_date: period_end,
         })
     }
@@ -101,6 +119,11 @@ pub(super) struct ComputedPayslip {
     pub(super) socso: SocsoContribution,
     pub(super) eis: EisContribution,
     pub(super) lindung_24h: Lindung24hContribution,
+    pub(super) epf_wage: i64,
+    pub(super) socso_wage: i64,
+    pub(super) eis_wage: i64,
+    pub(super) hrdf_wage: i64,
+    pub(super) hrdf_levy: i64,
     pub(super) pcb: i64,
     pub(super) cp38: i64,
     pub(super) zakat: i64,

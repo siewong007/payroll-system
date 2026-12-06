@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE background_jobs\n        SET status = 'failed',\n            error = 'The background job lease expired before it finished.',\n            finished_at = now(),\n            lease_expires_at = NULL\n        WHERE (status = 'running' AND lease_expires_at IS NOT NULL AND lease_expires_at < NOW())\n           OR (status = 'pending' AND created_at < NOW() - INTERVAL '15 minutes')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "e21732c5d4a7c098aeda39d5989aa365e81672ec21b9d900fe8850ea0227eb08"
+}

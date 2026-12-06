@@ -9,8 +9,8 @@ use crate::core::auth::{AuthUser, Permission};
 use crate::core::error::{AppError, AppResult};
 use crate::models::email::{
     CreateEmailTemplateRequest, EmailLogQuery, EmailLogSummary, EmailTemplate,
-    PreviewLetterRequest, PreviewLetterResponse, SendLetterRequest, TemplateQuery,
-    UpdateEmailTemplateRequest, is_valid_letter_type,
+    PreviewLetterRequest, PreviewLetterResponse, SendBulkLettersRequest, SendBulkLettersResponse,
+    SendLetterRequest, TemplateQuery, UpdateEmailTemplateRequest,
 };
 use crate::models::pagination::PaginatedResponse;
 use crate::services::{
@@ -131,7 +131,9 @@ pub async fn create_template(
         .company_id
         .ok_or_else(|| AppError::Forbidden("No company assigned".into()))?;
 
-    if !is_valid_letter_type(&req.letter_type) {
+    if !email_service::is_valid_letter_type_for_company(&state.pool, company_id, &req.letter_type)
+        .await?
+    {
         return Err(AppError::Validation(format!(
             "Invalid letter type: {}",
             req.letter_type
@@ -204,33 +206,41 @@ pub async fn preview_letter(
         .ok_or_else(|| AppError::Forbidden("No company assigned".into()))?;
 
     let company = company_service::get_company(&state.pool, company_id).await?;
+    let today = crate::services::attendance_service::company_today(&state.pool, company_id).await;
+    let today_str = today.to_string();
+    let company_addr = email_service::format_company_address(&company);
 
     if let Some(employee_id) = req.employee_id {
         auth.require_permission(Permission::ViewEmployees)?;
-        // Employee-based preview: substitute variables
-        let employee = employee_service::get_employee(&state.pool, employee_id, company_id).await?;
+        let employee = employee_service::get_visible_employee(
+            &state.pool,
+            employee_id,
+            company_id,
+            crate::services::user_service::hides_privileged_users(&auth),
+        )
+        .await?;
 
-        let subject = email_service::substitute_variables(
-            &req.subject,
-            &employee.full_name,
-            &employee.employee_number,
-            employee.email.as_deref().unwrap_or(""),
-            employee.designation.as_deref().unwrap_or(""),
-            employee.department.as_deref().unwrap_or(""),
-            &employee.date_joined.to_string(),
-            &company.name,
-        );
+        let (basic_salary, ic_number, date_resigned, today_date, company_address, probation_end) =
+            email_service::employee_letter_variables(&employee, &company, today);
+        let date_joined = employee.date_joined.to_string();
+        let vars = email_service::LetterVariables {
+            employee_name: &employee.full_name,
+            employee_number: &employee.employee_number,
+            employee_email: employee.email.as_deref().unwrap_or(""),
+            designation: employee.designation.as_deref().unwrap_or(""),
+            department: employee.department.as_deref().unwrap_or(""),
+            date_joined: &date_joined,
+            company_name: &company.name,
+            basic_salary: &basic_salary,
+            ic_number: &ic_number,
+            date_resigned: &date_resigned,
+            today_date: &today_date,
+            company_address: &company_address,
+            probation_end_date: &probation_end,
+        };
 
-        let body_html = email_service::substitute_variables_html(
-            &req.body_html,
-            &employee.full_name,
-            &employee.employee_number,
-            employee.email.as_deref().unwrap_or(""),
-            employee.designation.as_deref().unwrap_or(""),
-            employee.department.as_deref().unwrap_or(""),
-            &employee.date_joined.to_string(),
-            &company.name,
-        );
+        let subject = email_service::substitute_letter_variables(&req.subject, &vars);
+        let body_html = email_service::substitute_letter_variables_html(&req.body_html, &vars);
 
         Ok(Json(PreviewLetterResponse {
             subject,
@@ -245,7 +255,6 @@ pub async fn preview_letter(
                     .into(),
             ));
         }
-        // Direct email preview: only substitute company_name
         let recipient_email = req.recipient_email.as_deref().unwrap_or_default();
         let recipient_name = req.recipient_name.as_deref().unwrap_or_default();
 
@@ -253,27 +262,17 @@ pub async fn preview_letter(
             return Err(AppError::BadRequest("Recipient email is required".into()));
         }
 
-        let subject = email_service::substitute_variables(
-            &req.subject,
-            recipient_name,
-            "",
-            recipient_email,
-            "",
-            "",
-            "",
-            &company.name,
-        );
+        let vars = email_service::LetterVariables {
+            employee_name: recipient_name,
+            employee_email: recipient_email,
+            company_name: &company.name,
+            today_date: &today_str,
+            company_address: &company_addr,
+            ..Default::default()
+        };
 
-        let body_html = email_service::substitute_variables_html(
-            &req.body_html,
-            recipient_name,
-            "",
-            recipient_email,
-            "",
-            "",
-            "",
-            &company.name,
-        );
+        let subject = email_service::substitute_letter_variables(&req.subject, &vars);
+        let body_html = email_service::substitute_letter_variables_html(&req.body_html, &vars);
 
         Ok(Json(PreviewLetterResponse {
             subject,
@@ -299,48 +298,72 @@ pub async fn send_letter(
         .company_id
         .ok_or_else(|| AppError::Forbidden("No company assigned".into()))?;
 
-    if !is_valid_letter_type(&req.letter_type) {
+    if !email_service::is_valid_letter_type_for_company(&state.pool, company_id, &req.letter_type)
+        .await?
+    {
         return Err(AppError::Validation(format!(
             "Invalid letter type: {}",
             req.letter_type
         )));
     }
 
+    let attachment = email_service::load_company_attachment(
+        &state.pool,
+        company_id,
+        req.attachment_url.as_deref(),
+        req.attachment_filename.as_deref(),
+    )
+    .await?;
+    let options = email_service::EmailOptions {
+        cc_emails: req.cc_emails.as_deref(),
+        bcc_emails: req.bcc_emails.as_deref(),
+        reply_to: req.reply_to.as_deref(),
+        attachment,
+    };
+
     let company = company_service::get_company(&state.pool, company_id).await?;
+    let today = crate::services::attendance_service::company_today(&state.pool, company_id).await;
+    let today_str = today.to_string();
+    let company_addr = email_service::format_company_address(&company);
 
     if let Some(employee_id) = req.employee_id {
         auth.require_permission(Permission::ViewEmployees)?;
-        // Employee-based send
-        let employee = employee_service::get_employee(&state.pool, employee_id, company_id).await?;
+        let employee = employee_service::get_visible_employee(
+            &state.pool,
+            employee_id,
+            company_id,
+            crate::services::user_service::hides_privileged_users(&auth),
+        )
+        .await?;
 
         let recipient_email = employee
             .email
             .as_deref()
             .ok_or_else(|| AppError::BadRequest("Employee has no email address".into()))?;
 
-        let subject = email_service::substitute_variables(
-            &req.subject,
-            &employee.full_name,
-            &employee.employee_number,
-            recipient_email,
-            employee.designation.as_deref().unwrap_or(""),
-            employee.department.as_deref().unwrap_or(""),
-            &employee.date_joined.to_string(),
-            &company.name,
-        );
+        let (basic_salary, ic_number, date_resigned, today_date, company_address, probation_end) =
+            email_service::employee_letter_variables(&employee, &company, today);
+        let date_joined = employee.date_joined.to_string();
+        let vars = email_service::LetterVariables {
+            employee_name: &employee.full_name,
+            employee_number: &employee.employee_number,
+            employee_email: recipient_email,
+            designation: employee.designation.as_deref().unwrap_or(""),
+            department: employee.department.as_deref().unwrap_or(""),
+            date_joined: &date_joined,
+            company_name: &company.name,
+            basic_salary: &basic_salary,
+            ic_number: &ic_number,
+            date_resigned: &date_resigned,
+            today_date: &today_date,
+            company_address: &company_address,
+            probation_end_date: &probation_end,
+        };
 
-        let body_html = email_service::substitute_variables_html(
-            &req.body_html,
-            &employee.full_name,
-            &employee.employee_number,
-            recipient_email,
-            employee.designation.as_deref().unwrap_or(""),
-            employee.department.as_deref().unwrap_or(""),
-            &employee.date_joined.to_string(),
-            &company.name,
-        );
+        let subject = email_service::substitute_letter_variables(&req.subject, &vars);
+        let body_html = email_service::substitute_letter_variables_html(&req.body_html, &vars);
 
-        let log = email_service::send_email(
+        let log = email_service::send_letter_email(
             &state.mailer,
             &state.config,
             &state.pool,
@@ -352,6 +375,7 @@ pub async fn send_letter(
             &employee.full_name,
             &subject,
             &body_html,
+            options,
             auth.0.sub,
         )
         .await?;
@@ -366,7 +390,6 @@ pub async fn send_letter(
                     .into(),
             ));
         }
-        // Direct email send
         let recipient_email = req
             .recipient_email
             .as_deref()
@@ -374,29 +397,19 @@ pub async fn send_letter(
             .ok_or_else(|| AppError::BadRequest("Recipient email is required".into()))?;
         let recipient_name = req.recipient_name.as_deref().unwrap_or("");
 
-        let subject = email_service::substitute_variables(
-            &req.subject,
-            recipient_name,
-            "",
-            recipient_email,
-            "",
-            "",
-            "",
-            &company.name,
-        );
+        let vars = email_service::LetterVariables {
+            employee_name: recipient_name,
+            employee_email: recipient_email,
+            company_name: &company.name,
+            today_date: &today_str,
+            company_address: &company_addr,
+            ..Default::default()
+        };
 
-        let body_html = email_service::substitute_variables_html(
-            &req.body_html,
-            recipient_name,
-            "",
-            recipient_email,
-            "",
-            "",
-            "",
-            &company.name,
-        );
+        let subject = email_service::substitute_letter_variables(&req.subject, &vars);
+        let body_html = email_service::substitute_letter_variables_html(&req.body_html, &vars);
 
-        let log = email_service::send_email(
+        let log = email_service::send_letter_email(
             &state.mailer,
             &state.config,
             &state.pool,
@@ -408,6 +421,7 @@ pub async fn send_letter(
             recipient_name,
             &subject,
             &body_html,
+            options,
             auth.0.sub,
         )
         .await?;
@@ -416,6 +430,42 @@ pub async fn send_letter(
         audit_letter_sent(&state.pool, company_id, auth.0.sub, &log, &audit_meta).await;
         send_outcome(log)
     }
+}
+
+pub async fn send_bulk_letters(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    audit_meta: AuditRequestMeta,
+    Json(req): Json<SendBulkLettersRequest>,
+) -> AppResult<Json<SendBulkLettersResponse>> {
+    auth.require_permission(Permission::SendLetters)?;
+    auth.require_permission(Permission::ViewEmployees)?;
+    let company_id = auth
+        .0
+        .company_id
+        .ok_or_else(|| AppError::Forbidden("No company assigned".into()))?;
+
+    if !email_service::is_valid_letter_type_for_company(&state.pool, company_id, &req.letter_type)
+        .await?
+    {
+        return Err(AppError::Validation(format!(
+            "Invalid letter type: {}",
+            req.letter_type
+        )));
+    }
+
+    let hide_archived = crate::services::user_service::hides_privileged_users(&auth);
+    let res = email_service::send_bulk_letters(
+        &state.mailer,
+        &state.pool,
+        company_id,
+        req,
+        hide_archived,
+        auth.0.sub,
+        Some(&audit_meta),
+    )
+    .await?;
+    Ok(Json(res))
 }
 
 // ── Email Logs ─────────────────────────────────────────────────────────
@@ -436,10 +486,10 @@ pub async fn list_email_logs(
     let offset = (page - 1).saturating_mul(per_page);
 
     let hide_archived = crate::services::user_service::hides_privileged_users(&auth);
-    let (logs, total) = email_service::list_email_logs_scoped(
+    let (logs, total) = email_service::list_email_logs_filtered(
         &state.pool,
         company_id,
-        query.employee_id,
+        &query,
         hide_archived,
         per_page,
         offset,
@@ -452,4 +502,21 @@ pub async fn list_email_logs(
         page,
         per_page,
     }))
+}
+
+pub async fn retry_email_log(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    audit_meta: AuditRequestMeta,
+    Path(id): Path<Uuid>,
+) -> AppResult<Json<EmailLogSummary>> {
+    auth.require_permission(Permission::SendLetters)?;
+    let company_id = auth
+        .0
+        .company_id
+        .ok_or_else(|| AppError::Forbidden("No company assigned".into()))?;
+    let log =
+        email_service::retry_email_log(&state.pool, company_id, id, auth.0.sub, Some(&audit_meta))
+            .await?;
+    Ok(Json(log))
 }

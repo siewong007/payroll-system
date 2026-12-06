@@ -25,10 +25,15 @@ const adminMocks = vi.hoisted(() => ({
 const backupMocks = vi.hoisted(() => ({
   exportCompanyBackup: vi.fn(),
   importCompanyBackup: vi.fn(),
+  importCompanyBackupAsync: vi.fn(),
+}));
+const jobsMocks = vi.hoisted(() => ({
+  getJob: vi.fn(),
 }));
 const auditMocks = vi.hoisted(() => ({
   getAuditLogs: vi.fn(),
   getAuditFilterOptions: vi.fn(),
+  exportAuditLogs: vi.fn(),
 }));
 
 vi.mock('@/context/AuthContext', () => ({ useAuth: authMocks.useAuth }));
@@ -37,6 +42,7 @@ vi.mock('@/api/userGroups', () => ({ userGroupsApi: userGroupsMocks }));
 vi.mock('@/api/permissions', () => ({ permissionsApi: permissionsMocks }));
 vi.mock('@/api/admin', () => adminMocks);
 vi.mock('@/api/backup', () => backupMocks);
+vi.mock('@/api/jobs', () => jobsMocks);
 vi.mock('@/api/audit', () => auditMocks);
 
 import { EmployeePicker } from '@/components/employees/EmployeePicker';
@@ -263,12 +269,34 @@ describe('BackupPage preview and overwrite guard', () => {
       { id: 'comp-1', name: 'Acme Sdn Bhd' },
       { id: 'comp-2', name: 'Beta Sdn Bhd' },
     ]);
-    backupMocks.importCompanyBackup.mockResolvedValue({
+    const importOutcome = {
       new_company_id: 'comp-1',
       new_company_name: 'Acme Sdn Bhd',
       is_overwrite: true,
       records_imported: { employees: 12, payroll_runs: 3 },
       warnings: [],
+    };
+    backupMocks.importCompanyBackupAsync.mockResolvedValue({
+      id: 'job-backup-1',
+      job_type: 'backup_import',
+      status: 'pending',
+      progress_done: 0,
+      progress_total: 1,
+      result: null,
+      error: null,
+      created_at: '2026-05-01T08:05:00Z',
+      finished_at: null,
+    });
+    jobsMocks.getJob.mockResolvedValue({
+      id: 'job-backup-1',
+      job_type: 'backup_import',
+      status: 'succeeded',
+      progress_done: 1,
+      progress_total: 1,
+      result: importOutcome,
+      error: null,
+      created_at: '2026-05-01T08:05:00Z',
+      finished_at: '2026-05-01T08:05:01Z',
     });
 
     const { container } = renderWithQuery(<BackupPage />);
@@ -312,10 +340,11 @@ describe('BackupPage preview and overwrite guard', () => {
     await user.type(within(stepUpDialog).getByLabelText(/confirm with your password/i), 'SuperSecret123!');
     await user.click(within(stepUpDialog).getByRole('button', { name: 'Import Backup' }));
     await waitFor(() =>
-      expect(backupMocks.importCompanyBackup).toHaveBeenCalledWith(file, 'comp-1', false, {
+      expect(backupMocks.importCompanyBackupAsync).toHaveBeenCalledWith(file, 'comp-1', false, {
         actor_password: 'SuperSecret123!',
       }),
     );
+    expect(await screen.findByText(/15/)).toBeInTheDocument();
   });
 });
 

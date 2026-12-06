@@ -85,6 +85,8 @@ export const zhCNMerit: typeof enMerit = {
     lateMinutes: '迟到 {{minutes}} 分钟',
     alreadyRecorded: '已记录',
     recordLate: '记录',
+    recordAll: '全部记录 ({{count}})',
+    bulkRecorded: '已记录 {{count}} 条迟到扣分（已跳过 {{skipped}} 条）。',
     noPerMinuteItem: '无按分钟项目',
     sheet: {
       lateGuidance: '按迟到的分钟数扣分。',

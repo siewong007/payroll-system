@@ -1,3 +1,5 @@
+use std::sync::{LazyLock, OnceLock};
+
 use axum::{
     extract::FromRequestParts,
     http::{header, request::Parts},
@@ -19,6 +21,77 @@ use crate::repositories::reads::auth as auth_reads;
 /// with the same secret.
 pub const JWT_ISSUER: &str = "payroll-system";
 pub const JWT_AUDIENCE: &str = "payroll-system-api";
+
+static JWT_VALIDATION: LazyLock<Validation> = LazyLock::new(|| {
+    let mut validation = Validation::default(); // HS256 + exp validation
+    validation.set_required_spec_claims(&["exp", "iss", "aud"]);
+    validation.set_issuer(&[JWT_ISSUER]);
+    validation.set_audience(&[JWT_AUDIENCE]);
+    validation
+});
+
+static MFA_PENDING_VALIDATION: LazyLock<Validation> = LazyLock::new(|| {
+    let mut validation = Validation::default();
+    validation.set_required_spec_claims(&["exp", "iss", "aud"]);
+    validation.set_issuer(&[MFA_PENDING_ISSUER]);
+    validation.set_audience(&[MFA_PENDING_AUDIENCE]);
+    validation
+});
+
+static PRIMARY_DECODING_KEY: OnceLock<(String, DecodingKey)> = OnceLock::new();
+static PRIMARY_ENCODING_KEY: OnceLock<(String, EncodingKey)> = OnceLock::new();
+
+fn with_encoding_key<T>(
+    secret: &str,
+    key_err_prefix: &str,
+    op: impl FnOnce(&EncodingKey) -> AppResult<T>,
+) -> AppResult<T> {
+    if let Some((cached_secret, cached_key)) = PRIMARY_ENCODING_KEY.get()
+        && cached_secret == secret
+    {
+        return op(cached_key);
+    }
+    let key = EncodingKey::from_secret(secret.as_bytes())
+        .map_err(|e| AppError::Internal(format!("{key_err_prefix}: {e}")))?;
+    if PRIMARY_ENCODING_KEY.get().is_none() {
+        let _ = PRIMARY_ENCODING_KEY.set((secret.to_string(), key));
+        if let Some((cached_secret, cached_key)) = PRIMARY_ENCODING_KEY.get()
+            && cached_secret == secret
+        {
+            return op(cached_key);
+        }
+        let fallback = EncodingKey::from_secret(secret.as_bytes())
+            .map_err(|e| AppError::Internal(format!("{key_err_prefix}: {e}")))?;
+        return op(&fallback);
+    }
+    op(&key)
+}
+
+fn with_decoding_key<T>(
+    secret: &str,
+    key_err_prefix: &str,
+    op: impl FnOnce(&DecodingKey) -> AppResult<T>,
+) -> AppResult<T> {
+    if let Some((cached_secret, cached_key)) = PRIMARY_DECODING_KEY.get()
+        && cached_secret == secret
+    {
+        return op(cached_key);
+    }
+    let key = DecodingKey::from_secret(secret.as_bytes())
+        .map_err(|e| AppError::Internal(format!("{key_err_prefix}: {e}")))?;
+    if PRIMARY_DECODING_KEY.get().is_none() {
+        let _ = PRIMARY_DECODING_KEY.set((secret.to_string(), key));
+        if let Some((cached_secret, cached_key)) = PRIMARY_DECODING_KEY.get()
+            && cached_secret == secret
+        {
+            return op(cached_key);
+        }
+        let fallback = DecodingKey::from_secret(secret.as_bytes())
+            .map_err(|e| AppError::Internal(format!("{key_err_prefix}: {e}")))?;
+        return op(&fallback);
+    }
+    op(&key)
+}
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct Claims {
@@ -83,11 +156,10 @@ pub fn create_token_with_exp(
         aud: JWT_AUDIENCE.to_string(),
     };
 
-    let encoding_key = EncodingKey::from_secret(secret.as_bytes())
-        .map_err(|e| AppError::Internal(format!("Failed to create token key: {}", e)))?;
-
-    encode(&Header::default(), &claims, &encoding_key)
-        .map_err(|e| AppError::Internal(format!("Failed to create token: {}", e)))
+    with_encoding_key(secret, "Failed to create token key", |encoding_key| {
+        encode(&Header::default(), &claims, encoding_key)
+            .map_err(|e| AppError::Internal(format!("Failed to create token: {}", e)))
+    })
 }
 
 fn normalized_roles(roles: &[String]) -> Vec<String> {
@@ -101,17 +173,11 @@ fn normalized_roles(roles: &[String]) -> Vec<String> {
 }
 
 pub fn verify_token(token: &str, secret: &str) -> AppResult<Claims> {
-    let mut validation = Validation::default(); // HS256 + exp validation
-    validation.set_required_spec_claims(&["exp", "iss", "aud"]);
-    validation.set_issuer(&[JWT_ISSUER]);
-    validation.set_audience(&[JWT_AUDIENCE]);
-
-    let decoding_key = DecodingKey::from_secret(secret.as_bytes())
-        .map_err(|e| AppError::Internal(format!("Invalid JWT decoding key: {}", e)))?;
-
-    decode::<Claims>(token, &decoding_key, &validation)
-        .map(|data| data.claims)
-        .map_err(|e| AppError::Unauthorized(format!("Invalid token: {}", e)))
+    with_decoding_key(secret, "Invalid JWT decoding key", |decoding_key| {
+        decode::<Claims>(token, decoding_key, &JWT_VALIDATION)
+            .map(|data| data.claims)
+            .map_err(|e| AppError::Unauthorized(format!("Invalid token: {}", e)))
+    })
 }
 
 /// Registered `iss`/`aud` for the short-lived token issued between primary
@@ -145,27 +211,20 @@ pub fn create_mfa_pending_token(user_id: Uuid, secret: &str) -> AppResult<(Strin
         aud: MFA_PENDING_AUDIENCE.to_string(),
     };
 
-    let encoding_key = EncodingKey::from_secret(secret.as_bytes())
-        .map_err(|e| AppError::Internal(format!("Failed to create MFA token key: {}", e)))?;
-
-    let token = encode(&Header::default(), &claims, &encoding_key)
-        .map_err(|e| AppError::Internal(format!("Failed to create MFA token: {}", e)))?;
+    let token = with_encoding_key(secret, "Failed to create MFA token key", |encoding_key| {
+        encode(&Header::default(), &claims, encoding_key)
+            .map_err(|e| AppError::Internal(format!("Failed to create MFA token: {}", e)))
+    })?;
     Ok((token, jti))
 }
 
 /// Verifies an MFA-pending token and returns `(user_id, jti)`.
 pub fn verify_mfa_pending_token(token: &str, secret: &str) -> AppResult<(Uuid, Uuid)> {
-    let mut validation = Validation::default();
-    validation.set_required_spec_claims(&["exp", "iss", "aud"]);
-    validation.set_issuer(&[MFA_PENDING_ISSUER]);
-    validation.set_audience(&[MFA_PENDING_AUDIENCE]);
-
-    let decoding_key = DecodingKey::from_secret(secret.as_bytes())
-        .map_err(|e| AppError::Internal(format!("Invalid MFA decoding key: {}", e)))?;
-
-    decode::<MfaPendingClaims>(token, &decoding_key, &validation)
-        .map(|data| (data.claims.sub, data.claims.jti))
-        .map_err(|e| AppError::Unauthorized(format!("Invalid or expired MFA token: {}", e)))
+    with_decoding_key(secret, "Invalid MFA decoding key", |decoding_key| {
+        decode::<MfaPendingClaims>(token, decoding_key, &MFA_PENDING_VALIDATION)
+            .map(|data| (data.claims.sub, data.claims.jti))
+            .map_err(|e| AppError::Unauthorized(format!("Invalid or expired MFA token: {}", e)))
+    })
 }
 
 /// Extractor for authenticated user claims from JWT.
@@ -287,7 +346,10 @@ impl AuthUser {
     }
 
     pub fn has_any_role(&self, roles: &[&str]) -> bool {
-        self.roles().iter().any(|role| roles.contains(role))
+        self.0
+            .roles
+            .iter()
+            .any(|role| roles.contains(&role.as_str()))
     }
 
     pub fn is_super_admin(&self) -> bool {

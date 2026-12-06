@@ -1,130 +1,74 @@
-use printpdf::*;
+use std::sync::OnceLock;
 
-/// Convert sen (i64) to formatted RM string e.g. "1,234.56"
-pub fn sen_to_rm(sen: i64) -> String {
-    let abs = sen.unsigned_abs();
-    let ringgit = abs / 100;
-    let cents = abs % 100;
-    let int_str = ringgit.to_string();
-    let len = int_str.len();
-    let mut result = String::with_capacity(len + len / 3 + 5);
-    if sen < 0 {
-        result.push('-');
+use crate::core::error::AppError;
+
+pub use payroll_pdf::{
+    ParsedFont, ParsedFontSet, PdfError, derive_ic_last6_password, encrypt_pdf_aes256,
+    generate_pdf_owner_password, mask_bank_account, mask_ic, sen_to_rm, unclassified_earnings,
+};
+
+const NOTO_SANS_REGULAR_BYTES: &[u8] = include_bytes!("../../assets/fonts/NotoSans-Regular.ttf");
+const NOTO_SANS_BOLD_BYTES: &[u8] = include_bytes!("../../assets/fonts/NotoSans-Bold.ttf");
+
+static HOST_FONT_SET: OnceLock<ParsedFontSet> = OnceLock::new();
+
+fn load_cjk_font_bytes() -> Option<Vec<u8>> {
+    let mut candidates: Vec<String> = Vec::new();
+    if let Ok(env_path) = std::env::var("PDF_CJK_FONT_PATH")
+        && !env_path.trim().is_empty()
+    {
+        candidates.push(env_path);
     }
-    for (i, b) in int_str.bytes().enumerate() {
-        if i > 0 && (len - i).is_multiple_of(3) {
-            result.push(',');
+    candidates.extend([
+        "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc".to_string(),
+        "/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc".to_string(),
+        "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc".to_string(),
+        "/System/Library/Fonts/STHeiti Light.ttc".to_string(),
+        "/System/Library/Fonts/PingFang.ttc".to_string(),
+    ]);
+    for path in candidates {
+        if let Ok(bytes) = std::fs::read(&path)
+            && ParsedFont::from_bytes(&bytes).is_ok()
+        {
+            return Some(bytes);
         }
-        result.push(b as char);
     }
-    result.push('.');
-    result.push((b'0' + (cents / 10) as u8) as char);
-    result.push((b'0' + (cents % 10) as u8) as char);
-    result
+    None
 }
 
-/// Employment income the named EA / payslip categories do not account for.
-///
-/// Gross is the sum of every staged earning whose `item_type` is not `overtime`
-/// or `claim_reimbursement`, while the five printed categories are narrow
-/// allow-lists (`allowance`/`monthly_allowance`, `bonus`, `commission`). Anything
-/// staged under another `item_type` — `manual_adjustment`, or whatever free text
-/// the operator typed — reaches gross without reaching a printed line, so items
-/// 1..5 sat under a total taken from a different number.
-///
-/// Zero for a payslip whose earnings are all classified. Printed even when
-/// negative (only reachable from hand-edited data): the total is authoritative,
-/// and a visible negative line is a legible defect report where silent
-/// disagreement on a statutory document is not.
-pub fn unclassified_earnings(
-    gross: i64,
-    basic: i64,
-    allowances: i64,
-    overtime: i64,
-    bonus: i64,
-    commission: i64,
-) -> i64 {
-    gross - basic - allowances - overtime - bonus - commission
+pub fn host_font_set() -> &'static ParsedFontSet {
+    HOST_FONT_SET.get_or_init(|| {
+        let cjk = load_cjk_font_bytes();
+        ParsedFontSet::from_bytes(
+            NOTO_SANS_REGULAR_BYTES,
+            NOTO_SANS_BOLD_BYTES,
+            cjk.as_deref(),
+        )
+        .expect("bundled NotoSans fonts must parse cleanly")
+    })
 }
 
-/// Push ops to write text at a position (x, y in mm, from bottom-left)
-pub fn add_text(ops: &mut Vec<Op>, font: &PdfFontHandle, size: f32, x: f32, y: f32, text: &str) {
-    ops.push(Op::StartTextSection);
-    ops.push(Op::SetFont {
-        font: font.clone(),
-        size: Pt(size),
-    });
-    ops.push(Op::SetTextCursor {
-        pos: Point {
-            x: Mm(x).into(),
-            y: Mm(y).into(),
-        },
-    });
-    ops.push(Op::ShowText {
-        items: vec![TextItem::Text(text.to_string())],
-    });
-    ops.push(Op::EndTextSection);
+pub fn load_company_logo_bytes(logo_url: Option<&str>) -> Option<Vec<u8>> {
+    let url = logo_url?.trim();
+    if url.is_empty() {
+        return None;
+    }
+    let path = crate::core::upload_path::local_upload_path(url).ok()??;
+    let confined = crate::core::upload_path::confine_existing_file(&path).ok()?;
+    std::fs::read(confined).ok()
 }
 
-/// Push ops to write right-aligned text (approximate based on char count)
-pub fn add_text_right(
-    ops: &mut Vec<Op>,
-    font: &PdfFontHandle,
-    size: f32,
-    right_x: f32,
-    y: f32,
-    text: &str,
-) {
-    let approx_width = text.chars().count() as f32 * size * 0.22;
-    let x = (right_x - approx_width).max(10.0);
-    add_text(ops, font, size, x, y, text);
-}
-
-/// Push ops to draw a horizontal line
-pub fn draw_line(ops: &mut Vec<Op>, x1: f32, x2: f32, y: f32) {
-    ops.push(Op::SetOutlineColor {
-        col: Color::Greyscale(Greyscale::new(0.7, None)),
-    });
-    ops.push(Op::SetOutlineThickness { pt: Pt(0.5) });
-    ops.push(Op::DrawLine {
-        line: Line {
-            points: vec![
-                LinePoint {
-                    p: Point::new(Mm(x1), Mm(y)),
-                    bezier: false,
-                },
-                LinePoint {
-                    p: Point::new(Mm(x2), Mm(y)),
-                    bezier: false,
-                },
-            ],
-            is_closed: false,
-        },
-    });
-}
-
-/// Push ops for a simple table row with label on left and value on right
-#[allow(clippy::too_many_arguments)]
-pub fn draw_row(
-    ops: &mut Vec<Op>,
-    font: &PdfFontHandle,
-    bold_font: &PdfFontHandle,
-    size: f32,
-    left_x: f32,
-    right_x: f32,
-    y: f32,
-    label: &str,
-    value: &str,
-    bold: bool,
-) {
-    let f = if bold { bold_font } else { font };
-    add_text(ops, f, size, left_x, y, label);
-    add_text_right(ops, f, size, right_x, y, value);
+pub fn map_pdf_error(err: PdfError) -> AppError {
+    match err {
+        PdfError::Empty(msg) => AppError::NotFound(msg),
+        other => AppError::Internal(other.to_string()),
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::sen_to_rm;
+    use super::*;
+    use payroll_pdf::{PageOp, PdfDocBuilder, add_text_unicode};
 
     #[test]
     fn groups_thousands_at_every_magnitude() {
@@ -137,10 +81,6 @@ mod tests {
 
     #[test]
     fn never_emits_a_leading_separator() {
-        // A boundary-length integer part (3, 6, 9 digits) is where an
-        // off-by-one in the grouping loop shows up as ",100.00".
-        // RM 100.00, RM 100,000.00 and RM 100,000,000.00 — integer parts of
-        // exactly 3, 6 and 9 digits.
         for sen in [10_000, 10_000_000, 10_000_000_000] {
             let formatted = sen_to_rm(sen);
             assert!(
@@ -177,5 +117,39 @@ mod tests {
     fn formats_zero_without_a_sign() {
         assert_eq!(sen_to_rm(0), "0.00");
         assert!(!sen_to_rm(0).starts_with('-'));
+    }
+
+    #[test]
+    fn embedded_unicode_fonts_and_aes256_encryption_round_trip() {
+        let fonts = host_font_set();
+        let mut doc = PdfDocBuilder::new("Unicode Security Test");
+        let mut ops: Vec<PageOp> = Vec::new();
+        add_text_unicode(
+            &mut ops,
+            fonts.cjk.is_some(),
+            true,
+            11.0,
+            20.0,
+            260.0,
+            "Siti Aishah binti Tun Razak — Gaji Bulanan (RM 5,000.00)",
+        );
+        doc.push_page(ops);
+        let pdf_bytes = doc.finish(fonts, None).expect("render pdf");
+        assert!(pdf_bytes.starts_with(b"%PDF-"));
+
+        assert_eq!(mask_ic("900102-14-5678"), "******-**-5678");
+        assert_eq!(mask_bank_account("112233445566"), "********5566");
+        assert_eq!(
+            derive_ic_last6_password(Some("900102-14-5678"), None).as_deref(),
+            Some("145678")
+        );
+
+        let encrypted =
+            encrypt_pdf_aes256(&pdf_bytes, "145678", "owner-secret-key").expect("encrypt");
+        let mut wrong_doc = lopdf::Document::load_mem(&encrypted).expect("load encrypted");
+        assert!(wrong_doc.decrypt("000000").is_err());
+
+        let mut right_doc = lopdf::Document::load_mem(&encrypted).expect("load encrypted");
+        right_doc.decrypt("145678").expect("decrypt user pw");
     }
 }

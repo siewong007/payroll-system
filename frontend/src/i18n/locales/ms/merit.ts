@@ -87,6 +87,8 @@ export const msMerit: typeof enMerit = {
     lateMinutes: '{{minutes}} minit lewat',
     alreadyRecorded: 'Direkodkan',
     recordLate: 'Rekod',
+    recordAll: 'Rekod Semua ({{count}})',
+    bulkRecorded: '{{count}} rekod kelewatan telah dicatat ({{skipped}} dilangkau).',
     noPerMinuteItem: 'Tiada item per minit',
     sheet: {
       lateGuidance: 'Potongan markah dikira mengikut jumlah minit kelewatan.',

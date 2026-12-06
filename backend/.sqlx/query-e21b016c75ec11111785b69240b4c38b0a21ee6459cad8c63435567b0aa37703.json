@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO leave_balances (employee_id, leave_type_id, year, entitled_days, carried_forward, carry_forward_expires_at)\n            SELECT employee_id, leave_type_id, year, entitled_days, GREATEST(carried_forward, 0::numeric), carry_forward_expires_at\n            FROM UNNEST($1::uuid[], $2::uuid[], $3::int4[], $4::numeric[], $5::numeric[], $6::date[])\n                AS t(employee_id, leave_type_id, year, entitled_days, carried_forward, carry_forward_expires_at)\n            ON CONFLICT (employee_id, leave_type_id, year)\n            DO UPDATE SET carried_forward = GREATEST(EXCLUDED.carried_forward, 0::numeric),\n                          carry_forward_expires_at = EXCLUDED.carry_forward_expires_at,\n                          updated_at = NOW()",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "UuidArray",
+        "Int4Array",
+        "NumericArray",
+        "NumericArray",
+        "DateArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e21b016c75ec11111785b69240b4c38b0a21ee6459cad8c63435567b0aa37703"
+}

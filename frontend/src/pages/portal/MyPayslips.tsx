@@ -494,7 +494,13 @@ function PayslipDetail({ payslip, profile }: { payslip: MyPayslip; profile: Empl
           {payslip.epf_employee > 0 && <Row label={t('payroll.fields.epfEmployee')} amount={payslip.epf_employee} negative />}
           {payslip.eis_employee > 0 && <Row label={t('payroll.fields.eisEmployee')} amount={payslip.eis_employee} negative />}
           {payslip.socso_employee > 0 && <Row label={t('payroll.fields.socsoEmployee')} amount={payslip.socso_employee} negative />}
+          {(payslip.lindung_24h_employee ?? 0) > 0 && (
+            <Row label={t('payroll.fields.lindungEmployee')} amount={payslip.lindung_24h_employee ?? 0} negative />
+          )}
           {payslip.pcb_amount > 0 && <Row label={t('portal.payslips.pcbMtd')} amount={payslip.pcb_amount} negative />}
+          {(payslip.cp38_amount ?? 0) > 0 && (
+            <Row label={t('payroll.fields.cp38')} amount={payslip.cp38_amount ?? 0} negative />
+          )}
           {payslip.zakat_amount > 0 && <Row label={t('payroll.fields.zakat')} amount={payslip.zakat_amount} negative />}
           {payslip.ptptn_amount > 0 && <Row label="PTPTN" amount={payslip.ptptn_amount} negative />}
           {payslip.tabung_haji_amount > 0 && <Row label={t('portal.payslips.tabungHaji')} amount={payslip.tabung_haji_amount} negative />}
@@ -507,11 +513,11 @@ function PayslipDetail({ payslip, profile }: { payslip: MyPayslip; profile: Empl
             <Row label={netSalaryLabel} amount={payslip.net_salary} bold />
           </div>
 
-          {profile?.bank_name && (
+          {(payslip.bank_name || profile?.bank_name) && (
             <p className="text-xs text-gray-500 dark:text-slate-400 mt-4 italic">
               {t('portal.payslips.paidByBank', {
-                bank: profile.bank_name,
-                account: maskAccountNumber(profile.bank_account_number),
+                bank: payslip.bank_name || profile?.bank_name,
+                account: maskAccountNumber(payslip.bank_account_number ?? profile?.bank_account_number ?? null),
               })}
             </p>
           )}
@@ -543,13 +549,19 @@ function PayslipDetail({ payslip, profile }: { payslip: MyPayslip; profile: Empl
               </span>
               <ChevronDown className="w-4 h-4 shrink-0 text-[var(--muted-foreground)] transition-transform group-open:rotate-180 md:hidden print-hide" aria-hidden="true" />
             </summary>
-            <p className="text-xs text-gray-500 dark:text-slate-400 mb-3 tabular-nums mt-1">{t('portal.payslips.ytdRange', { from: monthName(1), to: monthName(12), year: payslip.period_year })}</p>
+            <p className="text-xs text-gray-500 dark:text-slate-400 mb-3 tabular-nums mt-1">{t('portal.payslips.ytdRange', { from: monthName(1), to: monthName(12), year: payslip.tax_year ?? payslip.period_year })}</p>
             <div className="divide-y divide-gray-100 dark:divide-slate-800">
               <SummaryRow label={t('portal.payslips.ytdGross')} value={formatMYR(payslip.ytd_gross)} />
               <SummaryRow label={t('portal.payslips.ytdEpf')} value={formatMYR(payslip.ytd_epf_employee)} />
               <SummaryRow label={t('portal.payslips.ytdEis')} value={formatMYR(payslip.ytd_eis_employee)} />
               <SummaryRow label={t('portal.payslips.ytdPcb')} value={formatMYR(payslip.ytd_pcb)} />
+              {(payslip.ytd_cp38 ?? 0) > 0 && (
+                <SummaryRow label={t('portal.payslips.ytdCp38')} value={formatMYR(payslip.ytd_cp38 ?? 0)} />
+              )}
               <SummaryRow label={t('portal.payslips.ytdSocso')} value={formatMYR(payslip.ytd_socso_employee)} />
+              {(payslip.ytd_lindung_24h_employee ?? 0) > 0 && (
+                <SummaryRow label={t('portal.payslips.ytdLindung')} value={formatMYR(payslip.ytd_lindung_24h_employee ?? 0)} />
+              )}
               {payslip.ytd_zakat > 0 && (
                 <SummaryRow label={t('portal.payslips.ytdZakat')} value={formatMYR(payslip.ytd_zakat)} />
               )}

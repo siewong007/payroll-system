@@ -1,0 +1,145 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT lb.id, lb.leave_type_id, lt.name AS leave_type_name, lt.is_paid,\n            lb.year, lb.entitled_days, lb.taken_days, lb.pending_days, lb.carried_forward,\n            CASE\n                WHEN lb.carry_forward_expires_at IS NULL OR lb.carry_forward_expires_at >= $3::date\n                    THEN lb.carried_forward\n                ELSE LEAST(\n                    lb.carried_forward,\n                    COALESCE((\n                        SELECT SUM(lr.days)\n                        FROM leave_requests lr\n                        WHERE lr.employee_id = lb.employee_id\n                          AND lr.leave_type_id = lb.leave_type_id\n                          AND EXTRACT(YEAR FROM lr.start_date)::int = lb.year\n                          AND lr.status IN ('approved', 'pending')\n                          AND lr.start_date <= lb.carry_forward_expires_at\n                    ), 0::numeric)\n                )\n            END AS \"available_carried_forward!\",\n            lb.carry_forward_expires_at\n        FROM leave_balances lb\n        JOIN leave_types lt ON lb.leave_type_id = lt.id\n        WHERE lb.employee_id = $1 AND lb.year = $2 AND lt.is_active = TRUE\n        ORDER BY lt.name",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "leave_balances",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "leave_type_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "leave_balances",
+            "name": "leave_type_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "leave_type_name",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "leave_types",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "is_paid",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "leave_types",
+            "name": "is_paid"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "year",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "leave_balances",
+            "name": "year"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "entitled_days",
+        "type_info": "Numeric",
+        "origin": {
+          "Table": {
+            "table": "leave_balances",
+            "name": "entitled_days"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "taken_days",
+        "type_info": "Numeric",
+        "origin": {
+          "Table": {
+            "table": "leave_balances",
+            "name": "taken_days"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "pending_days",
+        "type_info": "Numeric",
+        "origin": {
+          "Table": {
+            "table": "leave_balances",
+            "name": "pending_days"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "carried_forward",
+        "type_info": "Numeric",
+        "origin": {
+          "Table": {
+            "table": "leave_balances",
+            "name": "carried_forward"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "available_carried_forward!",
+        "type_info": "Numeric",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 10,
+        "name": "carry_forward_expires_at",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "leave_balances",
+            "name": "carry_forward_expires_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int4",
+        "Date"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      null,
+      true
+    ]
+  },
+  "hash": "23e734180294bf15bcbc2a009995ec83d3a8ac7fed2b5b2614107c3ac8609e59"
+}

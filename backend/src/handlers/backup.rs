@@ -2,7 +2,7 @@ use axum::{
     Json,
     body::Bytes,
     extract::{Multipart, State},
-    http::header,
+    http::{StatusCode, header},
     response::IntoResponse,
 };
 use time::OffsetDateTime;
@@ -13,8 +13,9 @@ use crate::core::auth::{AuthUser, Permission};
 use crate::core::error::{AppError, AppResult, multipart_error, payload_too_large};
 use crate::core::extract::ValidatedJson;
 use crate::models::audit::AuditRequestMeta;
+use crate::models::background_job::BackgroundJob;
 use crate::models::backup::{CompanyBackup, ExportBackupRequest, ImportResult};
-use crate::services::backup_service;
+use crate::services::{backup_service, job_service};
 
 /// Largest backup document this endpoint will accept. A backup carries every
 /// payroll row a tenant has ever produced, so the export can genuinely reach
@@ -125,13 +126,20 @@ pub async fn export_company(
     ))
 }
 
-pub async fn import_company(
-    State(state): State<AppState>,
-    auth: AuthUser,
-    audit_meta: AuditRequestMeta,
+struct ParsedBackupImport {
+    admin_company_id: Option<Uuid>,
+    user_id: Uuid,
+    backup: CompanyBackup,
+    target_company_id: Option<Uuid>,
+}
+
+async fn parse_backup_import_request(
+    state: &AppState,
+    auth: &AuthUser,
+    audit_meta: &AuditRequestMeta,
     mut multipart: Multipart,
-) -> AppResult<Json<ImportResult>> {
-    let (admin_company_id, user_id) = require_backup_admin(&auth)?;
+) -> AppResult<ParsedBackupImport> {
+    let (admin_company_id, user_id) = require_backup_admin(auth)?;
 
     let mut file_data: Option<Bytes> = None;
     let mut requested_company_id: Option<Uuid> = None;
@@ -182,26 +190,20 @@ pub async fn import_company(
                 .await
                 .map_err(|e| multipart_error(&e, "the file data", BACKUP_REQUEST_MAX_BYTES))?;
 
-            // Second line of defence: the layer bounds the whole request, this
-            // bounds the one part, so a caller cannot spend the envelope's
-            // slack on the file itself.
             if data.len() > BACKUP_FILE_MAX_BYTES {
                 return Err(payload_too_large("The backup file", BACKUP_FILE_MAX_BYTES));
             }
 
-            // Kept as `Bytes` rather than copied into a `Vec`: the parse below
-            // borrows it, and the copy put roughly three times the file in
-            // memory at once on a host that does not have it to spare.
             file_data = Some(data);
         }
     }
 
     crate::handlers::auth::require_step_up(
-        &state,
-        &auth,
+        state,
+        auth,
         actor_password.as_deref(),
         actor_totp_code.as_deref(),
-        Some(&audit_meta),
+        Some(audit_meta),
     )
     .await?;
 
@@ -210,7 +212,6 @@ pub async fn import_company(
 
     let backup: CompanyBackup = serde_json::from_slice(&data)
         .map_err(|e| AppError::BadRequest(format!("Invalid backup file: {}", e)))?;
-    // Release raw compressed/encoded upload buffer before opening DB import transaction.
     drop(data);
 
     let target_company_id = if auth.has_any_role(&["super_admin"]) {
@@ -236,21 +237,58 @@ pub async fn import_company(
                 "Only super admins can create a company from a backup.".into(),
             ));
         }
-        // Unreachable while `ManageBackups` is super_admin-only, but an
-        // `expect` here would become a panic the moment that grant widens.
         Some(admin_company_id.ok_or_else(|| {
             AppError::Forbidden("No company assigned for a company-scoped import".into())
         })?)
     };
 
-    let result = backup_service::import_company(
-        &state.pool,
+    Ok(ParsedBackupImport {
+        admin_company_id,
+        user_id,
         backup,
         target_company_id,
-        user_id,
+    })
+}
+
+pub async fn import_company(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    audit_meta: AuditRequestMeta,
+    multipart: Multipart,
+) -> AppResult<Json<ImportResult>> {
+    let parsed = parse_backup_import_request(&state, &auth, &audit_meta, multipart).await?;
+    let result = backup_service::import_company(
+        &state.pool,
+        parsed.backup,
+        parsed.target_company_id,
+        parsed.user_id,
         Some(&audit_meta),
     )
     .await?;
 
     Ok(Json(result))
+}
+
+pub async fn import_company_async(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    audit_meta: AuditRequestMeta,
+    multipart: Multipart,
+) -> AppResult<(StatusCode, Json<BackgroundJob>)> {
+    let parsed = parse_backup_import_request(&state, &auth, &audit_meta, multipart).await?;
+    let job_company_id = parsed
+        .admin_company_id
+        .or(parsed.target_company_id)
+        .ok_or_else(|| AppError::Forbidden("No active company context for job polling".into()))?;
+    let job = job_service::submit_backup_import(
+        &state.pool,
+        job_company_id,
+        parsed.user_id,
+        parsed.backup,
+        parsed.target_company_id,
+        audit_meta,
+    )
+    .await?;
+
+    Ok((StatusCode::ACCEPTED, Json(job)))
 }

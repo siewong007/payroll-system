@@ -29,6 +29,7 @@ export function AttendanceSecurityCard({ canManage }: AttendanceSecurityCardProp
   const [deviceFilter, setDeviceFilter] = useState<'pending' | 'approved' | 'revoked' | 'all'>('pending');
   const [draft, setDraft] = useState<Partial<AttendanceSecuritySettings> | null>(null);
   const [confirmRevokeDevice, setConfirmRevokeDevice] = useState<EmployeeAttendanceDeviceWithEmployee | null>(null);
+  const [revokeReason, setRevokeReason] = useState('');
 
   const { data: settings, isLoading: loadingSettings } = useQuery({
     queryKey: ['attendance-security-settings'],
@@ -45,6 +46,7 @@ export function AttendanceSecurityCard({ canManage }: AttendanceSecurityCardProp
     device_auto_approve_first: draft?.device_auto_approve_first ?? settings?.device_auto_approve_first ?? true,
     photo_mode: draft?.photo_mode ?? settings?.photo_mode ?? 'none',
     photo_retention_days: draft?.photo_retention_days ?? settings?.photo_retention_days ?? 30,
+    allow_split_shifts: draft?.allow_split_shifts ?? settings?.allow_split_shifts ?? false,
   };
 
   const saveMut = useMutation({
@@ -73,9 +75,10 @@ export function AttendanceSecurityCard({ canManage }: AttendanceSecurityCardProp
   });
 
   const revokeMut = useMutation({
-    mutationFn: (id: string) => revokeAttendanceDevice(id),
+    mutationFn: ({ id, reason }: { id: string; reason?: string }) => revokeAttendanceDevice(id, reason),
     onSuccess: () => {
       setConfirmRevokeDevice(null);
+      setRevokeReason('');
       toast.success(t('attendance.security.deviceRevoked'));
       void queryClient.invalidateQueries({ queryKey: ['attendance-company-devices'] });
       void queryClient.invalidateQueries({ queryKey: ['attendance-anomalies'] });
@@ -169,7 +172,7 @@ export function AttendanceSecurityCard({ canManage }: AttendanceSecurityCardProp
           </label>
 
           <div className="flex flex-col justify-between gap-2">
-            <label className="min-h-11 flex items-center gap-2 text-xs text-gray-700 dark:text-slate-300 cursor-pointer pt-1">
+            <label className="min-h-10 flex items-center gap-2 text-xs text-gray-700 dark:text-slate-300 cursor-pointer pt-1">
               <input
                 type="checkbox"
                 checked={current.device_auto_approve_first}
@@ -180,6 +183,18 @@ export function AttendanceSecurityCard({ canManage }: AttendanceSecurityCardProp
                 className="w-4 h-4 rounded border-gray-300 dark:border-slate-600 accent-[var(--accent-1)] shrink-0"
               />
               <span>{t('attendance.security.autoApproveFirst')}</span>
+            </label>
+            <label className="min-h-10 flex items-center gap-2 text-xs text-gray-700 dark:text-slate-300 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={current.allow_split_shifts}
+                disabled={!canManage || saveMut.isPending}
+                onChange={(e) =>
+                  setDraft({ ...current, allow_split_shifts: e.target.checked })
+                }
+                className="w-4 h-4 rounded border-gray-300 dark:border-slate-600 accent-[var(--accent-1)] shrink-0"
+              />
+              <span>{t('attendance.security.allowSplitShifts')}</span>
             </label>
             {canManage && (
               <button
@@ -304,6 +319,16 @@ export function AttendanceSecurityCard({ canManage }: AttendanceSecurityCardProp
                     </td>
                     <td className="px-4 py-3 text-gray-700 dark:text-slate-300">
                       <div>{dev.device_label}</div>
+                      {dev.user_agent && (
+                        <div className="text-[11px] text-gray-500 dark:text-slate-400 truncate max-w-[220px]" title={dev.user_agent}>
+                          {dev.user_agent}
+                        </div>
+                      )}
+                      {dev.revoke_reason && (
+                        <div className="text-[11px] text-red-600 dark:text-red-400">
+                          {t('attendance.security.revokeReasonValue', { reason: dev.revoke_reason })}
+                        </div>
+                      )}
                     </td>
                     <td className="px-4 py-3 font-mono text-xs text-gray-500 dark:text-slate-400">
                       {dev.public_key_fingerprint.slice(0, 12)}
@@ -363,7 +388,10 @@ export function AttendanceSecurityCard({ canManage }: AttendanceSecurityCardProp
       <Modal
         open={Boolean(confirmRevokeDevice)}
         onClose={() => {
-          if (!revokeMut.isPending) setConfirmRevokeDevice(null);
+          if (!revokeMut.isPending) {
+            setConfirmRevokeDevice(null);
+            setRevokeReason('');
+          }
         }}
         title={t('attendance.security.revokeConfirmTitle')}
         maxWidth="max-w-sm"
@@ -372,7 +400,10 @@ export function AttendanceSecurityCard({ canManage }: AttendanceSecurityCardProp
             <button
               type="button"
               disabled={revokeMut.isPending}
-              onClick={() => setConfirmRevokeDevice(null)}
+              onClick={() => {
+                setConfirmRevokeDevice(null);
+                setRevokeReason('');
+              }}
               className="btn-secondary w-full sm:w-auto"
             >
               {t('common.cancel')}
@@ -381,7 +412,12 @@ export function AttendanceSecurityCard({ canManage }: AttendanceSecurityCardProp
               type="button"
               disabled={revokeMut.isPending || !confirmRevokeDevice}
               onClick={() => {
-                if (confirmRevokeDevice) revokeMut.mutate(confirmRevokeDevice.id);
+                if (confirmRevokeDevice) {
+                  revokeMut.mutate({
+                    id: confirmRevokeDevice.id,
+                    reason: revokeReason.trim() || undefined,
+                  });
+                }
               }}
               className="btn-primary w-full sm:w-auto bg-red-600 hover:bg-red-700 border-red-600"
             >
@@ -390,12 +426,27 @@ export function AttendanceSecurityCard({ canManage }: AttendanceSecurityCardProp
           </div>
         }
       >
-        <p className="text-sm text-gray-600 dark:text-slate-300">
-          {t('attendance.security.revokeConfirmBody', {
-            name: confirmRevokeDevice?.full_name ?? '',
-            device: confirmRevokeDevice?.device_label ?? '',
-          })}
-        </p>
+        <div className="space-y-3">
+          <p className="text-sm text-gray-600 dark:text-slate-300">
+            {t('attendance.security.revokeConfirmBody', {
+              name: confirmRevokeDevice?.full_name ?? '',
+              device: confirmRevokeDevice?.device_label ?? '',
+            })}
+          </p>
+          <label className="block space-y-1">
+            <span className="text-xs font-medium text-gray-600 dark:text-slate-300">
+              {t('attendance.security.revokeReasonLabel')}
+            </span>
+            <input
+              type="text"
+              maxLength={400}
+              value={revokeReason}
+              onChange={(e) => setRevokeReason(e.target.value)}
+              placeholder={t('attendance.security.revokeReasonPlaceholder')}
+              className="form-input text-sm"
+            />
+          </label>
+        </div>
       </Modal>
     </div>
   );

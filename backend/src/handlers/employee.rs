@@ -8,12 +8,13 @@ use crate::core::app_state::AppState;
 use crate::core::auth::{AuthUser, Permission};
 use crate::core::error::{AppError, AppResult};
 use crate::models::employee::{
-    CarryForwardRequest, CreateEmployeeRequest, CreateTp3Request, Employee, InitBalancesQuery,
-    ListQuery, SalaryHistory, Tp3Record, UpdateEmployeeRequest,
+    CarryForwardRequest, CreateEmployeeAllowanceRequest, CreateEmployeeRequest, CreateTp3Request,
+    Employee, EmployeeAllowance, InitBalancesQuery, ListQuery, SalaryHistory, Tp3Record,
+    UpdateEmployeeAllowanceRequest, UpdateEmployeeRequest,
 };
 use crate::models::pagination::PaginatedResponse;
 use crate::services::audit_service::AuditRequestMeta;
-use crate::services::{employee_service, portal_service};
+use crate::services::{employee_allowance_service, employee_service, portal_service};
 
 fn hide_archived(auth: &AuthUser) -> bool {
     crate::services::user_service::hides_privileged_users(auth)
@@ -31,6 +32,15 @@ fn redact_payroll_fields(employee: &mut Employee) {
     employee.num_children = None;
     employee.epf_category = None;
     employee.lindung_24h_opted_out = false;
+    employee.socso_prior_contributor = false;
+    employee.eis_prior_contributor = false;
+    employee.is_tax_resident = true;
+    employee.is_disabled = false;
+    employee.spouse_disabled = false;
+    employee.num_disabled_children = 0;
+    employee.num_children_18_plus_edu = 0;
+    employee.bik_monthly_sen = 0;
+    employee.vola_monthly_sen = 0;
     employee.is_muslim = None;
     employee.zakat_eligible = None;
     employee.zakat_monthly_amount = None;
@@ -83,6 +93,15 @@ fn create_request_touches_payroll_fields(req: &CreateEmployeeRequest) -> bool {
         || req.num_children.is_some()
         || req.epf_category.is_some()
         || req.lindung_24h_opted_out.is_some()
+        || req.socso_prior_contributor.is_some()
+        || req.eis_prior_contributor.is_some()
+        || req.is_tax_resident.is_some()
+        || req.is_disabled.is_some()
+        || req.spouse_disabled.is_some()
+        || req.num_disabled_children.is_some()
+        || req.num_children_18_plus_edu.is_some()
+        || req.bik_monthly_sen.is_some()
+        || req.vola_monthly_sen.is_some()
         || req.is_muslim.is_some()
         || req.zakat_eligible.is_some()
         || req.zakat_monthly_amount.is_some()
@@ -109,6 +128,15 @@ fn update_request_touches_payroll_fields(req: &UpdateEmployeeRequest) -> bool {
         || req.num_children.is_some()
         || req.epf_category.is_some()
         || req.lindung_24h_opted_out.is_some()
+        || req.socso_prior_contributor.is_some()
+        || req.eis_prior_contributor.is_some()
+        || req.is_tax_resident.is_some()
+        || req.is_disabled.is_some()
+        || req.spouse_disabled.is_some()
+        || req.num_disabled_children.is_some()
+        || req.num_children_18_plus_edu.is_some()
+        || req.bik_monthly_sen.is_some()
+        || req.vola_monthly_sen.is_some()
         || req.is_muslim.is_some()
         || req.zakat_eligible.is_some()
         || req.zakat_monthly_amount.is_some()
@@ -227,7 +255,7 @@ pub async fn create(
     // Auto-send welcome email if a new user account was created. Composing it
     // is `email_service`'s job: the letter carries the account's initial
     // password and the service is what decides that the stored copy must not.
-    employee_service::dispatch_welcome_email_if_created(
+    let emailed = employee_service::dispatch_welcome_email_if_created(
         &state.mailer,
         &state.config,
         &state.pool,
@@ -238,7 +266,7 @@ pub async fn create(
     )
     .await?;
 
-    let response_account = if state.mailer.is_enabled() && emp.email.is_some() {
+    let response_account = if emailed && state.mailer.is_enabled() && emp.email.is_some() {
         Some(serde_json::json!({
             "created": false,
             "email": emp.email,
@@ -364,6 +392,7 @@ pub async fn list_tp3(
 pub async fn create_tp3(
     State(state): State<AppState>,
     auth: AuthUser,
+    audit_meta: crate::services::audit_service::AuditRequestMeta,
     Path(id): Path<Uuid>,
     Json(req): Json<CreateTp3Request>,
 ) -> AppResult<Json<Tp3Record>> {
@@ -373,7 +402,15 @@ pub async fn create_tp3(
     // before writing a TP3 record. `get_employee` is company-scoped.
     employee_service::get_visible_employee(&state.pool, id, company_id, hide_archived(&auth))
         .await?;
-    let record = employee_service::create_tp3(&state.pool, id, company_id, req, auth.0.sub).await?;
+    let record = employee_service::create_tp3(
+        &state.pool,
+        id,
+        company_id,
+        req,
+        auth.0.sub,
+        Some(&audit_meta),
+    )
+    .await?;
     Ok(Json(record))
 }
 
@@ -532,4 +569,140 @@ pub async fn stage_final_settlement(
     )
     .await?;
     Ok(Json(res))
+}
+
+pub async fn list_allowances(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(employee_id): Path<Uuid>,
+) -> AppResult<Json<Vec<EmployeeAllowance>>> {
+    let company_id = auth.authorize(Permission::ViewPayroll)?;
+    let list = employee_allowance_service::list(
+        &state.pool,
+        company_id,
+        employee_id,
+        hide_archived(&auth),
+    )
+    .await?;
+    Ok(Json(list))
+}
+
+pub async fn create_allowance(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    audit_meta: AuditRequestMeta,
+    Path(employee_id): Path<Uuid>,
+    Json(req): Json<CreateEmployeeAllowanceRequest>,
+) -> AppResult<Json<EmployeeAllowance>> {
+    let company_id = auth.authorize(Permission::ManagePayrollDraft)?;
+    let created = employee_allowance_service::create(
+        &state.pool,
+        company_id,
+        employee_id,
+        auth.0.sub,
+        hide_archived(&auth),
+        req,
+        Some(&audit_meta),
+    )
+    .await?;
+    Ok(Json(created))
+}
+
+pub async fn update_allowance(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    audit_meta: AuditRequestMeta,
+    Path((employee_id, allowance_id)): Path<(Uuid, Uuid)>,
+    Json(req): Json<UpdateEmployeeAllowanceRequest>,
+) -> AppResult<Json<EmployeeAllowance>> {
+    let company_id = auth.authorize(Permission::ManagePayrollDraft)?;
+    let updated = employee_allowance_service::update(
+        &state.pool,
+        company_id,
+        employee_id,
+        allowance_id,
+        auth.0.sub,
+        hide_archived(&auth),
+        req,
+        Some(&audit_meta),
+    )
+    .await?;
+    Ok(Json(updated))
+}
+
+pub async fn delete_allowance(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    audit_meta: AuditRequestMeta,
+    Path((employee_id, allowance_id)): Path<(Uuid, Uuid)>,
+) -> AppResult<Json<serde_json::Value>> {
+    let company_id = auth.authorize(Permission::ManagePayrollDraft)?;
+    employee_allowance_service::delete(
+        &state.pool,
+        company_id,
+        employee_id,
+        allowance_id,
+        auth.0.sub,
+        hide_archived(&auth),
+        Some(&audit_meta),
+    )
+    .await?;
+    Ok(Json(
+        serde_json::json!({ "message": "Employee allowance deleted" }),
+    ))
+}
+
+pub async fn provision_account(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    audit_meta: AuditRequestMeta,
+    Path(id): Path<Uuid>,
+) -> AppResult<Json<serde_json::Value>> {
+    auth.require_permission(Permission::ManageEmployees)?;
+    let company_id = auth
+        .0
+        .company_id
+        .ok_or_else(|| AppError::Forbidden("No company assigned".into()))?;
+
+    let (mut emp, account_info) = employee_service::provision_account_for_employee(
+        &state.pool,
+        id,
+        company_id,
+        auth.0.sub,
+        hide_archived(&auth),
+        Some(&audit_meta),
+    )
+    .await?;
+
+    let emailed = employee_service::dispatch_welcome_email_if_created(
+        &state.mailer,
+        &state.config,
+        &state.pool,
+        company_id,
+        &emp,
+        Some(&account_info),
+        auth.0.sub,
+    )
+    .await?;
+
+    let response_account = if emailed && state.mailer.is_enabled() && emp.email.is_some() {
+        serde_json::json!({
+            "created": false,
+            "email": emp.email,
+            "role": account_info.role,
+            "default_password": serde_json::Value::Null,
+            "message": "Login instructions have been sent by email.",
+        })
+    } else {
+        serde_json::to_value(account_info).unwrap_or_default()
+    };
+
+    if !auth.is_payroll_privileged() {
+        redact_payroll_fields(&mut emp);
+    }
+
+    Ok(Json(serde_json::json!({
+        "employee": emp,
+        "account": response_account,
+    })))
 }

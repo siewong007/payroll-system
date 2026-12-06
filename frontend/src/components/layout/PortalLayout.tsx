@@ -12,9 +12,11 @@ import { BrandLogo } from '@/components/ui/BrandLogo';
 import { KeyboardShortcutsModal } from '@/components/ui/KeyboardShortcutsModal';
 import { LanguageSwitcher } from '@/components/ui/LanguageSwitcher';
 import { AppearanceSwitcher } from '@/components/ui/AppearanceSwitcher';
+import { FestiveThemeSwitcher } from '@/components/ui/FestiveThemeSwitcher';
 import { PwaInstallBanner } from '@/components/pwa/PwaInstallBanner';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { useGlobalShortcuts } from '@/hooks/useGlobalShortcuts';
+import { useNotificationStream, isNotificationStreamLive } from '@/hooks/useNotificationStream';
 import { openCommandPalette } from '@/lib/commandPalette';
 import { recordRecentPage } from '@/lib/recentPages';
 import { prefetchRoute } from '@/lib/routePrefetch';
@@ -31,6 +33,7 @@ const portalNav = [
   { nameKey: 'nav.portal.claims', href: '/portal/claims', icon: Receipt },
   { nameKey: 'nav.portal.overtime', href: '/portal/overtime', icon: Clock },
   { nameKey: 'nav.portal.teamCalendar', href: '/portal/team-calendar', icon: Users },
+  { nameKey: 'nav.portal.documents', href: '/portal/documents', icon: FileText },
   helpNavItem,
 ];
 
@@ -56,6 +59,7 @@ const mobileMoreNav = [
   { nameKey: 'nav.portal.claims', href: '/portal/claims', icon: Receipt },
   { nameKey: 'nav.portal.overtime', href: '/portal/overtime', icon: Clock },
   { nameKey: 'nav.portal.teamCalendar', href: '/portal/team-calendar', icon: Users },
+  { nameKey: 'nav.portal.documents', href: '/portal/documents', icon: FileText },
   { nameKey: 'nav.portal.notifications', href: '/portal/notifications', icon: Bell },
   helpNavItem,
 ];
@@ -82,13 +86,18 @@ export function PortalLayout() {
     queryKey: ['notification-count'],
     queryFn: getNotificationCount,
     staleTime: 25_000,
-    refetchInterval: 60_000,
+    refetchInterval: () => (isNotificationStreamLive() ? 300_000 : 60_000),
     enabled: isAuthenticated && Boolean(user?.company_id) && !user?.must_change_password,
   });
 
   const unreadCount = notifCount?.unread ?? 0;
   useDocumentTitle(unreadCount);
   useGlobalShortcuts(Boolean(isAuthenticated && !user?.must_change_password));
+  useNotificationStream({
+    enabled: Boolean(isAuthenticated && user?.company_id && !user?.must_change_password),
+    userId: user?.id,
+    companyId: user?.company_id,
+  });
 
   useEffect(() => {
     if (!location.hash) {
@@ -138,7 +147,7 @@ export function PortalLayout() {
 
   if (isLoading) {
     return (
-      <div className="theme-portal flex items-center justify-center min-h-screen bg-[var(--background)]">
+      <div className="theme-portal festive-shell relative z-[1] flex items-center justify-center min-h-screen bg-[var(--background)]">
         <div className="spinner" />
       </div>
     );
@@ -163,7 +172,7 @@ export function PortalLayout() {
   const hasUnread = Boolean(notifCount && notifCount.unread > 0);
 
   return (
-    <div className="theme-portal relative isolate min-h-screen bg-[var(--background)]">
+    <div className="theme-portal festive-shell relative z-[1] isolate min-h-screen bg-[var(--background)]">
       <a
         href="#main-content"
         className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-md focus:bg-[var(--primary-bg)] focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-[var(--primary-fg)] focus:shadow-md"
@@ -314,7 +323,7 @@ export function PortalLayout() {
               </button>
 
               {showUserMenu && (
-                <div className="animate-drop-in absolute right-0 mt-1.5 w-[min(17.5rem,calc(100vw-2rem))] rounded-lg border border-[var(--border)] bg-[var(--card)] shadow-md z-20 py-1 overflow-hidden">
+                <div className="animate-drop-in absolute right-0 mt-1.5 w-[min(18.5rem,calc(100vw-2rem))] rounded-lg border border-[var(--border)] bg-[var(--card)] shadow-md z-20 py-1 overflow-hidden">
                   <div className="px-3.5 py-2.5 border-b border-[var(--border)]">
                     <p className="text-[13px] font-semibold text-[var(--foreground)] truncate">{user?.full_name}</p>
                     <p className="text-xs text-[var(--muted-foreground)] mt-0.5 truncate">{user?.email}</p>
@@ -328,8 +337,9 @@ export function PortalLayout() {
                       <LayoutDashboard className="w-4 h-4 shrink-0" /> {t('nav.adminConsole')}
                     </Link>
                   )}
-                  <div className="space-y-2 px-3.5 py-2.5 border-b border-[var(--border)]">
+                  <div className="space-y-2.5 px-3.5 py-2.5 border-b border-[var(--border)]">
                     <AppearanceSwitcher />
+                    <FestiveThemeSwitcher variant="panel" />
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-xs font-medium text-[var(--muted-foreground)]">
                         {t('language.label')}

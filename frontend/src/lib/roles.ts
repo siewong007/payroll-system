@@ -158,7 +158,7 @@ const ADMIN_HOME_FALLBACKS: ReadonlyArray<{ requires: PermissionKey[]; path: str
   { requires: ['view_documents'], path: '/documents' },
   { requires: ['view_email_logs', 'manage_email_templates', 'send_letters'], path: '/letters' },
   { requires: ['manage_company_settings'], path: '/settings' },
-  { requires: ['view_user_directory', 'manage_users'], path: '/user-groups' },
+  { requires: ['view_user_directory', 'manage_company_groups'], path: '/user-groups' },
   { requires: ['view_audit_log'], path: '/audit-trail' },
 ];
 

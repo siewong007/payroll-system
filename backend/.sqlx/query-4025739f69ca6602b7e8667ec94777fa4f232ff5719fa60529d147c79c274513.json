@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT DISTINCT al.action\n           FROM audit_logs al\n           WHERE ($1::text = 'platform' AND al.company_id IS NULL)\n              OR ($1::text = 'all')\n           ORDER BY al.action",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "action",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "audit_logs",
+            "name": "action"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "4025739f69ca6602b7e8667ec94777fa4f232ff5719fa60529d147c79c274513"
+}

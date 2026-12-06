@@ -3,12 +3,14 @@ pub struct PayslipData {
     pub employee_name: String,
     pub employee_number: String,
     pub ic_number: Option<String>,
+    pub passport_number: Option<String>,
     pub department: Option<String>,
     pub designation: Option<String>,
     pub bank_name: Option<String>,
     pub bank_account_number: Option<String>,
     pub period_year: i32,
     pub period_month: i32,
+    pub tax_year: i32,
     pub period_start: time::Date,
     pub period_end: time::Date,
     pub pay_date: time::Date,
@@ -25,7 +27,10 @@ pub struct PayslipData {
     pub socso_employer: i64,
     pub eis_employee: i64,
     pub eis_employer: i64,
+    pub lindung_24h_employee: i64,
+    pub hrdf_levy: i64,
     pub pcb_amount: i64,
+    pub cp38_amount: i64,
     pub zakat_amount: i64,
     pub ptptn_amount: i64,
     pub tabung_haji_amount: i64,
@@ -38,8 +43,10 @@ pub struct PayslipData {
     pub ytd_gross: i64,
     pub ytd_epf_employee: i64,
     pub ytd_pcb: i64,
+    pub ytd_cp38: i64,
     pub ytd_socso_employee: i64,
     pub ytd_eis_employee: i64,
+    pub ytd_lindung_24h_employee: i64,
     pub ytd_zakat: i64,
     pub ytd_net: i64,
 }
@@ -53,4 +60,16 @@ pub struct CompanyInfo {
     pub city: Option<String>,
     pub state: Option<String>,
     pub postcode: Option<String>,
+    pub logo_url: Option<String>,
+    pub payslip_mask_sensitive: bool,
+    pub payslip_pdf_password_mode: String,
+}
+
+#[derive(Debug)]
+pub struct RunPayslipEmailTarget {
+    pub payroll_item_id: uuid::Uuid,
+    pub employee_id: uuid::Uuid,
+    pub employee_number: String,
+    pub full_name: String,
+    pub email: Option<String>,
 }

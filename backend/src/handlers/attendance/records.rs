@@ -10,12 +10,15 @@ use crate::core::app_state::AppState;
 use crate::core::auth::{AuthUser, Permission};
 use crate::core::error::{AppError, AppResult};
 use crate::models::attendance::{
-    AttendanceExportQuery, AttendanceListQuery, AttendanceMethodResponse, AttendanceRecord,
-    AttendanceRecordWithEmployee, AttendanceSummaryItem, AttendanceSummaryQuery,
+    AttendanceAnomalyDismissal, AttendanceExportQuery, AttendanceListQuery,
+    AttendanceMethodResponse, AttendanceRecord, AttendanceRecordWithEmployee,
+    AttendanceSummaryItem, AttendanceSummaryQuery, CreateAnomalyDismissalRequest,
     ManualAttendanceRequest, PaginatedAttendance, SetAttendanceMethodRequest,
     SetCompanyAttendanceMethodRequest, UpdateAttendanceRecordRequest,
 };
-use crate::services::{attendance_service, audit_service::AuditRequestMeta};
+use crate::services::{
+    attendance_break_service, attendance_service, audit_service::AuditRequestMeta,
+};
 
 // ─── Effective Method ───
 
@@ -276,4 +279,53 @@ pub async fn absent_run(
     Ok(Json(
         serde_json::json!({ "marked": marked, "date": req.date }),
     ))
+}
+
+// ─── Paired Check-In Anomaly Dismissals ───
+
+pub async fn list_anomaly_dismissals(
+    State(state): State<AppState>,
+    auth: AuthUser,
+) -> AppResult<Json<Vec<AttendanceAnomalyDismissal>>> {
+    let company_id = auth.authorize(Permission::ManageAttendance)?;
+    Ok(Json(
+        attendance_break_service::list_anomaly_dismissals(&state.pool, company_id).await?,
+    ))
+}
+
+pub async fn create_anomaly_dismissal(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    audit_meta: AuditRequestMeta,
+    Json(req): Json<CreateAnomalyDismissalRequest>,
+) -> AppResult<Json<AttendanceAnomalyDismissal>> {
+    let company_id = auth.authorize(Permission::ManageAttendance)?;
+    Ok(Json(
+        attendance_break_service::create_anomaly_dismissal(
+            &state.pool,
+            company_id,
+            auth.0.sub,
+            req,
+            Some(&audit_meta),
+        )
+        .await?,
+    ))
+}
+
+pub async fn delete_anomaly_dismissal(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    audit_meta: AuditRequestMeta,
+    Path(id): Path<Uuid>,
+) -> AppResult<Json<serde_json::Value>> {
+    let company_id = auth.authorize(Permission::ManageAttendance)?;
+    attendance_break_service::delete_anomaly_dismissal(
+        &state.pool,
+        company_id,
+        id,
+        auth.0.sub,
+        Some(&audit_meta),
+    )
+    .await?;
+    Ok(Json(serde_json::json!({ "deleted": true })))
 }

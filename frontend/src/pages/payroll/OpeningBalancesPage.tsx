@@ -1,15 +1,19 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, CheckCircle2, Eye, FileSpreadsheet, ShieldCheck, Upload } from 'lucide-react';
-import { listOpeningBalanceBatches, reconcileOpeningBalanceBatch } from '@/api/payroll';
+import { AlertTriangle, CheckCircle2, Eye, FileSpreadsheet, ShieldCheck, Trash2, Upload } from 'lucide-react';
+import {
+  discardOpeningBalanceBatch,
+  listOpeningBalanceBatches,
+  reconcileOpeningBalanceBatch,
+} from '@/api/payroll';
 import { useAuth } from '@/context/AuthContext';
+import { useConfirm } from '@/lib/confirm';
 import { usePermissions } from '@/hooks/usePermissions';
 import { usePrompt } from '@/lib/prompt';
 import { useToast } from '@/lib/toast';
 import { formatMYR, getErrorMessage } from '@/lib/utils';
-import { formatDate, formatNumber } from '@/lib/format';
-import { hasAnyRole, SUPER_ADMIN_ROLES } from '@/lib/roles';
+import { formatDate, formatNumber, monthName } from '@/lib/format';
 import { CopyButton } from '@/components/ui/CopyButton';
 import { DataTable, type Column } from '@/components/ui/DataTable';
 import { EmptyState } from '@/components/ui/EmptyState';
@@ -29,13 +33,13 @@ export function OpeningBalancesPage() {
   const { t } = useTranslation();
   const { user } = useAuth();
   const { can } = usePermissions();
+  const confirmDialog = useConfirm();
   const promptDialog = usePrompt();
   const toast = useToast();
   const queryClient = useQueryClient();
 
   const canImport = can('manage_payroll_draft');
   const canReconcile = can('approve_payroll');
-  const isSuperAdmin = hasAnyRole(user, SUPER_ADMIN_ROLES);
 
   const [taxYear, setTaxYear] = useState<number>(() => new Date().getFullYear());
   const [selectedBatchId, setSelectedBatchId] = useState<string | null>(null);
@@ -59,12 +63,24 @@ export function OpeningBalancesPage() {
     },
   });
 
+  const discardMutation = useMutation({
+    mutationFn: (id: string) => discardOpeningBalanceBatch(id),
+    onSuccess: async () => {
+      toast.success(t('payroll.openingBalances.discardSuccess'));
+      await queryClient.invalidateQueries({ queryKey: ['openingBalances'] });
+      await queryClient.invalidateQueries({ queryKey: ['payrollOverview'] });
+    },
+    onError: (err) => {
+      toast.error(getErrorMessage(err, t('payroll.openingBalances.discardFailed')));
+    },
+  });
+
   const handleReconcile = async (batch: OpeningBalanceBatch) => {
     const notes = await promptDialog({
       title: t('payroll.openingBalances.reconcileTitle'),
       description: t('payroll.openingBalances.reconcilePrompt', {
         year: batch.tax_year,
-        month: batch.as_of_month,
+        month: monthName(batch.as_of_month),
         count: batch.employee_count,
       }),
       confirmLabel: t('payroll.openingBalances.reconcileAction'),
@@ -73,6 +89,22 @@ export function OpeningBalancesPage() {
     });
     if (notes !== null) {
       reconcileMutation.mutate({ id: batch.id, notes: notes.trim() || undefined });
+    }
+  };
+
+  const handleDiscard = async (batch: OpeningBalanceBatch) => {
+    const ok = await confirmDialog({
+      title: t('payroll.openingBalances.discardTitle'),
+      description: t('payroll.openingBalances.discardConfirm', {
+        year: batch.tax_year,
+        month: monthName(batch.as_of_month),
+        count: batch.employee_count,
+      }),
+      confirmLabel: t('payroll.openingBalances.discardAction'),
+      variant: 'danger',
+    });
+    if (ok) {
+      discardMutation.mutate(batch.id);
     }
   };
 
@@ -85,7 +117,7 @@ export function OpeningBalancesPage() {
       render: (b) => (
         <div>
           <div className="font-semibold text-gray-900 dark:text-slate-100 tabular-nums">
-            {b.tax_year} · {t('payroll.openingBalances.asOfMonthShort', { month: b.as_of_month })}
+            {b.tax_year} · {t('payroll.openingBalances.asOfMonthShort', { month: monthName(b.as_of_month) })}
           </div>
           <div className="text-xs text-gray-500 dark:text-slate-400">{b.source_system}</div>
         </div>
@@ -140,7 +172,7 @@ export function OpeningBalancesPage() {
       render: (b) => (
         <span
           className={`inline-flex px-2.5 py-0.5 rounded-full text-xs font-medium ${
-            STATUS_BADGE[b.status] ?? 'bg-gray-100 text-gray-700'
+            STATUS_BADGE[b.status] ?? 'bg-gray-100 text-gray-700 dark:bg-slate-800 dark:text-slate-300'
           }`}
         >
           {t(`payroll.openingBalances.statuses.${b.status}`, { defaultValue: b.status })}
@@ -215,7 +247,7 @@ export function OpeningBalancesPage() {
           rowKey={(b) => b.id}
           renderActions={(b) => {
             const isOwnDraft = Boolean(user?.id) && b.imported_by === user?.id;
-            const selfBlocked = isOwnDraft && !isSuperAdmin;
+            const selfBlocked = isOwnDraft;
             return (
               <div className="flex items-center justify-end gap-2">
                 <button
@@ -226,6 +258,17 @@ export function OpeningBalancesPage() {
                   <Eye className="w-3.5 h-3.5" aria-hidden="true" />
                   {t('common.view')}
                 </button>
+                {canImport && b.status === 'draft' && (
+                  <button
+                    type="button"
+                    disabled={discardMutation.isPending}
+                    onClick={() => void handleDiscard(b)}
+                    className="btn-secondary min-h-9 !py-1.5 !px-3 !text-xs text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-500/10 disabled:opacity-50"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                    {t('payroll.openingBalances.discardAction')}
+                  </button>
+                )}
                 {canReconcile && b.status === 'draft' && (
                   <button
                     type="button"

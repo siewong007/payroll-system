@@ -1,6 +1,7 @@
 //! Read model for LHDN Form CP22 (new hire notification) & Form CP22A
 //! (cessation of employment notification).
 
+use serde::Serialize;
 use sqlx::{Executor, Postgres};
 use time::Date;
 use uuid::Uuid;
@@ -49,6 +50,21 @@ pub struct Cp22EmployeeContext {
     pub date_resigned: Option<Date>,
     pub resignation_reason: Option<String>,
     pub basic_salary: i64,
+}
+
+#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+pub struct Cp22QueueItem {
+    pub form_type: String,
+    pub employee_id: Uuid,
+    pub employee_number: String,
+    pub full_name: String,
+    pub ic_number: Option<String>,
+    pub tax_identification_number: Option<String>,
+    pub department: Option<String>,
+    pub event_date: Date,
+    pub filing_deadline: Date,
+    pub days_remaining: i64,
+    pub overdue: bool,
 }
 
 pub async fn get_company_cp22_context(
@@ -116,4 +132,86 @@ pub async fn get_employee_cp22_context(
     .fetch_optional(executor)
     .await?;
     Ok(row)
+}
+
+pub async fn list_cp22_queue(
+    executor: impl Executor<'_, Database = Postgres>,
+    company_id: Uuid,
+    year: i32,
+    today: Date,
+    hide_archived: bool,
+) -> AppResult<Vec<Cp22QueueItem>> {
+    #[derive(sqlx::FromRow)]
+    struct RawQueueRow {
+        id: Uuid,
+        employee_number: String,
+        full_name: String,
+        ic_number: Option<String>,
+        tax_identification_number: Option<String>,
+        department: Option<String>,
+        date_joined: Date,
+        date_resigned: Option<Date>,
+    }
+
+    let rows = sqlx::query_as!(
+        RawQueueRow,
+        r#"SELECT id, employee_number, full_name, ic_number, tax_identification_number,
+                  department, date_joined, date_resigned
+           FROM employees
+           WHERE company_id = $1
+             AND deleted_at IS NULL
+             AND ($3::bool IS NOT TRUE OR archived_at IS NULL)
+             AND (
+                 EXTRACT(YEAR FROM date_joined)::int = $2
+                 OR (date_resigned IS NOT NULL AND EXTRACT(YEAR FROM date_resigned)::int = $2)
+             )
+           ORDER BY date_joined DESC, employee_number"#,
+        company_id,
+        year,
+        hide_archived,
+    )
+    .fetch_all(executor)
+    .await?;
+
+    let mut out = Vec::new();
+    for r in rows {
+        if r.date_joined.year() == year {
+            let deadline = r.date_joined + time::Duration::days(30);
+            let days_remaining = (deadline - today).whole_days();
+            out.push(Cp22QueueItem {
+                form_type: "CP22".into(),
+                employee_id: r.id,
+                employee_number: r.employee_number.clone(),
+                full_name: r.full_name.clone(),
+                ic_number: r.ic_number.clone(),
+                tax_identification_number: r.tax_identification_number.clone(),
+                department: r.department.clone(),
+                event_date: r.date_joined,
+                filing_deadline: deadline,
+                days_remaining,
+                overdue: days_remaining < 0,
+            });
+        }
+        if let Some(resigned) = r.date_resigned
+            && resigned.year() == year
+        {
+            let deadline = resigned - time::Duration::days(30);
+            let days_remaining = (deadline - today).whole_days();
+            out.push(Cp22QueueItem {
+                form_type: "CP22A".into(),
+                employee_id: r.id,
+                employee_number: r.employee_number,
+                full_name: r.full_name,
+                ic_number: r.ic_number,
+                tax_identification_number: r.tax_identification_number,
+                department: r.department,
+                event_date: resigned,
+                filing_deadline: deadline,
+                days_remaining,
+                overdue: days_remaining < 0,
+            });
+        }
+    }
+    out.sort_by_key(|item| (item.filing_deadline, item.employee_number.clone()));
+    Ok(out)
 }

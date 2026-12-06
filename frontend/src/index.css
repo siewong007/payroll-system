@@ -38,6 +38,12 @@
   --primary-bg: #1b2e4b;
   --primary-fg: #ffffff;
   --primary-hover: #14233a;
+
+  /* Hero / high-contrast attendance card & subtle festive accent hairline */
+  --hero-surface: #1b2e4b;
+  --hero-cta-fg: #1b2e4b;
+  --festive-hairline-start: transparent;
+  --festive-hairline-end: transparent;
 }
 
 /* ── Shell accent overrides ───────────────────────────────────
@@ -93,6 +99,8 @@
   --primary-fg: #09090b;
   --primary-hover: #e4e4e7;
   --ring: #93b4dc;
+  --hero-surface: #141417;
+  --hero-cta-fg: #18181b;
 }
 
 .dark .theme-admin,
@@ -106,6 +114,8 @@
   --primary-fg: #09090b;
   --primary-hover: #e4e4e7;
   --ring: #93b4dc;
+  --hero-surface: #141417;
+  --hero-cta-fg: #18181b;
 }
 
 .dark .theme-portal,
@@ -119,6 +129,225 @@
   --primary-fg: #09090b;
   --primary-hover: #e4e4e7;
   --ring: #5ab5b0;
+}
+
+/* ── Minimalist Seasonal / Festive Theme Overrides ──────────── */
+html[data-festive-theme='christmas'],
+html[data-festive-theme='christmas'] .theme-admin,
+html[data-festive-theme='christmas'] .theme-portal {
+  --background: #f5f8fb;
+  --card: #ffffff;
+  --sidebar: #eef3f7;
+  --surface-subtle: #edf2f6;
+  --border: #dde5ed;
+  --border-strong: #c8d4e0;
+  --accent-1: #14532d;
+  --accent-hover: #0f3f22;
+  --accent-fg: #ffffff;
+  --accent-soft: rgba(20, 83, 45, 0.08);
+  --primary-bg: #14532d;
+  --primary-fg: #ffffff;
+  --primary-hover: #0f3f22;
+  --ring: #14532d;
+  --hero-surface: #143628;
+  --hero-cta-fg: #143628;
+  --festive-hairline-start: #14532d;
+  --festive-hairline-end: #93c5fd;
+}
+
+html.dark[data-festive-theme='christmas'],
+html.dark[data-festive-theme='christmas'] .theme-admin,
+html.dark[data-festive-theme='christmas'] .theme-portal {
+  --background: #080b10;
+  --card: #10151d;
+  --sidebar: #0c1017;
+  --surface-subtle: #161d28;
+  --border: #232d3b;
+  --border-strong: #334155;
+  --accent-1: #86efac;
+  --accent-hover: #bbf7d0;
+  --accent-fg: #052e16;
+  --accent-soft: rgba(134, 239, 172, 0.12);
+  --primary-bg: #f1f5f9;
+  --primary-fg: #09090b;
+  --primary-hover: #e2e8f0;
+  --ring: #86efac;
+  --hero-surface: #10261d;
+  --hero-cta-fg: #10261d;
+  --festive-hairline-start: #86efac;
+  --festive-hairline-end: #93c5fd;
+}
+
+html[data-festive-theme='new_year'],
+html[data-festive-theme='new_year'] .theme-admin,
+html[data-festive-theme='new_year'] .theme-portal {
+  --background: #f8f7f4;
+  --card: #ffffff;
+  --sidebar: #f2f0ea;
+  --surface-subtle: #f1efe9;
+  --border: #e5e1d8;
+  --border-strong: #d4cec1;
+  --accent-1: #312e81;
+  --accent-hover: #242168;
+  --accent-fg: #ffffff;
+  --accent-soft: rgba(49, 46, 129, 0.08);
+  --primary-bg: #1e293b;
+  --primary-fg: #ffffff;
+  --primary-hover: #0f172a;
+  --ring: #312e81;
+  --hero-surface: #181d38;
+  --hero-cta-fg: #181d38;
+  --festive-hairline-start: #312e81;
+  --festive-hairline-end: #c59b43;
+}
+
+html.dark[data-festive-theme='new_year'],
+html.dark[data-festive-theme='new_year'] .theme-admin,
+html.dark[data-festive-theme='new_year'] .theme-portal {
+  --background: #08090f;
+  --card: #10121c;
+  --sidebar: #0c0e16;
+  --surface-subtle: #171a27;
+  --border: #25293b;
+  --border-strong: #373d54;
+  --accent-1: #e6c675;
+  --accent-hover: #f1da9a;
+  --accent-fg: #141006;
+  --accent-soft: rgba(230, 198, 117, 0.13);
+  --primary-bg: #f8fafc;
+  --primary-fg: #09090b;
+  --primary-hover: #e2e8f0;
+  --ring: #e6c675;
+  --hero-surface: #15182c;
+  --hero-cta-fg: #15182c;
+  --festive-hairline-start: #818cf8;
+  --festive-hairline-end: #e6c675;
+}
+
+html[data-festive-theme='hari_raya'],
+html[data-festive-theme='hari_raya'] .theme-admin,
+html[data-festive-theme='hari_raya'] .theme-portal {
+  --background: #f4f8f6;
+  --card: #ffffff;
+  --sidebar: #ebf3ef;
+  --surface-subtle: #eaf2ee;
+  --border: #d7e5de;
+  --border-strong: #bed5ca;
+  --accent-1: #047857;
+  --accent-hover: #065f46;
+  --accent-fg: #ffffff;
+  --accent-soft: rgba(4, 120, 87, 0.08);
+  --primary-bg: #047857;
+  --primary-fg: #ffffff;
+  --primary-hover: #065f46;
+  --ring: #047857;
+  --hero-surface: #0b3b2e;
+  --hero-cta-fg: #0b3b2e;
+  --festive-hairline-start: #047857;
+  --festive-hairline-end: #c59b43;
+}
+
+html.dark[data-festive-theme='hari_raya'],
+html.dark[data-festive-theme='hari_raya'] .theme-admin,
+html.dark[data-festive-theme='hari_raya'] .theme-portal {
+  --background: #070d0b;
+  --card: #0e1714;
+  --sidebar: #0a120f;
+  --surface-subtle: #15211d;
+  --border: #20312b;
+  --border-strong: #30473f;
+  --accent-1: #34d399;
+  --accent-hover: #6ee7b7;
+  --accent-fg: #022c22;
+  --accent-soft: rgba(52, 211, 153, 0.13);
+  --primary-bg: #f4faf7;
+  --primary-fg: #07120e;
+  --primary-hover: #dcf2e8;
+  --ring: #34d399;
+  --hero-surface: #0c271f;
+  --hero-cta-fg: #0c271f;
+  --festive-hairline-start: #34d399;
+  --festive-hairline-end: #e6c675;
+}
+
+html[data-festive-theme='deepavali'],
+html[data-festive-theme='deepavali'] .theme-admin,
+html[data-festive-theme='deepavali'] .theme-portal {
+  --background: #fbf8f3;
+  --card: #ffffff;
+  --sidebar: #f5efe6;
+  --surface-subtle: #f4ede3;
+  --border: #e8dccb;
+  --border-strong: #d8c6ae;
+  --accent-1: #9a3412;
+  --accent-hover: #7c2d12;
+  --accent-fg: #ffffff;
+  --accent-soft: rgba(154, 52, 18, 0.08);
+  --primary-bg: #9a3412;
+  --primary-fg: #ffffff;
+  --primary-hover: #7c2d12;
+  --ring: #9a3412;
+  --hero-surface: #451a14;
+  --hero-cta-fg: #451a14;
+  --festive-hairline-start: #9a3412;
+  --festive-hairline-end: #eab308;
+}
+
+html.dark[data-festive-theme='deepavali'],
+html.dark[data-festive-theme='deepavali'] .theme-admin,
+html.dark[data-festive-theme='deepavali'] .theme-portal {
+  --background: #0d0908;
+  --card: #17110f;
+  --sidebar: #120d0b;
+  --surface-subtle: #211815;
+  --border: #332520;
+  --border-strong: #49352e;
+  --accent-1: #fbbf24;
+  --accent-hover: #fcd34d;
+  --accent-fg: #1c1003;
+  --accent-soft: rgba(251, 191, 36, 0.14);
+  --primary-bg: #fffbeb;
+  --primary-fg: #140d07;
+  --primary-hover: #fef3c7;
+  --ring: #fbbf24;
+  --hero-surface: #2a1610;
+  --hero-cta-fg: #2a1610;
+  --festive-hairline-start: #f97316;
+  --festive-hairline-end: #fbbf24;
+}
+
+/* Expose body background cleanly behind non-blocking ambient layer while cards/headers stay crisp */
+html[data-festive-theme]:not([data-festive-theme='none']) .festive-shell {
+  background-color: transparent;
+}
+
+.festive-accent-bar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  pointer-events: none;
+  z-index: 65;
+  background: linear-gradient(
+    90deg,
+    var(--festive-hairline-start),
+    var(--festive-hairline-end),
+    var(--festive-hairline-start)
+  );
+  opacity: 0.75;
+}
+
+/* Scoped smooth transition during explicit user theme switches */
+html.theme-switching body,
+html.theme-switching header,
+html.theme-switching aside,
+html.theme-switching .card,
+html.theme-switching .kpi-card,
+html.theme-switching .surface-panel,
+html.theme-switching .btn-primary,
+html.theme-switching .btn-secondary {
+  transition: background-color 180ms ease, border-color 180ms ease, color 180ms ease;
 }
 
 @layer base {
@@ -751,7 +980,15 @@
   .btn-danger,
   .btn-ghost,
   .card-interactive,
-  .transition-all-fast {
+  .transition-all-fast,
+  html.theme-switching body,
+  html.theme-switching header,
+  html.theme-switching aside,
+  html.theme-switching .card,
+  html.theme-switching .kpi-card,
+  html.theme-switching .surface-panel,
+  html.theme-switching .btn-primary,
+  html.theme-switching .btn-secondary {
     transition: none;
     transform: none;
   }
@@ -766,7 +1003,9 @@
   header,
   aside,
   nav,
-  .no-print {
+  .no-print,
+  [data-festive-layer],
+  .festive-accent-bar {
     display: none !important;
   }
 
@@ -783,7 +1022,10 @@
   .theme-portal,
   .dark body,
   .dark .theme-admin,
-  .dark .theme-portal {
+  .dark .theme-portal,
+  html[data-festive-theme],
+  html[data-festive-theme] .theme-admin,
+  html[data-festive-theme] .theme-portal {
     background: #ffffff !important;
     color: #09090b !important;
   }

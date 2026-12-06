@@ -157,25 +157,51 @@ pub async fn summary(
 pub async fn hr_alerts(
     pool: &PgPool,
     company_id: Uuid,
-    window_days: i32,
+    days_override: Option<i32>,
     can_view_documents: bool,
     include_confidential: bool,
     hide_archived: bool,
 ) -> AppResult<HrComplianceAlerts> {
-    let clamped_days = window_days.clamp(1, 90);
+    let (probation_days, expiry_days) = match days_override {
+        Some(d) => {
+            let clamped = d.clamp(1, 90);
+            (clamped, clamped)
+        }
+        None => {
+            tokio::join!(
+                crate::services::settings_service::positive_days_setting(
+                    pool,
+                    company_id,
+                    "notifications",
+                    "probation_alert_days",
+                    30,
+                    90,
+                ),
+                crate::services::settings_service::positive_days_setting(
+                    pool,
+                    company_id,
+                    "notifications",
+                    "expiry_alert_days",
+                    30,
+                    90,
+                ),
+            )
+        }
+    };
     let tz = attendance_service::get_company_timezone(pool, company_id).await;
     let parsed_tz = timezone::parse(&tz).unwrap_or_else(timezone::default_zone);
     let today = timezone::local_date(time::OffsetDateTime::now_utc(), &parsed_tz);
-    let cutoff = today + time::Duration::days(i64::from(clamped_days));
+    let probation_cutoff = today + time::Duration::days(i64::from(probation_days));
+    let expiry_cutoff = today + time::Duration::days(i64::from(expiry_days));
 
     let probations_fut =
-        dashboard_reads::ending_probations(pool, company_id, cutoff, hide_archived);
+        dashboard_reads::ending_probations(pool, company_id, probation_cutoff, hide_archived);
     let docs_fut = async {
         if can_view_documents {
             dashboard_reads::expiring_document_alerts(
                 pool,
                 company_id,
-                cutoff,
+                expiry_cutoff,
                 include_confidential,
                 hide_archived,
             )
@@ -215,7 +241,9 @@ pub async fn hr_alerts(
         .collect();
 
     Ok(HrComplianceAlerts {
-        window_days: clamped_days,
+        window_days: probation_days.max(expiry_days),
+        probation_window_days: probation_days,
+        expiry_window_days: expiry_days,
         expiring_documents,
         ending_probations,
     })
@@ -244,7 +272,7 @@ pub async fn dispatch_scheduled_compliance_alerts(pool: &PgPool) -> AppResult<u6
         .into_iter()
         .filter(|c| c.is_active == Some(true))
     {
-        let alerts = hr_alerts(pool, company.id, 60, true, false, true).await?;
+        let alerts = hr_alerts(pool, company.id, Some(60), true, false, true).await?;
 
         for p in alerts.ending_probations {
             let bucket = milestone_bucket(p.days_remaining);

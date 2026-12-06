@@ -5,7 +5,7 @@
  * Keeps `package.json`, `frontend/package.json`, `backend/Cargo.toml`, and
  * `backend/Cargo.lock` (`name = "payroll-system"`) synchronized to one version.
  */
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -17,6 +17,7 @@ const FILES = {
   frontendPkg: join(ROOT, 'frontend', 'package.json'),
   cargoToml: join(ROOT, 'backend', 'Cargo.toml'),
   cargoLock: join(ROOT, 'backend', 'Cargo.lock'),
+  cratesDir: join(ROOT, 'backend', 'crates'),
   changelog: join(ROOT, 'CHANGELOG.md'),
 };
 
@@ -30,22 +31,91 @@ function readJsonVersion(filePath) {
   return { raw, data, version: data.version ?? null };
 }
 
-function readCargoTomlVersion(filePath) {
-  const raw = readFileSync(filePath, 'utf8');
-  const match = raw.match(/(\[package\][\s\S]*?^version\s*=\s*")([^"]+)(")/m);
-  if (!match) {
-    throw new Error(`Could not locate [package] version in ${filePath}`);
-  }
-  return { raw, version: match[2] };
+function findTomlSectionRange(raw, sectionHeader) {
+  const escaped = sectionHeader.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const headerRe = new RegExp(`^\\[${escaped}\\]\\s*(?:#.*)?$`, 'm');
+  const headerMatch = headerRe.exec(raw);
+  if (!headerMatch) return null;
+  const bodyStart = headerMatch.index + headerMatch[0].length;
+  const rest = raw.slice(bodyStart);
+  const nextSectionMatch = /\r?\n\[[^\]]+\]/.exec(rest);
+  const bodyEnd = nextSectionMatch ? bodyStart + nextSectionMatch.index : raw.length;
+  return { start: headerMatch.index, bodyStart, bodyEnd };
 }
 
-function readCargoLockVersion(filePath) {
+function readTomlSectionField(raw, sectionHeader, key) {
+  const range = findTomlSectionRange(raw, sectionHeader);
+  if (!range) return null;
+  const body = raw.slice(range.bodyStart, range.bodyEnd);
+  const escapedKey = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const match = body.match(new RegExp(`^${escapedKey}\\s*=\\s*"([^"]+)"`, 'm'));
+  return match ? match[1] : null;
+}
+
+function replaceTomlSectionVersion(raw, sectionHeader, nextVersion) {
+  const range = findTomlSectionRange(raw, sectionHeader);
+  if (!range) return { updated: raw, replaced: false };
+  const body = raw.slice(range.bodyStart, range.bodyEnd);
+  let replaced = false;
+  const nextBody = body.replace(/(^version\s*=\s*")([^"]+)(")/m, (_m, p1, _old, p3) => {
+    replaced = true;
+    return `${p1}${nextVersion}${p3}`;
+  });
+  return {
+    updated: `${raw.slice(0, range.bodyStart)}${nextBody}${raw.slice(range.bodyEnd)}`,
+    replaced,
+  };
+}
+
+function readCargoTomlVersion(filePath) {
   const raw = readFileSync(filePath, 'utf8');
+  const version = readTomlSectionField(raw, 'package', 'version');
+  if (!version) {
+    throw new Error(`Could not locate [package] version in ${filePath}`);
+  }
+  return { raw, version };
+}
+
+function readCargoWorkspaceVersion(filePath) {
+  const raw = readFileSync(filePath, 'utf8');
+  return readTomlSectionField(raw, 'workspace.package', 'version');
+}
+
+function readWorkspaceMemberCrates() {
+  if (!existsSync(FILES.cratesDir)) return [];
+  const members = [];
+  for (const entry of readdirSync(FILES.cratesDir, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    const manifestPath = join(FILES.cratesDir, entry.name, 'Cargo.toml');
+    if (!existsSync(manifestPath)) continue;
+    const raw = readFileSync(manifestPath, 'utf8');
+    const name = readTomlSectionField(raw, 'package', 'name');
+    const version = readTomlSectionField(raw, 'package', 'version');
+    const pkgRange = findTomlSectionRange(raw, 'package');
+    const pkgBody = pkgRange ? raw.slice(pkgRange.bodyStart, pkgRange.bodyEnd) : '';
+    const inheritsWorkspace = /^version\.workspace\s*=\s*true\b/m.test(pkgBody);
+    if (name) {
+      members.push({
+        name,
+        dirName: entry.name,
+        manifestPath,
+        raw,
+        version,
+        inheritsWorkspace,
+      });
+    }
+  }
+  return members;
+}
+
+function readCargoLockVersion(filePath, pkgName = 'payroll-system') {
+  const raw = readFileSync(filePath, 'utf8');
+  const escaped = pkgName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const match = raw.match(
-    /(\[\[package\]\]\r?\nname\s*=\s*"payroll-system"\r?\nversion\s*=\s*")([^"]+)(")/,
+    new RegExp(`(\\[\\[package\\]\\]\\r?\\nname\\s*=\\s*"${escaped}"\\r?\\nversion\\s*=\\s*")([^"]+)(")`),
   );
   if (!match) {
-    throw new Error(`Could not locate payroll-system package version in ${filePath}`);
+    throw new Error(`Could not locate ${pkgName} package version in ${filePath}`);
   }
   return { raw, version: match[2] };
 }
@@ -54,19 +124,46 @@ function readAllVersions() {
   const rootPkg = readJsonVersion(FILES.rootPkg);
   const frontendPkg = readJsonVersion(FILES.frontendPkg);
   const cargoToml = readCargoTomlVersion(FILES.cargoToml);
-  const cargoLock = readCargoLockVersion(FILES.cargoLock);
+  const workspaceVersion = readCargoWorkspaceVersion(FILES.cargoToml);
+  const cargoLock = readCargoLockVersion(FILES.cargoLock, 'payroll-system');
+  const workspaceMembers = readWorkspaceMemberCrates();
+
+  const entries = [
+    { label: 'package.json', version: rootPkg.version },
+    { label: 'frontend/package.json', version: frontendPkg.version },
+    { label: 'backend/Cargo.toml', version: cargoToml.version },
+    ...(workspaceVersion
+      ? [{ label: 'backend/Cargo.toml [workspace.package]', version: workspaceVersion }]
+      : []),
+    { label: 'backend/Cargo.lock (payroll-system)', version: cargoLock.version },
+  ];
+
+  for (const member of workspaceMembers) {
+    if (!member.inheritsWorkspace) {
+      entries.push({
+        label: `backend/crates/${member.dirName}/Cargo.toml`,
+        version: member.version,
+      });
+    } else if (!workspaceVersion) {
+      entries.push({
+        label: `backend/crates/${member.dirName}/Cargo.toml`,
+        version: null,
+      });
+    }
+    const lockEntry = readCargoLockVersion(FILES.cargoLock, member.name);
+    entries.push({
+      label: `backend/Cargo.lock (${member.name})`,
+      version: lockEntry.version,
+    });
+  }
 
   return {
-    entries: [
-      { label: 'package.json', version: rootPkg.version },
-      { label: 'frontend/package.json', version: frontendPkg.version },
-      { label: 'backend/Cargo.toml', version: cargoToml.version },
-      { label: 'backend/Cargo.lock', version: cargoLock.version },
-    ],
+    entries,
     rootPkg,
     frontendPkg,
     cargoToml,
     cargoLock,
+    workspaceMembers,
   };
 }
 
@@ -143,31 +240,30 @@ function formatJsonWithVersion(raw, nextVersion) {
 }
 
 function replaceCargoTomlVersion(raw, nextVersion) {
-  let replaced = false;
-  const updated = raw.replace(
-    /(\[package\][\s\S]*?^version\s*=\s*")([^"]+)(")/m,
-    (_m, p1, _old, p3) => {
-      replaced = true;
-      return `${p1}${nextVersion}${p3}`;
-    },
-  );
-  if (!replaced) {
+  const pkgResult = replaceTomlSectionVersion(raw, 'package', nextVersion);
+  if (!pkgResult.replaced) {
     throw new Error('Failed to update version in backend/Cargo.toml');
   }
-  return updated;
+  const wsResult = replaceTomlSectionVersion(pkgResult.updated, 'workspace.package', nextVersion);
+  return wsResult.updated;
 }
 
-function replaceCargoLockVersion(raw, nextVersion) {
-  let replaced = false;
-  const updated = raw.replace(
-    /(\[\[package\]\]\r?\nname\s*=\s*"payroll-system"\r?\nversion\s*=\s*")([^"]+)(")/,
-    (_m, p1, _old, p3) => {
-      replaced = true;
-      return `${p1}${nextVersion}${p3}`;
-    },
-  );
-  if (!replaced) {
-    throw new Error('Failed to update payroll-system version in backend/Cargo.lock');
+function replaceCargoLockVersion(raw, nextVersion, workspaceMembers = []) {
+  const names = ['payroll-system', ...workspaceMembers.map((m) => m.name)];
+  let updated = raw;
+  for (const pkgName of names) {
+    const escaped = pkgName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    let replaced = false;
+    updated = updated.replace(
+      new RegExp(`(\\[\\[package\\]\\]\\r?\\nname\\s*=\\s*"${escaped}"\\r?\\nversion\\s*=\\s*")([^"]+)(")`),
+      (_m, p1, _old, p3) => {
+        replaced = true;
+        return `${p1}${nextVersion}${p3}`;
+      },
+    );
+    if (!replaced) {
+      throw new Error(`Failed to update ${pkgName} version in backend/Cargo.lock`);
+    }
   }
   return updated;
 }
@@ -232,7 +328,24 @@ function runBump(args) {
   const nextRootPkg = formatJsonWithVersion(state.rootPkg.raw, nextVersion);
   const nextFrontendPkg = formatJsonWithVersion(state.frontendPkg.raw, nextVersion);
   const nextCargoToml = replaceCargoTomlVersion(state.cargoToml.raw, nextVersion);
-  const nextCargoLock = replaceCargoLockVersion(state.cargoLock.raw, nextVersion);
+  const nextMemberManifests = state.workspaceMembers
+    .filter((m) => !m.inheritsWorkspace)
+    .map((m) => {
+      const res = replaceTomlSectionVersion(m.raw, 'package', nextVersion);
+      if (!res.replaced) {
+        throw new Error(`Failed to update version in backend/crates/${m.dirName}/Cargo.toml`);
+      }
+      return {
+        relPath: `backend/crates/${m.dirName}/Cargo.toml`,
+        manifestPath: m.manifestPath,
+        content: res.updated,
+      };
+    });
+  const nextCargoLock = replaceCargoLockVersion(
+    state.cargoLock.raw,
+    nextVersion,
+    state.workspaceMembers,
+  );
   const nextChangelog = release
     ? promoteChangelog(readFileSync(FILES.changelog, 'utf8'), nextVersion)
     : null;
@@ -242,6 +355,9 @@ function runBump(args) {
     console.log('  - package.json');
     console.log('  - frontend/package.json');
     console.log('  - backend/Cargo.toml');
+    for (const m of nextMemberManifests) {
+      console.log(`  - ${m.relPath}`);
+    }
     console.log('  - backend/Cargo.lock');
     if (release) {
       console.log('  - CHANGELOG.md (promote [Unreleased])');
@@ -252,14 +368,18 @@ function runBump(args) {
   writeFileSync(FILES.rootPkg, nextRootPkg, 'utf8');
   writeFileSync(FILES.frontendPkg, nextFrontendPkg, 'utf8');
   writeFileSync(FILES.cargoToml, nextCargoToml, 'utf8');
+  for (const m of nextMemberManifests) {
+    writeFileSync(m.manifestPath, m.content, 'utf8');
+  }
   writeFileSync(FILES.cargoLock, nextCargoLock, 'utf8');
   if (nextChangelog !== null) {
     writeFileSync(FILES.changelog, nextChangelog, 'utf8');
   }
 
+  const memberPaths = nextMemberManifests.map((m) => ` ${m.relPath}`).join('');
   console.log(`Bumped version: ${current} -> ${nextVersion}`);
   console.log('Next steps:');
-  console.log(`  git add package.json frontend/package.json backend/Cargo.toml backend/Cargo.lock${release ? ' CHANGELOG.md' : ''}`);
+  console.log(`  git add package.json frontend/package.json backend/Cargo.toml${memberPaths} backend/Cargo.lock${release ? ' CHANGELOG.md' : ''}`);
   console.log(`  git commit -m "chore(release): v${nextVersion}"`);
   console.log(`  git tag -a v${nextVersion} -m "Release v${nextVersion}"`);
 }

@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT COUNT(*) AS \"count!\" FROM leave_requests lr\n        JOIN leave_types lt ON lr.leave_type_id = lt.id\n        JOIN employees e ON e.id = lr.employee_id AND e.archived_at IS NULL\n        WHERE lr.company_id = $1\n        AND ($2::text IS NULL OR lr.status = $2)\n        AND ($3::text IS NULL OR e.full_name ILIKE $3 ESCAPE '\\' OR e.employee_number ILIKE $3 ESCAPE '\\' OR lt.name ILIKE $3 ESCAPE '\\' OR COALESCE(lr.reason, '') ILIKE $3 ESCAPE '\\')\n        AND ($4::text IS NULL OR LOWER(COALESCE(e.department, '')) = LOWER($4))\n        AND ($5::date IS NULL OR lr.end_date >= $5)\n        AND ($6::date IS NULL OR lr.start_date <= $6)\n        AND ($7::text IS NULL OR lr.leave_type_id::text = $7 OR LOWER(lt.name) = LOWER($7))\n        AND ($8::uuid[] IS NULL OR e.manager_id = ANY($8))",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "count!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Text",
+        "Date",
+        "Date",
+        "Text",
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "1d7ff3995539dfa1746d920967b02a7a877ec48f22d0712e5c749a26e3bd82a9"
+}

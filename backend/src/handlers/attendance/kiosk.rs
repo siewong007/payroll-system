@@ -12,6 +12,7 @@ use crate::core::extract::ValidatedJson;
 use crate::models::attendance::{KioskCheckInRequest, KioskCheckInResponse, QrTokenResponse};
 use crate::models::attendance_kiosk::{
     CreateKioskCredentialRequest, CreateKioskCredentialResponse, KioskCredential,
+    VerifyKioskPinRequest, VerifyKioskPinResponse,
 };
 use crate::models::user_company::StepUpConfirmRequest;
 use crate::services::{attendance_service, audit_service::AuditRequestMeta};
@@ -35,10 +36,11 @@ pub async fn create_kiosk_credential(
     )
     .await?;
 
-    let (credential, secret) = attendance_service::create_kiosk_credential(
+    let (credential, secret) = attendance_service::create_kiosk_credential_with_pin(
         &state.pool,
         company_id,
         &req.label,
+        req.pin.as_deref(),
         auth.0.sub,
         Some(&audit_meta),
     )
@@ -168,5 +170,16 @@ pub async fn kiosk_check_in(
         Some(&audit_meta),
     )
     .await?;
+    Ok(Json(resp))
+}
+
+pub async fn kiosk_verify_pin(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(req): Json<VerifyKioskPinRequest>,
+) -> AppResult<Json<VerifyKioskPinResponse>> {
+    let secret = extract_kiosk_secret(&headers)
+        .ok_or_else(|| AppError::Unauthorized("Missing kiosk credential".into()))?;
+    let resp = attendance_service::verify_kiosk_pin(&state.pool, &secret, &req.pin).await?;
     Ok(Json(resp))
 }

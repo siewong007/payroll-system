@@ -29,6 +29,7 @@ import {
   Settings,
   Shield,
   ShieldCheck,
+  Sparkles,
   Sun,
   Upload,
   User,
@@ -42,6 +43,7 @@ import * as adminApi from '@/api/admin';
 import { getEmployees } from '@/api/employees';
 import { useAuth } from '@/context/AuthContext';
 import { useAppearance } from '@/context/ThemeContext';
+import { FESTIVE_MODE_LABEL_KEYS, FESTIVE_THEME_MODES } from '@/lib/festiveThemes';
 import { subscribeCommandPalette } from '@/lib/commandPalette';
 import { getRecentPages } from '@/lib/recentPages';
 import { canUseAdminConsole, hasAnyRole, type AppRole } from '@/lib/roles';
@@ -64,7 +66,7 @@ interface PaletteItem {
 export function CommandPalette({ defaultOpen = false }: { defaultOpen?: boolean }) {
   const { t, i18n } = useTranslation();
   const { user, isAuthenticated, switchCompany } = useAuth();
-  const { resolvedTheme, toggleTheme } = useAppearance();
+  const { resolvedTheme, toggleTheme, festiveMode, setFestiveMode } = useAppearance();
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -230,19 +232,19 @@ export function CommandPalette({ defaultOpen = false }: { defaultOpen?: boolean 
       addRoute('payroll', t('nav.payroll'), '/payroll', Calculator, { requires: 'view_payroll', requiresCompany: true });
       addRoute('payroll-opening-balances', t('payroll.openingBalances.title'), '/payroll/opening-balances', FileText, { requires: 'view_payroll', requiresCompany: true });
       addRoute('teams', t('nav.teams'), '/teams', Users2, { requiresAny: ['view_teams', 'manage_teams'], hideFor: ['super_admin'], requiresCompany: true });
-      addRoute('merit', t('nav.merit'), '/merit', Award, { requires: 'manage_merit', requiresCompany: true });
+      addRoute('merit', t('nav.merit'), '/merit', Award, { requiresAny: ['view_merit', 'manage_merit'], requiresCompany: true });
       addRoute('calendar', t('nav.calendar'), '/calendar', CalendarDays, { requires: 'view_calendar', hideFor: ['super_admin'], requiresCompany: true });
       addRoute('attendance', t('nav.attendance'), '/attendance', ScanLine, { requires: 'view_attendance', hideFor: ['super_admin'], requiresCompany: true });
       addRoute('approvals', t('nav.approvals'), '/approvals', ClipboardCheck, { requires: 'view_approvals', hideFor: ['super_admin'], requiresCompany: true });
       addRoute('reports', t('nav.reports'), '/reports', BarChart3, { requires: 'view_reports', requiresCompany: true });
       addRoute('documents', t('nav.documents'), '/documents', FileText, { requires: 'view_documents', hideFor: ['super_admin'], requiresCompany: true });
       addRoute('letters', t('nav.letters'), '/letters', Mail, { requiresAny: ['view_email_logs', 'manage_email_templates', 'send_letters'], hideFor: ['super_admin'], requiresCompany: true });
-      addRoute('settings', t('nav.settings'), '/settings', Settings, { requires: 'manage_company_settings', hideFor: ['super_admin'], requiresCompany: true });
+      addRoute('settings', t('nav.settings'), '/settings', Settings, { requiresAny: ['manage_company_settings', 'manage_payroll_draft'], hideFor: ['super_admin'], requiresCompany: true });
       addRoute('my-attendance', t('nav.myAttendance'), '/my/attendance', UserCheck, { requiresEmployee: true });
       addRoute('companies', t('nav.companies'), '/companies', Building2, { requires: 'manage_companies' });
       addRoute('users', t('nav.users'), '/users', UserCog, { requires: 'manage_users' });
       addRoute('roles', t('nav.roles'), '/roles', Shield, { requires: 'view_user_directory' });
-      addRoute('user-groups', t('nav.userGroups'), '/user-groups', Users2, { requires: 'view_user_directory', requiresCompany: true });
+      addRoute('user-groups', t('nav.userGroups'), '/user-groups', Users2, { requiresAny: ['view_user_directory', 'manage_company_groups'], requiresCompany: true });
       addRoute('attendance-settings', t('nav.attendanceSettings'), '/admin/attendance-settings', ScanLine, { requires: 'manage_platform_settings' });
       addRoute('platform-settings', t('nav.platformSettings'), '/admin/platform', ShieldCheck, { requires: 'manage_platform_settings' });
       addRoute('audit-trail', t('nav.auditTrail'), '/audit-trail', ScrollText, { requires: 'view_audit_log', requiresCompany: true });
@@ -254,6 +256,7 @@ export function CommandPalette({ defaultOpen = false }: { defaultOpen?: boolean 
       addRoute('portal-profile', t('nav.portal.profile'), '/portal/profile', User);
       addRoute('portal-attendance', t('nav.portal.attendance'), '/portal/attendance', ScanLine);
       addRoute('portal-payslips', t('nav.portal.payslips'), '/portal/payslips', FileText);
+      addRoute('portal-documents', t('nav.portal.documents'), '/portal/documents', FileText);
       addRoute('portal-leave', t('nav.portal.leave'), '/portal/leave', Calendar);
       addRoute('portal-claims', t('nav.portal.claims'), '/portal/claims', Receipt);
       addRoute('portal-overtime', t('nav.portal.overtime'), '/portal/overtime', Clock);
@@ -364,6 +367,22 @@ export function CommandPalette({ defaultOpen = false }: { defaultOpen?: boolean 
       },
     });
 
+    FESTIVE_THEME_MODES.forEach((fMode) => {
+      if (festiveMode !== fMode) {
+        list.push({
+          id: `pref-festive-${fMode}`,
+          group: 'preferences',
+          label: `${t('ux.festive.label')}: ${t(FESTIVE_MODE_LABEL_KEYS[fMode])}`,
+          icon: Sparkles,
+          keywords: `theme festive seasonal christmas new year hari raya deepavali auto ${fMode}`,
+          onSelect: () => {
+            setFestiveMode(fMode);
+            close();
+          },
+        });
+      }
+    });
+
     (['en', 'ms', 'zh-CN', 'zh-TW'] as const).forEach((lng) => {
       if (i18n.language !== lng) {
         list.push({
@@ -381,7 +400,7 @@ export function CommandPalette({ defaultOpen = false }: { defaultOpen?: boolean 
     });
 
     return list;
-  }, [close, i18n, navigate, resolvedTheme, t, toggleTheme, user]);
+  }, [close, festiveMode, i18n, navigate, resolvedTheme, setFestiveMode, t, toggleTheme, user]);
 
   const companyItems = useMemo<PaletteItem[]>(() => {
     if (!switchCompany || companies.length <= 1) return [];

@@ -1,6 +1,10 @@
+use std::collections::HashMap;
+use std::sync::{LazyLock, Mutex};
+use std::time::{Duration, Instant};
+
 use lettre::address::AddressError;
-use lettre::message::Mailbox;
 use lettre::message::header::ContentType;
+use lettre::message::{Attachment, Mailbox, MultiPart, SinglePart};
 use lettre::transport::smtp::authentication::Credentials;
 use lettre::{Address, AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor};
 use sqlx::PgPool;
@@ -10,8 +14,245 @@ use uuid::Uuid;
 use super::templates::{redact_smtp_error, sanitize_header_text};
 use crate::core::config::AppConfig;
 use crate::core::error::{AppError, AppResult};
+use crate::core::upload_path;
 use crate::models::email::EmailLog;
 use crate::repositories::email_logs;
+use crate::services::upload_service;
+
+const MAX_LETTER_ATTACHMENT_BYTES: usize = 5 * 1024 * 1024;
+const OUTBOX_ATTACHMENT_TTL: Duration = Duration::from_secs(600);
+
+#[derive(Clone)]
+pub struct EmailAttachment {
+    pub filename: String,
+    pub content_type: String,
+    pub bytes: Vec<u8>,
+}
+
+#[derive(Default, Clone)]
+pub struct EmailOptions<'a> {
+    pub cc_emails: Option<&'a str>,
+    pub bcc_emails: Option<&'a str>,
+    pub reply_to: Option<&'a str>,
+    pub attachment: Option<EmailAttachment>,
+}
+
+struct CachedOutboxAttachment {
+    expires_at: Instant,
+    attachment: EmailAttachment,
+}
+
+static OUTBOX_ATTACHMENTS: LazyLock<Mutex<HashMap<Uuid, CachedOutboxAttachment>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
+pub(super) fn store_outbox_attachment(log_id: Uuid, attachment: EmailAttachment) {
+    let now = Instant::now();
+    if let Ok(mut guard) = OUTBOX_ATTACHMENTS.lock() {
+        guard.retain(|_, v| v.expires_at > now);
+        guard.insert(
+            log_id,
+            CachedOutboxAttachment {
+                expires_at: now + OUTBOX_ATTACHMENT_TTL,
+                attachment,
+            },
+        );
+    }
+}
+
+pub(super) fn take_outbox_attachment(log_id: Uuid) -> Option<EmailAttachment> {
+    let now = Instant::now();
+    let mut guard = OUTBOX_ATTACHMENTS.lock().ok()?;
+    guard.retain(|_, v| v.expires_at > now);
+    guard.remove(&log_id).map(|v| v.attachment)
+}
+
+pub fn html_to_plain_text(html: &str) -> String {
+    let mut out = String::with_capacity(html.len());
+    let mut in_tag = false;
+    let mut tag_buf = String::new();
+    let mut skip_block: Option<&'static str> = None;
+
+    for ch in html.chars() {
+        if in_tag {
+            if ch == '>' {
+                in_tag = false;
+                let tag = tag_buf.trim().to_ascii_lowercase();
+                tag_buf.clear();
+                let tag_name = tag
+                    .trim_start_matches('/')
+                    .split(|c: char| c.is_whitespace() || c == '/')
+                    .next()
+                    .unwrap_or("");
+                if let Some(end_tag) = skip_block {
+                    if tag.starts_with('/') && tag_name == end_tag {
+                        skip_block = None;
+                    }
+                    continue;
+                }
+                if !tag.starts_with('/') && matches!(tag_name, "script" | "style") {
+                    skip_block = Some(if tag_name == "script" {
+                        "script"
+                    } else {
+                        "style"
+                    });
+                    continue;
+                }
+                if tag_name == "br"
+                    || (tag.starts_with('/')
+                        && matches!(
+                            tag_name,
+                            "p" | "div" | "tr" | "li" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6"
+                        ))
+                {
+                    if !out.ends_with('\n') {
+                        out.push('\n');
+                    }
+                } else if !tag.starts_with('/') && tag_name == "li" {
+                    out.push_str("- ");
+                } else if matches!(tag_name, "td" | "th") && tag.starts_with('/') {
+                    out.push(' ');
+                }
+            } else {
+                tag_buf.push(ch);
+            }
+            continue;
+        }
+        if ch == '<' {
+            in_tag = true;
+            tag_buf.clear();
+            continue;
+        }
+        if skip_block.is_some() {
+            continue;
+        }
+        out.push(ch);
+    }
+
+    let decoded = out
+        .replace("&nbsp;", " ")
+        .replace("&amp;", "&")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&#x27;", "'")
+        .replace("&#39;", "'");
+
+    decoded
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+pub fn normalize_address_list(raw: Option<&str>, field_label: &str) -> AppResult<Option<String>> {
+    let Some(raw) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
+        return Ok(None);
+    };
+    let mut cleaned = Vec::new();
+    for part in raw.split([',', ';']) {
+        let addr_str = sanitize_header_text(part.trim());
+        if addr_str.is_empty() {
+            continue;
+        }
+        let _: Address = addr_str.parse().map_err(|_| {
+            AppError::Validation(format!("Invalid {field_label} address: {addr_str}"))
+        })?;
+        cleaned.push(addr_str);
+    }
+    if cleaned.len() > 20 {
+        return Err(AppError::Validation(format!(
+            "Maximum 20 {field_label} addresses allowed per email"
+        )));
+    }
+    if cleaned.is_empty() {
+        Ok(None)
+    } else {
+        Ok(Some(cleaned.join(", ")))
+    }
+}
+
+pub fn normalize_reply_to(raw: Option<&str>) -> AppResult<Option<String>> {
+    let Some(raw) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
+        return Ok(None);
+    };
+    let clean = sanitize_header_text(raw);
+    let _: Address = clean
+        .parse()
+        .map_err(|_| AppError::Validation(format!("Invalid reply_to address: {clean}")))?;
+    Ok(Some(clean))
+}
+
+fn parse_mailboxes(raw: Option<&str>) -> Result<Vec<Mailbox>, String> {
+    let Some(raw) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
+        return Ok(Vec::new());
+    };
+    let mut out = Vec::new();
+    for part in raw.split([',', ';']) {
+        let addr_str = sanitize_header_text(part.trim());
+        if addr_str.is_empty() {
+            continue;
+        }
+        let mb =
+            mailbox("", &addr_str).map_err(|e| format!("Invalid address '{addr_str}': {e}"))?;
+        out.push(mb);
+    }
+    Ok(out)
+}
+
+fn content_type_for_filename(filename: &str) -> String {
+    match upload_service::extension_of(filename).as_str() {
+        "pdf" => "application/pdf",
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "doc" => "application/msword",
+        "docx" => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "xls" => "application/vnd.ms-excel",
+        "xlsx" => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        _ => "application/octet-stream",
+    }
+    .to_string()
+}
+
+pub async fn load_company_attachment(
+    pool: &PgPool,
+    company_id: Uuid,
+    attachment_url: Option<&str>,
+    override_filename: Option<&str>,
+) -> AppResult<Option<EmailAttachment>> {
+    let Some(url) = attachment_url.map(str::trim).filter(|s| !s.is_empty()) else {
+        return Ok(None);
+    };
+    upload_service::ensure_upload_belongs_to_company(pool, company_id, Some(url)).await?;
+    let stored_name = url
+        .strip_prefix(upload_path::UPLOAD_URL_PREFIX)
+        .ok_or_else(|| AppError::BadRequest("Invalid attachment URL".into()))?;
+    let raw_path = upload_path::stored_path(stored_name)?;
+    let path = upload_path::confine_existing_file(&raw_path)
+        .map_err(|_| AppError::BadRequest("Uploaded attachment file was not found".into()))?;
+    let bytes = tokio::fs::read(&path)
+        .await
+        .map_err(|_| AppError::BadRequest("Uploaded attachment file was not found".into()))?;
+    if bytes.len() > MAX_LETTER_ATTACHMENT_BYTES {
+        return Err(AppError::BadRequest(
+            "Email attachment must be 5 MB or smaller".into(),
+        ));
+    }
+    let filename = override_filename
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(sanitize_header_text)
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| stored_name.to_string());
+    let content_type = content_type_for_filename(stored_name);
+    Ok(Some(EmailAttachment {
+        filename,
+        content_type,
+        bytes,
+    }))
+}
 
 // ── Send Email via SMTP ────────────────────────────────────────────────
 
@@ -45,9 +286,15 @@ pub(super) const MAX_CONCURRENT_SMTP_SENDS: usize = 6;
 
 pub(super) fn build_transport(config: &AppConfig) -> AppResult<AsyncSmtpTransport<Tokio1Executor>> {
     let smtp_host = config.smtp_host.as_deref().unwrap_or_default();
-    let mut builder = AsyncSmtpTransport::<Tokio1Executor>::starttls_relay(smtp_host)
+    let port = config.smtp_port.unwrap_or(587);
+    let transport_builder = if port == 465 {
+        AsyncSmtpTransport::<Tokio1Executor>::relay(smtp_host)
+    } else {
+        AsyncSmtpTransport::<Tokio1Executor>::starttls_relay(smtp_host)
+    };
+    let mut builder = transport_builder
         .map_err(|e| AppError::Internal(format!("SMTP connection error: {}", e)))?
-        .port(config.smtp_port.unwrap_or(587))
+        .port(port)
         .timeout(Some(std::time::Duration::from_secs(15)));
 
     if let (Some(user), Some(pass)) = (&config.smtp_username, &config.smtp_password) {
@@ -141,6 +388,24 @@ impl SharedMailer {
         subject: &str,
         body_html: &str,
     ) -> Result<(), String> {
+        self.send_raw_with_options(
+            to_name,
+            to_email,
+            subject,
+            body_html,
+            &EmailOptions::default(),
+        )
+        .await
+    }
+
+    pub(super) async fn send_raw_with_options(
+        &self,
+        to_name: &str,
+        to_email: &str,
+        subject: &str,
+        body_html: &str,
+        options: &EmailOptions<'_>,
+    ) -> Result<(), String> {
         let Some(ref inner) = self.inner else {
             return Err(self
                 .init_error
@@ -150,13 +415,43 @@ impl SharedMailer {
         let clean_subject = sanitize_header_text(subject);
         let to =
             mailbox(to_name, to_email).map_err(|e| format!("Invalid recipient address: {e}"))?;
-        let email = Message::builder()
+        let mut msg_builder = Message::builder()
             .from(inner.from.clone())
             .to(to)
-            .subject(&clean_subject)
-            .header(ContentType::TEXT_HTML)
-            .body(body_html.to_string())
-            .map_err(|e| format!("Failed to build email: {e}"))?;
+            .subject(&clean_subject);
+
+        for cc in parse_mailboxes(options.cc_emails)? {
+            msg_builder = msg_builder.cc(cc);
+        }
+        for bcc in parse_mailboxes(options.bcc_emails)? {
+            msg_builder = msg_builder.bcc(bcc);
+        }
+        if let Some(reply_to_raw) = options.reply_to.map(str::trim).filter(|s| !s.is_empty()) {
+            let clean_rt = sanitize_header_text(reply_to_raw);
+            let rt_mb = mailbox("", &clean_rt)
+                .map_err(|e| format!("Invalid reply-to address '{clean_rt}': {e}"))?;
+            msg_builder = msg_builder.reply_to(rt_mb);
+        }
+
+        let plain = html_to_plain_text(body_html);
+        let alt = MultiPart::alternative()
+            .singlepart(SinglePart::plain(plain))
+            .singlepart(SinglePart::html(body_html.to_string()));
+
+        let email = if let Some(ref att) = options.attachment {
+            let ct = ContentType::parse(&att.content_type)
+                .unwrap_or_else(|_| ContentType::parse("application/octet-stream").unwrap());
+            let attachment = Attachment::new(att.filename.clone()).body(att.bytes.clone(), ct);
+            let mixed = MultiPart::mixed().multipart(alt).singlepart(attachment);
+            msg_builder
+                .multipart(mixed)
+                .map_err(|e| format!("Failed to build multipart email: {e}"))?
+        } else {
+            msg_builder
+                .multipart(alt)
+                .map_err(|e| format!("Failed to build email: {e}"))?
+        };
+
         let _permit = inner
             .semaphore
             .acquire()
@@ -168,6 +463,29 @@ impl SharedMailer {
             .await
             .map(|_| ())
             .map_err(|e| format!("{e}"))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) async fn send_raw_with_attachment(
+        &self,
+        to_name: &str,
+        to_email: &str,
+        subject: &str,
+        body_html: &str,
+        attachment_filename: &str,
+        attachment_content_type: &str,
+        attachment_bytes: Vec<u8>,
+    ) -> Result<(), String> {
+        let opts = EmailOptions {
+            attachment: Some(EmailAttachment {
+                filename: attachment_filename.to_string(),
+                content_type: attachment_content_type.to_string(),
+                bytes: attachment_bytes,
+            }),
+            ..Default::default()
+        };
+        self.send_raw_with_options(to_name, to_email, subject, body_html, &opts)
+            .await
     }
 }
 
@@ -187,14 +505,55 @@ pub async fn send_email(
     body_html: &str,
     created_by: Uuid,
 ) -> AppResult<EmailLog> {
+    send_letter_email(
+        mailer,
+        config,
+        pool,
+        company_id,
+        employee_id,
+        template_id,
+        letter_type,
+        recipient_email,
+        recipient_name,
+        subject,
+        body_html,
+        EmailOptions::default(),
+        created_by,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+pub async fn send_letter_email(
+    mailer: &SharedMailer,
+    config: &AppConfig,
+    pool: &PgPool,
+    company_id: Uuid,
+    employee_id: Option<Uuid>,
+    template_id: Option<Uuid>,
+    letter_type: &str,
+    recipient_email: &str,
+    recipient_name: &str,
+    subject: &str,
+    body_html: &str,
+    options: EmailOptions<'_>,
+    created_by: Uuid,
+) -> AppResult<EmailLog> {
     let clean_subject = sanitize_header_text(subject);
     let clean_name = sanitize_header_text(recipient_name);
     let _ = mailbox(&clean_name, recipient_email).map_err(|_| {
         AppError::Validation(format!("{recipient_email} is not a valid email address"))
     })?;
+    let cc_norm = normalize_address_list(options.cc_emails, "CC")?;
+    let bcc_norm = normalize_address_list(options.bcc_emails, "BCC")?;
+    let reply_to_norm = normalize_reply_to(options.reply_to)?;
+    let attachment_filename = options
+        .attachment
+        .as_ref()
+        .map(|a| sanitize_header_text(&a.filename));
 
     if !config.smtp_enabled() || !mailer.is_enabled() {
-        let log = email_logs::insert_with_delivery_state(
+        let log = email_logs::insert_with_delivery_state_and_options(
             pool,
             company_id,
             employee_id,
@@ -209,6 +568,10 @@ pub async fn send_email(
             0,
             0,
             None,
+            cc_norm.as_deref(),
+            bcc_norm.as_deref(),
+            reply_to_norm.as_deref(),
+            attachment_filename.as_deref(),
             created_by,
         )
         .await?;
@@ -216,7 +579,7 @@ pub async fn send_email(
         return Ok(log);
     }
 
-    let log = email_logs::insert_with_delivery_state(
+    let log = email_logs::insert_with_delivery_state_and_options(
         pool,
         company_id,
         employee_id,
@@ -231,12 +594,29 @@ pub async fn send_email(
         1,
         3,
         Some(OffsetDateTime::now_utc() + time::Duration::minutes(5)),
+        cc_norm.as_deref(),
+        bcc_norm.as_deref(),
+        reply_to_norm.as_deref(),
+        attachment_filename.as_deref(),
         created_by,
     )
     .await?;
 
+    let send_opts = EmailOptions {
+        cc_emails: cc_norm.as_deref(),
+        bcc_emails: bcc_norm.as_deref(),
+        reply_to: reply_to_norm.as_deref(),
+        attachment: options.attachment,
+    };
+
     match mailer
-        .send_raw(&clean_name, recipient_email, &clean_subject, body_html)
+        .send_raw_with_options(
+            &clean_name,
+            recipient_email,
+            &clean_subject,
+            body_html,
+            &send_opts,
+        )
         .await
     {
         Ok(()) => {
@@ -249,6 +629,9 @@ pub async fn send_email(
             Ok(log)
         }
         Err(error_msg) => {
+            if let Some(att) = send_opts.attachment {
+                store_outbox_attachment(log.id, att);
+            }
             let next_retry = OffsetDateTime::now_utc() + time::Duration::seconds(60);
             let safe_err = redact_smtp_error(&error_msg);
             let log = email_logs::schedule_retry(pool, log.id, 1, next_retry, safe_err)

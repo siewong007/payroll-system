@@ -1,0 +1,196 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT sh.id, sh.employee_id, e.full_name AS employee_name, e.employee_number,\n               e.department, sh.old_salary, sh.new_salary, sh.effective_date,\n               sh.change_type, sh.reason, sh.notes, sh.approval_status,\n               sh.created_by, u.full_name AS \"created_by_name?\",\n               sh.created_at\n           FROM salary_history sh\n           JOIN employees e ON e.id = sh.employee_id AND e.deleted_at IS NULL AND e.archived_at IS NULL\n           LEFT JOIN users u ON u.id = sh.created_by\n           WHERE sh.company_id = $1 AND sh.approval_status = 'pending'\n           ORDER BY sh.created_at DESC",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "salary_history",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "employee_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "salary_history",
+            "name": "employee_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "employee_name",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "full_name"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "employee_number",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "employee_number"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "department",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "department"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "old_salary",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "salary_history",
+            "name": "old_salary"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "new_salary",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "salary_history",
+            "name": "new_salary"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "effective_date",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "salary_history",
+            "name": "effective_date"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "change_type",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "salary_history",
+            "name": "change_type"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "reason",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "salary_history",
+            "name": "reason"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "notes",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "salary_history",
+            "name": "notes"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "approval_status",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "salary_history",
+            "name": "approval_status"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "created_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "salary_history",
+            "name": "created_by"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "created_by_name?",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "full_name"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "salary_history",
+            "name": "created_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      false,
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "4313d907fbabce40f63b16fb4c16d643f68956d97be82477bf03413da0b6397f"
+}

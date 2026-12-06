@@ -27,6 +27,7 @@ export interface AttendanceMethodResponse {
   device_auto_approve_first: boolean;
   photo_mode: PhotoCaptureMode;
   photo_retention_days: number;
+  allow_split_shifts: boolean;
   /** IANA timezone the company's attendance days are bucketed in */
   timezone: string;
   /** Advisory default shift start time (`HH:MM:SS`) */
@@ -41,6 +42,9 @@ export interface QrTokenResponse {
   scan_url: string;
   /** Token lifetime in seconds — use for progress bar calculations */
   ttl_seconds: number;
+  company_name?: string;
+  timezone?: string;
+  pin_locked?: boolean;
 }
 
 export interface DeviceProofRequest {
@@ -113,6 +117,7 @@ export interface AttendanceListQuery {
   offsite_network_only?: boolean;
   /** Only records carrying one or more anomaly flags */
   flagged_only?: boolean;
+  has_photo?: boolean;
   page?: number;
   per_page?: number;
 }
@@ -334,6 +339,7 @@ export async function downloadAttendanceCsv(params: {
   outside_geofence_only?: boolean;
   offsite_network_only?: boolean;
   flagged_only?: boolean;
+  has_photo?: boolean;
 }): Promise<void> {
   const response = await api.get('/attendance/export', {
     params,
@@ -398,6 +404,7 @@ export interface AttendanceSecuritySettings {
   device_auto_approve_first: boolean;
   photo_mode: PhotoCaptureMode;
   photo_retention_days: number;
+  allow_split_shifts: boolean;
 }
 
 export interface SharedDeviceEmployeeEntry {
@@ -503,4 +510,81 @@ export function createPersonalQr(data?: {
   device_proof?: DeviceProofRequest;
 }): Promise<PersonalQrResponse> {
   return api.post('/attendance/personal-qr', data ?? {}).then(r => r.data);
+}
+
+// ─── Break Punches ───
+
+export type BreakType = 'lunch' | 'prayer' | 'rest' | 'other';
+
+export interface AttendanceBreak {
+  id: string;
+  company_id: string;
+  attendance_record_id: string;
+  employee_id: string;
+  started_at: string;
+  ended_at: string | null;
+  break_type: BreakType | string;
+  notes: string | null;
+  created_at: string;
+}
+
+export interface CurrentBreaksResponse {
+  attendance_record_id: string | null;
+  open_break: AttendanceBreak | null;
+  breaks: AttendanceBreak[];
+}
+
+export interface StartBreakRequest {
+  break_type?: BreakType;
+  notes?: string;
+}
+
+export function getCurrentBreaks(): Promise<CurrentBreaksResponse> {
+  return api.get<CurrentBreaksResponse>('/attendance/breaks/current').then(r => r.data);
+}
+
+export function startBreak(data?: StartBreakRequest): Promise<AttendanceBreak> {
+  return api.post<AttendanceBreak>('/attendance/break/start', data ?? {}).then(r => r.data);
+}
+
+export function endBreak(): Promise<AttendanceBreak> {
+  return api.post<AttendanceBreak>('/attendance/break/end').then(r => r.data);
+}
+
+// ─── Carpool / Paired Check-In Dismissals ───
+
+export interface AttendanceAnomalyDismissal {
+  id: string;
+  company_id: string;
+  employee_a_id: string;
+  employee_b_id: string;
+  employee_a_name: string | null;
+  employee_a_number: string | null;
+  employee_b_name: string | null;
+  employee_b_number: string | null;
+  reason: string;
+  dismissed_by: string;
+  dismissed_at: string;
+  expires_at: string;
+}
+
+export interface CreateAnomalyDismissalRequest {
+  employee_a_id: string;
+  employee_b_id: string;
+  reason: string;
+  valid_days?: number;
+}
+
+export function listAnomalyDismissals(): Promise<AttendanceAnomalyDismissal[]> {
+  return api.get<AttendanceAnomalyDismissal[]>('/attendance/anomalies/dismissals').then(r => r.data);
+}
+
+export function createAnomalyDismissal(
+  data: CreateAnomalyDismissalRequest,
+): Promise<AttendanceAnomalyDismissal> {
+  return api.post<AttendanceAnomalyDismissal>('/attendance/anomalies/dismissals', data).then(r => r.data);
+}
+
+export function deleteAnomalyDismissal(id: string): Promise<{ deleted: boolean }> {
+  return api.delete<{ deleted: boolean }>(`/attendance/anomalies/dismissals/${id}`).then(r => r.data);
 }

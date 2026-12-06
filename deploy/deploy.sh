@@ -298,6 +298,7 @@ deploy_tag() {
   # that `compose up` reuses WITHOUT applying the host port publish, so the
   # process is healthy inside the container but unreachable on 127.0.0.1:8080.
   # Removing it first guarantees compose creates a new one that binds the port.
+  docker stop -t 30 payroll-backend >/dev/null 2>&1 || true
   docker rm -f payroll-backend >/dev/null 2>&1 || true
   compose up --detach --remove-orphans || return 1
   wait_for_healthy payroll-db || return 1

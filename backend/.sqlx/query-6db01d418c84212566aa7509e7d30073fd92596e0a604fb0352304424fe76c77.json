@@ -1,0 +1,125 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE attendance_breaks ab\n           SET ended_at = NOW()\n           WHERE ab.company_id = $1\n             AND ab.employee_id = $2\n             AND ab.ended_at IS NULL\n             AND EXISTS (\n                 SELECT 1 FROM attendance_records ar\n                 WHERE ar.id = ab.attendance_record_id\n                   AND ar.company_id = $1\n                   AND ar.check_out_at IS NULL\n             )\n           RETURNING ab.id, ab.company_id, ab.attendance_record_id, ab.employee_id,\n               ab.started_at, ab.ended_at, ab.break_type, ab.notes, ab.created_at",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "attendance_breaks",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "company_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "attendance_breaks",
+            "name": "company_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "attendance_record_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "attendance_breaks",
+            "name": "attendance_record_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "employee_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "attendance_breaks",
+            "name": "employee_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "started_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "attendance_breaks",
+            "name": "started_at"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "ended_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "attendance_breaks",
+            "name": "ended_at"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "break_type",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "attendance_breaks",
+            "name": "break_type"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "notes",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "attendance_breaks",
+            "name": "notes"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "attendance_breaks",
+            "name": "created_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "6db01d418c84212566aa7509e7d30073fd92596e0a604fb0352304424fe76c77"
+}

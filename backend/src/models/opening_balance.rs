@@ -220,6 +220,13 @@ pub struct OpeningYtdSummary {
     pub tp1_relief_ytd: i64,
 }
 
+#[derive(Debug, Clone, Serialize)]
+pub struct Tp1CatalogItem {
+    pub code: &'static str,
+    pub label: &'static str,
+    pub annual_cap_sen: Option<i64>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
 pub struct Tp1ClaimRecord {
     pub id: Uuid,

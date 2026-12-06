@@ -108,7 +108,10 @@ fn permits(access: &UploadAccess, reference: &UploadReference) -> bool {
 
     match reference.kind {
         UploadReferenceKind::Claim | UploadReferenceKind::LeaveRequest => access.can_view_approvals,
-        UploadReferenceKind::Document => access.can_view_documents,
+        UploadReferenceKind::Document => {
+            access.can_view_documents
+                || (reference.employee_id.is_none() && access.employee_id.is_some())
+        }
         UploadReferenceKind::CompanyLogo => true,
         UploadReferenceKind::AttendancePhoto => access.can_view_attendance,
     }
@@ -118,7 +121,6 @@ fn permits(access: &UploadAccess, reference: &UploadReference) -> bool {
 ///
 /// Fails closed when an `/api/uploads/<name>` path has neither a matching
 /// `uploaded_files` row nor an existing reference inside `company_id`.
-#[cfg(test)]
 pub async fn ensure_upload_belongs_to_company(
     pool: &PgPool,
     company_id: Uuid,

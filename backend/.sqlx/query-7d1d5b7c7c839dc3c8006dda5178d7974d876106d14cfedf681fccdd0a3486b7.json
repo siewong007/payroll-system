@@ -519,6 +519,61 @@
             "name": "ytd_cp38"
           }
         }
+      },
+      {
+        "ordinal": 47,
+        "name": "epf_wage",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "payroll_items",
+            "name": "epf_wage"
+          }
+        }
+      },
+      {
+        "ordinal": 48,
+        "name": "socso_wage",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "payroll_items",
+            "name": "socso_wage"
+          }
+        }
+      },
+      {
+        "ordinal": 49,
+        "name": "eis_wage",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "payroll_items",
+            "name": "eis_wage"
+          }
+        }
+      },
+      {
+        "ordinal": 50,
+        "name": "hrdf_wage",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "payroll_items",
+            "name": "hrdf_wage"
+          }
+        }
+      },
+      {
+        "ordinal": 51,
+        "name": "hrdf_levy",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "payroll_items",
+            "name": "hrdf_levy"
+          }
+        }
       }
     ],
     "parameters": {
@@ -612,6 +667,11 @@
       false,
       false,
       false,
+      false,
+      true,
+      true,
+      true,
+      true,
       false
     ]
   },

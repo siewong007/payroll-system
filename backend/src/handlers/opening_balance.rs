@@ -12,7 +12,7 @@ use crate::core::error::AppResult;
 use crate::models::opening_balance::{
     Cp38DirectiveRecord, CreateCp38DirectiveRequest, CreateTp1ClaimRequest,
     ImportOpeningBalanceBatchRequest, OpeningBalanceBatch, OpeningBalanceBatchDetail,
-    ReconcileOpeningBalanceRequest, TaxYearQuery, Tp1ClaimRecord,
+    ReconcileOpeningBalanceRequest, TaxYearQuery, Tp1CatalogItem, Tp1ClaimRecord,
 };
 use crate::services::audit_service::AuditRequestMeta;
 use crate::services::opening_balance_service;
@@ -115,6 +115,26 @@ pub async fn reconcile_batch(
     Ok(Json(batch))
 }
 
+pub async fn discard_batch(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    audit_meta: AuditRequestMeta,
+    Path(id): Path<Uuid>,
+) -> AppResult<StatusCode> {
+    auth.require_permission(Permission::ManagePayrollDraft)?;
+    let company_id = auth.company_id()?;
+
+    opening_balance_service::discard_draft_batch(
+        &state.pool,
+        company_id,
+        id,
+        auth.0.sub,
+        Some(&audit_meta),
+    )
+    .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 pub async fn create_tp1_claim(
     State(state): State<AppState>,
     auth: AuthUser,
@@ -124,12 +144,14 @@ pub async fn create_tp1_claim(
 ) -> AppResult<impl IntoResponse> {
     auth.require_permission(Permission::ManagePayrollDraft)?;
     let company_id = auth.company_id()?;
+    let hide_archived = crate::services::user_service::hides_privileged_users(&auth);
 
     let record = opening_balance_service::create_tp1_claim(
         &state.pool,
         company_id,
         employee_id,
         auth.0.sub,
+        hide_archived,
         req,
         Some(&audit_meta),
     )
@@ -145,16 +167,46 @@ pub async fn list_tp1_claims(
 ) -> AppResult<Json<Vec<Tp1ClaimRecord>>> {
     auth.require_permission(Permission::ViewPayroll)?;
     let company_id = auth.company_id()?;
+    let hide_archived = crate::services::user_service::hides_privileged_users(&auth);
 
     Ok(Json(
         opening_balance_service::list_tp1_claims(
             &state.pool,
             company_id,
             employee_id,
+            hide_archived,
             query.tax_year,
         )
         .await?,
     ))
+}
+
+pub async fn get_tp1_catalog(auth: AuthUser) -> AppResult<Json<Vec<Tp1CatalogItem>>> {
+    auth.require_permission(Permission::ViewPayroll)?;
+    Ok(Json(opening_balance_service::get_tp1_catalog().to_vec()))
+}
+
+pub async fn delete_tp1_claim(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    audit_meta: AuditRequestMeta,
+    Path((employee_id, claim_id)): Path<(Uuid, Uuid)>,
+) -> AppResult<StatusCode> {
+    auth.require_permission(Permission::ManagePayrollDraft)?;
+    let company_id = auth.company_id()?;
+    let hide_archived = crate::services::user_service::hides_privileged_users(&auth);
+
+    opening_balance_service::delete_tp1_claim(
+        &state.pool,
+        company_id,
+        employee_id,
+        claim_id,
+        auth.0.sub,
+        hide_archived,
+        Some(&audit_meta),
+    )
+    .await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 pub async fn create_cp38_directive(
@@ -166,12 +218,14 @@ pub async fn create_cp38_directive(
 ) -> AppResult<impl IntoResponse> {
     auth.require_permission(Permission::ManagePayrollDraft)?;
     let company_id = auth.company_id()?;
+    let hide_archived = crate::services::user_service::hides_privileged_users(&auth);
 
     let record = opening_balance_service::create_cp38_directive(
         &state.pool,
         company_id,
         employee_id,
         auth.0.sub,
+        hide_archived,
         req,
         Some(&audit_meta),
     )
@@ -187,12 +241,14 @@ pub async fn list_cp38_directives(
 ) -> AppResult<Json<Vec<Cp38DirectiveRecord>>> {
     auth.require_permission(Permission::ViewPayroll)?;
     let company_id = auth.company_id()?;
+    let hide_archived = crate::services::user_service::hides_privileged_users(&auth);
 
     Ok(Json(
         opening_balance_service::list_cp38_directives(
             &state.pool,
             company_id,
             employee_id,
+            hide_archived,
             query.tax_year,
         )
         .await?,
@@ -207,6 +263,7 @@ pub async fn deactivate_cp38_directive(
 ) -> AppResult<Json<Cp38DirectiveRecord>> {
     auth.require_permission(Permission::ManagePayrollDraft)?;
     let company_id = auth.company_id()?;
+    let hide_archived = crate::services::user_service::hides_privileged_users(&auth);
 
     Ok(Json(
         opening_balance_service::deactivate_cp38_directive(
@@ -215,6 +272,7 @@ pub async fn deactivate_cp38_directive(
             employee_id,
             directive_id,
             auth.0.sub,
+            hide_archived,
             Some(&audit_meta),
         )
         .await?,

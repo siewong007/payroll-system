@@ -1,11 +1,11 @@
 //! Data access for the `audit_logs` table. Single-table writes/counts live here;
 //! the user-joined read model is in `reads::audit`.
 
-use time::Date;
+use sqlx::{Executor, Postgres};
+use time::{Date, OffsetDateTime};
 use uuid::Uuid;
 
 use crate::core::error::AppResult;
-use sqlx::{Executor, Postgres};
 
 /// Count audit rows for a company matching the optional filters (entity type,
 /// entity id, action, actor, and an inclusive created-at date range).
@@ -97,6 +97,92 @@ pub async fn count_filtered_scoped(
         user_id,
         start_date,
         end_date,
+        hide_privileged,
+    )
+    .fetch_one(executor)
+    .await?;
+    Ok(count)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub async fn count_filtered_with_scope(
+    executor: impl Executor<'_, Database = Postgres>,
+    company_id: Uuid,
+    scope: &str,
+    search_pattern: Option<&str>,
+    entity_type: Option<&str>,
+    entity_id: Option<Uuid>,
+    action: Option<&str>,
+    user_id: Option<Uuid>,
+    from_utc: Option<OffsetDateTime>,
+    to_utc: Option<OffsetDateTime>,
+    hide_privileged: bool,
+) -> AppResult<i64> {
+    let count = sqlx::query_scalar!(
+        r#"SELECT COUNT(*) AS "count!" FROM audit_logs al
+        LEFT JOIN users u ON al.user_id = u.id
+        WHERE (
+            ($2::text = 'company' AND al.company_id = $1)
+            OR ($2::text = 'platform' AND al.company_id IS NULL)
+            OR ($2::text = 'all')
+        )
+        AND ($3::text IS NULL OR al.entity_type = $3)
+        AND ($4::uuid IS NULL OR al.entity_id = $4)
+        AND ($5::text IS NULL OR al.action = $5)
+        AND ($6::uuid IS NULL OR al.user_id = $6)
+        AND ($7::timestamptz IS NULL OR al.created_at >= $7)
+        AND ($8::timestamptz IS NULL OR al.created_at < $8)
+        AND ($9::text IS NULL OR (
+            COALESCE(al.description, '') ILIKE $9 ESCAPE '\'
+            OR al.action ILIKE $9 ESCAPE '\'
+            OR al.entity_type ILIKE $9 ESCAPE '\'
+            OR COALESCE(u.email, '') ILIKE $9 ESCAPE '\'
+            OR COALESCE(u.full_name, '') ILIKE $9 ESCAPE '\'
+            OR COALESCE(al.ip_address, '') ILIKE $9 ESCAPE '\'
+        ))
+        AND NOT (
+            $10::bool AND (
+                (u.id IS NOT NULL AND u.roles && ARRAY['admin', 'super_admin']::varchar[])
+                OR u.archived_at IS NOT NULL
+                OR EXISTS (
+                    SELECT 1 FROM employees ae
+                    WHERE ae.id = al.entity_id AND ae.archived_at IS NOT NULL
+                )
+                OR (
+                    (al.old_values->>'employee_id') ~ '^[0-9a-fA-F-]{36}$'
+                    AND EXISTS (
+                        SELECT 1 FROM employees ae
+                        WHERE ae.id = (al.old_values->>'employee_id')::uuid AND ae.archived_at IS NOT NULL
+                    )
+                )
+                OR (
+                    (al.new_values->>'employee_id') ~ '^[0-9a-fA-F-]{36}$'
+                    AND EXISTS (
+                        SELECT 1 FROM employees ae
+                        WHERE ae.id = (al.new_values->>'employee_id')::uuid AND ae.archived_at IS NOT NULL
+                    )
+                )
+                OR EXISTS (
+                    SELECT 1 FROM users au
+                    WHERE au.id = al.entity_id AND au.archived_at IS NOT NULL
+                )
+                OR (
+                    al.entity_type = 'user' AND (
+                        (al.old_values->'roles') ?| ARRAY['admin', 'super_admin']
+                        OR (al.new_values->'roles') ?| ARRAY['admin', 'super_admin']
+                    )
+                )
+            )
+        )"#,
+        company_id,
+        scope,
+        entity_type,
+        entity_id,
+        action,
+        user_id,
+        from_utc,
+        to_utc,
+        search_pattern,
         hide_privileged,
     )
     .fetch_one(executor)

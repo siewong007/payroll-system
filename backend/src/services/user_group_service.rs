@@ -14,6 +14,7 @@ use crate::core::permission::{Permission, role_permissions};
 use crate::models::user_group::{UserGroup, UserGroupMember, UserGroupWithDetail};
 use crate::repositories::{user_companies, user_groups, users};
 use crate::services::audit_service::{self, AuditRequestMeta};
+use crate::services::user_service;
 
 const GROUP_ENTITY: &str = "user_group";
 const GROUP_MEMBER_ENTITY: &str = "user_group_member";
@@ -38,6 +39,11 @@ fn validate_permissions(keys: &[String]) -> AppResult<Vec<String>> {
             return Err(AppError::BadRequest(format!(
                 "Platform permission '{key}' cannot be granted via user groups"
             )));
+        }
+        if perm == Permission::ManageCompanyGroups {
+            return Err(AppError::BadRequest(
+                "Permission 'manage_company_groups' cannot be granted via user groups".into(),
+            ));
         }
         if matches!(
             perm,
@@ -446,6 +452,15 @@ pub async fn add_member(
         .into_iter()
         .find(|u| u.is_active == Some(true))
         .ok_or_else(|| AppError::NotFound("User not found".into()))?;
+    if user_service::hides_privileged_users(auth)
+        && (user
+            .roles
+            .iter()
+            .any(|r| r == "admin" || r == "super_admin")
+            || users::is_archived(&mut *tx, user_id).await?)
+    {
+        return Err(AppError::NotFound("User not found".into()));
+    }
     if !user_companies::user_has_company(&mut *tx, user_id, company_id).await? {
         return Err(AppError::BadRequest(
             "User does not belong to this company".into(),
@@ -515,6 +530,19 @@ pub async fn remove_member(
     get_group(pool, company_id, group_id, false).await?;
     let permissions = user_groups::permissions_for(pool, group_id).await?;
     ensure_monotonic_delegation(auth, &permissions)?;
+    if user_service::hides_privileged_users(auth) {
+        let target = users::get_by_id(pool, user_id)
+            .await?
+            .ok_or_else(|| AppError::NotFound("Member not found in this group".into()))?;
+        if target
+            .roles
+            .iter()
+            .any(|r| r == "admin" || r == "super_admin")
+            || users::is_archived(pool, user_id).await?
+        {
+            return Err(AppError::NotFound("Member not found in this group".into()));
+        }
+    }
     let actor_id = auth.0.sub;
 
     let rows = user_groups::remove_member(pool, company_id, group_id, user_id).await?;
@@ -572,6 +600,7 @@ mod tests {
             .iter()
             .filter(|p| {
                 !p.is_platform_only()
+                    && **p != Permission::ManageCompanyGroups
                     && **p != Permission::ApprovePayroll
                     && **p != Permission::MarkPayrollPaid
             })
@@ -587,6 +616,7 @@ mod tests {
             "manage_companies",
             "manage_backups",
             "manage_platform_settings",
+            "manage_company_groups",
         ] {
             let keys = vec![platform_perm.to_string()];
             assert!(matches!(

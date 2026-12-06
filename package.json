@@ -8,15 +8,22 @@
   },
   "scripts": {
     "prepare": "husky",
-    "lint": "cd backend && cargo clippy -- -D warnings && cd ../frontend && bun run lint && cd .. && node scripts/i18n-scan.mjs --ci && node scripts/version.mjs check",
+    "lint": "cd backend && cargo clippy --workspace --all-targets --all-features -- -D warnings && cd .. && bun run lint:wasm && cd frontend && bun run lint && cd .. && node scripts/i18n-scan.mjs --ci && node scripts/version.mjs check",
     "version:check": "node scripts/version.mjs check",
     "version:bump": "node scripts/version.mjs bump",
-    "format": "cd backend && cargo fmt && cd .. && bunx prettier --write \"*.{json,md,yml,yaml}\" \"docs/**/*.md\"",
-    "format:check": "cd backend && cargo fmt --check && cd .. && bunx prettier --check \"*.{json,md,yml,yaml}\" \"docs/**/*.md\"",
+    "format": "cd backend && cargo fmt --all && cd .. && bunx prettier --write \"*.{json,md,yml,yaml}\" \"docs/**/*.md\"",
+    "format:check": "cd backend && cargo fmt --all --check && cd .. && bunx prettier --check \"*.{json,md,yml,yaml}\" \"docs/**/*.md\"",
     "typecheck": "cd frontend && bun run typecheck",
-    "test": "cd backend && cargo test && cd ../frontend && bun run test",
-    "build": "cd backend && cargo build && cd ../frontend && bun run build",
-    "db:reset": "./scripts/reset-local-db.sh"
+    "test": "cd backend && cargo test --workspace && cd ../frontend && bun run test",
+    "test:wasm": "cd backend && cargo test --workspace --exclude payroll-system",
+    "test:e2e": "./scripts/run-e2e.sh",
+    "test:e2e:headed": "./scripts/run-e2e.sh --headed",
+    "test:e2e:ui": "./scripts/run-e2e.sh --ui",
+    "build": "bun run build:wasm && cd backend && cargo build && cd ../frontend && bun run build",
+    "build:wasm": "./scripts/build-wasm.sh",
+    "lint:wasm": "bash -euo pipefail -c 'export PATH=\"$HOME/.cargo/bin:$PATH\"; cd backend; shopt -s nullglob; for d in crates/*-wasm; do cargo clippy --manifest-path \"$d/Cargo.toml\" --target wasm32-unknown-unknown --all-targets -- -D warnings; done'",
+    "db:reset": "./scripts/reset-local-db.sh",
+    "openapi:generate": "node scripts/generate-openapi.mjs"
   },
   "devDependencies": {
     "husky": "^9.1.7",

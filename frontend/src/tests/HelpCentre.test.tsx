@@ -133,4 +133,30 @@ describe('Help centre', () => {
       screen.getByRole('link', { name: 'Statutory Rule Sets & 2027 Readiness' }),
     ).toHaveAttribute('href', '/admin/platform');
   });
+
+  it('shows Wave 5 operational and self-service guides with proper gating', () => {
+    session.user = {
+      company_id: 'first',
+      permissions: ['manage_payroll_draft', 'manage_company_groups'],
+    };
+    const staffView = render(page('/app/help', 'staff'));
+    expect(
+      screen.getByRole('link', { name: 'Run an off-cycle, bonus, or final-settlement payroll' }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole('link', { name: 'Manage company permission groups safely' }),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole('link', {
+        name: 'Configure multi-level approval rules, delegations, and profile changes',
+      }),
+    ).toBeNull();
+    staffView.unmount();
+
+    session.user = { company_id: 'first', permissions: [] };
+    render(page('/portal/help/shift-swaps-and-breaks', 'portal'));
+    expect(
+      screen.getByRole('heading', { name: 'Log attendance breaks and request shift swaps' }),
+    ).toBeVisible();
+  });
 });

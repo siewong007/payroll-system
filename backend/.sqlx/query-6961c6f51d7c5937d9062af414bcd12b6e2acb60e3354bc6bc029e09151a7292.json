@@ -1,0 +1,117 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO user_notification_preferences (\n               user_id, company_id, category, in_app_enabled, push_enabled, email_enabled, updated_at\n           )\n           SELECT $1, $2, v.category, v.in_app_enabled, v.push_enabled, v.email_enabled, NOW()\n           FROM unnest($3::varchar[], $4::bool[], $5::bool[], $6::bool[])\n                AS v(category, in_app_enabled, push_enabled, email_enabled)\n           ON CONFLICT (user_id, company_id, category) DO UPDATE SET\n               in_app_enabled = EXCLUDED.in_app_enabled,\n               push_enabled = EXCLUDED.push_enabled,\n               email_enabled = EXCLUDED.email_enabled,\n               updated_at = NOW()\n           RETURNING id, user_id, company_id, category, in_app_enabled, push_enabled, email_enabled, updated_at",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "user_notification_preferences",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "user_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "user_notification_preferences",
+            "name": "user_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "company_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "user_notification_preferences",
+            "name": "company_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "category",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "user_notification_preferences",
+            "name": "category"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "in_app_enabled",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "user_notification_preferences",
+            "name": "in_app_enabled"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "push_enabled",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "user_notification_preferences",
+            "name": "push_enabled"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "email_enabled",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "user_notification_preferences",
+            "name": "email_enabled"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "updated_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "user_notification_preferences",
+            "name": "updated_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "VarcharArray",
+        "BoolArray",
+        "BoolArray",
+        "BoolArray"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "6961c6f51d7c5937d9062af414bcd12b6e2acb60e3354bc6bc029e09151a7292"
+}

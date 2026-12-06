@@ -13,6 +13,7 @@ pub async fn list_for_month(
     start: Date,
     end: Date,
     employee_id: Option<Uuid>,
+    hide_privileged: bool,
 ) -> AppResult<Vec<MeritEntryView>> {
     let rows = sqlx::query_as!(
         MeritEntryView,
@@ -40,11 +41,22 @@ pub async fn list_for_month(
              AND me.occurred_on < $3
              AND ($4::uuid IS NULL OR me.employee_id = $4)
              AND e.archived_at IS NULL
+             AND (
+                 NOT $5::bool
+                 OR NOT EXISTS (
+                     SELECT 1
+                     FROM users u
+                     WHERE u.employee_id = e.id
+                       AND u.deleted_at IS NULL
+                       AND u.roles && ARRAY['admin', 'super_admin']::varchar[]
+                 )
+             )
            ORDER BY me.occurred_on DESC, me.created_at DESC"#,
         company_id,
         start,
         end,
         employee_id,
+        hide_privileged,
     )
     .fetch_all(executor)
     .await?;
@@ -56,6 +68,7 @@ pub async fn late_attendance_in_bounds(
     company_id: Uuid,
     start_utc: OffsetDateTime,
     end_utc: OffsetDateTime,
+    hide_privileged: bool,
 ) -> AppResult<Vec<LateAttendanceRow>> {
     let rows = sqlx::query_as!(
         LateAttendanceRow,
@@ -74,10 +87,21 @@ pub async fn late_attendance_in_bounds(
              AND e.deleted_at IS NULL
              AND e.archived_at IS NULL
              AND e.is_active = TRUE
+             AND (
+                 NOT $4::bool
+                 OR NOT EXISTS (
+                     SELECT 1
+                     FROM users u
+                     WHERE u.employee_id = e.id
+                       AND u.deleted_at IS NULL
+                       AND u.roles && ARRAY['admin', 'super_admin']::varchar[]
+                 )
+             )
            ORDER BY ar.check_in_at DESC"#,
         company_id,
         start_utc,
         end_utc,
+        hide_privileged,
     )
     .fetch_all(executor)
     .await?;
@@ -114,6 +138,7 @@ pub async fn get_view(
     executor: impl Executor<'_, Database = Postgres>,
     company_id: Uuid,
     entry_id: Uuid,
+    hide_privileged: bool,
 ) -> AppResult<Option<MeritEntryView>> {
     let row = sqlx::query_as!(
         MeritEntryView,
@@ -137,9 +162,20 @@ pub async fn get_view(
            JOIN merit_items i ON i.id = me.item_id AND i.company_id = me.company_id
            JOIN employees e ON e.id = me.employee_id AND e.company_id = me.company_id
            WHERE me.id = $1 AND me.company_id = $2
-             AND e.archived_at IS NULL"#,
+             AND e.archived_at IS NULL
+             AND (
+                 NOT $3::bool
+                 OR NOT EXISTS (
+                     SELECT 1
+                     FROM users u
+                     WHERE u.employee_id = e.id
+                       AND u.deleted_at IS NULL
+                       AND u.roles && ARRAY['admin', 'super_admin']::varchar[]
+                 )
+             )"#,
         entry_id,
         company_id,
+        hide_privileged,
     )
     .fetch_optional(executor)
     .await?;
@@ -157,6 +193,7 @@ pub async fn insert(
     points_applied: i32,
     note: Option<&str>,
     recorded_by: Uuid,
+    hide_privileged: bool,
 ) -> AppResult<Option<MeritEntry>> {
     let row = sqlx::query_as!(
         MeritEntry,
@@ -171,6 +208,16 @@ pub async fn insert(
              AND e.archived_at IS NULL
              AND i.id = $3
              AND i.is_active
+             AND (
+                 NOT $9::bool
+                 OR NOT EXISTS (
+                     SELECT 1
+                     FROM users u
+                     WHERE u.employee_id = e.id
+                       AND u.deleted_at IS NULL
+                       AND u.roles && ARRAY['admin', 'super_admin']::varchar[]
+                 )
+             )
            RETURNING *"#,
         company_id,
         employee_id,
@@ -180,6 +227,7 @@ pub async fn insert(
         points_applied,
         note,
         recorded_by,
+        hide_privileged,
     )
     .fetch_optional(executor)
     .await?;
@@ -225,6 +273,7 @@ pub async fn month_totals(
     start: Date,
     end: Date,
     department: Option<&str>,
+    hide_privileged: bool,
 ) -> AppResult<Vec<MeritScoreTotals>> {
     let rows = sqlx::query_as!(
         MeritScoreTotals,
@@ -245,13 +294,25 @@ pub async fn month_totals(
            WHERE e.company_id = $1
              AND e.deleted_at IS NULL
              AND e.archived_at IS NULL
+             AND e.is_active = TRUE
              AND ($4::text IS NULL OR e.department = $4)
+             AND (
+                 NOT $5::bool
+                 OR NOT EXISTS (
+                     SELECT 1
+                     FROM users u
+                     WHERE u.employee_id = e.id
+                       AND u.deleted_at IS NULL
+                       AND u.roles && ARRAY['admin', 'super_admin']::varchar[]
+                 )
+             )
            GROUP BY e.id
            ORDER BY e.full_name, e.employee_number"#,
         company_id,
         start,
         end,
         department,
+        hide_privileged,
     )
     .fetch_all(executor)
     .await?;

@@ -1,0 +1,212 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT ea.id,\n                  ea.employee_id,\n                  ea.company_id,\n                  ea.pay_component_id AS \"pay_component_id?\",\n                  pc.code AS \"pay_component_code?\",\n                  pc.name AS \"pay_component_name?\",\n                  ea.category,\n                  ea.name,\n                  ea.description,\n                  ea.amount,\n                  COALESCE(ea.is_taxable, TRUE) AS \"is_taxable!\",\n                  COALESCE(ea.is_recurring, TRUE) AS \"is_recurring!\",\n                  ea.effective_from,\n                  ea.effective_to,\n                  ea.is_active,\n                  ea.created_at,\n                  ea.updated_at\n           FROM employee_allowances ea\n           LEFT JOIN pay_components pc ON pc.id = ea.pay_component_id\n           WHERE ea.id = $1 AND ea.employee_id = $2 AND ea.company_id = $3",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "employee_allowances",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "employee_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "employee_allowances",
+            "name": "employee_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "company_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "employee_allowances",
+            "name": "company_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "pay_component_id?",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "employee_allowances",
+            "name": "pay_component_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "pay_component_code?",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "pay_components",
+            "name": "code"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "pay_component_name?",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "pay_components",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "category",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "employee_allowances",
+            "name": "category"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "name",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "employee_allowances",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "description",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "employee_allowances",
+            "name": "description"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "amount",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "employee_allowances",
+            "name": "amount"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "is_taxable!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 11,
+        "name": "is_recurring!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 12,
+        "name": "effective_from",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "employee_allowances",
+            "name": "effective_from"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "effective_to",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "employee_allowances",
+            "name": "effective_to"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "is_active",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "employee_allowances",
+            "name": "is_active"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "employee_allowances",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 16,
+        "name": "updated_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "employee_allowances",
+            "name": "updated_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      false,
+      false,
+      true,
+      false,
+      null,
+      null,
+      false,
+      true,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "07144e1c57aa5782506cd2adbbc8a8159f1bd68d586d8912835ee3209a9d77dd"
+}

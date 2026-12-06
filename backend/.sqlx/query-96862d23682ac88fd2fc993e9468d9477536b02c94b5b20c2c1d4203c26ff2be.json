@@ -214,6 +214,83 @@
       },
       {
         "ordinal": 19,
+        "name": "half_day_session",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "leave_requests",
+            "name": "half_day_session"
+          }
+        }
+      },
+      {
+        "ordinal": 20,
+        "name": "year_allocations",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "leave_requests",
+            "name": "year_allocations"
+          }
+        }
+      },
+      {
+        "ordinal": 21,
+        "name": "current_approval_level",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "leave_requests",
+            "name": "current_approval_level"
+          }
+        }
+      },
+      {
+        "ordinal": 22,
+        "name": "required_approval_levels",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "leave_requests",
+            "name": "required_approval_levels"
+          }
+        }
+      },
+      {
+        "ordinal": 23,
+        "name": "level1_reviewed_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "leave_requests",
+            "name": "level1_reviewed_by"
+          }
+        }
+      },
+      {
+        "ordinal": 24,
+        "name": "level1_reviewed_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "leave_requests",
+            "name": "level1_reviewed_at"
+          }
+        }
+      },
+      {
+        "ordinal": 25,
+        "name": "level1_review_notes",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "leave_requests",
+            "name": "level1_review_notes"
+          }
+        }
+      },
+      {
+        "ordinal": 26,
         "name": "leave_type_name?",
         "type_info": "Varchar",
         "origin": "Expression"
@@ -246,6 +323,13 @@
       true,
       true,
       false,
+      true,
+      true,
+      false,
+      false,
+      true,
+      true,
+      true,
       null
     ]
   },

@@ -1,0 +1,160 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT d.id, d.company_id, d.employee_a_id, d.employee_b_id,\n               ea.full_name AS \"employee_a_name?\", ea.employee_number AS \"employee_a_number?\",\n               eb.full_name AS \"employee_b_name?\", eb.employee_number AS \"employee_b_number?\",\n               d.reason, d.dismissed_by, d.dismissed_at, d.expires_at\n           FROM attendance_anomaly_dismissals d\n           JOIN employees ea ON ea.id = d.employee_a_id\n           JOIN employees eb ON eb.id = d.employee_b_id\n           WHERE d.company_id = $1 AND d.expires_at > NOW()\n           ORDER BY d.dismissed_at DESC",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "attendance_anomaly_dismissals",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "company_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "attendance_anomaly_dismissals",
+            "name": "company_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "employee_a_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "attendance_anomaly_dismissals",
+            "name": "employee_a_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "employee_b_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "attendance_anomaly_dismissals",
+            "name": "employee_b_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "employee_a_name?",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "full_name"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "employee_a_number?",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "employee_number"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "employee_b_name?",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "full_name"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "employee_b_number?",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "employee_number"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "reason",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "attendance_anomaly_dismissals",
+            "name": "reason"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "dismissed_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "attendance_anomaly_dismissals",
+            "name": "dismissed_by"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "dismissed_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "attendance_anomaly_dismissals",
+            "name": "dismissed_at"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "expires_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "attendance_anomaly_dismissals",
+            "name": "expires_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "635a58651dfae7ac6d4830acc1f3d2431434d2958b295df1d421b7d372f054bb"
+}

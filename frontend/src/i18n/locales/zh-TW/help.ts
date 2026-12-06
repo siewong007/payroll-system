@@ -159,6 +159,42 @@ export const help = {
       "step2": "核對考勤標記為遲到的員工、依據班次計算的遲到分鐘數及建議扣分。",
       "step3": "點擊未記錄項目的「$t(merit.recordLate)」按鈕即可入帳，或點擊「$t(merit.exportCsv)」下載當月彙總 CSV。",
       "recovery": "若部門尚未設定按分鐘扣分項目，請先載入飯店範本或新增按分鐘遲到項目。"
+    },
+    "off-cycle-payroll": {
+      "title": "執行非週期、獎金或離職結算發薪",
+      "summary": "在同一月份內處理多批次發薪，且不會覆寫既有的常規週期發薪。",
+      "keywords": "非週期發薪，獎金，佣金，離職結算，多批次發薪",
+      "step1": "開啟「$t(payroll.process.title)」，選取薪資群組、年份與月份，並在「$t(payroll.process.runTypeLabel)」下選取非週期發薪類型。",
+      "step2": "可依需要在「$t(payroll.process.employeeFilterLabel)」下勾選特定在職員工，再點擊「$t(payroll.process.reviewButton)」。",
+      "step3": "核對計算總額與法定扣除後提交草稿，系統會為該批次指派獨立的發薪序號。",
+      "recovery": "每組每月的常規發薪僅允許存在一筆有效批次；若需追加發薪，請切換為獎金、佣金、非週期或離職結算。"
+    },
+    "multi-level-approvals": {
+      "title": "設定多級核准規則、代理委託與資料變更審核",
+      "summary": "管理依彙報層級路由的兩級核准、外出代理委託、調薪審核及員工自助資料更新。",
+      "keywords": "核准，彙報層級，代理委託，兩級核准，調薪審核，資料變更",
+      "step1": "開啟「$t(approvals.title)」，使用「我的團隊」或「全公司」範圍切換篩選直屬下屬或公司全部申請。",
+      "step2": "審核待處理的請假、報銷、加班、「$t(approvals.tabs.salary_changes)」與「$t(approvals.tabs.profile_changes)」，並確保第二級核准人與第一級不同。",
+      "step3": "切換至「$t(approvals.tabs.governance)」分頁，新增依金額/天數觸發的兩級核准規則或設定外出核准代理。",
+      "recovery": "若第二級核准需要更高角色或不同的審核人覆核，請通知具備權限的經理或人資核准人完成終審。"
+    },
+    "shift-swaps-and-breaks": {
+      "title": "記錄出勤休息時段與發起換班申請",
+      "summary": "在當班期間記錄午休、小憩或祈禱休息，並向同事發起班次互換。",
+      "keywords": "休息打卡，換班，員工自助出勤，同事",
+      "step1": "於「$t(portal.myAttendance.title)」完成上班打卡後，即可使用休息追蹤卡片。",
+      "step2": "點擊對應休息類型按鈕開始休息，恢復工作時點擊結束休息。",
+      "step3": "於換班申請卡片中選取目標同事與日期提交申請；同事接受後將送交主管核准。",
+      "recovery": "換班日期不可早於今日，且同一時間僅允許存在一筆進行中的休息記錄。"
+    },
+    "company-user-groups": {
+      "title": "安全管理公司權限群組",
+      "summary": "在自身既有權限範圍內建立並維護部門權限群組。",
+      "keywords": "使用者群組，權限指派，委託授權，角色權限",
+      "step1": "從管理選單進入「$t(nav.userGroups)」。",
+      "step2": "建立新權限群組，或編輯權限範圍皆包含於您目前權限之內的現有群組。",
+      "step3": "將成員加入群組以授予累加的公司級權限，同時確保平台級敏感權限不會被越權授予。",
+      "recovery": "包含超出您目前權限項目的群組僅供唯讀檢視；如需調整請聯絡超級管理員。"
     }
   },
   "newTab": "在新分頁中開啟。"

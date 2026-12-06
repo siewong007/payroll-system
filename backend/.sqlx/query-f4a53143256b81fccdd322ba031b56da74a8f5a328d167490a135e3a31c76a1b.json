@@ -1,0 +1,77 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT pi.id AS payroll_item_id,\n                  pi.employee_id,\n                  e.employee_number,\n                  e.full_name,\n                  e.email\n           FROM payroll_items pi\n           JOIN payroll_runs pr ON pi.payroll_run_id = pr.id\n           JOIN employees e ON pi.employee_id = e.id\n           WHERE pr.company_id = $1\n             AND pr.id = $2\n             AND pr.status IN ('approved', 'paid')\n             AND e.archived_at IS NULL\n           ORDER BY e.employee_number",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "payroll_item_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "payroll_items",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "employee_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "payroll_items",
+            "name": "employee_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "employee_number",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "employee_number"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "full_name",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "full_name"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "email",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "email"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "f4a53143256b81fccdd322ba031b56da74a8f5a328d167490a135e3a31c76a1b"
+}

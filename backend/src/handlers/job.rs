@@ -19,6 +19,8 @@ fn can_read_job(auth: &AuthUser, kind: &str) -> Result<bool, AppError> {
     } else if kind == job_type::EMPLOYEE_IMPORT {
         // result embeds per-row import detail — the importer's permission.
         Ok(auth.can(Permission::ImportEmployees))
+    } else if kind == job_type::BACKUP_IMPORT {
+        Ok(auth.can(Permission::ManageBackups))
     } else {
         Err(AppError::Forbidden(
             "This job type has no status endpoint".into(),
@@ -40,6 +42,7 @@ pub async fn status(
     if !auth.can(Permission::ViewPayroll)
         && !auth.can(Permission::ManagePayrollDraft)
         && !auth.can(Permission::ImportEmployees)
+        && !auth.can(Permission::ManageBackups)
     {
         return Err(AppError::Forbidden(
             "Not authorized to view background jobs".into(),

@@ -55,6 +55,7 @@ export function AttendanceStagingModal({ open, onClose, year, month }: Attendanc
         }),
       );
       await queryClient.invalidateQueries({ queryKey: ['payroll-entries'] });
+      await queryClient.invalidateQueries({ queryKey: ['payrollEntries'] });
       await queryClient.invalidateQueries({ queryKey: ['attendance-payroll-staging'] });
       onClose();
     },
@@ -124,7 +125,7 @@ export function AttendanceStagingModal({ open, onClose, year, month }: Attendanc
                       checked={checked}
                       disabled={disabled}
                       onChange={() => toggleId(c.employee_id)}
-                      className="mt-1 h-4 w-4 rounded border-gray-300"
+                      className="mt-1 h-4 w-4 rounded border-[var(--border-strong)] accent-[var(--accent-1)]"
                     />
                     <div className="min-w-0 space-y-0.5">
                       <div className="flex flex-wrap items-center gap-2">

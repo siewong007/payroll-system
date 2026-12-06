@@ -54,6 +54,8 @@ export const enCommon = {
     retry: 'Retry',
     reload: 'Reload',
     loadFailed: 'Failed to load data',
+    collapse: 'Collapse',
+    external: 'External',
     optional: 'optional',
     required: 'required',
     selected: '{{count}} selected',
@@ -142,6 +144,7 @@ export const enCommon = {
     id: 'ID',
     action: 'Action',
     generating: 'Generating…',
+    generatingProgress: 'Generating {{done}}/{{total}}…',
     downloading: 'Downloading…',
     noData: 'No data',
     offlineBanner: 'You are currently offline. Changes may not be saved until your connection is restored.',
@@ -189,6 +192,7 @@ export const enCommon = {
     collapseSidebar: 'Collapse sidebar',
     expandSidebar: 'Expand sidebar',
     quickSearch: 'Quick navigation',
+    navigationMenu: 'Navigation menu',
     companies: 'Companies',
     users: 'Users',
     roles: 'Roles',
@@ -212,6 +216,7 @@ export const enCommon = {
       claims: 'Claims',
       overtime: 'Overtime',
       teamCalendar: 'Team Calendar',
+      documents: 'Documents',
       notifications: 'Notifications',
       more: 'More',
       profileShort: 'Profile',
@@ -389,6 +394,10 @@ export const enCommon = {
       archived: 'Archived',
       expiring: 'Expiring ({{days}}d)',
     },
+    bankAccountType: {
+      savings: 'Savings',
+      current: 'Current',
+    },
     claimCategory: {
       Transport: 'Transport',
       Meals: 'Meals',
@@ -415,6 +424,18 @@ export const enCommon = {
       light: 'Light',
       dark: 'Dark',
       system: 'System',
+    },
+    festive: {
+      label: 'Seasonal Theme',
+      none: 'Default',
+      auto: 'Auto',
+      christmas: 'Christmas',
+      newYear: 'New Year',
+      hariRaya: 'Hari Raya',
+      deepavali: 'Deepavali',
+      effectsLabel: 'Ambient effects',
+      effectsOn: 'On',
+      effectsOff: 'Off',
     },
     commandPalette: {
       placeholder: 'Jump to a page, switch language, or run an action…',
@@ -488,6 +509,7 @@ export const enCommon = {
       compliance: {
         title: 'HR Compliance Alerts',
         subtitle: 'Upcoming within {{days}} days (plus overdue)',
+        subtitleWindows: 'Probations within {{probationDays}}d · Documents within {{expiryDays}}d',
         allClear: 'All clear',
         probationsTitle: 'Ending Probations ({{count}})',
         documentsTitle: 'Expiring Documents ({{count}})',
@@ -714,6 +736,7 @@ export const enCommon = {
       testTitle: 'PayrollMY Test Notification',
       testBody: 'Notifications are working properly on this device.',
       testSentToast: 'Test notification sent.',
+      testZeroSentToast: 'No active push subscriptions received the test notification. Try reconnecting push.',
       testFailedToast: 'Could not display a notification on this device.',
     },
     update: {
@@ -731,6 +754,48 @@ export const enCommon = {
       upToDateToast: 'You are on the latest version (v{{version}}).',
       checkFailedToast: 'Could not check for updates right now. Please try again shortly.',
       currentVersion: 'Version {{version}}',
+    },
+  },
+  notifications: {
+    templates: {
+      payroll: {
+        payslip_ready: {
+          title: 'Payslip Ready',
+          message: 'Your payslip for {{month}}/{{year}} is now available.',
+        },
+      },
+      shifts: {
+        schedule_updated: {
+          title: 'Shift Schedule Updated',
+          message: '{{summary}}',
+        },
+        swap_requested: {
+          title: 'Shift Swap Request',
+          message: '{{requester}} asked to swap shifts with you ({{requester_date}} ↔ {{target_date}}).',
+        },
+        swap_peer_accepted: {
+          title: 'Colleague Accepted Shift Swap',
+          message: '{{colleague}} accepted your shift swap ({{requester_date}} ↔ {{target_date}}), pending manager approval.',
+        },
+        swap_pending_approval: {
+          title: 'Shift Swap Pending Approval',
+          message: '{{requester}} and {{target}} agreed to swap shifts ({{requester_date}} ↔ {{target_date}}).',
+        },
+        swap_approved: {
+          title: 'Shift Swap Approved',
+          message: 'Your shift swap ({{requester_date}} ↔ {{target_date}}) was approved.',
+        },
+        swap_rejected: {
+          title: 'Shift Swap Declined',
+          message: 'Your shift swap ({{requester_date}} ↔ {{target_date}}) was declined.',
+        },
+      },
+      attendance: {
+        auto_absent: {
+          title: 'Attendance Notice',
+          message: 'You were marked absent for {{date}} because no check-in was recorded.',
+        },
+      },
     },
   },
 };

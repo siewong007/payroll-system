@@ -159,6 +159,42 @@ export const help = {
       "step2": "Semak pekerja yang daftar masuk lewat, kiraan minit kelewatan berbanding syif dan cadangan mata potongan per minit.",
       "step3": "Pilih $t(merit.recordLate) pada baris yang belum direkod untuk menyimpan potongan, atau pilih $t(merit.exportCsv) untuk memuat turun jadual ringkasan.",
       "recovery": "Jika tiada item per minit bagi jabatan tersebut, muatkan templat hotel lalai atau tambah item kelewatan per minit terlebih dahulu."
+    },
+    "off-cycle-payroll": {
+      "title": "Jalankan gaji luar kitaran, bonus, atau penyelesaian akhir",
+      "summary": "Proses beberapa larian gaji dalam bulan yang sama tanpa menimpa larian biasa sedia ada.",
+      "keywords": "luar kitaran, bonus, komisen, penyelesaian akhir, pelbagai larian gaji",
+      "step1": "Buka $t(payroll.process.title), pilih kumpulan gaji, tahun dan bulan, serta pilih jenis larian di bawah $t(payroll.process.runTypeLabel).",
+      "step2": "Secara pilihan, pilih pekerja aktif tertentu di bawah $t(payroll.process.employeeFilterLabel) dan klik $t(payroll.process.reviewButton).",
+      "step3": "Semak jumlah kiraan dan potongan berkanun, kemudian hantar draf supaya ia menerima nombor jujukan larian tersendiri.",
+      "recovery": "Larian bulanan biasa hanya membenarkan satu larian aktif bagi setiap kumpulan dan tempoh; tukar kepada Bonus, Komisen, Luar Kitaran, atau Penyelesaian Akhir untuk larian tambahan."
+    },
+    "multi-level-approvals": {
+      "title": "Konfigurasikan kelulusan berperingkat, perwakilan dan perubahan profil",
+      "summary": "Urus kelulusan dua peringkat berhierarki, perwakilan luar pejabat, semakan perubahan gaji dan kemas kini profil pekerja.",
+      "keywords": "kelulusan, hierarki, perwakilan, dua peringkat, perubahan gaji, kemas kini profil",
+      "step1": "Buka $t(approvals.title) dan gunakan penapis Pasukan Saya atau Semua Syarikat untuk fokus kepada laporan langsung atau permohonan seluruh syarikat.",
+      "step2": "Semak permohonan Cuti, Tuntutan, Kerja Lebih Masa, $t(approvals.tabs.salary_changes), dan $t(approvals.tabs.profile_changes), sambil memastikan pelulus Tahap 2 berbeza daripada Tahap 1.",
+      "step3": "Buka tab $t(approvals.tabs.governance) untuk menambah peraturan ambang dua peringkat atau menjadualkan perwakilan kelulusan luar pejabat.",
+      "recovery": "Jika kelulusan memerlukan peranan lebih tinggi di Tahap 2 atau penyemak berbeza daripada Tahap 1, serahkan kepada pengurus atau pelulus HR yang dibenarkan."
+    },
+    "shift-swaps-and-breaks": {
+      "title": "Rekod rehat kehadiran dan mohon pertukaran syif",
+      "summary": "Mulakan atau tamatkan rehat makan tengah hari, rehat biasa, atau solat semasa syif aktif dan cadangkan pertukaran syif dengan rakan sekerja.",
+      "keywords": "rehat, pertukaran syif, kehadiran portal, rakan sekerja",
+      "step1": "Daftar masuk syif anda di $t(portal.myAttendance.title) untuk membuka kad Penjejak Rehat.",
+      "step2": "Gunakan butang jenis rehat untuk memulakan rehat dan pilih Tamat Rehat apabila menyambung kerja.",
+      "step3": "Dalam kad Pertukaran Syif, pilih rakan sekerja dan tarikh sasaran untuk menghantar permohonan; selepas rakan sekerja menerima, pengurus akan meluluskannya.",
+      "recovery": "Tarikh pertukaran syif tidak boleh pada masa lalu, dan hanya satu rehat aktif dibenarkan pada satu masa."
+    },
+    "company-user-groups": {
+      "title": "Urus kumpulan kebenaran syarikat dengan selamat",
+      "summary": "Wujudkan kumpulan kebenaran jabatan yang dihadkan oleh kebenaran anda sendiri.",
+      "keywords": "kumpulan pengguna, kebenaran, perwakilan, akses peranan",
+      "step1": "Buka $t(nav.userGroups) daripada menu pentadbiran.",
+      "step2": "Wujudkan kumpulan baharu atau edit kumpulan sedia ada yang kebenarannya berada dalam skop akses anda sendiri.",
+      "step3": "Tetapkan ahli ke kumpulan tersebut supaya mereka mendapat kebenaran tambahan peringkat syarikat tanpa mendedahkan kawalan seluruh platform.",
+      "recovery": "Kumpulan yang mengandungi kebenaran melebihi peranan anda kekal baca sahaja; hubungi admin utama untuk mengubah suainya."
     }
   },
   "newTab": "Dibuka dalam tab baharu."

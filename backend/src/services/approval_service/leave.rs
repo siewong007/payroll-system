@@ -20,8 +20,8 @@ use crate::services::email_service;
 use crate::services::notification_service;
 
 use super::common::{
-    Reviewer, audit_self_approval_override, ensure_employee_in_company,
-    ensure_leave_type_in_company, ensure_not_creator_or_editor, ensure_not_self_approval_on,
+    Reviewer, audit_self_approval_override, ensure_employee_in_company, ensure_level2_authorized,
+    ensure_not_creator_or_editor, ensure_not_self_approval_on,
 };
 use crate::models::upload::UploadAccess;
 use crate::services::upload_service;
@@ -39,23 +39,44 @@ pub async fn create_leave_request_admin(
     access: &UploadAccess,
     audit_meta: Option<&AuditRequestMeta>,
 ) -> AppResult<LeaveRequest> {
-    // Bound the span before the calendar walk, as the portal path does.
     crate::services::leave_rules::validate_range(req.start_date, req.end_date)?;
-    let working_days = calendar_service::count_working_days_between(
+    ensure_employee_in_company(pool, company_id, employee_id).await?;
+    let lt = leave_types::find_by_id_in_company(pool, req.leave_type_id, company_id)
+        .await?
+        .filter(|lt| lt.is_active)
+        .ok_or_else(|| AppError::NotFound("Leave type not found".into()))?;
+    crate::services::leave_rules::ensure_required_attachment(&lt, req.attachment_url.as_deref())?;
+    let half_day_session = crate::services::leave_rules::normalize_half_day_session(
+        req.days,
+        req.half_day_session.as_deref(),
+    )?;
+    let expected_days = calendar_service::count_leave_days_for_employee(
         pool,
         company_id,
+        employee_id,
+        &lt.count_mode,
         req.start_date,
         req.end_date,
     )
     .await?;
-    crate::services::leave_rules::validate_period(
+    crate::services::leave_rules::validate_period_with_mode(
         req.start_date,
         req.end_date,
         req.days,
-        working_days,
+        expected_days,
+        &lt.count_mode,
     )?;
-    ensure_employee_in_company(pool, company_id, employee_id).await?;
-    ensure_leave_type_in_company(pool, company_id, req.leave_type_id).await?;
+    let allocations = crate::services::leave_rules::compute_year_allocations(
+        pool,
+        company_id,
+        employee_id,
+        &lt.count_mode,
+        req.start_date,
+        req.end_date,
+        req.days,
+    )
+    .await?;
+    let alloc_json = crate::services::leave_rules::allocations_to_json(&allocations);
     // `attachment_url` is joined onto a filesystem path by the backup export and
     // restore paths, so it is settled here rather than at every sink.
     validate_optional_managed_upload_url(req.attachment_url.as_deref())?;
@@ -78,7 +99,7 @@ pub async fn create_leave_request_admin(
         ));
     }
 
-    let leave = leave_requests::insert_with_type(
+    let mut leave = leave_requests::insert_with_type(
         &mut *tx,
         employee_id,
         company_id,
@@ -86,20 +107,30 @@ pub async fn create_leave_request_admin(
         req.start_date,
         req.end_date,
         req.days,
+        half_day_session.as_deref(),
+        alloc_json,
         req.reason,
         req.attachment_url,
         req.attachment_name,
         Some(actor_id),
     )
     .await?;
+    let required_levels = crate::services::approval_routing_service::evaluate_required_levels(
+        &mut *tx, company_id, "leave", 0, req.days,
+    )
+    .await?;
+    if required_levels > 1 {
+        leave_requests::set_required_levels(&mut *tx, leave.id, company_id, required_levels)
+            .await?;
+        leave.required_approval_levels = required_levels;
+    }
 
-    let year = req.start_date.year();
-    crate::services::leave_rules::reserve_pending_days(
+    crate::services::leave_rules::reserve_pending_allocations(
         &mut tx,
         employee_id,
         req.leave_type_id,
-        req.days,
-        year,
+        &allocations,
+        req.start_date,
     )
     .await?;
 
@@ -145,15 +176,56 @@ pub async fn update_leave_request_admin(
     let employee_id = req.employee_id.unwrap_or(preview.employee_id);
     ensure_employee_in_company(pool, company_id, employee_id).await?;
     let leave_type_id = req.leave_type_id.unwrap_or(preview.leave_type_id);
-    ensure_leave_type_in_company(pool, company_id, leave_type_id).await?;
+    let lt = leave_types::find_by_id_in_company(pool, leave_type_id, company_id)
+        .await?
+        .filter(|lt| lt.is_active)
+        .ok_or_else(|| AppError::NotFound("Leave type not found".into()))?;
     let start_date = req.start_date.unwrap_or(preview.start_date);
     let end_date = req.end_date.unwrap_or(preview.end_date);
     let days = req.days.unwrap_or(preview.days);
+    let next_half_day = if let Some(ref sess) = req.half_day_session {
+        crate::services::leave_rules::normalize_half_day_session(days, Some(sess))?
+    } else {
+        crate::services::leave_rules::normalize_half_day_session(
+            days,
+            preview.half_day_session.as_deref(),
+        )
+        .unwrap_or(None)
+    };
+    let effective_att = match req.attachment_url.as_deref() {
+        Some("") => None,
+        Some(s) => Some(s),
+        None => preview.attachment_url.as_deref(),
+    };
+    crate::services::leave_rules::ensure_required_attachment(&lt, effective_att)?;
     crate::services::leave_rules::validate_range(start_date, end_date)?;
-    let working_days =
-        calendar_service::count_working_days_between(pool, company_id, start_date, end_date)
-            .await?;
-    crate::services::leave_rules::validate_period(start_date, end_date, days, working_days)?;
+    let expected_days = calendar_service::count_leave_days_for_employee(
+        pool,
+        company_id,
+        employee_id,
+        &lt.count_mode,
+        start_date,
+        end_date,
+    )
+    .await?;
+    crate::services::leave_rules::validate_period_with_mode(
+        start_date,
+        end_date,
+        days,
+        expected_days,
+        &lt.count_mode,
+    )?;
+    let new_allocations = crate::services::leave_rules::compute_year_allocations(
+        pool,
+        company_id,
+        employee_id,
+        &lt.count_mode,
+        start_date,
+        end_date,
+        days,
+    )
+    .await?;
+    let new_alloc_json = crate::services::leave_rules::allocations_to_json(&new_allocations);
 
     let non_empty_attachment = req.attachment_url.as_deref().filter(|s| !s.is_empty());
     validate_optional_managed_upload_url(non_empty_attachment)?;
@@ -214,35 +286,36 @@ pub async fn update_leave_request_admin(
         ));
     }
 
-    let old_year = current.start_date.year();
-    let new_year = start_date.year();
-    let old_key = (current.employee_id, current.leave_type_id, old_year);
-    let new_key = (employee_id, leave_type_id, new_year);
-    let (lock_a, lock_b) = if old_key <= new_key {
-        (old_key, new_key)
-    } else {
-        (new_key, old_key)
-    };
-    let _ = leave_balances::lock_for_update(&mut *tx, lock_a.0, lock_a.1, lock_a.2).await?;
-    if lock_b != lock_a {
-        let _ = leave_balances::lock_for_update(&mut *tx, lock_b.0, lock_b.1, lock_b.2).await?;
+    let old_allocations = crate::services::leave_rules::effective_year_allocations(&current);
+    let mut lock_keys: Vec<(Uuid, Uuid, i32)> = old_allocations
+        .iter()
+        .map(|a| (current.employee_id, current.leave_type_id, a.year))
+        .chain(
+            new_allocations
+                .iter()
+                .map(|a| (employee_id, leave_type_id, a.year)),
+        )
+        .collect();
+    lock_keys.sort_unstable();
+    lock_keys.dedup();
+    for (emp_k, lt_k, yr_k) in lock_keys {
+        let _ = leave_balances::lock_for_update(&mut *tx, emp_k, lt_k, yr_k).await?;
     }
 
-    leave_balances::subtract_pending(
-        &mut *tx,
+    crate::services::leave_rules::subtract_pending_allocations(
+        &mut tx,
         current.employee_id,
         current.leave_type_id,
-        current.days,
-        old_year,
+        &old_allocations,
     )
     .await?;
 
-    crate::services::leave_rules::reserve_pending_days(
+    crate::services::leave_rules::reserve_pending_allocations(
         &mut tx,
         employee_id,
         leave_type_id,
-        days,
-        new_year,
+        &new_allocations,
+        start_date,
     )
     .await?;
 
@@ -255,6 +328,8 @@ pub async fn update_leave_request_admin(
         start_date,
         end_date,
         days,
+        next_half_day.as_deref(),
+        new_alloc_json,
         req.reason,
         req.attachment_url,
         req.attachment_name,
@@ -423,23 +498,21 @@ pub async fn cancel_leave_request_admin(
         }
     }
 
-    let year = current.start_date.year();
+    let allocations = crate::services::leave_rules::effective_year_allocations(&current);
     if current.status == "pending" {
-        leave_balances::subtract_pending(
-            &mut *tx,
+        crate::services::leave_rules::subtract_pending_allocations(
+            &mut tx,
             current.employee_id,
             current.leave_type_id,
-            current.days,
-            year,
+            &allocations,
         )
         .await?;
     } else if current.status == "approved" {
-        leave_balances::subtract_taken(
-            &mut *tx,
+        crate::services::leave_rules::subtract_taken_allocations(
+            &mut tx,
             current.employee_id,
             current.leave_type_id,
-            current.days,
-            year,
+            &allocations,
         )
         .await?;
     }
@@ -508,6 +581,67 @@ pub async fn get_pending_leave_requests(
     let requests =
         approval_reads::list_pending_leave(pool, company_id, status, limit, offset).await?;
     Ok((requests, total))
+}
+
+pub async fn list_leave_requests_filtered(
+    pool: &PgPool,
+    company_id: Uuid,
+    filter: &crate::models::approval::ApprovalFilter,
+    limit: i64,
+    offset: i64,
+) -> AppResult<(Vec<LeaveRequestWithEmployee>, i64)> {
+    let total = approval_reads::count_leave_filtered(pool, company_id, filter).await?;
+    let requests =
+        approval_reads::list_leave_filtered(pool, company_id, filter, limit, offset).await?;
+    Ok((requests, total))
+}
+
+pub async fn bulk_leave_action(
+    pool: &PgPool,
+    mailer: &email_service::SharedMailer,
+    company_id: Uuid,
+    reviewer: Reviewer,
+    req: crate::models::approval::BulkApprovalRequest,
+    audit_meta: Option<&AuditRequestMeta>,
+) -> AppResult<crate::models::approval::BulkApprovalResponse> {
+    let (ids, approve, notes) = super::common::validate_bulk_request(&req)?;
+    let mut succeeded = Vec::new();
+    let mut failed = Vec::new();
+    for id in ids {
+        let res = if approve {
+            approve_leave_with_mailer(
+                pool,
+                mailer,
+                company_id,
+                id,
+                reviewer,
+                notes.as_deref(),
+                audit_meta,
+            )
+            .await
+            .map(|_| ())
+        } else {
+            reject_leave_with_mailer(
+                pool,
+                mailer,
+                company_id,
+                id,
+                reviewer.user_id,
+                notes.as_deref(),
+                audit_meta,
+            )
+            .await
+            .map(|_| ())
+        };
+        match res {
+            Ok(()) => succeeded.push(id),
+            Err(err) => failed.push(crate::models::approval::BulkApprovalError {
+                id,
+                error: err.client_response().1,
+            }),
+        }
+    }
+    Ok(crate::models::approval::BulkApprovalResponse { succeeded, failed })
 }
 
 /// A staged unpaid-leave salary deduction, computed but not yet written.
@@ -581,9 +715,14 @@ async fn compute_unpaid_leave_deductions(
             .ok_or_else(|| AppError::Internal("Invalid leave month end".into()))?;
         let chunk_end = lr.end_date.min(month_end);
 
-        let chunk_working_days =
-            calendar_service::count_working_days_between(pool, emp_company_id, cursor, chunk_end)
-                .await?;
+        let chunk_working_days = calendar_service::count_working_days_for_employee(
+            pool,
+            emp_company_id,
+            lr.employee_id,
+            cursor,
+            chunk_end,
+        )
+        .await?;
 
         if chunk_working_days > 0 {
             let chunk_days = remaining_days.min(Decimal::from(chunk_working_days));
@@ -681,6 +820,64 @@ pub async fn approve_leave_with_mailer(
         .await?
         .ok_or_else(|| AppError::BadRequest("Leave request not found or not pending".into()))?;
 
+    if preview.current_approval_level < preview.required_approval_levels {
+        let mut tx = pool.begin().await?;
+        let advanced =
+            leave_requests::advance_level1(&mut *tx, request_id, company_id, reviewer_id, notes)
+                .await?
+                .ok_or_else(|| {
+                    AppError::BadRequest("Leave request not found or not pending".into())
+                })?;
+
+        ensure_not_self_approval_on(
+            &mut *tx,
+            &reviewer,
+            company_id,
+            advanced.employee_id,
+            "leave request",
+        )
+        .await?;
+        ensure_not_creator_or_editor(
+            &reviewer,
+            advanced.created_by,
+            advanced.updated_by,
+            &advanced.editor_ids,
+            "leave request",
+        )?;
+
+        tx.commit().await?;
+
+        let _ = crate::services::audit_service::log_action_with_metadata(
+            pool,
+            Some(company_id),
+            Some(reviewer_id),
+            "approval_level1_approved",
+            "leave_request",
+            Some(advanced.id),
+            None,
+            Some(serde_json::to_value(&advanced).unwrap_or_default()),
+            Some("Leave request approved at Level 1; awaiting Level 2 review"),
+            audit_meta,
+        )
+        .await;
+
+        let _ = notification_service::notify_admins(
+            pool,
+            company_id,
+            "leave_level2_pending",
+            "Level 2 Leave Approval Needed",
+            &format!(
+                "Leave request ({} day(s)) cleared Level 1 and awaits Level 2 sign-off.",
+                advanced.days
+            ),
+            Some("leave_request"),
+            Some(advanced.id),
+        )
+        .await;
+
+        return Ok(advanced);
+    }
+
     let is_paid = leave_types::get_is_paid(pool, preview.leave_type_id).await?;
     let deductions = if is_paid == Some(false) {
         compute_unpaid_leave_deductions(pool, &preview).await?
@@ -710,6 +907,19 @@ pub async fn approve_leave_with_mailer(
         &lr.editor_ids,
         "leave request",
     )?;
+    if lr.required_approval_levels == 2 {
+        ensure_level2_authorized(
+            &mut tx,
+            company_id,
+            &reviewer,
+            "leave",
+            0,
+            lr.days,
+            lr.level1_reviewed_by,
+            "leave request",
+        )
+        .await?;
+    }
 
     // The request could have been edited between the read above and the CAS —
     // the CAS only guarantees it was still *pending*, not unchanged. Anything
@@ -735,14 +945,13 @@ pub async fn approve_leave_with_mailer(
         ));
     }
 
-    // Move from pending to taken
-    let year = lr.start_date.year();
-    leave_balances::move_pending_to_taken(
-        &mut *tx,
+    // Move from pending to taken across allocated year(s)
+    let allocations = crate::services::leave_rules::effective_year_allocations(&lr);
+    crate::services::leave_rules::move_allocations_pending_to_taken(
+        &mut tx,
         lr.employee_id,
         lr.leave_type_id,
-        lr.days,
-        year,
+        &allocations,
     )
     .await?;
 
@@ -811,6 +1020,7 @@ pub async fn approve_leave_with_mailer(
 
     if let Some(emp) = emp_info
         && let Some(recipient_email) = emp.email.as_deref().filter(|e| !e.trim().is_empty())
+        && email_service::should_email_employee(pool, company_id, lr.employee_id, "approvals").await
     {
         let leave_type = lr.leave_type_name.as_deref().unwrap_or("Leave");
         let period_str = format!(
@@ -881,23 +1091,63 @@ pub async fn reject_leave(
     notes: Option<&str>,
     audit_meta: Option<&AuditRequestMeta>,
 ) -> AppResult<LeaveRequest> {
-    // Rejection and the refund of the reserved days commit together. Split
-    // across two connections, a failure after `set_rejected` stranded the days
-    // in `pending_days` forever — nothing recomputes that column, so the
-    // employee's usable entitlement stayed squeezed until the year rolled over,
-    // and the CAS on `status = 'pending'` meant a retry could not repair it.
+    reject_leave_with_mailer_opt(
+        pool,
+        None,
+        company_id,
+        request_id,
+        reviewer_id,
+        notes,
+        audit_meta,
+    )
+    .await
+}
+
+pub async fn reject_leave_with_mailer(
+    pool: &PgPool,
+    mailer: &email_service::SharedMailer,
+    company_id: Uuid,
+    request_id: Uuid,
+    reviewer_id: Uuid,
+    notes: Option<&str>,
+    audit_meta: Option<&AuditRequestMeta>,
+) -> AppResult<LeaveRequest> {
+    reject_leave_with_mailer_opt(
+        pool,
+        Some(mailer),
+        company_id,
+        request_id,
+        reviewer_id,
+        notes,
+        audit_meta,
+    )
+    .await
+}
+
+async fn reject_leave_with_mailer_opt(
+    pool: &PgPool,
+    mailer: Option<&email_service::SharedMailer>,
+    company_id: Uuid,
+    request_id: Uuid,
+    reviewer_id: Uuid,
+    notes: Option<&str>,
+    audit_meta: Option<&AuditRequestMeta>,
+) -> AppResult<LeaveRequest> {
     let mut tx = pool.begin().await?;
     let lr = leave_requests::set_rejected(&mut *tx, request_id, company_id, reviewer_id, notes)
         .await?
         .ok_or_else(|| AppError::BadRequest("Leave request not found or not pending".into()))?;
 
-    // Remove from pending
-    let year = lr.start_date.year();
-    leave_balances::subtract_pending(&mut *tx, lr.employee_id, lr.leave_type_id, lr.days, year)
-        .await?;
+    let allocations = crate::services::leave_rules::effective_year_allocations(&lr);
+    crate::services::leave_rules::subtract_pending_allocations(
+        &mut tx,
+        lr.employee_id,
+        lr.leave_type_id,
+        &allocations,
+    )
+    .await?;
     tx.commit().await?;
 
-    // Notify employee
     let employee_user = user_repo::active_id_for_employee(pool, lr.employee_id).await?;
 
     if let Some(user_id) = employee_user {
@@ -920,7 +1170,39 @@ pub async fn reject_leave(
         .await;
     }
 
-    // Audit Log
+    if let Some(mailer) = mailer
+        && let Ok(Some(emp)) = approval_reads::employee_email_info(pool, lr.employee_id).await
+        && let Some(recipient_email) = emp.email.as_deref().filter(|e| !e.trim().is_empty())
+        && email_service::should_email_employee(pool, company_id, lr.employee_id, "approvals").await
+    {
+        let leave_type = lr.leave_type_name.as_deref().unwrap_or("Leave");
+        let period_str = format!("{} to {} ({} day(s))", lr.start_date, lr.end_date, lr.days);
+        let body = email_service::rejection_email_html(
+            &emp.full_name,
+            &emp.company_name,
+            "Leave",
+            &[("Type", leave_type), ("Period", &period_str)],
+            notes,
+        );
+        let _ = email_service::enqueue_email_with_mailer(
+            mailer,
+            pool,
+            company_id,
+            Some(lr.employee_id),
+            None,
+            "leave_rejected",
+            recipient_email,
+            &emp.full_name,
+            &format!(
+                "Leave Request Not Approved - {} to {}",
+                lr.start_date, lr.end_date
+            ),
+            &body,
+            reviewer_id,
+        )
+        .await;
+    }
+
     let _ = crate::services::audit_service::log_action_with_metadata(
         pool,
         Some(company_id),

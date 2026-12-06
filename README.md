@@ -265,8 +265,8 @@ All legal and compliance documentation lives in [docs/legal.md](docs/legal.md) a
 ## Roadmap and Future Improvements 🗺️
 
 - **LHDN & Official Statutory Schedules:** Import verified official 2026 KWSP (Parts A–F) and PERKESO (RM6,000 ceiling, foreign-worker & _Lindung 24 Jam_) schedules, complete LHDN computerised-MTD conformance vectors (incl. TP1 monthly relief claims), and add employee-level PERKESO entry-age/prior-contribution fields.
-- **Malaysian Statutory Filings & HR Depth:** Add dedicated UIs for Form E/CP8D, opening balances, and TP1/CP38 (API endpoints already exist), CP22 / CP22A notifications, batch & employee-portal EA forms, HRD Corp (Act 612) automated levy lines, year-end leave carry-forward UI & transaction fixes, leave-type tenure bands, payroll-group CRUD, document-expiry & probation alerts, and offboarding final-settlement workflows.
-- **API & Testing Tooling:** Publish and drift-check an OpenAPI 3.1 contract with generated TypeScript types, and add end-to-end Playwright browser journeys alongside external error-monitoring integration.
+- **Malaysian Statutory Filings & HR Depth:** Add automated HRD Corp (Act 612) levy booking lines on payroll runs, year-end leave carry-forward batch UI, and leave-type tenure bands (UI/API workflows for Form E/CP8D, opening balances, TP1/CP38, CP22/CP22A, batch & portal EA forms, HRD Corp export, document/probation compliance alerts, payroll-group & pay-component CRUD, and offboarding final-settlement previews are already implemented).
+- **API & Testing Tooling:** Publish and drift-check an OpenAPI 3.1 contract with generated TypeScript types, and add external error-monitoring integration.
 - **Scale & Ops:** Add kiosk/geofence-site recording on attendance records, off-cycle supplemental payroll runs, and distributed job leases for multi-replica deployments.
 
 ## Limitations
@@ -287,6 +287,7 @@ bun run format:check
 bun run lint                # cargo clippy, eslint, and i18n-scan --ci
 bun run typecheck
 bun run test                # backend cargo test + frontend Vitest suite
+bun run test:e2e            # isolated full-stack Playwright E2E suite (Postgres + API + browser)
 bun run build
 ```
 

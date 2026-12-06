@@ -43,12 +43,22 @@ export interface Employee {
   num_children: number | null;
   epf_category: string | null;
   lindung_24h_opted_out: boolean;
+  socso_prior_contributor: boolean;
+  eis_prior_contributor: boolean;
+  is_tax_resident: boolean;
+  is_disabled: boolean;
+  spouse_disabled: boolean;
+  num_disabled_children: number;
+  num_children_18_plus_edu: number;
+  bik_monthly_sen: number;
+  vola_monthly_sen: number;
   is_muslim: boolean | null;
   zakat_eligible: boolean | null;
   zakat_monthly_amount: number | null;
   ptptn_monthly_amount: number | null;
   tabung_haji_amount: number | null;
   payroll_group_id: string | null;
+  manager_id?: string | null;
   salary_group: string | null;
   is_active: boolean | null;
   archived_at: string | null;
@@ -96,12 +106,22 @@ export interface CreateEmployeeRequest {
   num_children?: number;
   epf_category?: string;
   lindung_24h_opted_out?: boolean;
+  socso_prior_contributor?: boolean;
+  eis_prior_contributor?: boolean;
+  is_tax_resident?: boolean;
+  is_disabled?: boolean;
+  spouse_disabled?: boolean;
+  num_disabled_children?: number;
+  num_children_18_plus_edu?: number;
+  bik_monthly_sen?: number;
+  vola_monthly_sen?: number;
   is_muslim?: boolean;
   zakat_eligible?: boolean;
   zakat_monthly_amount?: number;
   ptptn_monthly_amount?: number;
   tabung_haji_amount?: number;
   payroll_group_id?: string;
+  manager_id?: string;
   salary_group?: string;
   is_active?: boolean;
 }
@@ -116,6 +136,8 @@ export interface UpdateEmployeeRequest extends Partial<CreateEmployeeRequest> {
   date_resigned?: string;
   resignation_reason?: string;
   salary_change_type?: string;
+  salary_effective_date?: string;
+  salary_change_reason?: string;
   salary_change_notes?: string;
   hrdf_contribution?: boolean;
   /** Explicit clear (un-terminate). Omitting `date_resigned` means "keep existing". */
@@ -123,6 +145,7 @@ export interface UpdateEmployeeRequest extends Partial<CreateEmployeeRequest> {
   /** Explicit clear `epf_category` so EPF reverts to age/residency derivation. */
   clear_epf_category?: boolean;
   clear_payroll_group_id?: boolean;
+  clear_manager_id?: boolean;
   clear_department?: boolean;
   clear_designation?: boolean;
   clear_cost_centre?: boolean;
@@ -145,8 +168,12 @@ export interface SalaryHistory {
   reason: string | null;
   change_type: string;
   notes: string | null;
+  approval_status?: 'approved' | 'pending' | 'rejected' | string;
   approved_by: string | null;
   approved_at: string | null;
+  rejected_by?: string | null;
+  rejected_at?: string | null;
+  review_notes?: string | null;
   created_by: string | null;
   created_at: string;
 }
@@ -163,6 +190,50 @@ export interface Tp3Record {
   previous_zakat_ytd: number;
   created_at: string;
   created_by: string | null;
+  tp3_id?: never;
+}
+
+export interface EmployeeAllowance {
+  id: string;
+  employee_id: string;
+  company_id: string;
+  pay_component_id: string | null;
+  name: string;
+  allowance_type: string;
+  amount: number;
+  is_taxable: boolean | null;
+  is_recurring: boolean | null;
+  effective_from: string;
+  effective_to: string | null;
+  description: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CreateEmployeeAllowanceRequest {
+  pay_component_id?: string;
+  name?: string;
+  allowance_type?: string;
+  amount: number;
+  is_taxable?: boolean;
+  is_recurring?: boolean;
+  effective_from: string;
+  effective_to?: string;
+  description?: string;
+}
+
+export interface UpdateEmployeeAllowanceRequest {
+  pay_component_id?: string;
+  clear_pay_component_id?: boolean;
+  name?: string;
+  allowance_type?: string;
+  amount?: number;
+  is_taxable?: boolean;
+  is_recurring?: boolean;
+  effective_from?: string;
+  effective_to?: string;
+  clear_effective_to?: boolean;
+  description?: string;
 }
 
 export interface CreateTp3Request {
@@ -220,4 +291,36 @@ export interface CreateDocumentRequest {
   expiry_date?: string;
   is_confidential?: boolean;
   tags?: string;
+}
+
+export interface UpdateDocumentRequest {
+  title?: string;
+  description?: string;
+  clear_description?: boolean;
+  category_id?: string;
+  clear_category_id?: boolean;
+  status?: 'active' | 'expired' | 'archived';
+  issue_date?: string;
+  clear_issue_date?: boolean;
+  expiry_date?: string;
+  clear_expiry_date?: boolean;
+  is_confidential?: boolean;
+  tags?: string;
+  clear_tags?: boolean;
+  file_name?: string;
+  file_url?: string;
+  file_size?: number;
+  mime_type?: string;
+}
+
+export interface UpdateDocumentCategoryRequest {
+  name?: string;
+  description?: string;
+  clear_description?: boolean;
+  is_active?: boolean;
+}
+
+export interface DeleteDocumentCategoryResponse {
+  deleted: boolean;
+  deactivated: boolean;
 }

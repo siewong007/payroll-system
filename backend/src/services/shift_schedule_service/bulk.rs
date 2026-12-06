@@ -375,7 +375,7 @@ pub(super) async fn publish_patterns(
         &templates,
     )
     .await?;
-    let result = apply_plan(
+    let (result, notified_ids) = apply_plan(
         &mut tx,
         company,
         effective_from,
@@ -388,6 +388,15 @@ pub(super) async fn publish_patterns(
     )
     .await?;
     tx.commit().await?;
+    if !notified_ids.is_empty() {
+        let _ = crate::services::notification_service::notify_shift_published(
+            pool,
+            company,
+            &notified_ids,
+            &format!("Your shift schedule effective {effective_from} has been updated."),
+        )
+        .await;
+    }
     Ok(result)
 }
 
@@ -402,7 +411,7 @@ pub(super) async fn apply_plan(
     actor: Uuid,
     audit_meta: Option<&AuditRequestMeta>,
     tz: &str,
-) -> AppResult<BulkShiftPublished> {
+) -> AppResult<(BulkShiftPublished, Vec<Uuid>)> {
     if plan.token != request.token {
         return Err(AppError::Conflict(
             "Schedules changed since this preview. Review the batch again.".into(),
@@ -435,6 +444,7 @@ pub(super) async fn apply_plan(
         ));
     }
     let mut published = 0;
+    let mut notified_ids = Vec::new();
     for employee in plan.employees {
         let review = employee.review;
         if review.changes.is_empty() || request.exclude_ids.contains(&review.employee_id) {
@@ -499,7 +509,8 @@ pub(super) async fn apply_plan(
             Some(serde_json::json!({ "effective_from": effective_from, "scope": scope, "review_token": request.token, "changes": review.changes })),
             Some("Published as part of a bulk shift batch"), audit_meta,
         ).await?;
+        notified_ids.push(review.employee_id);
         published += 1;
     }
-    Ok(BulkShiftPublished { published })
+    Ok((BulkShiftPublished { published }, notified_ids))
 }

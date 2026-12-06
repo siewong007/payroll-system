@@ -32,9 +32,14 @@ pub struct TemplateQuery {
     pub letter_type: Option<String>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Default, Deserialize)]
 pub struct EmailLogQuery {
     pub employee_id: Option<Uuid>,
+    pub status: Option<String>,
+    pub search: Option<String>,
+    pub letter_type: Option<String>,
+    pub date_from: Option<time::Date>,
+    pub date_to: Option<time::Date>,
     pub page: Option<i64>,
     pub per_page: Option<i64>,
 }
@@ -69,6 +74,11 @@ pub struct EmailLog {
     pub max_attempts: i32,
     #[serde(default, with = "crate::core::datetime::serde_rfc3339::option")]
     pub next_retry_at: Option<OffsetDateTime>,
+    pub payslip_item_id: Option<Uuid>,
+    pub cc_emails: Option<String>,
+    pub bcc_emails: Option<String>,
+    pub reply_to: Option<String>,
+    pub attachment_filename: Option<String>,
 }
 
 /// An `email_logs` row without `body_html` — the shape every API response uses.
@@ -95,6 +105,10 @@ pub struct EmailLogSummary {
     #[serde(with = "crate::core::datetime::serde_rfc3339")]
     pub created_at: OffsetDateTime,
     pub created_by: Option<Uuid>,
+    pub cc_emails: Option<String>,
+    pub bcc_emails: Option<String>,
+    pub reply_to: Option<String>,
+    pub attachment_filename: Option<String>,
 }
 
 impl From<EmailLog> for EmailLogSummary {
@@ -113,6 +127,10 @@ impl From<EmailLog> for EmailLogSummary {
             sent_at: log.sent_at,
             created_at: log.created_at,
             created_by: log.created_by,
+            cc_emails: log.cc_emails,
+            bcc_emails: log.bcc_emails,
+            reply_to: log.reply_to,
+            attachment_filename: log.attachment_filename,
         }
     }
 }
@@ -126,6 +144,48 @@ pub struct SendLetterRequest {
     pub subject: String,
     pub body_html: String,
     pub template_id: Option<Uuid>,
+    #[serde(default)]
+    pub cc_emails: Option<String>,
+    #[serde(default)]
+    pub bcc_emails: Option<String>,
+    #[serde(default)]
+    pub reply_to: Option<String>,
+    #[serde(default)]
+    pub attachment_url: Option<String>,
+    #[serde(default)]
+    pub attachment_filename: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct SendBulkLettersRequest {
+    pub employee_ids: Vec<Uuid>,
+    pub letter_type: String,
+    pub subject: String,
+    pub body_html: String,
+    pub template_id: Option<Uuid>,
+    #[serde(default)]
+    pub cc_emails: Option<String>,
+    #[serde(default)]
+    pub bcc_emails: Option<String>,
+    #[serde(default)]
+    pub reply_to: Option<String>,
+    #[serde(default)]
+    pub attachment_url: Option<String>,
+    #[serde(default)]
+    pub attachment_filename: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct BulkLetterFailure {
+    pub employee_id: Uuid,
+    pub error: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct SendBulkLettersResponse {
+    pub queued: usize,
+    pub skipped: usize,
+    pub errors: Vec<BulkLetterFailure>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -154,6 +214,7 @@ pub const LETTER_TYPES: &[&str] = &[
     "termination",
     "promotion",
     "general",
+    "payslip",
 ];
 
 pub fn is_valid_letter_type(t: &str) -> bool {

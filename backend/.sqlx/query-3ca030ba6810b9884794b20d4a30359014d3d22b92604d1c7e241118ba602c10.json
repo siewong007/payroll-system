@@ -233,6 +233,61 @@
             "name": "editor_ids"
           }
         }
+      },
+      {
+        "ordinal": 21,
+        "name": "current_approval_level",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "claims",
+            "name": "current_approval_level"
+          }
+        }
+      },
+      {
+        "ordinal": 22,
+        "name": "required_approval_levels",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "claims",
+            "name": "required_approval_levels"
+          }
+        }
+      },
+      {
+        "ordinal": 23,
+        "name": "level1_reviewed_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "claims",
+            "name": "level1_reviewed_by"
+          }
+        }
+      },
+      {
+        "ordinal": 24,
+        "name": "level1_reviewed_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "claims",
+            "name": "level1_reviewed_at"
+          }
+        }
+      },
+      {
+        "ordinal": 25,
+        "name": "level1_review_notes",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "claims",
+            "name": "level1_review_notes"
+          }
+        }
       }
     ],
     "parameters": {
@@ -262,7 +317,12 @@
       true,
       true,
       true,
-      false
+      false,
+      false,
+      false,
+      true,
+      true,
+      true
     ]
   },
   "hash": "3ca030ba6810b9884794b20d4a30359014d3d22b92604d1c7e241118ba602c10"

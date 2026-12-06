@@ -71,6 +71,45 @@ pub async fn get_visible_employee(
     Ok(employee)
 }
 
+fn validate_employee_wave3_tax_fields(
+    num_disabled_children: Option<i32>,
+    num_children_18_plus_edu: Option<i32>,
+    bik_monthly_sen: Option<i64>,
+    vola_monthly_sen: Option<i64>,
+) -> AppResult<()> {
+    if num_disabled_children.is_some_and(|v| !(0..=30).contains(&v)) {
+        return Err(AppError::Validation(
+            "Number of disabled children must be between 0 and 30".into(),
+        ));
+    }
+    if num_children_18_plus_edu.is_some_and(|v| !(0..=30).contains(&v)) {
+        return Err(AppError::Validation(
+            "Number of children aged 18+ in higher education must be between 0 and 30".into(),
+        ));
+    }
+    if bik_monthly_sen.is_some_and(|v| v < 0) {
+        return Err(AppError::Validation(
+            "Monthly Benefit-in-Kind (BIK) amount cannot be negative".into(),
+        ));
+    }
+    if bik_monthly_sen.is_some_and(|v| v > crate::models::payroll::MAX_MONEY_SEN) {
+        return Err(AppError::Validation(
+            "Monthly Benefit-in-Kind (BIK) amount exceeds supported maximum".into(),
+        ));
+    }
+    if vola_monthly_sen.is_some_and(|v| v < 0) {
+        return Err(AppError::Validation(
+            "Monthly Value of Living Accommodation (VOLA) amount cannot be negative".into(),
+        ));
+    }
+    if vola_monthly_sen.is_some_and(|v| v > crate::models::payroll::MAX_MONEY_SEN) {
+        return Err(AppError::Validation(
+            "Monthly Value of Living Accommodation (VOLA) amount exceeds supported maximum".into(),
+        ));
+    }
+    Ok(())
+}
+
 #[allow(clippy::too_many_arguments)]
 fn validate_employee_fields(
     basic_salary: i64,
@@ -197,6 +236,12 @@ pub async fn create_employee(
         req.probation_end,
         None,
     )?;
+    validate_employee_wave3_tax_fields(
+        req.num_disabled_children,
+        req.num_children_18_plus_edu,
+        req.bik_monthly_sen,
+        req.vola_monthly_sen,
+    )?;
 
     // Check for duplicate employee number or normalized email within the same company
     if employees::exists_by_number(pool, company_id, &req.employee_number).await? {
@@ -214,7 +259,28 @@ pub async fn create_employee(
     }
 
     let id = Uuid::now_v7();
-    let emp = employees::insert(pool, id, company_id, &req, created_by).await?;
+    let mut tx = pool.begin().await?;
+    if req.manager_id.is_some() {
+        validate_manager_assignment(&mut tx, company_id, Some(id), req.manager_id).await?;
+    }
+    let emp = employees::insert(&mut *tx, id, company_id, &req, created_by).await?;
+    if emp.basic_salary > 0 {
+        salary_history::insert(
+            &mut *tx,
+            Uuid::now_v7(),
+            emp.id,
+            company_id,
+            0,
+            emp.basic_salary,
+            emp.date_joined,
+            "new_hire",
+            Some("Initial salary at onboarding"),
+            None,
+            created_by,
+        )
+        .await?;
+    }
+    tx.commit().await?;
 
     // Auto-create a user account for the employee if they have an email
     let account_info = create_user_for_employee(pool, &emp).await?;
@@ -388,6 +454,7 @@ pub async fn create_user_for_employee_fields(
         .map_err(|e| AppError::Internal(format!("Failed to hash password: {}", e)))?;
 
     let user_id = Uuid::now_v7();
+
     let mut tx = pool.begin().await?;
     users::insert_employee_user(
         &mut *tx,
@@ -449,6 +516,15 @@ fn update_touches_self_restricted_fields(req: &UpdateEmployeeRequest, existing: 
         || req.epf_category.is_some()
         || req.clear_epf_category == Some(true)
         || req.lindung_24h_opted_out.is_some()
+        || req.socso_prior_contributor.is_some()
+        || req.eis_prior_contributor.is_some()
+        || req.is_tax_resident.is_some()
+        || req.is_disabled.is_some()
+        || req.spouse_disabled.is_some()
+        || req.num_disabled_children.is_some()
+        || req.num_children_18_plus_edu.is_some()
+        || req.bik_monthly_sen.is_some()
+        || req.vola_monthly_sen.is_some()
         || req.is_muslim.is_some()
         || req.zakat_eligible.is_some()
         || req.zakat_monthly_amount.is_some()
@@ -457,8 +533,51 @@ fn update_touches_self_restricted_fields(req: &UpdateEmployeeRequest, existing: 
         || req.hrdf_contribution.is_some()
         || req.payroll_group_id.is_some()
         || req.clear_payroll_group_id == Some(true)
+        || req.manager_id.is_some()
+        || req.clear_manager_id == Some(true)
         || req.salary_group.is_some()
         || req.clear_salary_group == Some(true)
+}
+
+async fn validate_manager_assignment(
+    conn: &mut sqlx::PgConnection,
+    company_id: Uuid,
+    employee_id: Option<Uuid>,
+    manager_id: Option<Uuid>,
+) -> AppResult<()> {
+    let Some(mgr_id) = manager_id else {
+        return Ok(());
+    };
+    if employee_id == Some(mgr_id) {
+        return Err(AppError::BadRequest(
+            "An employee cannot report to themselves.".into(),
+        ));
+    }
+    let mut visited = std::collections::HashSet::new();
+    let mut cursor = Some(mgr_id);
+    for step in 0..50 {
+        let Some(cid) = cursor else {
+            break;
+        };
+        if employee_id == Some(cid) || !visited.insert(cid) {
+            return Err(AppError::BadRequest(
+                "Invalid reporting hierarchy: assigning this manager would create a circular reporting chain.".into(),
+            ));
+        }
+        match employees::find_manager_id(&mut *conn, cid, company_id).await? {
+            None => {
+                if step == 0 {
+                    return Err(AppError::BadRequest(
+                        "Selected reporting manager was not found or is archived in this company."
+                            .into(),
+                    ));
+                }
+                break;
+            }
+            Some(next_mgr) => cursor = next_mgr,
+        }
+    }
+    Ok(())
 }
 
 pub async fn update_employee(
@@ -494,6 +613,11 @@ pub async fn update_employee(
             "Cannot set and clear payroll_group_id in the same request".into(),
         ));
     }
+    if req.clear_manager_id == Some(true) && req.manager_id.is_some() {
+        return Err(AppError::BadRequest(
+            "Cannot set and clear manager_id in the same request".into(),
+        ));
+    }
     if req.is_active == Some(true) {
         let current = get_employee(pool, id, company_id).await?;
         if current.archived_at.is_some() {
@@ -503,10 +627,16 @@ pub async fn update_employee(
         }
     }
 
+    let default_effective_date =
+        crate::services::attendance_service::company_today(pool, company_id).await;
+
     let mut tx = pool.begin().await?;
     let existing = employees::get_locked(&mut *tx, id, company_id)
         .await?
         .ok_or_else(|| AppError::NotFound("Employee not found".into()))?;
+    if req.clear_manager_id != Some(true) && req.manager_id.is_some() {
+        validate_manager_assignment(&mut tx, company_id, Some(id), req.manager_id).await?;
+    }
 
     if let Some(actor) = crate::repositories::users::get_by_id(&mut *tx, updated_by).await?
         && !actor.roles.iter().any(|r| r == "super_admin")
@@ -570,11 +700,14 @@ pub async fn update_employee(
         req.probation_end.or(existing.probation_end),
         req.confirmation_date.or(existing.confirmation_date),
     )?;
+    validate_employee_wave3_tax_fields(
+        req.num_disabled_children,
+        req.num_children_18_plus_edu,
+        req.bik_monthly_sen,
+        req.vola_monthly_sen,
+    )?;
 
-    let emp = employees::update(&mut *tx, id, company_id, &req, updated_by).await?;
-
-    // Track salary change
-    if let Some(new_salary) = req.basic_salary
+    let pending_salary_change = if let Some(new_salary) = req.basic_salary
         && new_salary != existing.basic_salary
     {
         // Mirrors `salary_history_change_type_check` — validated here so a bad
@@ -597,25 +730,88 @@ pub async fn update_employee(
                 CHANGE_TYPES.join(", ")
             )));
         }
+        let require_approval = crate::repositories::company_settings::get(
+            &mut *tx,
+            company_id,
+            "payroll",
+            "require_salary_change_approval",
+        )
+        .await?
+        .is_some_and(|s| {
+            s.value.as_bool() == Some(true)
+                || s.value
+                    .as_str()
+                    .is_some_and(|v| v.trim().eq_ignore_ascii_case("true"))
+        });
+        let reason = req
+            .salary_change_reason
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(|value| value.chars().take(255).collect::<String>());
         let notes = req
             .salary_change_notes
             .as_deref()
             .map(str::trim)
             .filter(|value| !value.is_empty())
             .map(|value| value.chars().take(500).collect::<String>());
-        let history_id = Uuid::now_v7();
-        salary_history::insert(
-            &mut *tx,
-            history_id,
-            id,
-            company_id,
-            existing.basic_salary,
+        let effective_date = req.salary_effective_date.unwrap_or(default_effective_date);
+        Some((
             new_salary,
-            change_type,
-            notes.as_deref(),
-            updated_by,
-        )
-        .await?;
+            change_type.to_string(),
+            reason,
+            notes,
+            effective_date,
+            require_approval,
+        ))
+    } else {
+        None
+    };
+
+    if matches!(pending_salary_change, Some((_, _, _, _, _, true))) {
+        req.basic_salary = None;
+    }
+
+    let emp = employees::update(&mut *tx, id, company_id, &req, updated_by).await?;
+
+    let mut queued_salary_approval: Option<Uuid> = None;
+    if let Some((new_salary, change_type, reason, notes, effective_date, require_approval)) =
+        pending_salary_change
+    {
+        let history_id = Uuid::now_v7();
+        if require_approval {
+            salary_history::insert_with_approval_status(
+                &mut *tx,
+                history_id,
+                id,
+                company_id,
+                existing.basic_salary,
+                new_salary,
+                effective_date,
+                &change_type,
+                reason.as_deref(),
+                notes.as_deref(),
+                "pending",
+                updated_by,
+            )
+            .await?;
+            queued_salary_approval = Some(history_id);
+        } else {
+            salary_history::insert(
+                &mut *tx,
+                history_id,
+                id,
+                company_id,
+                existing.basic_salary,
+                new_salary,
+                effective_date,
+                &change_type,
+                reason.as_deref(),
+                notes.as_deref(),
+                updated_by,
+            )
+            .await?;
+        }
     }
 
     if req.is_active == Some(false) {
@@ -629,9 +825,39 @@ pub async fn update_employee(
             &mut *tx, company_id, id,
         )
         .await?;
+        crate::repositories::employee_attendance_devices::revoke_all_for_employee(
+            &mut *tx,
+            company_id,
+            id,
+            updated_by,
+            "Employee deactivated",
+        )
+        .await?;
     }
 
     tx.commit().await?;
+
+    if let Some(history_id) = queued_salary_approval {
+        let _ = crate::services::audit_service::log_action_with_metadata(
+            pool,
+            Some(company_id),
+            Some(updated_by),
+            "salary_change_requested",
+            "salary_history",
+            Some(history_id),
+            None,
+            Some(serde_json::json!({
+                "employee_id": emp.id,
+                "old_salary": existing.basic_salary,
+            })),
+            Some(&format!(
+                "Salary change pending four-eyes approval for {} ({})",
+                emp.full_name, emp.employee_number
+            )),
+            audit_meta,
+        )
+        .await;
+    }
 
     // Audit Log
     let _ = crate::services::audit_service::log_action_with_metadata(
@@ -704,6 +930,14 @@ pub async fn archive_employee(
         &mut *tx, company_id, id,
     )
     .await?;
+    crate::repositories::employee_attendance_devices::revoke_all_for_employee(
+        &mut *tx,
+        company_id,
+        id,
+        actor_id,
+        "Employee archived",
+    )
+    .await?;
     for user_id in users::archive_for_employee(&mut *tx, id).await? {
         revoke_linked_login(&mut tx, user_id).await?;
     }
@@ -725,6 +959,7 @@ pub async fn archive_employee(
     )
     .await?;
     tx.commit().await?;
+
     Ok(updated)
 }
 
@@ -769,6 +1004,7 @@ pub async fn unarchive_employee(
     )
     .await?;
     tx.commit().await?;
+
     Ok(updated)
 }
 
@@ -825,6 +1061,18 @@ pub async fn soft_delete_employee(
     crate::repositories::mfa_challenges::revoke_for_employee(&mut *tx, id).await?;
     crate::repositories::push_subscriptions::revoke_all_for_employee(&mut *tx, id).await?;
     crate::repositories::password_reset_requests::expire_pending_for_employee(&mut *tx, id).await?;
+    crate::repositories::attendance_personal_qr_tokens::revoke_active_for_employee(
+        &mut *tx, company_id, id,
+    )
+    .await?;
+    crate::repositories::employee_attendance_devices::revoke_all_for_employee(
+        &mut *tx,
+        company_id,
+        id,
+        deleted_by,
+        "Employee deleted",
+    )
+    .await?;
     users::soft_delete_by_employee(&mut *tx, id, deleted_by).await?;
     users::unlink_staff_from_employee(&mut *tx, id, company_id).await?;
 
@@ -913,6 +1161,7 @@ pub async fn create_tp3(
     company_id: Uuid,
     req: CreateTp3Request,
     created_by: Uuid,
+    audit_meta: Option<&crate::services::audit_service::AuditRequestMeta>,
 ) -> AppResult<Tp3Record> {
     if let Some(actor) = users::get_by_id(pool, created_by).await?
         && !actor.roles.iter().any(|r| r == "super_admin")
@@ -972,10 +1221,72 @@ pub async fn create_tp3(
             "Saved TP3 record for tax year {}",
             record.tax_year
         )),
-        None,
+        audit_meta,
     )
     .await;
     Ok(record)
+}
+
+/// Provision a portal user account for an existing employee who does not yet
+/// have one (or whose email previously lacked a login).
+pub async fn provision_account_for_employee(
+    pool: &PgPool,
+    employee_id: Uuid,
+    company_id: Uuid,
+    actor_id: Uuid,
+    hide_archived: bool,
+    audit_meta: Option<&AuditRequestMeta>,
+) -> AppResult<(Employee, EmployeeAccountInfo)> {
+    let emp = get_visible_employee(pool, employee_id, company_id, hide_archived).await?;
+    if emp.archived_at.is_some() {
+        return Err(AppError::BadRequest(
+            "This employee is archived. Restore them before provisioning an account.".into(),
+        ));
+    }
+    if emp.is_active != Some(true) {
+        return Err(AppError::BadRequest(
+            "Activate this employee before provisioning a portal account.".into(),
+        ));
+    }
+    let has_email = emp
+        .email
+        .as_deref()
+        .map(str::trim)
+        .is_some_and(|s| !s.is_empty());
+    if !has_email {
+        return Err(AppError::BadRequest(
+            "Add an email address to this employee before provisioning a portal account.".into(),
+        ));
+    }
+
+    let info = create_user_for_employee(pool, &emp).await?.ok_or_else(|| {
+        AppError::Conflict(
+            "This email already belongs to an existing or unavailable user account.".into(),
+        )
+    })?;
+
+    let _ = crate::services::audit_service::log_action_with_metadata(
+        pool,
+        Some(company_id),
+        Some(actor_id),
+        "provision_portal_account",
+        "employee",
+        Some(emp.id),
+        None,
+        Some(serde_json::json!({
+            "employee_id": emp.id,
+            "email": info.email,
+            "role": info.role,
+        })),
+        Some(&format!(
+            "Provisioned portal account for {} ({})",
+            emp.full_name, emp.employee_number
+        )),
+        audit_meta,
+    )
+    .await;
+
+    Ok((emp, info))
 }
 
 /// Spawn asynchronous welcome email delivery when employee creation also
@@ -988,21 +1299,30 @@ pub async fn dispatch_welcome_email_if_created(
     emp: &Employee,
     account_info: Option<&EmployeeAccountInfo>,
     actor_id: Uuid,
-) -> AppResult<()> {
+) -> AppResult<bool> {
     let Some(info) = account_info else {
-        return Ok(());
+        return Ok(false);
     };
     if !info.created {
-        return Ok(());
+        return Ok(false);
     }
     let Some(ref email_addr) = emp.email else {
-        return Ok(());
+        return Ok(false);
     };
+    if !crate::services::settings_service::bool_setting(
+        pool,
+        company_id,
+        "email",
+        "auto_welcome_email",
+        true,
+    )
+    .await
+        || !mailer.is_enabled()
+    {
+        return Ok(false);
+    }
 
     let company = crate::services::company_service::get_company(pool, company_id).await?;
-    let mailer = mailer.clone();
-    let config = config.clone();
-    let pool = pool.clone();
     let company_name = company.name;
     let emp_id = emp.id;
     let emp_name = emp.full_name.clone();
@@ -1013,9 +1333,9 @@ pub async fn dispatch_welcome_email_if_created(
         .unwrap_or_else(|| "(your IC number)".to_string());
 
     if let Err(e) = crate::services::email_service::send_welcome_email(
-        &mailer,
-        &config,
-        &pool,
+        mailer,
+        config,
+        pool,
         company_id,
         &company_name,
         emp_id,
@@ -1031,9 +1351,10 @@ pub async fn dispatch_welcome_email_if_created(
             emp_id,
             e
         );
+        return Ok(false);
     }
 
-    Ok(())
+    Ok(true)
 }
 
 #[cfg(test)]

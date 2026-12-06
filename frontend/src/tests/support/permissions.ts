@@ -25,8 +25,8 @@ const ROLE_PERMISSIONS: Record<AppRole, PermissionKey[]> = {
     'set_company_attendance_method', 'manage_attendance_networks', 'view_teams', 'manage_teams', 'view_calendar', 'manage_calendar',
     'view_approvals', 'manage_approvals', 'view_reports', 'view_statutory_exports',
     'view_documents', 'manage_documents', 'view_email_logs', 'manage_email_templates', 'send_letters',
-    'manage_company_settings', 'manage_work_schedules', 'manage_geofence', 'manage_merit',
-    'view_user_directory', 'manage_users', 'manage_companies', 'view_audit_log', 'manage_backups',
+    'manage_company_settings', 'manage_work_schedules', 'manage_geofence', 'view_merit', 'manage_merit',
+    'view_user_directory', 'manage_company_groups', 'manage_users', 'manage_companies', 'view_audit_log', 'manage_backups',
     'manage_platform_settings',
   ],
   admin: [
@@ -35,8 +35,8 @@ const ROLE_PERMISSIONS: Record<AppRole, PermissionKey[]> = {
     'set_company_attendance_method', 'manage_attendance_networks', 'view_teams', 'manage_teams', 'view_calendar', 'manage_calendar',
     'view_approvals', 'manage_approvals', 'view_reports',
     'view_documents', 'manage_documents', 'view_email_logs', 'manage_email_templates', 'send_letters',
-    'manage_company_settings', 'manage_work_schedules', 'manage_geofence', 'manage_merit',
-    'view_user_directory', 'view_audit_log',
+    'manage_company_settings', 'manage_work_schedules', 'manage_geofence', 'view_merit', 'manage_merit',
+    'view_user_directory', 'manage_company_groups', 'view_audit_log',
   ],
   manager: [
     'view_employees', 'manage_employees',
@@ -44,8 +44,8 @@ const ROLE_PERMISSIONS: Record<AppRole, PermissionKey[]> = {
     'set_company_attendance_method', 'manage_attendance_networks', 'view_teams', 'manage_teams', 'view_calendar', 'manage_calendar',
     'view_approvals', 'manage_approvals', 'view_reports',
     'view_documents', 'manage_documents', 'view_email_logs', 'manage_email_templates', 'send_letters',
-    'manage_company_settings', 'manage_work_schedules', 'manage_geofence', 'manage_merit',
-    'view_user_directory', 'view_audit_log',
+    'manage_company_settings', 'manage_work_schedules', 'manage_geofence', 'view_merit', 'manage_merit',
+    'view_user_directory', 'manage_company_groups', 'view_audit_log',
   ],
   payroll_admin: [
     'view_payroll', 'manage_payroll_draft', 'submit_payroll',
@@ -61,7 +61,7 @@ const ROLE_PERMISSIONS: Record<AppRole, PermissionKey[]> = {
     'manage_attendance_networks', 'view_teams', 'manage_teams', 'view_calendar', 'manage_calendar',
     'view_approvals', 'manage_approvals', 'view_reports',
     'view_documents', 'manage_documents', 'view_email_logs', 'manage_email_templates', 'send_letters',
-    'manage_work_schedules', 'manage_geofence',
+    'manage_work_schedules', 'manage_geofence', 'view_merit',
   ],
   finance: [
     'view_payroll', 'approve_payroll', 'mark_payroll_paid',

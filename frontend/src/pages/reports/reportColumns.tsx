@@ -64,12 +64,30 @@ export const payrollColumns = (t: TFunction): Column<PayrollSummaryRow>[] => [
     ),
   },
   {
+    key: 'lindung_24h',
+    hideOnMobile: true,
+    header: t('payroll.fields.lindung24hShort'),
+    align: 'right',
+    sortValue: (r) => r.total_lindung_24h_employee ?? 0,
+    render: (r) => (
+      <span className="tabular-nums whitespace-nowrap">{fmt(r.total_lindung_24h_employee ?? 0)}</span>
+    ),
+  },
+  {
     key: 'pcb',
     hideOnMobile: true,
     header: t('reports.cols.pcb'),
     align: 'right',
     sortValue: (r) => r.total_pcb,
     render: (r) => <span className="tabular-nums whitespace-nowrap">{fmt(r.total_pcb)}</span>,
+  },
+  {
+    key: 'cp38',
+    hideOnMobile: true,
+    header: 'CP38', // i18n-ok: Malaysian statutory form code
+    align: 'right',
+    sortValue: (r) => r.total_cp38 ?? 0,
+    render: (r) => <span className="tabular-nums whitespace-nowrap">{fmt(r.total_cp38 ?? 0)}</span>,
   },
   {
     key: 'cost',

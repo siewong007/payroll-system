@@ -50,6 +50,8 @@ export const ROUTES = {
   PORTAL: '/portal',
   PORTAL_PROFILE: '/portal/profile',
   PORTAL_PAYSLIPS: '/portal/payslips',
+  PORTAL_DOCUMENTS: '/portal/documents',
+  PORTAL_SHIFTS: '/portal/shifts',
   PORTAL_LEAVE: '/portal/leave',
   PORTAL_CLAIMS: '/portal/claims',
   PORTAL_OVERTIME: '/portal/overtime',

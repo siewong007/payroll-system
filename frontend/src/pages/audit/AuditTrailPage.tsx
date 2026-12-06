@@ -1,14 +1,17 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { AlertTriangle, ScrollText, X, ChevronLeft, ChevronRight } from 'lucide-react';
-import { getAuditFilterOptions, getAuditLogs } from '@/api/audit';
+import { AlertTriangle, Download, ScrollText, Search, X, ChevronLeft, ChevronRight } from 'lucide-react';
+import { exportAuditLogs, getAuditFilterOptions, getAuditLogs, type AuditScope } from '@/api/audit';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Modal } from '@/components/ui/Modal';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { Skeleton } from '@/components/ui/Skeleton';
+import { useAuth } from '@/context/AuthContext';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { formatDateTime } from '@/lib/format';
+import { hasAnyRole } from '@/lib/roles';
+import { useToast } from '@/lib/toast';
 import { getErrorMessage } from '@/lib/utils';
 import type { AuditLog } from '@/types';
 
@@ -26,6 +29,12 @@ const formatEntityType = (entityType: string) => {
 
 export function AuditTrailPage() {
   const { t } = useTranslation();
+  const { user } = useAuth();
+  const toast = useToast();
+  const isSuperAdmin = hasAnyRole(user, ['super_admin']);
+  const [scope, setScope] = useState<AuditScope>('company');
+  const [search, setSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [entityType, setEntityType] = useState('');
   // One record's full history. Set by clicking a row's entity id rather than by
   // typing a UUID — the point is to answer "who changed *this*, and why".
@@ -35,7 +44,9 @@ export function AuditTrailPage() {
   const [endDate, setEndDate] = useState('');
   const [page, setPage] = useState(1);
   const [selectedLog, setSelectedLog] = useState<AuditLog | null>(null);
+  const [exportingFormat, setExportingFormat] = useState<'csv' | 'json' | null>(null);
   const perPage = 25;
+  const activeScope = isSuperAdmin && scope !== 'company' ? scope : undefined;
 
   // The filter vocabulary comes from the company's own rows, so the dropdowns
   // offer exactly what exists. Cached longer than the log list: the set of
@@ -44,8 +55,8 @@ export function AuditTrailPage() {
   // breaking the page — the log list is the point, the filters are a
   // refinement.
   const { data: filterOptions } = useQuery({
-    queryKey: ['audit-logs', 'filters'],
-    queryFn: getAuditFilterOptions,
+    queryKey: ['audit-logs', 'filters', activeScope ?? 'company'],
+    queryFn: () => getAuditFilterOptions(activeScope),
     staleTime: 5 * 60_000,
   });
   const entityTypeOptions = useMemo(() => filterOptions?.entity_types ?? [], [filterOptions]);
@@ -59,6 +70,25 @@ export function AuditTrailPage() {
     [entityTypeOptions],
   );
 
+  useEffect(() => {
+    if (!search) {
+      setDebouncedSearch('');
+      return;
+    }
+    const timer = setTimeout(() => setDebouncedSearch(search), 250);
+    return () => clearTimeout(timer);
+  }, [search]);
+
+  const queryFilterParams = {
+    scope: activeScope,
+    search: debouncedSearch.trim() || undefined,
+    entity_type: entityType || undefined,
+    entity_id: entityId || undefined,
+    action: action || undefined,
+    start_date: startDate || undefined,
+    end_date: endDate || undefined,
+  };
+
   const {
     data,
     isLoading,
@@ -67,13 +97,9 @@ export function AuditTrailPage() {
     error: queryError,
     refetch,
   } = useQuery({
-    queryKey: ['audit-logs', entityType, entityId, action, startDate, endDate, page],
+    queryKey: ['audit-logs', activeScope ?? 'company', debouncedSearch, entityType, entityId, action, startDate, endDate, page],
     queryFn: () => getAuditLogs({
-      entity_type: entityType || undefined,
-      entity_id: entityId || undefined,
-      action: action || undefined,
-      start_date: startDate || undefined,
-      end_date: endDate || undefined,
+      ...queryFilterParams,
       page,
       per_page: perPage,
     }),
@@ -85,6 +111,7 @@ export function AuditTrailPage() {
   const totalPages = Math.ceil(total / perPage);
 
   const clearFilters = () => {
+    setSearch('');
     setEntityType('');
     setEntityId('');
     setAction('');
@@ -93,7 +120,18 @@ export function AuditTrailPage() {
     setPage(1);
   };
 
-  const hasFilters = Boolean(entityType || entityId || action || startDate || endDate);
+  const handleExport = async (format: 'csv' | 'json') => {
+    setExportingFormat(format);
+    try {
+      await exportAuditLogs(queryFilterParams, format);
+    } catch (err) {
+      toast.error(getErrorMessage(err, t('audit.exportFailed')));
+    } finally {
+      setExportingFormat(null);
+    }
+  };
+
+  const hasFilters = Boolean(search || entityType || entityId || action || startDate || endDate);
 
   return (
     <div className="space-y-6">
@@ -101,16 +139,81 @@ export function AuditTrailPage() {
         title={t('audit.title')}
         subtitle={t('audit.subtitle')}
         actions={
-          <div className="flex items-center gap-2 text-sm text-gray-500 dark:text-slate-400">
-            <ScrollText className="w-4 h-4" aria-hidden="true" />
-            <span>{t('audit.recordsCount', { count: total })}</span>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-2 text-sm text-gray-500 dark:text-slate-400 mr-2">
+              <ScrollText className="w-4 h-4" aria-hidden="true" />
+              <span>{t('audit.recordsCount', { count: total })}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => void handleExport('csv')}
+              disabled={exportingFormat !== null}
+              className="btn-secondary min-h-11 sm:min-h-9 text-xs"
+            >
+              <Download className="w-3.5 h-3.5" aria-hidden="true" />
+              {t('audit.exportCsv')}
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleExport('json')}
+              disabled={exportingFormat !== null}
+              className="btn-secondary min-h-11 sm:min-h-9 text-xs"
+            >
+              <Download className="w-3.5 h-3.5" aria-hidden="true" />
+              {t('audit.exportJson')}
+            </button>
           </div>
         }
       />
 
       {/* Filters */}
-      <div className="card p-4">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+      <div className="card p-4 space-y-3">
+        {isSuperAdmin && (
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-gray-100 dark:border-slate-800">
+            <span className="text-xs font-medium text-gray-600 dark:text-slate-300">
+              {t('audit.scopeLabel')}
+            </span>
+            <div className="inline-flex rounded-xl border border-gray-200 dark:border-slate-800 bg-gray-50 dark:bg-slate-900 p-0.5">
+              {(['company', 'platform', 'all'] as const).map((nextScope) => (
+                <button
+                  key={nextScope}
+                  type="button"
+                  aria-pressed={scope === nextScope}
+                  onClick={() => {
+                    setScope(nextScope);
+                    setEntityType('');
+                    setAction('');
+                    setPage(1);
+                  }}
+                  className={`min-h-11 sm:min-h-8 px-3 rounded-lg text-xs font-medium transition-colors ${
+                    scope === nextScope
+                      ? 'bg-[var(--accent-1)] text-[var(--accent-fg)]'
+                      : 'text-gray-600 dark:text-slate-300 hover:text-gray-900 dark:hover:text-white'
+                  }`}
+                >
+                  {t(`audit.scope.${nextScope}`)}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+          <div>
+            <label htmlFor="audit-search" className="block text-xs font-medium text-gray-600 dark:text-slate-300 mb-1">
+              {t('common.search')}
+            </label>
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
+              <input
+                id="audit-search"
+                type="search"
+                value={search}
+                onChange={(e) => { setSearch(e.target.value); setPage(1); }}
+                placeholder={t('audit.searchPlaceholder')}
+                className="form-input pl-8 min-h-11 sm:min-h-10"
+              />
+            </div>
+          </div>
           <div>
             <label htmlFor="audit-entity-type" className="block text-xs font-medium text-gray-600 dark:text-slate-300 mb-1">
               {t('audit.entityType')}
@@ -269,9 +372,16 @@ export function AuditTrailPage() {
                       <div className="text-xs text-gray-600 dark:text-slate-400 break-all">{log.user_email}</div>
                     </td>
                     <td className="inline-block mr-2 md:mr-0 md:table-cell md:px-4 md:py-3">
-                      <span className="inline-flex px-2 py-0.5 text-xs font-medium bg-gray-100 dark:bg-slate-800 text-gray-700 dark:text-slate-300 rounded-full">
-                        {entityLabels.get(log.entity_type) ?? formatEntityType(log.entity_type)}
-                      </span>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="inline-flex px-2 py-0.5 text-xs font-medium bg-gray-100 dark:bg-slate-800 text-gray-700 dark:text-slate-300 rounded-full">
+                          {entityLabels.get(log.entity_type) ?? formatEntityType(log.entity_type)}
+                        </span>
+                        {log.company_id === null && (
+                          <span className="inline-flex px-2 py-0.5 text-[11px] font-medium bg-indigo-50 dark:bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 rounded-full">
+                            {t('audit.platformBadge')}
+                          </span>
+                        )}
+                      </div>
                     </td>
                     <td className="inline-block md:table-cell md:px-4 md:py-3">
                       <ActionBadge action={log.action} label={actionLabels.get(log.action)} />
@@ -459,7 +569,14 @@ function AuditDetailModal({
           </div>
           <div>
             <p className="text-gray-500 dark:text-slate-400">{t('audit.entityType')}</p>
-            <p className="font-medium text-gray-900 dark:text-slate-100">{entityLabel ?? formatEntityType(log.entity_type)}</p>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <p className="font-medium text-gray-900 dark:text-slate-100">{entityLabel ?? formatEntityType(log.entity_type)}</p>
+              {log.company_id === null && (
+                <span className="inline-flex px-2 py-0.5 text-[11px] font-medium bg-indigo-50 dark:bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 rounded-full">
+                  {t('audit.platformBadge')}
+                </span>
+              )}
+            </div>
           </div>
           <div>
             <p className="text-gray-500 dark:text-slate-400">{t('audit.action')}</p>

@@ -63,6 +63,7 @@ pub struct PayrollPreview {
     pub payroll_group_id: Uuid,
     pub period_year: i32,
     pub period_month: i32,
+    pub run_type: String,
     pub tax_year: i32,
     pub contribution_year: i32,
     pub contribution_month: i32,

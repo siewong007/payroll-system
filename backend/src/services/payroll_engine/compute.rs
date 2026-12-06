@@ -8,7 +8,10 @@ use crate::models::payroll::{
     BulkPayrollData, PayableClaim, PayableOvertime, PayrollDiagnostic, PayslipLine,
     checked_round_sen,
 };
-use crate::models::statutory::{EisContribution, EpfContribution, PcbInput, SocsoContribution};
+use crate::models::statutory::{
+    EisContribution, EpfContribution, Lindung24hContribution, PcbInput, SocsoCategory,
+    SocsoContribution,
+};
 use crate::services::statutory_tables::StatutoryTables;
 use crate::services::{
     eis_service, epf_service, lindung_24h_service, pcb_calculator, socso_service,
@@ -58,12 +61,15 @@ pub(super) fn compute_payslip(
     let RunPeriod {
         year,
         month,
+        run_type,
         tax_year,
         period_start: _period_start,
         period_end: _period_end,
         effective_date,
         ..
     } = *period;
+    let is_regular_or_final = matches!(run_type, "regular" | "final_settlement");
+    let includes_claims = matches!(run_type, "regular" | "final_settlement" | "off_cycle");
 
     // SOCSO's First/Second category split, its 55-59 guard and the EIS 57-59 /
     // 60+ branches are all age-based, and the substituted default of 30 cleared
@@ -95,9 +101,11 @@ pub(super) fn compute_payslip(
         .date_resigned
         .map_or(_period_end, |resigned| resigned.min(_period_end));
     let days_worked = ((worked_to - worked_from).whole_days() + 1).clamp(0, period_days);
-    let is_prorated = days_worked < period_days;
+    let is_prorated = is_regular_or_final && days_worked < period_days;
 
-    let basic = if is_prorated {
+    let basic = if !is_regular_or_final {
+        0
+    } else if is_prorated {
         checked_round_sen(
             Decimal::from(emp.basic_salary) * Decimal::from(days_worked)
                 / Decimal::from(period_days),
@@ -106,14 +114,27 @@ pub(super) fn compute_payslip(
         emp.basic_salary
     };
 
-    let monthly_allowances = *bulk.monthly_allowances.get(&emp.id).unwrap_or(&0);
+    let monthly_allowances = if is_regular_or_final {
+        *bulk.monthly_allowances.get(&emp.id).unwrap_or(&0)
+    } else {
+        0
+    };
     let variable_earnings = *bulk.variable_earnings.get(&emp.id).unwrap_or(&0);
-    let taxable_variable_earnings = *bulk.taxable_variable_earnings.get(&emp.id).unwrap_or(&0);
+    let mut taxable_variable_earnings = *bulk.taxable_variable_earnings.get(&emp.id).unwrap_or(&0);
+    let epf_variable_earnings = *bulk.epf_variable_earnings.get(&emp.id).unwrap_or(&0);
+    let socso_variable_earnings = *bulk.socso_variable_earnings.get(&emp.id).unwrap_or(&0);
+    let eis_variable_earnings = *bulk.eis_variable_earnings.get(&emp.id).unwrap_or(&0);
+    let hrdf_variable_earnings = *bulk.hrdf_variable_earnings.get(&emp.id).unwrap_or(&0);
     let (total_bonus, total_commission) = *bulk.bonus_commission.get(&emp.id).unwrap_or(&(0, 0));
-    let (taxable_bonus, taxable_commission) = *bulk
+    let (mut taxable_bonus, mut taxable_commission) = *bulk
         .taxable_bonus_commission
         .get(&emp.id)
         .unwrap_or(&(0, 0));
+    let additional_total_default =
+        checked_add_money(total_bonus, total_commission, "additional_total")?;
+    let epf_additional = *bulk.epf_additional.get(&emp.id).unwrap_or(&0);
+    let socso_additional = *bulk.socso_additional.get(&emp.id).unwrap_or(&0);
+    let eis_additional = *bulk.eis_additional.get(&emp.id).unwrap_or(&0);
     let variable_deductions = *bulk.variable_deductions.get(&emp.id).unwrap_or(&0);
     let (unpaid_leave_deduction, unpaid_leave_days) = *bulk
         .unpaid_leave
@@ -145,14 +166,53 @@ pub(super) fn compute_payslip(
     // which exists.
     let mut allowances_total = 0i64;
     let mut taxable_allowances = 0i64;
+    let mut epf_allowances = 0i64;
+    let mut socso_allowances = 0i64;
+    let mut eis_allowances = 0i64;
+    let mut hrdf_allowances = 0i64;
     let mut recurring_deductions = 0i64;
     let mut recurring_lines: Vec<PayslipLine> = Vec::new();
-    for line in bulk.recurring_lines.get(&emp.id).into_iter().flatten() {
+
+    // Seed per-component YTD usage for annual tax-exemption cap enforcement (e.g. RM6,000 travel exemption).
+    let mut ytd_cap_used: std::collections::HashMap<uuid::Uuid, i64> = bulk
+        .ytd_component_earnings
+        .iter()
+        .filter_map(|((eid, pc_id), total)| (*eid == emp.id).then_some((*pc_id, *total)))
+        .collect();
+    let consume_taxable_with_cap = |pay_component_id: Option<uuid::Uuid>,
+                                    tax_exempt_cap_sen: Option<i64>,
+                                    is_taxable: bool,
+                                    amount: i64,
+                                    used_map: &mut std::collections::HashMap<uuid::Uuid, i64>|
+     -> i64 {
+        if !is_taxable || amount <= 0 {
+            return 0;
+        }
+        if let (Some(pc_id), Some(cap)) = (pay_component_id, tax_exempt_cap_sen) {
+            let used = used_map.entry(pc_id).or_insert(0);
+            let remaining_exempt = (cap - *used).max(0);
+            let exempt = amount.min(remaining_exempt);
+            *used = used.saturating_add(amount);
+            amount - exempt
+        } else {
+            amount
+        }
+    };
+
+    for line in bulk
+        .recurring_lines
+        .get(&emp.id)
+        .filter(|_| is_regular_or_final)
+        .into_iter()
+        .flatten()
+    {
         let covered_from = line.effective_from.unwrap_or(worked_from).max(worked_from);
         let covered_to = line.effective_to.unwrap_or(worked_to).min(worked_to);
         let covered_days = ((covered_to - covered_from).whole_days() + 1).clamp(0, period_days);
 
-        let (amount, description) = if covered_days == period_days {
+        let (amount, description) = if covered_days == 0 {
+            (0, line.description.clone())
+        } else if line.proration_mode == "none" || covered_days == period_days {
             (line.amount, line.description.clone())
         } else {
             (
@@ -169,16 +229,65 @@ pub(super) fn compute_payslip(
 
         if line.category == "earning" {
             allowances_total = checked_add_money(allowances_total, amount, "allowances")?;
-            if line.is_taxable {
-                taxable_allowances =
-                    checked_add_money(taxable_allowances, amount, "taxable_allowances")?;
+            let line_taxable_amount = consume_taxable_with_cap(
+                line.pay_component_id,
+                line.tax_exempt_cap_sen,
+                line.is_taxable,
+                amount,
+                &mut ytd_cap_used,
+            );
+            if line_taxable_amount > 0 {
+                taxable_allowances = checked_add_money(
+                    taxable_allowances,
+                    line_taxable_amount,
+                    "taxable_allowances",
+                )?;
             }
-            let earning = PayslipLine::earning(&line.item_type, description, amount);
-            recurring_lines.push(earning.taxable(line.is_taxable));
+            if line.subject_to_epf {
+                epf_allowances = checked_add_money(epf_allowances, amount, "epf_allowances")?;
+            }
+            if line.subject_to_socso {
+                socso_allowances = checked_add_money(socso_allowances, amount, "socso_allowances")?;
+            }
+            if line.subject_to_eis {
+                eis_allowances = checked_add_money(eis_allowances, amount, "eis_allowances")?;
+            }
+            if line.subject_to_hrdf {
+                hrdf_allowances = checked_add_money(hrdf_allowances, amount, "hrdf_allowances")?;
+            }
+            let earning = PayslipLine::earning(&line.item_type, description, amount)
+                .taxable(line_taxable_amount > 0)
+                .with_pay_component(line.pay_component_id);
+            recurring_lines.push(earning);
         } else {
             recurring_deductions =
                 checked_add_money(recurring_deductions, amount, "recurring_deductions")?;
-            recurring_lines.push(PayslipLine::deduction(&line.item_type, description, amount));
+            recurring_lines.push(
+                PayslipLine::deduction(&line.item_type, description, amount)
+                    .with_pay_component(line.pay_component_id),
+            );
+        }
+    }
+
+    // Apply YTD-aware tax_exempt_cap_sen to staged payroll entries carrying a pay_component cap.
+    for line in bulk.entry_lines.get(&emp.id).into_iter().flatten() {
+        if line.category == "earning" && line.is_taxable && line.tax_exempt_cap_sen.is_some() {
+            let taxable_part = consume_taxable_with_cap(
+                line.pay_component_id,
+                line.tax_exempt_cap_sen,
+                true,
+                line.amount,
+                &mut ytd_cap_used,
+            );
+            let exempt = (line.amount - taxable_part).max(0);
+            if exempt > 0 {
+                taxable_variable_earnings = (taxable_variable_earnings - exempt).max(0);
+                if line.item_type == "bonus" {
+                    taxable_bonus = (taxable_bonus - exempt).max(0);
+                } else if line.item_type == "commission" {
+                    taxable_commission = (taxable_commission - exempt).max(0);
+                }
+            }
         }
     }
 
@@ -190,7 +299,11 @@ pub(super) fn compute_payslip(
     // Attendance-based OT (records without approved OT applications), rated
     // by what the local date was worth: rest-day and public-holiday shifts
     // earn their own multipliers instead of 1.5x across the board.
-    let attendance_ot_pay = match bulk.attendance_ot_hours.get(&emp.id) {
+    let attendance_ot_pay = match bulk
+        .attendance_ot_hours
+        .get(&emp.id)
+        .filter(|_| is_regular_or_final)
+    {
         Some(buckets) => {
             let mut total = 0i64;
             for &(ref ot_type, hours) in buckets {
@@ -215,11 +328,14 @@ pub(super) fn compute_payslip(
     };
 
     // Approved OT applications with type-based rate multipliers (exact IDs captured for atomic retirement)
-    let payable_overtime: &[PayableOvertime] = bulk
-        .approved_ot
-        .get(&emp.id)
-        .map(Vec::as_slice)
-        .unwrap_or_default();
+    let payable_overtime: &[PayableOvertime] = if is_regular_or_final {
+        bulk.approved_ot
+            .get(&emp.id)
+            .map(Vec::as_slice)
+            .unwrap_or_default()
+    } else {
+        &[]
+    };
     let approved_ot_pay = if !payable_overtime.is_empty() {
         let mut by_type: std::collections::BTreeMap<(u8, &str), Decimal> =
             std::collections::BTreeMap::new();
@@ -266,11 +382,14 @@ pub(super) fn compute_payslip(
     // Approved claims (reimbursements, not part of gross â€” added to net)
     // Summed from the individual rows rather than read as a pre-aggregated
     // total, so `persist_payslip` can mark exactly these claims paid.
-    let payable_claims: &[PayableClaim] = bulk
-        .approved_claims
-        .get(&emp.id)
-        .map(Vec::as_slice)
-        .unwrap_or_default();
+    let payable_claims: &[PayableClaim] = if includes_claims {
+        bulk.approved_claims
+            .get(&emp.id)
+            .map(Vec::as_slice)
+            .unwrap_or_default()
+    } else {
+        &[]
+    };
     let mut total_claims = 0i64;
     for claim in payable_claims {
         total_claims = checked_add_money(total_claims, claim.amount, "claims")?;
@@ -283,12 +402,43 @@ pub(super) fn compute_payslip(
     // Claims are outside both bases: they are reimbursements paid on top of net,
     // not remuneration. `gross` is derived from `epf_wage` rather than the
     // reverse so no later edit can subtract the two apart.
+    let gross = checked_add_money(
+        checked_add_money(
+            checked_add_money(basic, allowances_total, "gross")?,
+            variable_earnings,
+            "gross",
+        )?,
+        total_overtime,
+        "gross",
+    )?;
     let epf_wage = checked_add_money(
-        checked_add_money(basic, allowances_total, "epf_wage")?,
-        variable_earnings,
+        checked_add_money(basic, epf_allowances, "epf_wage")?,
+        epf_variable_earnings,
         "epf_wage",
     )?;
-    let gross = checked_add_money(epf_wage, total_overtime, "gross")?;
+    let socso_wage = checked_add_money(
+        checked_add_money(
+            checked_add_money(basic, socso_allowances, "socso_wage")?,
+            socso_variable_earnings,
+            "socso_wage",
+        )?,
+        total_overtime,
+        "socso_wage",
+    )?;
+    let eis_wage = checked_add_money(
+        checked_add_money(
+            checked_add_money(basic, eis_allowances, "eis_wage")?,
+            eis_variable_earnings,
+            "eis_wage",
+        )?,
+        total_overtime,
+        "eis_wage",
+    )?;
+    let hrdf_wage = checked_add_money(
+        checked_add_money(basic, hrdf_allowances, "hrdf_wage")?,
+        hrdf_variable_earnings,
+        "hrdf_wage",
+    )?;
 
     // Unpaid leave leaves WITH the money the statutory calculators see. It is
     // staged as a deduction, so without this it reduced only net while
@@ -300,18 +450,46 @@ pub(super) fn compute_payslip(
     // employment, while an approved leave request can only cover days inside it.
     let wage_reduction = unpaid_leave_deduction.max(0);
     let statutory_epf_wage = (epf_wage - wage_reduction).max(0);
-    let statutory_socso_eis_wage = (gross - wage_reduction).max(0);
+    let statutory_socso_wage = (socso_wage - wage_reduction).max(0);
+    let statutory_eis_wage = (eis_wage - wage_reduction).max(0);
+    let statutory_hrdf_wage = (hrdf_wage - wage_reduction).max(0);
+    let prior = bulk
+        .same_month_prior
+        .get(&emp.id)
+        .copied()
+        .unwrap_or_default();
+
+    let hrdf_levy = if bulk.hrdf_enabled
+        && emp.residency_status == "citizen"
+        && emp.hrdf_contribution.unwrap_or(true)
+        && bulk.hrdf_rate_percent > Decimal::ZERO
+        && statutory_hrdf_wage > 0
+    {
+        if prior.hrdf_wage == 0 && prior.hrdf_levy == 0 {
+            checked_round_sen(
+                Decimal::from(statutory_hrdf_wage) * bulk.hrdf_rate_percent / Decimal::from(100),
+            )?
+        } else {
+            let cum_hrdf_wage =
+                checked_add_money(prior.hrdf_wage, statutory_hrdf_wage, "cum_hrdf_wage")?;
+            let cum_hrdf = checked_round_sen(
+                Decimal::from(cum_hrdf_wage) * bulk.hrdf_rate_percent / Decimal::from(100),
+            )?;
+            (cum_hrdf - prior.hrdf_levy).max(0)
+        }
+    } else {
+        0
+    };
     let total_allowances =
         checked_add_money(allowances_total, monthly_allowances, "total_allowances")?;
 
     // `is_taxable` narrows the PCB base and NOTHING else, deliberately. It is an
     // income-tax flag — the payslip drawer badges the line as not taxed — and
-    // EPF Act 1991 s.2, ESSA 1969 s.2 and the EIS Act have their own, different
-    // exclusion lists (travelling allowance, gratuity, service charge, payment in
-    // lieu of notice) that no column in this schema expresses. Narrowing three
-    // more bases off a flag that does not mean that would be a larger error than
-    // the one being fixed. Overtime is always taxable.
-    let taxable_gross = checked_sub_money(
+    // per-component statutory flags (`subject_to_epf`/`socso`/`eis`) narrow the
+    // corresponding statutory wage bases when a `pay_component_id` is linked.
+    // Overtime is always taxable. Non-cash BIK/VOLA enter `taxable_gross` (and
+    // MTD) without affecting cash `gross` or cash `net`.
+    let cash_taxable_gross = checked_sub_money(
         checked_add_money(
             checked_add_money(
                 checked_add_money(basic, taxable_allowances, "taxable_gross")?,
@@ -325,29 +503,131 @@ pub(super) fn compute_payslip(
         "taxable_gross",
     )?
     .max(0);
+    let (bik_monthly_effective, vola_monthly_effective) = if is_regular_or_final {
+        (emp.bik_monthly_sen, emp.vola_monthly_sen)
+    } else {
+        (0, 0)
+    };
+    let non_cash_benefits = checked_add_money(
+        bik_monthly_effective,
+        vola_monthly_effective,
+        "non_cash_benefits",
+    )?;
+    let taxable_gross = checked_add_money(cash_taxable_gross, non_cash_benefits, "taxable_gross")?;
 
     // EPF / SOCSO / EIS / LINDUNG 24 JAM — resolved from the run's rule snapshot, no I/O.
-    let epf = epf_service::calculate_epf_with(
-        statutory,
-        statutory_epf_wage,
-        age,
-        &emp.residency_status,
-        emp.epf_category.as_deref(),
-    )?;
-    let socso = socso_service::calculate_socso_with(
-        statutory,
-        statutory_socso_eis_wage,
-        age,
-        is_foreigner,
-    )?;
-    let eis =
-        eis_service::calculate_eis_with(statutory, statutory_socso_eis_wage, age, is_foreigner)?;
-    let lindung_24h = lindung_24h_service::calculate_lindung_24h_with(
-        statutory,
-        statutory_socso_eis_wage,
-        is_foreigner,
-        emp.lindung_24h_opted_out,
-    )?;
+    // When earlier runs exist in the same wage month, apply combined monthly ceilings
+    // and subtract already-remitted contributions so off-cycle/bonus runs never double-charge.
+    let epf = if prior.epf_wage == 0 && prior.epf_employee == 0 && prior.epf_employer == 0 {
+        epf_service::calculate_epf_with(
+            statutory,
+            statutory_epf_wage,
+            age,
+            &emp.residency_status,
+            emp.epf_category.as_deref(),
+        )?
+    } else if statutory_epf_wage <= 0 {
+        EpfContribution {
+            employee: 0,
+            employer: 0,
+            category: emp.epf_category.clone().unwrap_or_else(|| "A".into()),
+        }
+    } else {
+        let cum_wage = checked_add_money(prior.epf_wage, statutory_epf_wage, "cum_epf_wage")?;
+        let cum = epf_service::calculate_epf_with(
+            statutory,
+            cum_wage,
+            age,
+            &emp.residency_status,
+            emp.epf_category.as_deref(),
+        )?;
+        EpfContribution {
+            employee: (cum.employee - prior.epf_employee).max(0),
+            employer: (cum.employer - prior.epf_employer).max(0),
+            category: cum.category,
+        }
+    };
+    let socso = if prior.socso_wage == 0 && prior.socso_employee == 0 && prior.socso_employer == 0 {
+        socso_service::calculate_socso_with(
+            statutory,
+            statutory_socso_wage,
+            age,
+            is_foreigner,
+            emp.socso_prior_contributor,
+        )?
+    } else if statutory_socso_wage <= 0 {
+        SocsoContribution {
+            employee: 0,
+            employer: 0,
+            category: if age >= 60 {
+                SocsoCategory::SecondCategory
+            } else {
+                SocsoCategory::FirstCategory
+            },
+        }
+    } else {
+        let cum_wage = checked_add_money(prior.socso_wage, statutory_socso_wage, "cum_socso_wage")?;
+        let cum = socso_service::calculate_socso_with(
+            statutory,
+            cum_wage,
+            age,
+            is_foreigner,
+            emp.socso_prior_contributor,
+        )?;
+        SocsoContribution {
+            employee: (cum.employee - prior.socso_employee).max(0),
+            employer: (cum.employer - prior.socso_employer).max(0),
+            category: cum.category,
+        }
+    };
+    let eis = if prior.eis_wage == 0 && prior.eis_employee == 0 && prior.eis_employer == 0 {
+        eis_service::calculate_eis_with(
+            statutory,
+            statutory_eis_wage,
+            age,
+            is_foreigner,
+            emp.eis_prior_contributor,
+        )?
+    } else if statutory_eis_wage <= 0 {
+        EisContribution {
+            employee: 0,
+            employer: 0,
+        }
+    } else {
+        let cum_wage = checked_add_money(prior.eis_wage, statutory_eis_wage, "cum_eis_wage")?;
+        let cum = eis_service::calculate_eis_with(
+            statutory,
+            cum_wage,
+            age,
+            is_foreigner,
+            emp.eis_prior_contributor,
+        )?;
+        EisContribution {
+            employee: (cum.employee - prior.eis_employee).max(0),
+            employer: (cum.employer - prior.eis_employer).max(0),
+        }
+    };
+    let lindung_24h = if prior.socso_wage == 0 && prior.lindung_24h_employee == 0 {
+        lindung_24h_service::calculate_lindung_24h_with(
+            statutory,
+            statutory_socso_wage,
+            is_foreigner,
+            emp.lindung_24h_opted_out,
+        )?
+    } else if statutory_socso_wage <= 0 {
+        Lindung24hContribution { employee: 0 }
+    } else {
+        let cum_wage = checked_add_money(prior.socso_wage, statutory_socso_wage, "cum_socso_wage")?;
+        let cum = lindung_24h_service::calculate_lindung_24h_with(
+            statutory,
+            cum_wage,
+            is_foreigner,
+            emp.lindung_24h_opted_out,
+        )?;
+        Lindung24hContribution {
+            employee: (cum.employee - prior.lindung_24h_employee).max(0),
+        }
+    };
 
     // Get YTD figures (from previous months + reconciled opening balances in this tax year)
     let (
@@ -366,14 +646,18 @@ pub(super) fn compute_payslip(
         .unwrap_or(&(0, 0, 0, 0, 0, 0, 0, 0, 0));
     let ytd_taxable_gross = *bulk.taxable_ytd_gross.get(&emp.id).unwrap_or(&ytd_gross);
     let tp1_relief_ytd = *bulk.tp1_relief_ytd.get(&emp.id).unwrap_or(&0);
-    let cp38 = *bulk.cp38_monthly.get(&emp.id).unwrap_or(&0);
+    let cp38 = if is_regular_or_final {
+        *bulk.cp38_monthly.get(&emp.id).unwrap_or(&0)
+    } else {
+        0
+    };
 
     // Get TP3 data if exists
     let (tp3_income, tp3_epf, tp3_pcb, tp3_socso, tp3_zakat) =
         *bulk.tp3.get(&emp.id).unwrap_or(&(0, 0, 0, 0, 0));
 
     // Zakat
-    let zakat = if emp.zakat_eligible.unwrap_or(false) {
+    let zakat = if is_regular_or_final && emp.zakat_eligible.unwrap_or(false) {
         emp.zakat_monthly_amount.unwrap_or(0)
     } else {
         0
@@ -381,59 +665,177 @@ pub(super) fn compute_payslip(
 
     // PCB (cross-year cash-basis payment in a new tax year begins at month 1 of that tax year)
     let pcb_month = if tax_year == year { month } else { 1 };
-    let additional_total = checked_add_money(total_bonus, total_commission, "additional_total")?;
-    let taxable_additional =
-        checked_add_money(taxable_bonus, taxable_commission, "taxable_additional")?;
-    let bonus_amount = taxable_additional.min(taxable_gross);
-    let normal_remuneration =
-        checked_sub_money(taxable_gross, bonus_amount, "normal_remuneration")?;
-    let (pcb_epf_monthly, pcb_socso_monthly, pcb_eis_monthly) = if additional_total > 0 {
-        let normal_epf_wage =
-            checked_sub_money(statutory_epf_wage, additional_total, "normal_epf_wage")?.max(0);
-        let normal_se_wage =
-            checked_sub_money(statutory_socso_eis_wage, additional_total, "normal_se_wage")?.max(0);
-        let n_epf = epf_service::calculate_epf_with(
-            statutory,
-            normal_epf_wage,
-            age,
-            &emp.residency_status,
-            emp.epf_category.as_deref(),
-        )?;
-        let n_socso =
-            socso_service::calculate_socso_with(statutory, normal_se_wage, age, is_foreigner)?;
-        let n_eis = eis_service::calculate_eis_with(statutory, normal_se_wage, age, is_foreigner)?;
-        (n_epf.employee, n_socso.employee, n_eis.employee)
+    let pcb = if is_regular_or_final {
+        let additional_total = additional_total_default;
+        let taxable_additional =
+            checked_add_money(taxable_bonus, taxable_commission, "taxable_additional")?;
+        let bonus_amount = taxable_additional.min(cash_taxable_gross);
+        let normal_remuneration =
+            checked_sub_money(cash_taxable_gross, bonus_amount, "normal_remuneration")?;
+        let (pcb_epf_monthly, pcb_socso_monthly, pcb_eis_monthly) = if additional_total > 0 {
+            let normal_epf_wage =
+                checked_sub_money(statutory_epf_wage, epf_additional, "normal_epf_wage")?.max(0);
+            let normal_socso_wage =
+                checked_sub_money(statutory_socso_wage, socso_additional, "normal_socso_wage")?
+                    .max(0);
+            let normal_eis_wage =
+                checked_sub_money(statutory_eis_wage, eis_additional, "normal_eis_wage")?.max(0);
+            let n_epf = epf_service::calculate_epf_with(
+                statutory,
+                normal_epf_wage,
+                age,
+                &emp.residency_status,
+                emp.epf_category.as_deref(),
+            )?;
+            let n_socso = socso_service::calculate_socso_with(
+                statutory,
+                normal_socso_wage,
+                age,
+                is_foreigner,
+                emp.socso_prior_contributor,
+            )?;
+            let n_eis = eis_service::calculate_eis_with(
+                statutory,
+                normal_eis_wage,
+                age,
+                is_foreigner,
+                emp.eis_prior_contributor,
+            )?;
+            (n_epf.employee, n_socso.employee, n_eis.employee)
+        } else {
+            (epf.employee, socso.employee, eis.employee)
+        };
+        let epf_additional_monthly = (epf.employee - pcb_epf_monthly).max(0);
+        let pcb_input = PcbInput {
+            monthly_normal_remuneration: normal_remuneration,
+            epf_employee_monthly: pcb_epf_monthly,
+            socso_employee_monthly: pcb_socso_monthly,
+            eis_employee_monthly: pcb_eis_monthly,
+            zakat_monthly: zakat,
+            marital_status: emp
+                .marital_status
+                .clone()
+                .unwrap_or_else(|| "single".into()),
+            working_spouse: emp.working_spouse.unwrap_or(false),
+            num_children: emp.num_children.unwrap_or(0),
+            months_worked: pcb_month,
+            ytd_gross: checked_add_money(ytd_taxable_gross, tp3_income, "ytd_taxable_plus_tp3")?,
+            ytd_pcb: checked_add_money(ytd_pcb, tp3_pcb, "ytd_pcb_plus_tp3")?,
+            ytd_epf: checked_add_money(ytd_epf, tp3_epf, "ytd_epf_plus_tp3")?,
+            ytd_socso: checked_add_money(ytd_socso, tp3_socso, "ytd_socso_plus_tp3")?,
+            ytd_eis,
+            ytd_zakat: checked_add_money(ytd_zakat, tp3_zakat, "ytd_zakat_plus_tp3")?,
+            tp1_relief_ytd,
+            bonus_amount,
+            is_tax_resident: emp.is_tax_resident,
+            is_disabled: emp.is_disabled,
+            spouse_disabled: emp.spouse_disabled,
+            num_disabled_children: emp.num_disabled_children,
+            num_children_18_plus_edu: emp.num_children_18_plus_edu,
+            bik_monthly: bik_monthly_effective,
+            vola_monthly: vola_monthly_effective,
+            epf_additional_monthly,
+        };
+        pcb_calculator::calculate_pcb_with(statutory, &pcb_input)?
     } else {
-        (epf.employee, socso.employee, eis.employee)
+        let regular_already_ran_this_month =
+            prior.epf_wage > 0 || prior.socso_wage > 0 || prior.eis_wage > 0;
+        let projected_future_months = if regular_already_ran_this_month {
+            (12 - pcb_month).max(0)
+        } else {
+            (12 - pcb_month + 1).max(0)
+        };
+        let baseline_epf = if emp.basic_salary > 0 {
+            epf_service::calculate_epf_with(
+                statutory,
+                emp.basic_salary,
+                age,
+                &emp.residency_status,
+                emp.epf_category.as_deref(),
+            )
+            .map(|c| c.employee)
+            .unwrap_or(0)
+        } else {
+            0
+        };
+        let baseline_socso = if emp.basic_salary > 0 {
+            socso_service::calculate_socso_with(
+                statutory,
+                emp.basic_salary,
+                age,
+                is_foreigner,
+                emp.socso_prior_contributor,
+            )
+            .map(|c| c.employee)
+            .unwrap_or(0)
+        } else {
+            0
+        };
+        let baseline_eis = if emp.basic_salary > 0 {
+            eis_service::calculate_eis_with(
+                statutory,
+                emp.basic_salary,
+                age,
+                is_foreigner,
+                emp.eis_prior_contributor,
+            )
+            .map(|c| c.employee)
+            .unwrap_or(0)
+        } else {
+            0
+        };
+        let pcb_input = PcbInput {
+            monthly_normal_remuneration: emp.basic_salary,
+            epf_employee_monthly: baseline_epf,
+            socso_employee_monthly: baseline_socso,
+            eis_employee_monthly: baseline_eis,
+            zakat_monthly: if emp.zakat_eligible.unwrap_or(false) {
+                emp.zakat_monthly_amount.unwrap_or(0)
+            } else {
+                0
+            },
+            marital_status: emp
+                .marital_status
+                .clone()
+                .unwrap_or_else(|| "single".into()),
+            working_spouse: emp.working_spouse.unwrap_or(false),
+            num_children: emp.num_children.unwrap_or(0),
+            months_worked: pcb_month,
+            ytd_gross: checked_add_money(ytd_taxable_gross, tp3_income, "ytd_taxable_plus_tp3")?,
+            ytd_pcb: checked_add_money(ytd_pcb, tp3_pcb, "ytd_pcb_plus_tp3")?,
+            ytd_epf: checked_add_money(ytd_epf, tp3_epf, "ytd_epf_plus_tp3")?,
+            ytd_socso: checked_add_money(ytd_socso, tp3_socso, "ytd_socso_plus_tp3")?,
+            ytd_eis,
+            ytd_zakat: checked_add_money(ytd_zakat, tp3_zakat, "ytd_zakat_plus_tp3")?,
+            tp1_relief_ytd,
+            bonus_amount: cash_taxable_gross,
+            is_tax_resident: emp.is_tax_resident,
+            is_disabled: emp.is_disabled,
+            spouse_disabled: emp.spouse_disabled,
+            num_disabled_children: emp.num_disabled_children,
+            num_children_18_plus_edu: emp.num_children_18_plus_edu,
+            bik_monthly: emp.bik_monthly_sen,
+            vola_monthly: emp.vola_monthly_sen,
+            epf_additional_monthly: epf.employee,
+        };
+        pcb_calculator::calculate_additional_only_pcb_with(
+            statutory,
+            &pcb_input,
+            projected_future_months,
+        )?
     };
-    let pcb_input = PcbInput {
-        monthly_normal_remuneration: normal_remuneration,
-        epf_employee_monthly: pcb_epf_monthly,
-        socso_employee_monthly: pcb_socso_monthly,
-        eis_employee_monthly: pcb_eis_monthly,
-        zakat_monthly: zakat,
-        marital_status: emp
-            .marital_status
-            .clone()
-            .unwrap_or_else(|| "single".into()),
-        working_spouse: emp.working_spouse.unwrap_or(false),
-        num_children: emp.num_children.unwrap_or(0),
-        months_worked: pcb_month,
-        ytd_gross: checked_add_money(ytd_taxable_gross, tp3_income, "ytd_taxable_plus_tp3")?,
-        ytd_pcb: checked_add_money(ytd_pcb, tp3_pcb, "ytd_pcb_plus_tp3")?,
-        ytd_epf: checked_add_money(ytd_epf, tp3_epf, "ytd_epf_plus_tp3")?,
-        ytd_socso: checked_add_money(ytd_socso, tp3_socso, "ytd_socso_plus_tp3")?,
-        ytd_eis,
-        ytd_zakat: checked_add_money(ytd_zakat, tp3_zakat, "ytd_zakat_plus_tp3")?,
-        tp1_relief_ytd,
-        bonus_amount,
-    };
-
-    let pcb = pcb_calculator::calculate_pcb_with(statutory, &pcb_input)?;
 
     // PTPTN and Tabung Haji
-    let ptptn = emp.ptptn_monthly_amount.unwrap_or(0);
-    let tabung_haji = emp.tabung_haji_amount.unwrap_or(0);
+    let ptptn = if is_regular_or_final {
+        emp.ptptn_monthly_amount.unwrap_or(0)
+    } else {
+        0
+    };
+    let tabung_haji = if is_regular_or_final {
+        emp.tabung_haji_amount.unwrap_or(0)
+    } else {
+        0
+    };
 
     // Total deductions
     let total_deductions = [
@@ -488,6 +890,7 @@ pub(super) fn compute_payslip(
         bulk,
         basic,
         is_prorated,
+        is_regular_or_final,
         days_worked,
         period_days,
         recurring_lines,
@@ -523,6 +926,11 @@ pub(super) fn compute_payslip(
         socso,
         eis,
         lindung_24h,
+        epf_wage: statutory_epf_wage,
+        socso_wage: statutory_socso_wage,
+        eis_wage: statutory_eis_wage,
+        hrdf_wage: statutory_hrdf_wage,
+        hrdf_levy,
         pcb,
         cp38,
         zakat,
@@ -584,6 +992,7 @@ pub(super) fn build_payslip_lines(
     bulk: &BulkPayrollData,
     basic: i64,
     is_prorated: bool,
+    include_basic_line: bool,
     days_worked: i64,
     period_days: i64,
     // Recurring allowance/deduction lines, already prorated by the caller — the
@@ -603,19 +1012,21 @@ pub(super) fn build_payslip_lines(
 ) -> Vec<PayslipLine> {
     let mut lines = Vec::new();
 
-    let basic_description = if is_prorated {
-        format!(
-            "Basic salary (prorated — {} of {} days)",
-            days_worked, period_days
-        )
-    } else {
-        "Basic salary".to_string()
-    };
-    lines.push(PayslipLine::earning(
-        "basic_salary",
-        basic_description,
-        basic,
-    ));
+    if include_basic_line {
+        let basic_description = if is_prorated {
+            format!(
+                "Basic salary (prorated — {} of {} days)",
+                days_worked, period_days
+            )
+        } else {
+            "Basic salary".to_string()
+        };
+        lines.push(PayslipLine::earning(
+            "basic_salary",
+            basic_description,
+            basic,
+        ));
+    }
 
     let (mut earnings, mut deductions) = (Vec::new(), Vec::new());
     for line in recurring_lines {
@@ -633,14 +1044,14 @@ pub(super) fn build_payslip_lines(
         if line.category == "earning" {
             earnings.push(
                 PayslipLine::earning(&line.item_type, line.description.clone(), line.amount)
-                    .taxable(line.is_taxable),
+                    .taxable(line.is_taxable)
+                    .with_pay_component(line.pay_component_id),
             );
         } else {
-            deductions.push(PayslipLine::deduction(
-                &line.item_type,
-                line.description.clone(),
-                line.amount,
-            ));
+            deductions.push(
+                PayslipLine::deduction(&line.item_type, line.description.clone(), line.amount)
+                    .with_pay_component(line.pay_component_id),
+            );
         }
     }
 
@@ -680,7 +1091,9 @@ pub(super) fn build_payslip_lines(
     ));
     lines.append(&mut deductions);
 
-    lines.retain(|line| line.amount != 0 || line.item_type == "basic_salary");
+    lines.retain(|line| {
+        line.amount != 0 || (include_basic_line && line.item_type == "basic_salary")
+    });
     lines
 }
 
@@ -702,6 +1115,24 @@ pub(super) fn statutory_minimum_wage_sen(as_of: Date) -> i64 {
         170_000
     } else {
         150_000
+    }
+}
+
+pub(super) fn statutory_minimum_hourly_wage_sen(as_of: Date) -> i64 {
+    const MWO_2024_EFFECTIVE: Date = time::macros::date!(2025 - 02 - 01);
+    if as_of >= MWO_2024_EFFECTIVE {
+        872
+    } else {
+        721
+    }
+}
+
+pub(super) fn statutory_minimum_daily_wage_sen(as_of: Date) -> i64 {
+    const MWO_2024_EFFECTIVE: Date = time::macros::date!(2025 - 02 - 01);
+    if as_of >= MWO_2024_EFFECTIVE {
+        6_538
+    } else {
+        5_769
     }
 }
 

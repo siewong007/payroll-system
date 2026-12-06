@@ -271,6 +271,7 @@ pub async fn expiring_document_alerts(
           AND d.expiry_date <= $2
           AND d.status::text <> 'archived'
           AND ($3::bool OR d.is_confidential IS NOT TRUE)
+          AND (e.id IS NULL OR (e.deleted_at IS NULL AND e.is_active = TRUE))
           AND ($4::bool IS NOT TRUE OR e.id IS NULL OR e.archived_at IS NULL)
         ORDER BY d.expiry_date ASC, d.title ASC
         LIMIT 25"#,

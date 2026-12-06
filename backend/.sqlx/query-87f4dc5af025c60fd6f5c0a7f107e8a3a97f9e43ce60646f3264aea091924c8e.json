@@ -1,0 +1,76 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT attendance_device_mode AS device_mode,\n                  attendance_device_auto_approve_first AS device_auto_approve_first,\n                  attendance_photo_mode AS photo_mode,\n                  attendance_photo_retention_days AS photo_retention_days,\n                  allow_split_shifts\n           FROM companies\n           WHERE id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "device_mode",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "companies",
+            "name": "attendance_device_mode"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "device_auto_approve_first",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "companies",
+            "name": "attendance_device_auto_approve_first"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "photo_mode",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "companies",
+            "name": "attendance_photo_mode"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "photo_retention_days",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "companies",
+            "name": "attendance_photo_retention_days"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "allow_split_shifts",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "companies",
+            "name": "allow_split_shifts"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "87f4dc5af025c60fd6f5c0a7f107e8a3a97f9e43ce60646f3264aea091924c8e"
+}

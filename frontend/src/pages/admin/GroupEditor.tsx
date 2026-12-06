@@ -13,6 +13,12 @@ import type { StepUpCredentials } from '@/types';
 const PAYROLL_PREPARE_PERMISSIONS = new Set<PermissionKey>([
   'manage_payroll_draft',
   'submit_payroll',
+  'manage_employees',
+  'import_employees',
+]);
+const PAYROLL_APPROVE_PERMISSIONS = new Set<PermissionKey>([
+  'approve_payroll',
+  'mark_payroll_paid',
 ]);
 
 export function GroupEditor({
@@ -38,10 +44,10 @@ export function GroupEditor({
   const [error, setError] = useState<string | null>(null);
 
   const hasPreparePermission = selected.some((k) => PAYROLL_PREPARE_PERMISSIONS.has(k));
-  const hasApprovePermission = selected.includes('approve_payroll');
+  const hasApprovePermission = selected.some((k) => PAYROLL_APPROVE_PERMISSIONS.has(k));
 
   const isPermissionDisabled = (key: PermissionKey) =>
-    (key === 'approve_payroll' && hasPreparePermission && !hasApprovePermission) ||
+    (PAYROLL_APPROVE_PERMISSIONS.has(key) && hasPreparePermission && !selected.includes(key)) ||
     (PAYROLL_PREPARE_PERMISSIONS.has(key) && hasApprovePermission && !selected.includes(key));
 
   const save = useMutation({

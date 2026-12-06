@@ -112,6 +112,17 @@
             "name": "updated_at"
           }
         }
+      },
+      {
+        "ordinal": 10,
+        "name": "carry_forward_expires_at",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "leave_balances",
+            "name": "carry_forward_expires_at"
+          }
+        }
       }
     ],
     "parameters": {
@@ -132,7 +143,8 @@
       false,
       false,
       false,
-      false
+      false,
+      true
     ]
   },
   "hash": "29fa7be07439ec4c6a6b56f83879b7e79b0ba3dfdcf771cfb71502ba47ee0e9e"

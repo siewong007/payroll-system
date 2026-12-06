@@ -120,8 +120,6 @@ pub fn google_authorize_url(
             ("response_type", "code"),
             ("scope", "openid email profile"),
             ("state", state),
-            ("access_type", "offline"),
-            ("prompt", "consent"),
             ("code_challenge", code_challenge),
             ("code_challenge_method", "S256"),
         ],

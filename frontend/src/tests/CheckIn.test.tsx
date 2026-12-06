@@ -17,20 +17,34 @@ import { userWithRoles } from './support/permissions';
 // can be driven from the test instead.
 const camera = vi.hoisted(() => ({ onScan: null as ((text: string) => void) | null }));
 
-vi.mock('html5-qrcode', () => {
-  class FakeHtml5Qrcode {
-    isScanning = false;
-    start = vi.fn(async (_camera: unknown, _config: unknown, onSuccess: (text: string) => void) => {
-      this.isScanning = true;
-      camera.onScan = onSuccess;
-      return null;
-    });
-    stop = vi.fn(async () => { this.isScanning = false; });
-    clear = vi.fn();
-    getRunningTrackCapabilities = vi.fn(() => ({}));
-    applyVideoConstraints = vi.fn(async () => undefined);
-  }
-  return { Html5Qrcode: FakeHtml5Qrcode, Html5QrcodeSupportedFormats: { QR_CODE: 0 } };
+vi.mock('@/hooks/useQrCameraScanner', async () => {
+  const react = await import('react');
+  return {
+    useQrCameraScanner: (opts: {
+      enabled: boolean;
+      onDecoded: (rawText: string) => void;
+      onReady?: () => void;
+    }) => {
+      const onDecodedRef = react.useRef(opts.onDecoded);
+      const onReadyRef = react.useRef(opts.onReady);
+      react.useEffect(() => {
+        onDecodedRef.current = opts.onDecoded;
+        onReadyRef.current = opts.onReady;
+      });
+      react.useEffect(() => {
+        if (!opts.enabled) return;
+        camera.onScan = (text: string) => onDecodedRef.current(text);
+        onReadyRef.current?.();
+      }, [opts.enabled]);
+      return {
+        phase: opts.enabled ? 'scanning' : 'idle',
+        torchAvailable: false,
+        torchOn: false,
+        toggleTorch: async () => undefined,
+        retry: () => undefined,
+      };
+    },
+  };
 });
 
 vi.mock('@/api/attendance', () => ({
@@ -279,7 +293,11 @@ const faceIdAssertion: AuthenticationResponseJSON = {
   },
 };
 
-function setMethod(method: 'qr_code' | 'face_id', geofence: 'none' | 'warn' | 'enforce' = 'none') {
+function setMethod(
+  method: 'qr_code' | 'face_id',
+  geofence: 'none' | 'warn' | 'enforce' = 'none',
+  allowSplitShifts = false,
+) {
   methodMock.mockResolvedValue({
     method,
     allow_company_override: false,
@@ -290,6 +308,7 @@ function setMethod(method: 'qr_code' | 'face_id', geofence: 'none' | 'warn' | 'e
     device_auto_approve_first: true,
     photo_mode: 'none',
     photo_retention_days: 30,
+    allow_split_shifts: allowSplitShifts,
     timezone: 'Asia/Kuala_Lumpur',
     shift_start_time: '09:00:00',
     grace_minutes: 15,
@@ -608,6 +627,26 @@ describe('CheckInCard', () => {
     renderCard({ ...employee, employee_id: null });
     expect(await screen.findByText(/isn't linked to an employee profile/i)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /check in/i })).not.toBeInTheDocument();
+  });
+
+  it('offers split-shift check-in after checkout only when allow_split_shifts is true', async () => {
+    const checkedOutRecord: AttendanceRecord = {
+      ...baseRecord,
+      check_out_at: '2026-07-27T10:00:00Z',
+    };
+    todayMock.mockResolvedValue({ record: checkedOutRecord });
+
+    setMethod('qr_code', 'none', false);
+    const { unmount } = renderCard();
+    expect(await screen.findByText(/all done for today/i)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /check in again \(split shift\)/i })).not.toBeInTheDocument();
+    unmount();
+
+    setMethod('qr_code', 'none', true);
+    renderCard();
+    expect(
+      await screen.findByRole('button', { name: /check in again \(split shift\)/i }),
+    ).toBeEnabled();
   });
 });
 

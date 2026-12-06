@@ -4,9 +4,10 @@ import { useTranslation } from 'react-i18next';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Calculator, Loader2, RefreshCw } from 'lucide-react';
 import { createPayrollEntry, deletePayrollEntry, getPayrollEntries, getPayrollGroups, previewPayroll, processPayroll, updatePayrollEntry } from '@/api/payroll';
+import { getPayComponents } from '@/api/payComponents';
 import { getJob } from '@/api/jobs';
-import { formatEmployeeLabel } from '@/lib/employeeFields';
-import { getErrorMessage, translateServerMessage } from '@/lib/utils';
+import { fetchAllEmployees, formatEmployeeLabel } from '@/lib/employeeFields';
+import { getErrorMessage, parseRmToSen, translateServerMessage } from '@/lib/utils';
 import { monthName } from '@/lib/format';
 import { PayrollPreviewPanel } from './PayrollPreviewPanel';
 import { PayrollLifecycleStepper } from './PayrollLifecycleStepper';
@@ -16,7 +17,7 @@ import { PageHeader } from '@/components/ui/PageHeader';
 import { useToast } from '@/lib/toast';
 import { usePermissions } from '@/hooks/usePermissions';
 import { useUnsavedChanges } from '@/hooks/useUnsavedChanges';
-import type { PayrollEntryWithEmployee } from '@/types';
+import type { PayrollEntryWithEmployee, PayrollRunType } from '@/types';
 import { MONTH_VALUES, getEntryKind } from './payrollProcessUtils';
 import { AttendanceStagingModal } from './AttendanceStagingModal';
 import { StagedEntriesCard } from './StagedEntriesCard';
@@ -33,6 +34,8 @@ export function PayrollProcess() {
   const [attendanceStagingOpen, setAttendanceStagingOpen] = useState(false);
 
   const [groupId, setGroupId] = useState('');
+  const [runType, setRunType] = useState<PayrollRunType>('regular');
+  const [selectedEmployeeIds, setSelectedEmployeeIds] = useState<string[]>([]);
   const [year, setYear] = useState(now.getFullYear());
   const [month, setMonth] = useState(now.getMonth() + 1);
   const [notes, setNotes] = useState('');
@@ -45,6 +48,7 @@ export function PayrollProcess() {
     // Carried alongside the id so editing an entry can show the employee's name
     // without the picker having to find them in a page of results.
     employee_label: '',
+    pay_component_id: '',
     category: 'earning' as 'earning' | 'deduction',
     item_type: 'monthly_allowance',
     description: defaultDesc,
@@ -52,6 +56,11 @@ export function PayrollProcess() {
     quantity: '',
     rate: '',
     is_taxable: true,
+  });
+
+  const { data: payComponents = [] } = useQuery({
+    queryKey: ['pay-components', { includeInactive: false }],
+    queryFn: () => getPayComponents(),
   });
 
   const {
@@ -63,6 +72,15 @@ export function PayrollProcess() {
     queryKey: ['payrollGroups'],
     queryFn: getPayrollGroups,
   });
+
+  const { data: activeEmployees = [] } = useQuery({
+    queryKey: ['payroll-offcycle-employees', groupId],
+    queryFn: () => fetchAllEmployees({ is_active: true }),
+    enabled: runType !== 'regular',
+  });
+  const eligibleOffCycleEmployees = activeEmployees.filter(
+    (emp) => !groupId || emp.payroll_group_id === groupId,
+  );
 
   const {
     data: entries = [],
@@ -154,7 +172,14 @@ export function PayrollProcess() {
 
   const saveEntryMutation = useMutation({
     mutationFn: () => {
-      const amount = Math.round(Number(entryForm.amount) * 100);
+      const amount = parseRmToSen(entryForm.amount);
+      if (amount === null) {
+        throw new Error(t('payroll.process.saveEntryFailed'));
+      }
+      const rate = entryForm.rate.trim() ? parseRmToSen(entryForm.rate) : undefined;
+      if (rate === null) {
+        throw new Error(t('payroll.process.saveEntryFailed'));
+      }
       const payload = {
         employee_id: entryForm.employee_id,
         period_year: year,
@@ -164,9 +189,13 @@ export function PayrollProcess() {
         description: entryForm.description,
         amount,
         quantity: entryForm.quantity ? Number(entryForm.quantity) : undefined,
-        rate: entryForm.rate ? Math.round(Number(entryForm.rate) * 100) : undefined,
+        rate,
         clear_quantity: editingEntry ? Boolean(editingEntry.quantity && !entryForm.quantity.trim()) : undefined,
         clear_rate: editingEntry ? Boolean(editingEntry.rate && !entryForm.rate.trim()) : undefined,
+        pay_component_id: entryForm.pay_component_id || undefined,
+        clear_pay_component: editingEntry
+          ? Boolean(editingEntry.pay_component_id && !entryForm.pay_component_id)
+          : undefined,
         is_taxable: entryForm.is_taxable,
       };
 
@@ -204,6 +233,9 @@ export function PayrollProcess() {
     payroll_group_id: groupId,
     period_year: year,
     period_month: month,
+    run_type: runType,
+    employee_ids:
+      runType !== 'regular' && selectedEmployeeIds.length > 0 ? selectedEmployeeIds : undefined,
     notes: notes || undefined,
   });
 
@@ -231,6 +263,7 @@ export function PayrollProcess() {
     setEntryForm({
       employee_id: '',
       employee_label: '',
+      pay_component_id: '',
       category: 'earning',
       item_type: 'monthly_allowance',
       description: t('payroll.process.defaultDescription'),
@@ -248,6 +281,7 @@ export function PayrollProcess() {
     setEntryForm({
       employee_id: entry.employee_id,
       employee_label: formatEmployeeLabel(entry.employee_name, entry.employee_number) ?? '',
+      pay_component_id: entry.pay_component_id ?? '',
       category: entry.category,
       item_type: entry.item_type,
       description: entry.description,
@@ -389,7 +423,30 @@ export function PayrollProcess() {
           </div>
         )}
 
-        <div className="grid grid-cols-2 gap-3 sm:gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
+          <FormField label={t('payroll.process.runTypeLabel')}>
+            {(aria) => (
+              <select
+                {...aria}
+                value={runType}
+                onChange={(e) => {
+                  const nextType = e.target.value as PayrollRunType;
+                  setRunType(nextType);
+                  if (nextType === 'regular') {
+                    setSelectedEmployeeIds([]);
+                  }
+                  invalidatePreview();
+                }}
+                className="form-input"
+              >
+                <option value="regular">{t('payroll.runTypes.regular')}</option>
+                <option value="bonus">{t('payroll.runTypes.bonus')}</option>
+                <option value="commission">{t('payroll.runTypes.commission')}</option>
+                <option value="off_cycle">{t('payroll.runTypes.off_cycle')}</option>
+                <option value="final_settlement">{t('payroll.runTypes.final_settlement')}</option>
+              </select>
+            )}
+          </FormField>
           <FormField label={t('payroll.process.year')} required>
             {(aria) => (
               <select
@@ -428,6 +485,69 @@ export function PayrollProcess() {
           </FormField>
         </div>
 
+        {runType !== 'regular' && (
+          <div className="space-y-3 rounded-xl border border-blue-200 dark:border-blue-500/30 bg-blue-50/70 dark:bg-blue-500/10 p-4">
+            <p className="text-xs text-blue-800 dark:text-blue-200">
+              {t('payroll.process.offCycleNotice')}
+            </p>
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-gray-800 dark:text-slate-200">
+                  {t('payroll.process.employeeFilterLabel')}
+                </span>
+                {selectedEmployeeIds.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedEmployeeIds([]);
+                      invalidatePreview();
+                    }}
+                    className="text-xs text-blue-700 dark:text-blue-300 hover:underline"
+                  >
+                    {t('payroll.process.clearEmployeeFilter')}
+                  </button>
+                )}
+              </div>
+              <div className="max-h-36 overflow-y-auto rounded-lg border border-blue-200/70 dark:border-blue-500/20 bg-white dark:bg-slate-900 p-2 space-y-1">
+                {eligibleOffCycleEmployees.length === 0 ? (
+                  <p className="text-xs text-gray-500 dark:text-slate-400 px-1 py-1">
+                    {t('payroll.process.allGroupEmployeesHint')}
+                  </p>
+                ) : (
+                  eligibleOffCycleEmployees.map((emp) => {
+                    const checked = selectedEmployeeIds.includes(emp.id);
+                    return (
+                      <label
+                        key={emp.id}
+                        className="flex items-center gap-2 px-2 py-1 rounded hover:bg-gray-50 dark:hover:bg-slate-800 text-xs cursor-pointer"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={(e) => {
+                            const next = e.target.checked
+                              ? [...selectedEmployeeIds, emp.id]
+                              : selectedEmployeeIds.filter((id) => id !== emp.id);
+                            setSelectedEmployeeIds(next);
+                            invalidatePreview();
+                          }}
+                          className="h-3.5 w-3.5 rounded border-gray-300 text-[var(--accent-1)]"
+                        />
+                        <span className="font-medium text-gray-900 dark:text-slate-100">
+                          {emp.full_name}
+                        </span>
+                        <span className="text-gray-500 dark:text-slate-400">
+                          ({emp.employee_number})
+                        </span>
+                      </label>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
         <FormField label={t('payroll.process.notesLabel')}>
           {(aria) => (
             <textarea
@@ -463,6 +583,7 @@ export function PayrollProcess() {
         year={year}
         month={month}
         entries={entries}
+        payComponents={payComponents}
         editingEntry={editingEntry}
         entryForm={entryForm}
         setEntryForm={setEntryForm}

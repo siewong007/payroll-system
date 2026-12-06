@@ -1,15 +1,28 @@
 import api from './client';
 import { triggerBlobDownload } from '@/lib/download';
+import {
+  assertPdfWasmSupported,
+  type BulkPayslipsRenderResponse,
+  CLIENT_MAX_BULK_PAYSLIPS,
+  type PayslipRenderPayload,
+  type PdfRenderCallOptions,
+  renderBulkPayslipsPdfInWorker,
+  renderPayslipPdfInWorker,
+  sanitizePdfFilenameSegment,
+} from '@/wasm/pdfClient';
+import { runWithFallback } from '@/wasm/workerClient';
 import type {
   AuditLog,
   BackgroundJob,
   CreatePayrollEntryRequest,
+  GlExportFormat,
   ImportExternalPayrollRequest,
   ImportOpeningBalanceBatchRequest,
   JournalPreview,
   OpeningBalanceBatch,
   OpeningBalanceBatchDetail,
   ParallelValidatePayrollResponse,
+  PaymentFileFormat,
   PayrollOverview,
   PayrollEntry,
   PayrollEntryWithEmployee,
@@ -18,6 +31,7 @@ import type {
   PayrollRun,
   PayrollSummary,
   PayslipBreakdown,
+  PayslipEmailDispatchResponse,
   ProcessPayrollRequest,
   UpdatePayrollEntryRequest,
   UpdatePayrollPcbRequest,
@@ -169,9 +183,68 @@ export async function lockPayroll(id: string): Promise<PayrollRun> {
   return data;
 }
 
-export async function downloadRunPayslips(runId: string): Promise<void> {
-  const res = await api.get(`/payroll/runs/${runId}/payslips/pdf`, { responseType: 'blob' });
-  triggerBlobDownload(res.data, `payslips_${runId}.pdf`);
+export async function downloadRunPayslips(
+  runId: string,
+  opts?: PdfRenderCallOptions,
+): Promise<void> {
+  await runWithFallback(
+    async () => {
+      assertPdfWasmSupported();
+      const { data } = await api.get<BulkPayslipsRenderResponse>(
+        `/payroll/runs/${runId}/payslips/render-data`,
+        {
+          params: { max_items: CLIENT_MAX_BULK_PAYSLIPS },
+          ...(opts?.signal ? { signal: opts.signal } : {}),
+        },
+      );
+      const bytes = await renderBulkPayslipsPdfInWorker(data, opts);
+      triggerBlobDownload(bytes, `payslips_${runId}.pdf`, 'application/pdf');
+    },
+    async () => {
+      const res = await api.get(`/payroll/runs/${runId}/payslips/pdf`, {
+        responseType: 'blob',
+        ...(opts?.signal ? { signal: opts.signal } : {}),
+      });
+      triggerBlobDownload(res.data, `payslips_${runId}.pdf`);
+    },
+    { domain: 'pdf', op: 'bulkPayslipsPdf', signal: opts?.signal },
+  );
+}
+
+export async function downloadEmployeePayslipPdf(
+  runId: string,
+  employeeId: string,
+  opts?: PdfRenderCallOptions,
+): Promise<void> {
+  await runWithFallback(
+    async () => {
+      assertPdfWasmSupported();
+      const { data } = await api.get<PayslipRenderPayload>(
+        `/payroll/runs/${runId}/items/${employeeId}/payslip-render-data`,
+        opts?.signal ? { signal: opts.signal } : undefined,
+      );
+      const bytes = await renderPayslipPdfInWorker(data, opts);
+      const seg = sanitizePdfFilenameSegment(data.employee?.employee_no);
+      triggerBlobDownload(bytes, `payslip_${seg || employeeId}.pdf`, 'application/pdf');
+    },
+    async () => {
+      const res = await api.get(`/payroll/runs/${runId}/items/${employeeId}/payslip.pdf`, {
+        responseType: 'blob',
+        ...(opts?.signal ? { signal: opts.signal } : {}),
+      });
+      const cd = res.headers['content-disposition'] || '';
+      const match = cd.match(/filename="?([^"]+)"?/);
+      triggerBlobDownload(res.data, match?.[1] || `payslip_${employeeId}.pdf`);
+    },
+    { domain: 'pdf', op: 'employeePayslipPdf', signal: opts?.signal },
+  );
+}
+
+export async function emailRunPayslips(runId: string): Promise<PayslipEmailDispatchResponse> {
+  const { data } = await api.post<PayslipEmailDispatchResponse>(
+    `/payroll/runs/${runId}/email-payslips`,
+  );
+  return data;
 }
 
 /// Operational dashboard payload: committed period totals, pipeline, variance,
@@ -194,16 +267,38 @@ export async function reversePayrollRun(id: string, reason: string): Promise<Pay
   return data;
 }
 
-/// Bank payment file (CSV) for an approved/paid run — finance-facing.
-export async function downloadPaymentFile(runId: string): Promise<void> {
-  const res = await api.get(`/payroll/runs/${runId}/payment-file`, { responseType: 'blob' });
-  triggerBlobDownload(res.data, `payment_file_${runId}.csv`);
+/// Bank payment file for an approved/paid run — finance-facing.
+export async function downloadPaymentFile(
+  runId: string,
+  format: PaymentFileFormat = 'csv',
+  valueDate?: string,
+): Promise<void> {
+  const res = await api.get(`/payroll/runs/${runId}/payment-file`, {
+    params: { format, ...(valueDate ? { value_date: valueDate } : {}) },
+    responseType: 'blob',
+  });
+  const cd = res.headers['content-disposition'] || '';
+  const match = cd.match(/filename="?([^"]+)"?/);
+  triggerBlobDownload(res.data, match?.[1] || `payment_file_${format}_${runId}.csv`);
 }
 
 /// Balanced journal preview for an approved/paid run. Writes nothing.
 export async function getJournalPreview(runId: string): Promise<JournalPreview> {
   const { data } = await api.get(`/payroll/runs/${runId}/journal-preview`);
   return data;
+}
+
+export async function downloadGlExport(
+  runId: string,
+  format: GlExportFormat = 'csv',
+): Promise<void> {
+  const res = await api.get(`/payroll/runs/${runId}/gl-export`, {
+    params: { format },
+    responseType: 'blob',
+  });
+  const cd = res.headers['content-disposition'] || '';
+  const match = cd.match(/filename="?([^"]+)"?/);
+  triggerBlobDownload(res.data, match?.[1] || `payroll-gl-${format}-${runId}.csv`);
 }
 
 /// Record an independently reviewed external payroll calculation (`external_verified`).
@@ -253,6 +348,10 @@ export async function reconcileOpeningBalanceBatch(
     reconciliation_notes: reconciliationNotes,
   });
   return data;
+}
+
+export async function discardOpeningBalanceBatch(id: string): Promise<void> {
+  await api.delete(`/payroll/opening-balances/${id}`);
 }
 
 export interface AttendanceStagingCandidate {

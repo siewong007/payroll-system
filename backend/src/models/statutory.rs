@@ -134,11 +134,22 @@ pub struct PcbInput {
     /// the guard read as a feature rather than as the trap it was. `> 0` is the
     /// same question with nothing to get out of step with.
     pub bonus_amount: i64,
+    pub is_tax_resident: bool,
+    pub is_disabled: bool,
+    pub spouse_disabled: bool,
+    pub num_disabled_children: i32,
+    pub num_children_18_plus_edu: i32,
+    pub bik_monthly: i64,
+    pub vola_monthly: i64,
+    pub epf_additional_monthly: i64,
 }
 
 #[derive(Debug, sqlx::FromRow)]
 pub struct StatutoryRow {
+    pub employee_id: Uuid,
+    pub employee_number: String,
     pub employee_name: String,
+    pub residency_status: String,
     pub ic_number: Option<String>,
     pub passport_number: Option<String>,
     pub tax_identification_number: Option<String>,
@@ -148,6 +159,11 @@ pub struct StatutoryRow {
     pub gross_salary: i64,
     pub total_overtime: i64,
     pub unpaid_leave_deduction: i64,
+    pub epf_wage: Option<i64>,
+    pub socso_wage: Option<i64>,
+    pub eis_wage: Option<i64>,
+    pub hrdf_wage: Option<i64>,
+    pub hrdf_levy: i64,
     pub epf_employee: i64,
     pub epf_employer: i64,
     pub socso_employee: i64,
@@ -157,6 +173,36 @@ pub struct StatutoryRow {
     pub lindung_24h_employee: i64,
     pub pcb_amount: i64,
     pub cp38_amount: i64,
+}
+
+#[derive(Debug, Clone)]
+pub struct StatutoryExportFile {
+    pub bytes: Vec<u8>,
+    pub content_type: &'static str,
+    pub filename: String,
+    pub format: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct StatutoryPreflightIssue {
+    pub severity: String,
+    pub agency: String,
+    pub code: String,
+    pub employee_id: Option<Uuid>,
+    pub employee_number: Option<String>,
+    pub employee_name: Option<String>,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct StatutoryPreflightReport {
+    pub year: i32,
+    pub month: i32,
+    pub employee_count: usize,
+    pub ready: bool,
+    pub error_count: usize,
+    pub warning_count: usize,
+    pub issues: Vec<StatutoryPreflightIssue>,
 }
 
 #[derive(Debug, sqlx::FromRow)]

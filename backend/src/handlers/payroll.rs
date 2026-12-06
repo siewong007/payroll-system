@@ -11,12 +11,12 @@ use crate::core::auth::{AuthUser, Permission};
 use crate::core::error::{AppError, AppResult};
 use crate::core::extract::ValidatedJson;
 use crate::models::payroll::{
-    CancelPayrollRunRequest, CreatePayrollEntryRequest, CreatePayrollGroupRequest,
-    ImportExternalPayrollRequest, JournalPreview, ParallelValidatePayrollResponse, PayrollEntry,
-    PayrollEntryQuery, PayrollEntryWithEmployee, PayrollGroup, PayrollGroupListQuery, PayrollItem,
-    PayrollOverview, PayrollPreview, PayrollRun, PayrollSummary, PayslipBreakdown,
-    ProcessPayrollRequest, ReturnPayrollRunRequest, UpdatePayrollEntryRequest,
-    UpdatePayrollGroupRequest, UpdatePayrollPcbRequest,
+    CancelPayrollRunRequest, CreatePayrollEntryRequest, CreatePayrollGroupRequest, GlExportQuery,
+    ImportExternalPayrollRequest, JournalPreview, ParallelValidatePayrollResponse,
+    PaymentFileQuery, PayrollEntry, PayrollEntryQuery, PayrollEntryWithEmployee, PayrollGroup,
+    PayrollGroupListQuery, PayrollItem, PayrollOverview, PayrollPreview, PayrollRun,
+    PayrollSummary, PayslipBreakdown, ProcessPayrollRequest, ReturnPayrollRunRequest,
+    UpdatePayrollEntryRequest, UpdatePayrollGroupRequest, UpdatePayrollPcbRequest,
 };
 use crate::services::audit_service::{AuditLogWithUser, AuditRequestMeta};
 use crate::services::payroll_service::DeletePayrollGroupOutcome;
@@ -34,7 +34,11 @@ use crate::services::{
 /// huge `u32`) makes both `from_ymd_opt` calls return `None` — and the inner one
 /// used to be `.unwrap()`ed, panicking the handler task on both `process` and
 /// `preview` before any validation ran.
-fn default_pay_date(req: &ProcessPayrollRequest) -> AppResult<time::Date> {
+async fn resolve_pay_date(
+    pool: &sqlx::PgPool,
+    company_id: Uuid,
+    req: &ProcessPayrollRequest,
+) -> AppResult<time::Date> {
     if let Some(pay_date) = req.pay_date {
         return Ok(pay_date);
     }
@@ -45,8 +49,28 @@ fn default_pay_date(req: &ProcessPayrollRequest) -> AppResult<time::Date> {
             AppError::BadRequest(format!("Invalid period month: {}", req.period_month))
         })?;
 
-    crate::core::datetime::ymd(req.period_year, month, 28)
-        .or_else(|| crate::core::datetime::ymd(req.period_year, month, 1))
+    let payment_day = crate::repositories::payroll_groups::find_by_id_in_company(
+        pool,
+        req.payroll_group_id,
+        company_id,
+    )
+    .await?
+    .map(|g| g.payment_day)
+    .unwrap_or(28)
+    .clamp(1, 31) as u32;
+
+    let next_month_start = if month == 12 {
+        crate::core::datetime::ymd(req.period_year + 1, 1, 1)
+    } else {
+        crate::core::datetime::ymd(req.period_year, month + 1, 1)
+    }
+    .ok_or_else(|| AppError::BadRequest(format!("Invalid period year: {}", req.period_year)))?;
+    let last_day = next_month_start
+        .previous_day()
+        .ok_or_else(|| AppError::BadRequest(format!("Invalid period year: {}", req.period_year)))?
+        .day() as u32;
+
+    crate::core::datetime::ymd(req.period_year, month, payment_day.min(last_day))
         .ok_or_else(|| AppError::BadRequest(format!("Invalid period year: {}", req.period_year)))
 }
 
@@ -68,7 +92,7 @@ pub async fn process(
         .0
         .company_id
         .ok_or_else(|| AppError::Forbidden("No company assigned".into()))?;
-    let pay_date = default_pay_date(&req)?;
+    let pay_date = resolve_pay_date(&state.pool, company_id, &req).await?;
 
     let job = crate::services::job_service::submit_payroll_run(
         &state.pool,
@@ -95,13 +119,16 @@ pub async fn preview(
     auth.require_permission(Permission::ManagePayrollDraft)?;
     let company_id = auth.company_id()?;
 
-    let preview = payroll_engine::preview_payroll_with_dimensions(
+    let pay_date = resolve_pay_date(&state.pool, company_id, &req).await?;
+    let preview = payroll_engine::preview_payroll_with_options(
         &state.pool,
         company_id,
         req.payroll_group_id,
         req.period_year,
         req.period_month,
-        default_pay_date(&req)?,
+        &req.run_type,
+        req.employee_ids.as_deref(),
+        pay_date,
         req.tax_year,
         req.contribution_year,
         req.contribution_month,
@@ -362,8 +389,9 @@ pub async fn lock_run(
         .0
         .company_id
         .ok_or_else(|| AppError::Forbidden("No company assigned".into()))?;
-    let mut run = crate::services::payroll_lifecycle_service::lock_as_paid(
+    let mut run = crate::services::payroll_lifecycle_service::lock_as_paid_with_mailer(
         &state.pool,
+        &state.mailer,
         company_id,
         id,
         auth.0.sub,
@@ -563,6 +591,151 @@ pub async fn download_run_payslips_pdf(
         .map_err(|e| AppError::Internal(format!("Response error: {e}")))
 }
 
+pub async fn download_employee_payslip_pdf(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    audit_meta: AuditRequestMeta,
+    Path((run_id, employee_id)): Path<(Uuid, Uuid)>,
+) -> Result<axum::response::Response, crate::core::error::AppError> {
+    use axum::body::Body;
+    use axum::http::{Response, StatusCode, header};
+
+    auth.require_permission(Permission::ViewPayroll)?;
+    let company_id = auth.company_id()?;
+
+    let (bytes, filename) =
+        crate::services::payslip_pdf_service::generate_payslip_pdf_for_run_employee(
+            &state.pool,
+            company_id,
+            run_id,
+            employee_id,
+        )
+        .await?;
+
+    let _ = crate::services::audit_service::log_action_with_metadata(
+        &state.pool,
+        Some(company_id),
+        Some(auth.0.sub),
+        "download",
+        "employee_payslip_pdf",
+        Some(employee_id),
+        None,
+        Some(serde_json::json!({ "payroll_run_id": run_id, "bytes": bytes.len() })),
+        Some(&format!(
+            "Downloaded single payslip PDF for employee {employee_id}"
+        )),
+        Some(&audit_meta),
+    )
+    .await;
+
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, "application/pdf")
+        .header(
+            header::CONTENT_DISPOSITION,
+            format!("attachment; filename=\"{filename}\""),
+        )
+        .body(Body::from(bytes))
+        .map_err(|e| AppError::Internal(format!("Response error: {e}")))
+}
+
+pub async fn get_run_payslips_render_data(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(run_id): Path<Uuid>,
+    Query(q): Query<crate::models::report::MaxItemsQuery>,
+) -> AppResult<Json<crate::services::payslip_pdf_service::BulkPayslipsRenderResponse>> {
+    auth.require_permission(Permission::ViewPayroll)?;
+    let company_id = auth.company_id()?;
+    let res = crate::services::payslip_pdf_service::get_bulk_payslips_render_payload(
+        &state.pool,
+        run_id,
+        company_id,
+        q.max_items,
+    )
+    .await?;
+    Ok(Json(res))
+}
+
+pub async fn get_employee_payslip_render_data(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    audit_meta: AuditRequestMeta,
+    Path((run_id, employee_id)): Path<(Uuid, Uuid)>,
+) -> AppResult<Json<payroll_pdf::PayslipRenderPayload>> {
+    auth.require_permission(Permission::ViewPayroll)?;
+    let company_id = auth.company_id()?;
+
+    let payload = crate::services::payslip_pdf_service::get_run_employee_payslip_render_payload(
+        &state.pool,
+        company_id,
+        run_id,
+        employee_id,
+    )
+    .await?;
+
+    let _ = crate::services::audit_service::log_action_with_metadata(
+        &state.pool,
+        Some(company_id),
+        Some(auth.0.sub),
+        "download",
+        "employee_payslip_pdf",
+        Some(employee_id),
+        None,
+        Some(serde_json::json!({ "payroll_run_id": run_id, "render_mode": "client_wasm" })),
+        Some(&format!(
+            "Downloaded single payslip PDF for employee {employee_id}"
+        )),
+        Some(&audit_meta),
+    )
+    .await;
+
+    Ok(Json(payload))
+}
+
+pub async fn email_run_payslips(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    audit_meta: AuditRequestMeta,
+    Path(id): Path<Uuid>,
+) -> AppResult<Json<crate::models::payroll::PayslipEmailDispatchResponse>> {
+    if !auth.can(Permission::ApprovePayroll) && !auth.can(Permission::MarkPayrollPaid) {
+        return Err(AppError::Forbidden(
+            "ApprovePayroll or MarkPayrollPaid permission required".into(),
+        ));
+    }
+    let company_id = auth.company_id()?;
+    let res = crate::services::email_service::dispatch_run_payslip_emails(
+        &state.pool,
+        &state.mailer,
+        company_id,
+        id,
+        auth.0.sub,
+    )
+    .await?;
+    let _ = crate::services::audit_service::log_action_with_metadata(
+        &state.pool,
+        Some(company_id),
+        Some(auth.0.sub),
+        "email_payslips",
+        "payroll_run",
+        Some(id),
+        None,
+        Some(serde_json::json!({
+            "queued": res.queued,
+            "skipped_no_email": res.skipped_no_email,
+            "smtp_disabled": res.smtp_disabled,
+        })),
+        Some(&format!(
+            "Queued {} payslip emails ({} skipped)",
+            res.queued, res.skipped_no_email
+        )),
+        Some(&audit_meta),
+    )
+    .await;
+    Ok(Json(res))
+}
+
 pub async fn get_items(
     State(state): State<AppState>,
     auth: AuthUser,
@@ -656,6 +829,7 @@ pub async fn download_payment_file(
     auth: AuthUser,
     audit_meta: AuditRequestMeta,
     Path(id): Path<Uuid>,
+    Query(q): Query<PaymentFileQuery>,
 ) -> AppResult<impl IntoResponse> {
     auth.require_permission(Permission::MarkPayrollPaid)?;
     let company_id = auth
@@ -663,21 +837,58 @@ pub async fn download_payment_file(
         .company_id
         .ok_or_else(|| AppError::Forbidden("No company assigned".into()))?;
 
-    let bytes = payroll_service::export_payment_file(
+    let (bytes, content_type, filename) = payroll_service::export_payment_file_with_format(
         &state.pool,
         company_id,
         id,
         auth.0.sub,
+        q.format.as_deref(),
+        q.value_date,
         Some(&audit_meta),
     )
     .await?;
 
     Ok((
         [
-            (header::CONTENT_TYPE, "text/csv; charset=utf-8".to_string()),
+            (header::CONTENT_TYPE, content_type.to_string()),
             (
                 header::CONTENT_DISPOSITION,
-                format!("attachment; filename=\"payment-file-{id}.csv\""),
+                format!("attachment; filename=\"{filename}\""),
+            ),
+        ],
+        bytes,
+    ))
+}
+
+pub async fn download_gl_export(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    audit_meta: AuditRequestMeta,
+    Path(id): Path<Uuid>,
+    Query(q): Query<GlExportQuery>,
+) -> AppResult<impl IntoResponse> {
+    auth.require_permission(Permission::ViewPayroll)?;
+    let company_id = auth
+        .0
+        .company_id
+        .ok_or_else(|| AppError::Forbidden("No company assigned".into()))?;
+
+    let (bytes, content_type, filename) = payroll_service::export_gl(
+        &state.pool,
+        company_id,
+        id,
+        auth.0.sub,
+        q.format.as_deref(),
+        Some(&audit_meta),
+    )
+    .await?;
+
+    Ok((
+        [
+            (header::CONTENT_TYPE, content_type.to_string()),
+            (
+                header::CONTENT_DISPOSITION,
+                format!("attachment; filename=\"{filename}\""),
             ),
         ],
         bytes,

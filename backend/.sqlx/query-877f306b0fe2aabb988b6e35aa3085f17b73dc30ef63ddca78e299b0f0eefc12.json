@@ -1,0 +1,137 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, company_id, name, start_time, end_time, grace_minutes, unpaid_break_minutes, is_open, created_at, updated_at\n         FROM shift_templates WHERE company_id = $1 AND id = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "shift_templates",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "company_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "shift_templates",
+            "name": "company_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "name",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "shift_templates",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "start_time",
+        "type_info": "Time",
+        "origin": {
+          "Table": {
+            "table": "shift_templates",
+            "name": "start_time"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "end_time",
+        "type_info": "Time",
+        "origin": {
+          "Table": {
+            "table": "shift_templates",
+            "name": "end_time"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "grace_minutes",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "shift_templates",
+            "name": "grace_minutes"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "unpaid_break_minutes",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "shift_templates",
+            "name": "unpaid_break_minutes"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "is_open",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "shift_templates",
+            "name": "is_open"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "shift_templates",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "updated_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "shift_templates",
+            "name": "updated_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "877f306b0fe2aabb988b6e35aa3085f17b73dc30ef63ddca78e299b0f0eefc12"
+}

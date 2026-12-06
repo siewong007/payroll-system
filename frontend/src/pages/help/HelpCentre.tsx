@@ -3,11 +3,20 @@ import { Link, useParams } from 'react-router';
 import { Search, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { LanguageSwitcher } from '@/components/ui/LanguageSwitcher';
+import { FestiveThemeSwitcher } from '@/components/ui/FestiveThemeSwitcher';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { useAuth } from '@/context/AuthContext';
+import type { PermissionKey } from '@/api/permissions';
 import { userCan } from '@/hooks/usePermissions';
 import { ROUTES } from '@/lib/routes';
 import { articles, articleSlugs, helpPath, helpRoots, type HelpAudience } from './articles';
+
+const PLATFORM_PERMISSIONS = new Set<PermissionKey>([
+  'manage_companies',
+  'manage_users',
+  'manage_backups',
+  'manage_platform_settings',
+]);
 
 export function HelpCentre({ audience }: { audience: HelpAudience }) {
   const { t, i18n } = useTranslation();
@@ -23,7 +32,11 @@ export function HelpCentre({ audience }: { audience: HelpAudience }) {
     return (
       article.audience === audience &&
       (!article.requires ||
-        (user?.company_id && article.requires.every((permission) => userCan(user, permission))))
+        article.requires.every(
+          (permission) =>
+            (PLATFORM_PERMISSIONS.has(permission) || Boolean(user?.company_id)) &&
+            userCan(user, permission),
+        ))
     );
   });
   const selected = visibleSlugs.find((id) => id === slug);
@@ -46,16 +59,19 @@ export function HelpCentre({ audience }: { audience: HelpAudience }) {
     <Container
       className={
         isPublic
-          ? 'mx-auto max-w-3xl min-h-[100dvh] px-4 pt-[max(1.5rem,env(safe-area-inset-top))] pb-[max(2rem,env(safe-area-inset-bottom))] sm:px-6'
+          ? 'festive-shell relative z-[1] mx-auto max-w-3xl min-h-[100dvh] px-4 pt-[max(1.5rem,env(safe-area-inset-top))] pb-[max(2rem,env(safe-area-inset-bottom))] sm:px-6'
           : 'max-w-3xl'
       }
     >
       {isPublic && (
-        <div className="mb-4 flex items-center justify-between gap-2">
+        <div className="relative z-20 mb-4 flex items-center justify-between gap-2">
           <Link className="btn-secondary min-h-11" to={ROUTES.LOGIN}>
             {t('auth.signIn')}
           </Link>
-          <LanguageSwitcher />
+          <div className="flex items-center gap-2">
+            <FestiveThemeSwitcher variant="popover" showAppearanceToggle />
+            <LanguageSwitcher />
+          </div>
         </div>
       )}
       <PageHeader

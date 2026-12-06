@@ -159,6 +159,42 @@ export const help = {
       "step2": "核对考勤标记为迟到的员工、依据班次计算的迟到分钟数及建议扣分。",
       "step3": "点击未记录条目的“$t(merit.recordLate)”按钮即可入账，或点击“$t(merit.exportCsv)”下载当月汇总 CSV。",
       "recovery": "若部门尚未配置按分钟扣分项目，请先加载酒店模板或新增按分钟迟到项目。"
+    },
+    "off-cycle-payroll": {
+      "title": "运行非周期、奖金或离职结算发薪",
+      "summary": "在同一月份内处理多批次发薪，且不会覆盖已有的常规周期发薪。",
+      "keywords": "非周期发薪，奖金，佣金，离职结算，多批次发薪",
+      "step1": "打开“$t(payroll.process.title)”，选择薪资组、年份和月份，并在“$t(payroll.process.runTypeLabel)”下选择非周期发薪类型。",
+      "step2": "可在“$t(payroll.process.employeeFilterLabel)”下按需勾选特定在职员工，然后点击“$t(payroll.process.reviewButton)”。",
+      "step3": "核对计算总额与法定扣除后提交草稿，系统将为该批次分配独立的发薪序号。",
+      "recovery": "每组每月的常规发薪仅允许存在一条有效批次；如需追加发薪，请切换为奖金、佣金、非周期或离职结算。"
+    },
+    "multi-level-approvals": {
+      "title": "配置多级审批规则、代理委托与资料变更审核",
+      "summary": "管理按汇报层级路由的两级审批、外出代理委托、薪资变更审核及员工自助资料修改。",
+      "keywords": "审批，汇报层级，代理委托，两级审批，调薪审核，资料变更",
+      "step1": "打开“$t(approvals.title)”，使用“我的团队”或“全公司”范围切换筛选直属下属或公司全部申请。",
+      "step2": "审核待处理的请假、报销、加班、“$t(approvals.tabs.salary_changes)”和“$t(approvals.tabs.profile_changes)”，并确保二级审批人与一级审批人不同。",
+      "step3": "切换到“$t(approvals.tabs.governance)”标签页，添加按金额/天数触发的两级审批规则或设置外出审批代理。",
+      "recovery": "若二级审批需要更高角色或不同的审批人复核，请通知具有权限的经理或人事审批人完成终审。"
+    },
+    "shift-swaps-and-breaks": {
+      "title": "记录考勤休息时段与发起换班申请",
+      "summary": "在当班期间记录午休、小憩或祈祷休息，并向同事发起班次互换。",
+      "keywords": "休息打卡，换班，员工自助考勤，同事",
+      "step1": "在“$t(portal.myAttendance.title)”完成上班打卡后，即可使用休息记录卡片。",
+      "step2": "点击对应休息类型按钮开始休息，恢复工作时点击结束休息。",
+      "step3": "在换班申请卡片中选择目标同事与日期提交申请；同事同意后将提交主管审批。",
+      "recovery": "换班日期不能早于今天，且同一时间仅允许开启一条进行中的休息记录。"
+    },
+    "company-user-groups": {
+      "title": "安全管理公司权限组",
+      "summary": "在自身已有权限范围内创建并维护部门权限组。",
+      "keywords": "用户组，权限分配，委托授权，角色权限",
+      "step1": "从管理菜单进入“$t(nav.userGroups)”。",
+      "step2": "创建新权限组，或编辑权限范围均包含在您当前权限之内的现有组。",
+      "step3": "向权限组添加成员以授予累加的公司级权限，同时确保平台级敏感权限不会被越权授予。",
+      "recovery": "包含超出您当前权限项的用户组仅支持只读查看；如需调整请联系超级管理员。"
     }
   },
   "newTab": "在新标签页中打开。"

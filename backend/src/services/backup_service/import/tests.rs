@@ -28,6 +28,7 @@ fn forged_allowance(employee_id: Uuid) -> EmployeeAllowanceExport {
         effective_from: crate::core::datetime::ymd(2020, 1, 1).unwrap(),
         effective_to: None,
         is_active: Some(true),
+        pay_component_id: None,
         created_at: OffsetDateTime::now_utc(),
         updated_at: OffsetDateTime::now_utc(),
     }

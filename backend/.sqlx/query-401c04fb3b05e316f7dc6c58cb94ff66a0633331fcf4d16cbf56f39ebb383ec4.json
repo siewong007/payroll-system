@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT (\n               (SELECT COUNT(*) FROM employee_allowances WHERE pay_component_id = $1 AND company_id = $2)\n               + (SELECT COUNT(*) FROM payroll_entries WHERE pay_component_id = $1 AND company_id = $2)\n               + (SELECT COUNT(*) FROM payroll_item_details pid\n                  JOIN payroll_items pi ON pi.id = pid.payroll_item_id\n                  JOIN payroll_runs pr ON pr.id = pi.payroll_run_id\n                  WHERE pid.pay_component_id = $1 AND pr.company_id = $2)\n           ) AS \"count!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "count!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "401c04fb3b05e316f7dc6c58cb94ff66a0633331fcf4d16cbf56f39ebb383ec4"
+}

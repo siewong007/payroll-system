@@ -24,6 +24,7 @@ import { KpiSkeletonGrid, Skeleton } from '@/components/ui/Skeleton';
 import { CopyButton } from '@/components/ui/CopyButton';
 import { useConfirm } from '@/lib/confirm';
 import { usePermissions } from '@/hooks/usePermissions';
+import { localizeCodeLabel, useCodeItems } from '@/hooks/useCodeItems';
 import { useToast } from '@/lib/toast';
 import { useUnsavedChanges } from '@/hooks/useUnsavedChanges';
 import type { UpdateCompanyRequest } from '@/types';
@@ -74,13 +75,6 @@ function FieldInput({
 
 type Section = 'info' | 'statutory' | 'address' | 'payroll';
 
-const STATES = [
-  'Johor', 'Kedah', 'Kelantan', 'Melaka', 'Negeri Sembilan',
-  'Pahang', 'Perak', 'Perlis', 'Pulau Pinang', 'Sabah',
-  'Sarawak', 'Selangor', 'Terengganu',
-  'W.P. Kuala Lumpur', 'W.P. Labuan', 'W.P. Putrajaya',
-];
-
 export function CompanyProfile() {
   const { user } = useAuth();
   return (
@@ -92,9 +86,11 @@ export function CompanyProfile() {
 }
 
 function CompanyDetails() {
-  const { t } = useTranslation();
+  const { t, i18n: activeI18n } = useTranslation();
   const { user } = useAuth();
   const { can } = usePermissions();
+  const { getGroup } = useCodeItems(['MY_STATE']);
+  const stateItems = getGroup('MY_STATE');
   const canManageCompany = can('manage_company_settings');
   const canViewPayroll = can('view_payroll');
   const canViewEmployees = can('view_employees');
@@ -201,7 +197,12 @@ function CompanyDetails() {
       });
     } else if (section === 'payroll') {
       setDivisorInput(company.unpaid_leave_divisor != null ? String(company.unpaid_leave_divisor) : '');
-      setForm({});
+      setForm({
+        bank_originator_code: company.bank_originator_code ?? '',
+        payslip_mask_sensitive: company.payslip_mask_sensitive ?? false,
+        payslip_pdf_password_mode:
+          company.payslip_pdf_password_mode === 'ic_last6' ? 'ic_last6' : 'none',
+      });
     }
   };
 
@@ -219,8 +220,13 @@ function CompanyDetails() {
     }
     if (activeSection === 'payroll') {
       const trimmed = divisorInput.trim();
+      const basePayload: UpdateCompanyRequest = {
+        bank_originator_code: (form.bank_originator_code ?? '').trim(),
+        payslip_mask_sensitive: Boolean(form.payslip_mask_sensitive),
+        payslip_pdf_password_mode: form.payslip_pdf_password_mode === 'ic_last6' ? 'ic_last6' : 'none',
+      };
       if (!trimmed) {
-        mutation.mutate({ clear_unpaid_leave_divisor: true });
+        mutation.mutate({ ...basePayload, clear_unpaid_leave_divisor: true });
         return;
       }
       const parsed = Number(trimmed);
@@ -228,7 +234,7 @@ function CompanyDetails() {
         setError(t('companyProfile.divisorHint'));
         return;
       }
-      mutation.mutate({ unpaid_leave_divisor: parsed });
+      mutation.mutate({ ...basePayload, unpaid_leave_divisor: parsed });
       return;
     }
     mutation.mutate(form);
@@ -460,6 +466,17 @@ function CompanyDetails() {
                 ? String(company.unpaid_leave_divisor)
                 : t('companyProfile.divisorDefault'),
             )}
+            {renderRow(t('companyProfile.bankOriginatorCode'), company.bank_originator_code, true)}
+            {renderRow(
+              t('companyProfile.payslipMaskSensitive'),
+              company.payslip_mask_sensitive ? t('common.yes') : t('common.no'),
+            )}
+            {renderRow(
+              t('companyProfile.payslipPdfPasswordMode'),
+              company.payslip_pdf_password_mode === 'ic_last6'
+                ? t('companyProfile.passwordModes.ic_last6')
+                : t('companyProfile.passwordModes.none'),
+            )}
             {renderRow(t('common.status'), company.is_active ? t('common.active') : t('common.inactive'))}
             {renderRow(t('companyProfile.created'), formatDateLong(company.created_at))}
             {renderRow(t('companyProfile.lastUpdated'), formatDateLong(company.updated_at))}
@@ -549,8 +566,14 @@ function CompanyDetails() {
                     className="form-input"
                   >
                     <option value="">{t('companyProfile.selectState')}</option>
-                    {STATES.map((s) => (
-                      <option key={s} value={s}>{s}</option>
+                    {Boolean(form.state) &&
+                      !stateItems.some((s) => s.label === form.state) && (
+                        <option value={form.state}>{form.state}</option>
+                      )}
+                    {stateItems.map((s) => (
+                      <option key={s.id} value={s.label}>
+                        {localizeCodeLabel(s, activeI18n.language)}
+                      </option>
                     ))}
                   </select>
                 )}
@@ -561,25 +584,69 @@ function CompanyDetails() {
           )}
 
           {activeSection === 'payroll' && (
-            <FormField
-              label={t('companyProfile.unpaidLeaveDivisor')}
-              hint={t('companyProfile.divisorHint')}
-            >
-              {(aria) => (
-                <input
-                  {...aria}
-                  type="text"
-                  inputMode="numeric"
-                  value={divisorInput}
-                  placeholder={t('companyProfile.divisorDefault')}
-                  onChange={(e) => {
-                    setDirty(true);
-                    setDivisorInput(e.target.value);
-                  }}
-                  className="form-input tabular-nums"
-                />
-              )}
-            </FormField>
+            <>
+              <FormField
+                label={t('companyProfile.unpaidLeaveDivisor')}
+                hint={t('companyProfile.divisorHint')}
+              >
+                {(aria) => (
+                  <input
+                    {...aria}
+                    type="text"
+                    inputMode="numeric"
+                    value={divisorInput}
+                    placeholder={t('companyProfile.divisorDefault')}
+                    onChange={(e) => {
+                      setDirty(true);
+                      setDivisorInput(e.target.value);
+                    }}
+                    className="form-input tabular-nums"
+                  />
+                )}
+              </FormField>
+              <FormField
+                label={t('companyProfile.bankOriginatorCode')}
+                hint={t('companyProfile.bankOriginatorHint')}
+              >
+                {(aria) => (
+                  <input
+                    {...aria}
+                    type="text"
+                    maxLength={50}
+                    value={form.bank_originator_code ?? ''}
+                    onChange={(e) => updateField('bank_originator_code', e.target.value)}
+                    className="form-input tabular-nums"
+                  />
+                )}
+              </FormField>
+              <label className="flex items-center justify-between min-h-11 cursor-pointer pt-1">
+                <span className="form-label !mb-0">{t('companyProfile.payslipMaskSensitive')}</span>
+                <span className="relative inline-flex items-center">
+                  <input
+                    type="checkbox"
+                    role="switch"
+                    aria-checked={Boolean(form.payslip_mask_sensitive)}
+                    checked={Boolean(form.payslip_mask_sensitive)}
+                    onChange={(e) => updateField('payslip_mask_sensitive', e.target.checked)}
+                    className="sr-only peer"
+                  />
+                  <span className="w-9 h-5 bg-gray-200 dark:bg-slate-700 peer-focus:ring-2 peer-focus:ring-[var(--ring)] rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-[var(--accent-1)]" />
+                </span>
+              </label>
+              <FormField label={t('companyProfile.payslipPdfPasswordMode')}>
+                {(aria) => (
+                  <select
+                    {...aria}
+                    value={form.payslip_pdf_password_mode ?? 'none'}
+                    onChange={(e) => updateField('payslip_pdf_password_mode', e.target.value as 'none' | 'ic_last6')}
+                    className="form-input"
+                  >
+                    <option value="none">{t('companyProfile.passwordModes.none')}</option>
+                    <option value="ic_last6">{t('companyProfile.passwordModes.ic_last6')}</option>
+                  </select>
+                )}
+              </FormField>
+            </>
           )}
         </form>
       </Modal>

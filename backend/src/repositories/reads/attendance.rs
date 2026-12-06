@@ -131,6 +131,15 @@ fn push_list_filters(qb: &mut QueryBuilder<Postgres>, tz: &str, q: &AttendanceLi
     if q.flagged_only.unwrap_or(false) {
         qb.push(" AND cardinality(ar.anomaly_flags) > 0");
     }
+    if let Some(has_photo) = q.has_photo {
+        if has_photo {
+            qb.push(
+                " AND (ar.check_in_photo_url IS NOT NULL OR ar.check_out_photo_url IS NOT NULL)",
+            );
+        } else {
+            qb.push(" AND ar.check_in_photo_url IS NULL AND ar.check_out_photo_url IS NULL");
+        }
+    }
 }
 
 const RECORD_WITH_EMPLOYEE_COLUMNS: &str = r#"
@@ -373,6 +382,7 @@ pub async fn export_rows(
         outside_geofence_only: q.outside_geofence_only,
         offsite_network_only: q.offsite_network_only,
         flagged_only: q.flagged_only,
+        has_photo: q.has_photo,
         page: None,
         per_page: None,
     };
@@ -591,6 +601,14 @@ pub async fn paired_checkins(
             AND ABS(EXTRACT(EPOCH FROM (a.check_in_at - b.check_in_at))) <= 60
            JOIN employees ea ON ea.id = a.employee_id AND ea.company_id = $1 AND ea.archived_at IS NULL
            JOIN employees eb ON eb.id = b.employee_id AND eb.company_id = $1 AND eb.archived_at IS NULL
+           WHERE NOT EXISTS (
+               SELECT 1
+               FROM attendance_anomaly_dismissals d
+               WHERE d.company_id = $1
+                 AND d.employee_a_id = a.employee_id
+                 AND d.employee_b_id = b.employee_id
+                 AND d.expires_at > NOW()
+           )
            GROUP BY a.employee_id, ea.employee_number, ea.full_name,
                     b.employee_id, eb.employee_number, eb.full_name
            HAVING COUNT(*) >= 3

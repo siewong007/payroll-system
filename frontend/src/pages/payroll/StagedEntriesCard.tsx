@@ -7,12 +7,13 @@ import { formatMYR } from '@/lib/utils';
 import { formatPeriod } from '@/lib/format';
 import { FormField } from '@/components/ui/FormField';
 import { useConfirm } from '@/lib/confirm';
-import type { PayrollEntryWithEmployee } from '@/types';
+import type { PayComponent, PayrollEntryWithEmployee } from '@/types';
 import { formatEntryItemType, getEntryKindLabel, type EntryKind } from './payrollProcessUtils';
 
 export interface StagedEntryFormState {
   employee_id: string;
   employee_label: string;
+  pay_component_id: string;
   category: 'earning' | 'deduction';
   item_type: string;
   description: string;
@@ -26,6 +27,7 @@ export function StagedEntriesCard({
   year,
   month,
   entries,
+  payComponents,
   editingEntry,
   entryForm,
   setEntryForm,
@@ -49,6 +51,7 @@ export function StagedEntriesCard({
   year: number;
   month: number;
   entries: PayrollEntryWithEmployee[];
+  payComponents: PayComponent[];
   editingEntry: PayrollEntryWithEmployee | null;
   entryForm: StagedEntryFormState;
   setEntryForm: Dispatch<SetStateAction<StagedEntryFormState>>;
@@ -74,6 +77,33 @@ export function StagedEntriesCard({
   const isDesktop = useMediaQuery('(min-width: 768px)', true);
   const [mobileExpanded, setMobileExpanded] = useState(false);
   const showBody = isDesktop || mobileExpanded || entries.length > 0 || Boolean(editingEntry) || adjustmentsLocked;
+  const selectedComponent = payComponents.find((c) => c.id === entryForm.pay_component_id);
+
+  const handlePayComponentChange = (componentId: string) => {
+    const comp = payComponents.find((c) => c.id === componentId);
+    if (!comp) {
+      setEntryForm((prev) => ({
+        ...prev,
+        pay_component_id: '',
+      }));
+      return;
+    }
+    setEntryForm((prev) => {
+      const prevComp = payComponents.find((c) => c.id === prev.pay_component_id);
+      const shouldReplaceDesc =
+        !prev.description.trim() ||
+        prev.description === t('payroll.process.defaultDescription') ||
+        (prevComp && prev.description === prevComp.name);
+      return {
+        ...prev,
+        pay_component_id: comp.id,
+        category: comp.category,
+        item_type: comp.item_type,
+        is_taxable: comp.category === 'earning' ? comp.subject_to_pcb : false,
+        description: shouldReplaceDesc ? comp.name : prev.description,
+      };
+    });
+  };
   return (
       <div className="card overflow-hidden !p-0">
         <div className="flex flex-col gap-2 border-b border-gray-100 dark:border-slate-800 px-4 sm:px-6 py-4 sm:flex-row sm:items-center sm:justify-between">
@@ -173,12 +203,56 @@ export function StagedEntriesCard({
               )}
             </FormField>
           </div>
+          <div className="md:col-span-2 xl:col-span-2">
+            <FormField label={t('payroll.process.payComponent')}>
+              {(aria) => (
+                <select
+                  {...aria}
+                  value={entryForm.pay_component_id}
+                  onChange={(e) => handlePayComponentChange(e.target.value)}
+                  className="form-input"
+                >
+                  <option value="">{t('payroll.process.payComponentCustom')}</option>
+                  {payComponents.map((comp) => (
+                    <option key={comp.id} value={comp.id}>
+                      {comp.code} — {comp.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </FormField>
+            {selectedComponent && selectedComponent.category === 'earning' && (
+              <div className="mt-1.5 flex flex-wrap items-center gap-1 text-[11px]">
+                {selectedComponent.subject_to_epf && (
+                  <span className="rounded bg-emerald-50 dark:bg-emerald-500/15 px-1.5 py-0.5 font-medium text-emerald-700 dark:text-emerald-300">
+                    {t('platformAdmin.statutory.domains.epf')}
+                  </span>
+                )}
+                {selectedComponent.subject_to_socso && (
+                  <span className="rounded bg-blue-50 dark:bg-blue-500/15 px-1.5 py-0.5 font-medium text-blue-700 dark:text-blue-300">
+                    {t('platformAdmin.statutory.domains.socso')}
+                  </span>
+                )}
+                {selectedComponent.subject_to_eis && (
+                  <span className="rounded bg-indigo-50 dark:bg-indigo-500/15 px-1.5 py-0.5 font-medium text-indigo-700 dark:text-indigo-300">
+                    {t('platformAdmin.statutory.domains.eis')}
+                  </span>
+                )}
+                {selectedComponent.subject_to_pcb && (
+                  <span className="rounded bg-amber-50 dark:bg-amber-500/15 px-1.5 py-0.5 font-medium text-amber-700 dark:text-amber-300">
+                    {t('platformAdmin.statutory.domains.pcb')}
+                  </span>
+                )}
+              </div>
+            )}
+          </div>
           <div>
             <FormField label={t('payroll.process.entryKind')} required>
               {(aria) => (
                 <select
                   {...aria}
                   value={selectedEntryKind}
+                  disabled={Boolean(selectedComponent) || adjustmentsLocked}
                   onChange={(e) => {
                     const kind = e.target.value as EntryKind;
                     setEntryForm((prev) => ({
@@ -194,7 +268,7 @@ export function StagedEntriesCard({
                         : prev.description,
                     }));
                   }}
-                  className="form-input"
+                  className="form-input disabled:bg-gray-50 disabled:text-gray-500 dark:disabled:bg-slate-800/60 dark:disabled:text-slate-400"
                 >
                   <option value="monthly_allowance">{t('payroll.process.entryKinds.monthly_allowance')}</option>
                   <option value="other_earning">{t('payroll.process.entryKinds.other_earning')}</option>
@@ -210,7 +284,7 @@ export function StagedEntriesCard({
                   {...aria}
                   value={entryForm.item_type}
                   onChange={(e) => setEntryForm((prev) => ({ ...prev, item_type: e.target.value }))}
-                  disabled={selectedEntryKind === 'monthly_allowance' || adjustmentsLocked}
+                  disabled={Boolean(selectedComponent) || selectedEntryKind === 'monthly_allowance' || adjustmentsLocked}
                   className="form-input disabled:bg-gray-50 disabled:text-gray-500 dark:disabled:bg-slate-800/60 dark:disabled:text-slate-400"
                   placeholder="monthly_allowance"
                 />
@@ -363,6 +437,11 @@ export function StagedEntriesCard({
                         <span className={`badge ${entry.category === 'earning' ? 'badge-approved' : 'badge-rejected'}`}>
                           {getEntryKindLabel(entry, t)}
                         </span>
+                        {entry.pay_component_code && (
+                          <span className="rounded bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 font-mono text-[11px] text-slate-700 dark:text-slate-300">
+                            {entry.pay_component_code}
+                          </span>
+                        )}
                         <span>{formatEntryItemType(entry.item_type, t)}</span>
                         <span>· {t('payroll.process.taxable')}: {entry.is_taxable ? t('common.yes') : t('common.no')}</span>
                       </div>
@@ -439,9 +518,16 @@ export function StagedEntriesCard({
                           <div className="text-xs text-gray-500 dark:text-slate-400">{entry.employee_number}</div>
                         </td>
                         <td className="px-6 py-4 text-sm">
-                          <span className={`badge ${entry.category === 'earning' ? 'badge-approved' : 'badge-rejected'}`}>
-                            {getEntryKindLabel(entry, t)}
-                          </span>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className={`badge ${entry.category === 'earning' ? 'badge-approved' : 'badge-rejected'}`}>
+                              {getEntryKindLabel(entry, t)}
+                            </span>
+                            {entry.pay_component_code && (
+                              <span className="rounded bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 font-mono text-[11px] text-slate-700 dark:text-slate-300">
+                                {entry.pay_component_code}
+                              </span>
+                            )}
+                          </div>
                           <div className="mt-1 text-xs text-gray-500 dark:text-slate-400">
                             {formatEntryItemType(entry.item_type, t)}
                           </div>

@@ -1,16 +1,57 @@
 //! Shared helpers used by leave / claim / overtime approval submodules.
 
+use std::collections::HashSet;
+
 use rust_decimal::Decimal;
 use sqlx::PgPool;
 use time::{Date, Time};
 use uuid::Uuid;
 
 use crate::core::error::{AppError, AppResult};
-use crate::models::approval::PendingApprovalCountResponse;
+use crate::models::approval::{BulkApprovalRequest, PendingApprovalCountResponse};
 use crate::repositories::{
-    employees as employee_repo, holidays as holiday_repo, leave_types as leave_type_repo,
+    employee_work_schedules, employees as employee_repo, holidays as holiday_repo,
     reads::dashboard as dashboard_reads, users as user_repo, working_day_config,
 };
+
+pub fn validate_bulk_request(
+    req: &BulkApprovalRequest,
+) -> AppResult<(Vec<Uuid>, bool, Option<String>)> {
+    let action = req.action.trim().to_ascii_lowercase();
+    let approve = match action.as_str() {
+        "approve" => true,
+        "reject" => false,
+        _ => {
+            return Err(AppError::BadRequest(
+                "Invalid bulk action; expected 'approve' or 'reject'".into(),
+            ));
+        }
+    };
+    if req.ids.is_empty() {
+        return Err(AppError::BadRequest(
+            "Select at least one request before applying a bulk action.".into(),
+        ));
+    }
+    let mut seen = HashSet::with_capacity(req.ids.len());
+    let mut ids = Vec::with_capacity(req.ids.len());
+    for id in &req.ids {
+        if seen.insert(*id) {
+            ids.push(*id);
+        }
+    }
+    if ids.len() > 50 {
+        return Err(AppError::BadRequest(
+            "Bulk actions are limited to 50 items per request.".into(),
+        ));
+    }
+    let notes = req
+        .notes
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToOwned::to_owned);
+    Ok((ids, approve, notes))
+}
 
 pub async fn get_pending_counts(
     pool: &PgPool,
@@ -47,17 +88,6 @@ pub(super) async fn ensure_employee_in_company(
     Ok(())
 }
 
-pub(super) async fn ensure_leave_type_in_company(
-    pool: &PgPool,
-    company_id: Uuid,
-    leave_type_id: Uuid,
-) -> AppResult<()> {
-    if !leave_type_repo::exists_active(pool, leave_type_id, company_id).await? {
-        return Err(AppError::NotFound("Leave type not found".into()));
-    }
-    Ok(())
-}
-
 /// Re-exported from `approval_service` so `portal_service` shares the single
 /// implementation instead of keeping the copy it used to own.
 pub fn validate_overtime_type(ot_type: &str) -> AppResult<()> {
@@ -67,12 +97,14 @@ pub fn validate_overtime_type(ot_type: &str) -> AppResult<()> {
     Ok(())
 }
 
-/// Validates that `ot_type` matches the company's actual holiday / working-day
+/// Validates that `ot_type` matches the holiday / employee's effective working-day
 /// configuration for `ot_date`: `'public_holiday'` requires a configured
-/// holiday on `ot_date` and `'rest_day'` requires a non-working day.
+/// holiday on `ot_date` and `'rest_day'` requires a personal day off (when an
+/// individual shift schedule is active) or a company non-working day.
 pub async fn validate_overtime_type_for_date(
     pool: &PgPool,
     company_id: Uuid,
+    employee_id: Uuid,
     ot_date: Date,
     ot_type: &str,
 ) -> AppResult<()> {
@@ -90,18 +122,31 @@ pub async fn validate_overtime_type_for_date(
             }
         }
         "rest_day" => {
-            let config = working_day_config::list_for_company(pool, company_id).await?;
-            let mut working_days_of_week = [false, true, true, true, true, true, false];
-            for c in &config {
-                if (0..=6).contains(&c.day_of_week) {
-                    working_days_of_week[c.day_of_week as usize] = c.is_working_day;
+            let personal =
+                employee_work_schedules::find_effective_for_dates(pool, employee_id, &[ot_date])
+                    .await?;
+            if let Some(shift) = personal.into_iter().find(|r| r.is_active) {
+                if !shift.is_day_off {
+                    return Err(AppError::BadRequest(
+                        "Overtime type 'rest_day' requires ot_date to fall on the employee's scheduled rest day"
+                            .into(),
+                    ));
                 }
-            }
-            let dow = ot_date.weekday().number_days_from_sunday() as usize;
-            if working_days_of_week[dow] {
-                return Err(AppError::BadRequest(
-                    "Overtime type 'rest_day' requires ot_date to fall on a non-working day".into(),
-                ));
+            } else {
+                let config = working_day_config::list_for_company(pool, company_id).await?;
+                let mut working_days_of_week = [false, true, true, true, true, true, false];
+                for c in &config {
+                    if (0..=6).contains(&c.day_of_week) {
+                        working_days_of_week[c.day_of_week as usize] = c.is_working_day;
+                    }
+                }
+                let dow = ot_date.weekday().number_days_from_sunday() as usize;
+                if working_days_of_week[dow] {
+                    return Err(AppError::BadRequest(
+                        "Overtime type 'rest_day' requires ot_date to fall on a non-working day"
+                            .into(),
+                    ));
+                }
             }
         }
         _ => {}
@@ -280,6 +325,53 @@ pub(super) fn ensure_not_creator_or_editor(
         return Err(AppError::Forbidden(format!(
             "You cannot approve a {what} you created or edited. Ask another approver to review it."
         )));
+    }
+    Ok(())
+}
+
+/// Level 2 authorization guard for multi-level approvals: requires a distinct
+/// approver from Level 1 and checks active escalation roles (`escalate_role` / `admin` / `super_admin`).
+#[allow(clippy::too_many_arguments)]
+pub(super) async fn ensure_level2_authorized(
+    conn: &mut sqlx::PgConnection,
+    company_id: Uuid,
+    reviewer: &Reviewer,
+    entity_type: &str,
+    amount_sen: i64,
+    days: Decimal,
+    level1_reviewed_by: Option<Uuid>,
+    what: &str,
+) -> AppResult<()> {
+    if reviewer.may_self_approve {
+        return Ok(());
+    }
+    if level1_reviewed_by == Some(reviewer.user_id) {
+        return Err(AppError::Forbidden(format!(
+            "Level 2 approval of this {what} requires a different approver than Level 1."
+        )));
+    }
+    let escalate_roles = crate::services::approval_routing_service::matching_escalate_roles(
+        &mut *conn,
+        company_id,
+        entity_type,
+        amount_sen,
+        days,
+    )
+    .await?;
+    if !escalate_roles.is_empty() {
+        let user_roles = user_repo::get_by_id(&mut *conn, reviewer.user_id)
+            .await?
+            .map(|u| u.roles)
+            .unwrap_or_default();
+        let authorized = user_roles
+            .iter()
+            .any(|r| r == "admin" || r == "super_admin" || escalate_roles.iter().any(|er| er == r));
+        if !authorized {
+            return Err(AppError::Forbidden(format!(
+                "Level 2 approval requires one of roles: {}",
+                escalate_roles.join(", ")
+            )));
+        }
     }
     Ok(())
 }

@@ -11,10 +11,13 @@ vi.mock('@/api/shifts', async (importOriginal) => {
   return {
     ...actual,
     getShiftOverview: vi.fn(),
+    getWeekRoster: vi.fn(),
     listShiftTemplates: vi.fn(),
     getEmployeeShifts: vi.fn(),
     saveEmployeeShifts: vi.fn(),
+    setDatedShifts: vi.fn(),
     setShiftOffDays: vi.fn(),
+    copyPreviousWeek: vi.fn(),
     previewRosterImport: vi.fn(),
     publishRosterImport: vi.fn(),
   };
@@ -87,7 +90,80 @@ beforeEach(() => {
   }));
   vi.mocked(shifts.getEmployeeShifts).mockResolvedValue(detail);
   vi.mocked(shifts.saveEmployeeShifts).mockResolvedValue(detail);
+  vi.mocked(shifts.setDatedShifts).mockResolvedValue({ date: chosenDate, updated: 1 });
   vi.mocked(shifts.setShiftOffDays).mockResolvedValue({ date: chosenDate, updated: 1 });
+  vi.mocked(shifts.copyPreviousWeek).mockResolvedValue({
+    source_start_date: '2026-11-23',
+    target_start_date: '2026-11-30',
+    updated_employees: 1,
+    updated_days: 7,
+  });
+  vi.mocked(shifts.getWeekRoster).mockImplementation(async (startDate = '2026-11-30') => {
+    const startMs = Date.parse(`${startDate}T00:00:00Z`);
+    const weekDays = Array.from({ length: 7 }, (_, i) =>
+      new Date(startMs + i * 86_400_000).toISOString().slice(0, 10),
+    );
+    const overviews = await Promise.all(weekDays.map((d) => shifts.getShiftOverview(d)));
+    const empMap = new Map<string, shifts.WeekRosterEmployee>();
+    for (let i = 0; i < weekDays.length; i += 1) {
+      const ov = overviews[i];
+      for (const row of ov.employees) {
+        let entry = empMap.get(row.employee_id);
+        if (!entry) {
+          entry = {
+            employee_id: row.employee_id,
+            full_name: row.full_name,
+            employee_number: row.employee_number,
+            department: row.department,
+            has_own_schedule: row.has_own_schedule,
+            current_effective_from: row.current_effective_from,
+            next_effective_from: row.next_effective_from,
+            weekly_scheduled_minutes: 0,
+            rest_days_count: 0,
+            monthly_ot_minutes: 0,
+            warnings: [],
+            days: [],
+          };
+          empMap.set(row.employee_id, entry);
+        }
+        entry.days.push({
+          date: weekDays[i],
+          day_of_week: new Date(`${weekDays[i]}T00:00:00Z`).getUTCDay(),
+          mode: row.mode,
+          start_time: row.start_time,
+          end_time: row.end_time,
+          grace_minutes: row.grace_minutes,
+          unpaid_break_minutes: null,
+          shift_template_id: null,
+          template_name: row.template_name,
+          scheduled_minutes: row.mode === 'off' ? 0 : 480,
+          off_once: row.off_once,
+          has_date_override: false,
+          is_holiday: false,
+          holiday_name: null,
+          on_leave: false,
+          leave_type_name: null,
+          leave_status: null,
+        });
+      }
+    }
+    return {
+      start_date: weekDays[0],
+      end_date: weekDays[6],
+      today,
+      company_default: detail.company_default,
+      employees: [...empMap.values()],
+      daily_coverage: weekDays.map((d, i) => ({
+        date: d,
+        scheduled_count: overviews[i].employees.filter((e) => e.mode !== 'off').length,
+        off_count: overviews[i].employees.filter((e) => e.mode === 'off').length,
+        leave_count: 0,
+        is_holiday: false,
+        holiday_name: null,
+        by_template: [],
+      })),
+    };
+  });
   vi.mocked(shifts.listShiftTemplates).mockResolvedValue([
     {
       is_open: false,
@@ -341,7 +417,8 @@ describe('shift planner', () => {
     renderPlanner();
     await screen.findByRole('button', { name: 'Edit shift for Aina' });
     expect(screen.queryByRole('button', { name: 'Team week' })).toBeNull();
-    expect(vi.mocked(shifts.getShiftOverview).mock.calls.flat().filter(Boolean)).toEqual([today]);
+    expect(shifts.getShiftOverview).toHaveBeenCalledTimes(1);
+    expect(shifts.getWeekRoster).not.toHaveBeenCalled();
     await user.click(screen.getByRole('button', { name: 'Previous day' }));
     await user.click(await screen.findByRole('button', { name: 'Edit shift for Aina' }));
     const dialog = within(await screen.findByRole('dialog'));
@@ -404,6 +481,106 @@ describe('shift planner', () => {
         date: chosenDate,
         employee_ids: ['aina'],
         off: false,
+      }),
+    );
+  });
+
+  it('shows EA 1955 warning badges and daily coverage in weekly roster', async () => {
+    const startMs = Date.parse('2026-11-30T00:00:00Z');
+    const weekDays = Array.from({ length: 7 }, (_, i) =>
+      new Date(startMs + i * 86_400_000).toISOString().slice(0, 10),
+    );
+    vi.mocked(shifts.getWeekRoster).mockResolvedValue({
+      start_date: weekDays[0],
+      end_date: weekDays[6],
+      today,
+      company_default: detail.company_default,
+      employees: [
+        {
+          employee_id: 'aina',
+          full_name: 'Aina',
+          employee_number: 'E01',
+          department: 'Reception',
+          has_own_schedule: true,
+          current_effective_from: '2026-11-30',
+          next_effective_from: null,
+          weekly_scheduled_minutes: 3360,
+          rest_days_count: 0,
+          monthly_ot_minutes: 0,
+          warnings: [
+            { code: 'weekly_hours_exceeded', severity: 'critical', date: null, details: { scheduled_minutes: 3360 } },
+            { code: 'no_weekly_rest_day', severity: 'warning', date: null, details: {} },
+          ],
+          days: weekDays.map((d) => ({
+            date: d,
+            day_of_week: new Date(`${d}T00:00:00Z`).getUTCDay(),
+            mode: 'work',
+            start_time: '09:00',
+            end_time: '18:00',
+            grace_minutes: 15,
+            unpaid_break_minutes: 60,
+            shift_template_id: 'morn',
+            template_name: 'Morning',
+            scheduled_minutes: 480,
+            off_once: false,
+            has_date_override: d === '2026-12-01',
+            is_holiday: false,
+            holiday_name: null,
+            on_leave: false,
+            leave_type_name: null,
+            leave_status: null,
+          })),
+        },
+      ],
+      daily_coverage: weekDays.map((d) => ({
+        date: d,
+        scheduled_count: 1,
+        off_count: 0,
+        leave_count: 0,
+        is_holiday: false,
+        holiday_name: null,
+        by_template: [{ template_id: 'morn', template_name: 'Morning', count: 1 }],
+      })),
+    });
+
+    renderPlanner();
+    const table = await screen.findByRole('table');
+    expect(within(table).getByText(/56h scheduled/i)).toBeVisible();
+    expect(within(table).getByText(/no weekly rest day/i)).toBeVisible();
+    expect(within(table).getByText('Daily Coverage')).toBeVisible();
+    expect(within(table).getAllByText('1 scheduled').length).toBeGreaterThanOrEqual(7);
+    expect(within(table).getByText('Date override')).toBeVisible();
+  });
+
+  it('applies a template to this date only via setDatedShifts and copies previous week', async () => {
+    vi.stubGlobal('confirm', vi.fn(() => true));
+    const user = userEvent.setup();
+    renderPlanner();
+
+    const table = await screen.findByRole('table');
+    const sundayCell = within(table).getByRole('button', { name: /Aina.*Sunday.*09:00–18:00/ });
+    await user.click(sundayCell);
+    const dialog = within(await screen.findByRole('dialog'));
+    await user.click(dialog.getByRole('radio', { name: 'This date only' }));
+    await user.click(dialog.getByRole('button', { name: /Late/ }));
+
+    await waitFor(() =>
+      expect(shifts.setDatedShifts).toHaveBeenCalledWith({
+        date: '2026-12-06',
+        employee_ids: ['aina'],
+        mode: 'work',
+        shift_template_id: 'late',
+        start_time: '15:00',
+        end_time: '23:00',
+        grace_minutes: 10,
+      }),
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Copy previous week' }));
+    await waitFor(() =>
+      expect(shifts.copyPreviousWeek).toHaveBeenCalledWith({
+        source_start_date: '2026-11-23',
+        target_start_date: '2026-11-30',
       }),
     );
   });

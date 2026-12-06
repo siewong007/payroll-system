@@ -1,4 +1,6 @@
-use printpdf::*;
+use std::collections::HashMap;
+
+use serde::Serialize;
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -7,10 +9,22 @@ use crate::models::payroll::PayrollItemDetail;
 use crate::models::payslip::{CompanyInfo, PayslipData};
 use crate::repositories::payroll_item_details;
 use crate::repositories::reads::payslip as payslip_reads;
-use crate::services::pdf_helpers::*;
+use crate::services::pdf_helpers::{
+    derive_ic_last6_password, host_font_set, load_company_logo_bytes, map_pdf_error,
+    mask_bank_account, mask_ic,
+};
+
+pub use payroll_pdf::safe_payslip_filename;
 
 /// Limit concurrent synchronous `printpdf` renders across tokio blocking threads.
 static PDF_RENDER_SEMAPHORE: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(4);
+
+#[derive(Debug, Serialize)]
+pub struct BulkPayslipsRenderResponse {
+    pub exceeds_cap: bool,
+    pub total_count: usize,
+    pub payload: Option<payroll_pdf::BulkPayslipsRenderPayload>,
+}
 
 pub(crate) async fn run_pdf_render<F>(f: F) -> AppResult<Vec<u8>>
 where
@@ -25,38 +39,210 @@ where
         .map_err(|e| AppError::Internal(format!("PDF render task failed: {}", e)))?
 }
 
-pub async fn generate_payslip_pdf(
+fn to_company_pdf_info(company: &CompanyInfo) -> payroll_pdf::CompanyPdfInfo {
+    payroll_pdf::CompanyPdfInfo {
+        name: company.name.clone(),
+        registration_number: company.registration_number.clone(),
+        address_line1: company.address_line1.clone(),
+        address_line2: company.address_line2.clone(),
+        city: company.city.clone(),
+        state: company.state.clone(),
+        postcode: company.postcode.clone(),
+        logo_url: company.logo_url.clone(),
+        payslip_mask_sensitive: company.payslip_mask_sensitive,
+        payslip_pdf_password_mode: company.payslip_pdf_password_mode.clone(),
+    }
+}
+
+fn to_pdf_payslip_data(data: &PayslipData, mask_sensitive: bool) -> payroll_pdf::PayslipData {
+    let ic_number = data.ic_number.as_deref().map(|v| {
+        if mask_sensitive {
+            mask_ic(v)
+        } else {
+            v.to_string()
+        }
+    });
+    let passport_number = data.passport_number.as_deref().map(|v| {
+        if mask_sensitive {
+            mask_ic(v)
+        } else {
+            v.to_string()
+        }
+    });
+    let bank_account_number = data.bank_account_number.as_deref().map(|v| {
+        if mask_sensitive {
+            mask_bank_account(v)
+        } else {
+            v.to_string()
+        }
+    });
+
+    payroll_pdf::PayslipData {
+        employee_name: data.employee_name.clone(),
+        employee_number: data.employee_number.clone(),
+        ic_number,
+        passport_number,
+        department: data.department.clone(),
+        designation: data.designation.clone(),
+        bank_name: data.bank_name.clone(),
+        bank_account_number,
+        period_year: data.period_year,
+        period_month: data.period_month,
+        tax_year: data.tax_year,
+        period_start: data.period_start.to_string(),
+        period_end: data.period_end.to_string(),
+        pay_date: data.pay_date.to_string(),
+        basic_salary: data.basic_salary,
+        gross_salary: data.gross_salary,
+        total_allowances: data.total_allowances,
+        total_overtime: data.total_overtime,
+        total_bonus: data.total_bonus,
+        total_commission: data.total_commission,
+        total_claims: data.total_claims,
+        epf_employee: data.epf_employee,
+        epf_employer: data.epf_employer,
+        socso_employee: data.socso_employee,
+        socso_employer: data.socso_employer,
+        eis_employee: data.eis_employee,
+        eis_employer: data.eis_employer,
+        lindung_24h_employee: data.lindung_24h_employee,
+        hrdf_levy: data.hrdf_levy,
+        pcb_amount: data.pcb_amount,
+        cp38_amount: data.cp38_amount,
+        zakat_amount: data.zakat_amount,
+        ptptn_amount: data.ptptn_amount,
+        tabung_haji_amount: data.tabung_haji_amount,
+        total_loan_deductions: data.total_loan_deductions,
+        total_other_deductions: data.total_other_deductions,
+        unpaid_leave_deduction: data.unpaid_leave_deduction,
+        total_deductions: data.total_deductions,
+        net_salary: data.net_salary,
+        employer_cost: data.employer_cost,
+        ytd_gross: data.ytd_gross,
+        ytd_epf_employee: data.ytd_epf_employee,
+        ytd_pcb: data.ytd_pcb,
+        ytd_cp38: data.ytd_cp38,
+        ytd_socso_employee: data.ytd_socso_employee,
+        ytd_eis_employee: data.ytd_eis_employee,
+        ytd_lindung_24h_employee: data.ytd_lindung_24h_employee,
+        ytd_zakat: data.ytd_zakat,
+        ytd_net: data.ytd_net,
+    }
+}
+
+fn to_pdf_line_items(lines: &[PayrollItemDetail]) -> Vec<payroll_pdf::PayslipLineItem> {
+    lines
+        .iter()
+        .map(|l| payroll_pdf::PayslipLineItem {
+            category: l.category.clone(),
+            item_type: l.item_type.clone(),
+            description: l.description.clone(),
+            amount: l.amount,
+        })
+        .collect()
+}
+
+pub fn build_payslip_render_payload(
+    data: &PayslipData,
+    company: &CompanyInfo,
+    lines: &[PayrollItemDetail],
+    filename: String,
+) -> payroll_pdf::PayslipRenderPayload {
+    // Derive user password from unmasked IC/passport BEFORE applying PDPA masking.
+    let pdf_user_password = if company.payslip_pdf_password_mode == "ic_last6" {
+        derive_ic_last6_password(data.ic_number.as_deref(), data.passport_number.as_deref())
+    } else {
+        None
+    };
+
+    payroll_pdf::PayslipRenderPayload {
+        data: to_pdf_payslip_data(data, company.payslip_mask_sensitive),
+        company: to_company_pdf_info(company),
+        lines: to_pdf_line_items(lines),
+        filename,
+        pdf_user_password,
+    }
+}
+
+pub fn build_bulk_payslips_render_payload(
+    company: &CompanyInfo,
+    payslips: &[(Uuid, PayslipData)],
+    lines_by_item: &HashMap<Uuid, Vec<PayrollItemDetail>>,
+) -> payroll_pdf::BulkPayslipsRenderPayload {
+    let items = payslips
+        .iter()
+        .map(|(item_id, slip)| {
+            let lines = lines_by_item.get(item_id).map_or(&[][..], Vec::as_slice);
+            payroll_pdf::BulkPayslipItem {
+                data: to_pdf_payslip_data(slip, company.payslip_mask_sensitive),
+                lines: to_pdf_line_items(lines),
+            }
+        })
+        .collect();
+
+    payroll_pdf::BulkPayslipsRenderPayload {
+        company: to_company_pdf_info(company),
+        items,
+    }
+}
+
+pub async fn get_portal_payslip_render_payload(
     pool: &PgPool,
     payslip_id: Uuid,
     employee_id: Uuid,
-) -> AppResult<Vec<u8>> {
+) -> AppResult<payroll_pdf::PayslipRenderPayload> {
     let (data, company) =
         payslip_reads::payslip_and_company_for_employee(pool, payslip_id, employee_id)
             .await?
             .ok_or_else(|| AppError::NotFound("Payslip not found".into()))?;
-
     let lines = payroll_item_details::list_for_item(pool, payslip_id).await?;
-
-    run_pdf_render(move || render_payslip_page(&data, &company, &lines)).await
+    let filename =
+        safe_payslip_filename(data.period_year, data.period_month, &data.employee_number);
+    Ok(build_payslip_render_payload(
+        &data, &company, &lines, filename,
+    ))
 }
 
-pub async fn generate_bulk_payslips(
+pub async fn get_run_employee_payslip_render_payload(
+    pool: &PgPool,
+    company_id: Uuid,
+    run_id: Uuid,
+    employee_id: Uuid,
+) -> AppResult<payroll_pdf::PayslipRenderPayload> {
+    let (item_id, data, company) =
+        payslip_reads::payslip_and_company_for_run_employee(pool, company_id, run_id, employee_id)
+            .await?
+            .ok_or_else(|| AppError::NotFound("Payslip not found".into()))?;
+    let lines = payroll_item_details::list_for_item(pool, item_id).await?;
+    let filename =
+        safe_payslip_filename(data.period_year, data.period_month, &data.employee_number);
+    Ok(build_payslip_render_payload(
+        &data, &company, &lines, filename,
+    ))
+}
+
+pub async fn get_bulk_payslips_render_payload(
     pool: &PgPool,
     payroll_run_id: Uuid,
     company_id: Uuid,
-) -> AppResult<Vec<u8>> {
-    // Three round trips total: every payslip row, the company header once
-    // (a run is company-scoped — the per-employee lookup fetched the same row
-    // N times), and every breakdown line. The loop this replaced was ~3N.
+    max_items: Option<usize>,
+) -> AppResult<BulkPayslipsRenderResponse> {
     let payslips = payslip_reads::payslips_for_run(pool, payroll_run_id, company_id).await?;
     if payslips.is_empty() {
         return Err(AppError::NotFound("No payroll items found".into()));
     }
-    let company = payslip_reads::company_by_id(pool, company_id).await?;
+    let total_count = payslips.len();
+    if max_items.is_some_and(|cap| total_count > cap) {
+        return Ok(BulkPayslipsRenderResponse {
+            exceeds_cap: true,
+            total_count,
+            payload: None,
+        });
+    }
 
+    let company = payslip_reads::company_by_id(pool, company_id).await?;
     let item_ids: Vec<Uuid> = payslips.iter().map(|(id, _)| *id).collect();
-    let mut lines_by_item: std::collections::HashMap<Uuid, Vec<PayrollItemDetail>> =
-        std::collections::HashMap::new();
+    let mut lines_by_item: HashMap<Uuid, Vec<PayrollItemDetail>> = HashMap::new();
     for line in payroll_item_details::list_for_items(pool, &item_ids).await? {
         lines_by_item
             .entry(line.payroll_item_id)
@@ -64,559 +250,87 @@ pub async fn generate_bulk_payslips(
             .push(line);
     }
 
-    // printpdf is synchronous CPU work — rendering N pages inline would hold a
-    // tokio worker thread (and the request's share of the 30s budget) hostage,
-    // so the render runs on the blocking pool under the shared semaphore.
+    Ok(BulkPayslipsRenderResponse {
+        exceeds_cap: false,
+        total_count,
+        payload: Some(build_bulk_payslips_render_payload(
+            &company,
+            &payslips,
+            &lines_by_item,
+        )),
+    })
+}
+
+pub async fn generate_payslip_pdf(
+    pool: &PgPool,
+    payslip_id: Uuid,
+    employee_id: Uuid,
+) -> AppResult<Vec<u8>> {
+    let payload = get_portal_payslip_render_payload(pool, payslip_id, employee_id).await?;
     run_pdf_render(move || {
-        let mut main_doc = PdfDocument::new("Payslips");
-        let font = PdfFontHandle::Builtin(BuiltinFont::Helvetica);
-        let bold = PdfFontHandle::Builtin(BuiltinFont::HelveticaBold);
-        for (item_id, slip) in &payslips {
-            let lines = lines_by_item.get(item_id).map_or(&[][..], Vec::as_slice);
-            main_doc
-                .pages
-                .extend(render_payslip_ops(slip, &company, lines, &font, &bold));
-        }
-        if main_doc.pages.is_empty() {
-            return Err(AppError::NotFound("No payslips generated".into()));
-        }
-        let mut warnings = Vec::new();
-        Ok(main_doc.save(&PdfSaveOptions::default(), &mut warnings))
+        let logo = load_company_logo_bytes(payload.company.logo_url.as_deref());
+        payroll_pdf::render_payslip_pdf(&payload, host_font_set(), logo.as_deref())
+            .map_err(map_pdf_error)
     })
     .await
 }
 
-/// One payslip as a standalone single-page document.
-///
-/// Delegates to `render_payslip_ops` rather than repeating it: the single and
-/// bulk renderers were two byte-identical copies of the same 380 lines, which is
-/// why every payslip defect had to be fixed twice in this file and could be
-/// half-fixed.
-fn render_payslip_page(
-    data: &PayslipData,
-    company: &CompanyInfo,
-    lines: &[PayrollItemDetail],
+pub async fn generate_payslip_pdf_by_item_id(
+    pool: &PgPool,
+    item_id: Uuid,
+) -> AppResult<(Vec<u8>, String)> {
+    let (data, company) = payslip_reads::payslip_and_company_by_item_id(pool, item_id)
+        .await?
+        .ok_or_else(|| AppError::NotFound("Payslip not found".into()))?;
+    let lines = payroll_item_details::list_for_item(pool, item_id).await?;
+    let filename =
+        safe_payslip_filename(data.period_year, data.period_month, &data.employee_number);
+    let payload = build_payslip_render_payload(&data, &company, &lines, filename.clone());
+    let bytes = run_pdf_render(move || {
+        let logo = load_company_logo_bytes(payload.company.logo_url.as_deref());
+        payroll_pdf::render_payslip_pdf(&payload, host_font_set(), logo.as_deref())
+            .map_err(map_pdf_error)
+    })
+    .await?;
+    Ok((bytes, filename))
+}
+
+pub async fn generate_payslip_pdf_for_run_employee(
+    pool: &PgPool,
+    company_id: Uuid,
+    run_id: Uuid,
+    employee_id: Uuid,
+) -> AppResult<(Vec<u8>, String)> {
+    let payload =
+        get_run_employee_payslip_render_payload(pool, company_id, run_id, employee_id).await?;
+    let filename = payload.filename.clone();
+    let bytes = run_pdf_render(move || {
+        let logo = load_company_logo_bytes(payload.company.logo_url.as_deref());
+        payroll_pdf::render_payslip_pdf(&payload, host_font_set(), logo.as_deref())
+            .map_err(map_pdf_error)
+    })
+    .await?;
+    Ok((bytes, filename))
+}
+
+pub async fn generate_bulk_payslips(
+    pool: &PgPool,
+    payroll_run_id: Uuid,
+    company_id: Uuid,
 ) -> AppResult<Vec<u8>> {
-    let font = PdfFontHandle::Builtin(BuiltinFont::Helvetica);
-    let bold = PdfFontHandle::Builtin(BuiltinFont::HelveticaBold);
+    let res = get_bulk_payslips_render_payload(pool, payroll_run_id, company_id, None).await?;
+    let payload = res
+        .payload
+        .ok_or_else(|| AppError::NotFound("No payroll items found".into()))?;
 
-    let pages = render_payslip_ops(data, company, lines, &font, &bold);
-    let mut doc = PdfDocument::new("Payslip");
-    doc.pages.extend(pages);
-
-    let mut warnings = Vec::new();
-    let bytes = doc.save(&PdfSaveOptions::default(), &mut warnings);
-    Ok(bytes)
-}
-
-/// The rows the three money sections of a payslip print.
-///
-/// `payments` are the reimbursement lines, which sit outside gross by design.
-struct PayslipSections {
-    earnings: Vec<(String, i64)>,
-    payments: Vec<(String, i64)>,
-    deductions: Vec<(String, i64)>,
-}
-
-/// Choose what the payslip prints under each heading.
-///
-/// Preferred source is the payslip's own stored breakdown: those lines are
-/// exhaustive by construction (earnings minus reimbursements sum to
-/// `gross_salary`, deductions sum to `total_deductions`), so the printed rows
-/// provably add up to the printed totals and the employee sees the real
-/// description — "Retention bonus" rather than an anonymous residual.
-///
-/// The five-category fallback covers payslips committed before the breakdown had
-/// a write path. Those cannot be reconstructed, so the residual is the only
-/// instrument that closes the statement; it is printed as an explicit line
-/// rather than left as a silent gap between the rows and the total.
-fn payslip_sections(data: &PayslipData, lines: &[PayrollItemDetail]) -> PayslipSections {
-    if !lines.is_empty() {
-        let mut sections = PayslipSections {
-            earnings: Vec::new(),
-            payments: Vec::new(),
-            deductions: Vec::new(),
-        };
-        for line in lines {
-            let row = (line.description.clone(), line.amount);
-            match (line.category.as_str(), line.item_type.as_str()) {
-                ("earning", "claim_reimbursement") => sections.payments.push(row),
-                ("earning", _) => sections.earnings.push(row),
-                _ => sections.deductions.push(row),
-            }
-        }
-        return sections;
-    }
-
-    let residual = unclassified_earnings(
-        data.gross_salary,
-        data.basic_salary,
-        data.total_allowances,
-        data.total_overtime,
-        data.total_bonus,
-        data.total_commission,
-    );
-
-    let mut earnings: Vec<(String, i64)> = vec![
-        ("Basic Salary".to_string(), data.basic_salary),
-        ("Allowances".to_string(), data.total_allowances),
-        ("Overtime".to_string(), data.total_overtime),
-        ("Bonus".to_string(), data.total_bonus),
-        ("Commission".to_string(), data.total_commission),
-    ];
-    if residual != 0 {
-        earnings.push(("Other Earnings".to_string(), residual));
-    }
-
-    PayslipSections {
-        earnings,
-        payments: vec![("Reimbursements".to_string(), data.total_claims)],
-        deductions: vec![
-            ("EPF (Employee)".to_string(), data.epf_employee),
-            ("SOCSO (Employee)".to_string(), data.socso_employee),
-            ("EIS (Employee)".to_string(), data.eis_employee),
-            ("PCB / Income Tax".to_string(), data.pcb_amount),
-            ("Zakat".to_string(), data.zakat_amount),
-            ("PTPTN".to_string(), data.ptptn_amount),
-            ("Tabung Haji".to_string(), data.tabung_haji_amount),
-            ("Loan Deductions".to_string(), data.total_loan_deductions),
-            ("Other Deductions".to_string(), data.total_other_deductions),
-            ("Unpaid Leave".to_string(), data.unpaid_leave_deduction),
-        ],
-    }
-}
-
-fn render_payslip_ops(
-    data: &PayslipData,
-    company: &CompanyInfo,
-    lines: &[PayrollItemDetail],
-    font: &PdfFontHandle,
-    bold: &PdfFontHandle,
-) -> Vec<PdfPage> {
-    let sections = payslip_sections(data, lines);
-
-    let mut pages: Vec<Vec<Op>> = Vec::new();
-    let mut ops: Vec<Op> = Vec::new();
-    let left = 20.0;
-    let right = 190.0;
-    let mut y = 275.0;
-
-    let months = [
-        "January",
-        "February",
-        "March",
-        "April",
-        "May",
-        "June",
-        "July",
-        "August",
-        "September",
-        "October",
-        "November",
-        "December",
-    ];
-    let month_name = months.get((data.period_month - 1) as usize).unwrap_or(&"");
-    let header_title = format!(
-        "PAYSLIP (continued) - {} {} - {} ({})",
-        month_name, data.period_year, data.employee_name, data.employee_number
-    );
-    let ensure_space =
-        |needed_mm: f32, y: &mut f32, ops: &mut Vec<Op>, pages: &mut Vec<Vec<Op>>| {
-            if *y - needed_mm < 25.0 {
-                add_text(
-                    ops,
-                    font,
-                    7.0,
-                    left,
-                    15.0,
-                    "This is a computer-generated payslip. No signature is required.",
-                );
-                pages.push(std::mem::take(ops));
-                *y = 275.0;
-                add_text(ops, bold, 10.0, left, *y, &header_title);
-                *y -= 5.0;
-                draw_line(ops, left, right, *y);
-                *y -= 7.0;
-            }
-        };
-
-    // Company header
-    add_text(&mut ops, bold, 14.0, left, y, &company.name);
-    y -= 5.0;
-    if let Some(ref reg) = company.registration_number {
-        add_text(&mut ops, font, 8.0, left, y, &format!("Reg No: {}", reg));
-        y -= 4.0;
-    }
-    let mut addr_parts = vec![];
-    if let Some(ref a) = company.address_line1 {
-        addr_parts.push(a.clone());
-    }
-    if let Some(ref a) = company.address_line2 {
-        addr_parts.push(a.clone());
-    }
-    let mut city_parts = vec![];
-    if let Some(ref p) = company.postcode {
-        city_parts.push(p.clone());
-    }
-    if let Some(ref c) = company.city {
-        city_parts.push(c.clone());
-    }
-    if let Some(ref s) = company.state {
-        city_parts.push(s.clone());
-    }
-    if !city_parts.is_empty() {
-        addr_parts.push(city_parts.join(", "));
-    }
-    if !addr_parts.is_empty() {
-        add_text(&mut ops, font, 8.0, left, y, &addr_parts.join(", "));
-        y -= 4.0;
-    }
-
-    y -= 4.0;
-    draw_line(&mut ops, left, right, y);
-    y -= 6.0;
-
-    // Payslip title
-    add_text(
-        &mut ops,
-        bold,
-        12.0,
-        left,
-        y,
-        &format!("PAYSLIP - {} {}", month_name, data.period_year),
-    );
-    y -= 8.0;
-
-    // Employee info
-    add_text(
-        &mut ops,
-        font,
-        9.0,
-        left,
-        y,
-        &format!("Employee: {}", data.employee_name),
-    );
-    add_text(
-        &mut ops,
-        font,
-        9.0,
-        110.0,
-        y,
-        &format!("Employee No: {}", data.employee_number),
-    );
-    y -= 5.0;
-    if let Some(ref ic) = data.ic_number {
-        add_text(&mut ops, font, 9.0, left, y, &format!("IC Number: {}", ic));
-    }
-    if let Some(ref dept) = data.department {
-        add_text(
-            &mut ops,
-            font,
-            9.0,
-            110.0,
-            y,
-            &format!("Department: {}", dept),
-        );
-    }
-    y -= 5.0;
-    if let Some(ref desig) = data.designation {
-        add_text(
-            &mut ops,
-            font,
-            9.0,
-            left,
-            y,
-            &format!("Designation: {}", desig),
-        );
-    }
-    add_text(
-        &mut ops,
-        font,
-        9.0,
-        110.0,
-        y,
-        &format!("Pay Date: {}", data.pay_date),
-    );
-    y -= 5.0;
-    add_text(
-        &mut ops,
-        font,
-        9.0,
-        left,
-        y,
-        &format!("Pay Period: {} to {}", data.period_start, data.period_end),
-    );
-    y -= 8.0;
-    draw_line(&mut ops, left, right, y);
-    y -= 8.0;
-
-    // Earnings
-    ensure_space(16.0, &mut y, &mut ops, &mut pages);
-    add_text(&mut ops, bold, 10.0, left, y, "EARNINGS");
-    add_text_right(&mut ops, bold, 10.0, right, y, "RM");
-    y -= 6.0;
-
-    for (label, amount) in &sections.earnings {
-        // A negative row is only reachable from hand-edited data, but hiding it
-        // would put the rows back out of step with the total below them.
-        if *amount != 0 {
-            ensure_space(6.0, &mut y, &mut ops, &mut pages);
-            draw_row(
-                &mut ops,
-                font,
-                bold,
-                9.0,
-                left + 5.0,
-                right,
-                y,
-                label,
-                &sen_to_rm(*amount),
-                false,
-            );
-            y -= 5.0;
-        }
-    }
-    ensure_space(10.0, &mut y, &mut ops, &mut pages);
-    draw_line(&mut ops, left, right, y + 1.0);
-    y -= 5.0;
-    draw_row(
-        &mut ops,
-        font,
-        bold,
-        9.0,
-        left,
-        right,
-        y,
-        "TOTAL EARNINGS",
-        &sen_to_rm(data.gross_salary),
-        true,
-    );
-    y -= 8.0;
-
-    // Payments (claims)
-    if data.total_claims > 0 {
-        ensure_space(16.0, &mut y, &mut ops, &mut pages);
-        add_text(&mut ops, bold, 10.0, left, y, "PAYMENTS");
-        y -= 6.0;
-        for (label, amount) in &sections.payments {
-            if *amount != 0 {
-                ensure_space(6.0, &mut y, &mut ops, &mut pages);
-                draw_row(
-                    &mut ops,
-                    font,
-                    bold,
-                    9.0,
-                    left + 5.0,
-                    right,
-                    y,
-                    label,
-                    &sen_to_rm(*amount),
-                    false,
-                );
-                y -= 5.0;
-            }
-        }
-        ensure_space(10.0, &mut y, &mut ops, &mut pages);
-        draw_line(&mut ops, left, right, y + 1.0);
-        y -= 5.0;
-        draw_row(
-            &mut ops,
-            font,
-            bold,
-            9.0,
-            left,
-            right,
-            y,
-            "TOTAL PAYMENTS",
-            &sen_to_rm(data.total_claims),
-            true,
-        );
-        y -= 8.0;
-    }
-
-    // Deductions
-    ensure_space(16.0, &mut y, &mut ops, &mut pages);
-    add_text(&mut ops, bold, 10.0, left, y, "DEDUCTIONS");
-    y -= 6.0;
-    for (label, amount) in &sections.deductions {
-        if *amount != 0 {
-            ensure_space(6.0, &mut y, &mut ops, &mut pages);
-            draw_row(
-                &mut ops,
-                font,
-                bold,
-                9.0,
-                left + 5.0,
-                right,
-                y,
-                label,
-                &format!("-{}", sen_to_rm(*amount)),
-                false,
-            );
-            y -= 5.0;
-        }
-    }
-    ensure_space(10.0, &mut y, &mut ops, &mut pages);
-    draw_line(&mut ops, left, right, y + 1.0);
-    y -= 5.0;
-    draw_row(
-        &mut ops,
-        font,
-        bold,
-        9.0,
-        left,
-        right,
-        y,
-        "TOTAL DEDUCTIONS",
-        &format!("-{}", sen_to_rm(data.total_deductions)),
-        true,
-    );
-    y -= 10.0;
-
-    // Net Salary
-    ensure_space(16.0, &mut y, &mut ops, &mut pages);
-    draw_line(&mut ops, left, right, y + 2.0);
-    y -= 2.0;
-    draw_row(
-        &mut ops,
-        font,
-        bold,
-        11.0,
-        left,
-        right,
-        y,
-        "NET SALARY",
-        &format!("RM {}", sen_to_rm(data.net_salary)),
-        true,
-    );
-    y -= 4.0;
-    draw_line(&mut ops, left, right, y);
-    y -= 10.0;
-
-    // Bank info
-    if let (Some(bank), Some(acc)) = (&data.bank_name, &data.bank_account_number) {
-        ensure_space(10.0, &mut y, &mut ops, &mut pages);
-        add_text(
-            &mut ops,
-            font,
-            8.0,
-            left,
-            y,
-            &format!("Paid by bank transfer: {} (Acc: {})", bank, acc),
-        );
-        y -= 8.0;
-    }
-
-    // Employer Contributions
-    ensure_space(34.0, &mut y, &mut ops, &mut pages);
-    add_text(&mut ops, bold, 10.0, left, y, "EMPLOYER CONTRIBUTIONS");
-    y -= 6.0;
-    draw_row(
-        &mut ops,
-        font,
-        bold,
-        9.0,
-        left + 5.0,
-        right,
-        y,
-        "EPF (Employer)",
-        &sen_to_rm(data.epf_employer),
-        false,
-    );
-    y -= 5.0;
-    draw_row(
-        &mut ops,
-        font,
-        bold,
-        9.0,
-        left + 5.0,
-        right,
-        y,
-        "SOCSO (Employer)",
-        &sen_to_rm(data.socso_employer),
-        false,
-    );
-    y -= 5.0;
-    draw_row(
-        &mut ops,
-        font,
-        bold,
-        9.0,
-        left + 5.0,
-        right,
-        y,
-        "EIS (Employer)",
-        &sen_to_rm(data.eis_employer),
-        false,
-    );
-    y -= 5.0;
-    draw_line(&mut ops, left, right, y + 1.0);
-    y -= 5.0;
-    draw_row(
-        &mut ops,
-        font,
-        bold,
-        9.0,
-        left,
-        right,
-        y,
-        "TOTAL EMPLOYER COST",
-        &sen_to_rm(data.employer_cost),
-        true,
-    );
-    y -= 10.0;
-
-    // YTD Summary
-    ensure_space(16.0, &mut y, &mut ops, &mut pages);
-    add_text(
-        &mut ops,
-        bold,
-        10.0,
-        left,
-        y,
-        &format!("YEAR-TO-DATE (Jan - Dec {})", data.period_year),
-    );
-    y -= 6.0;
-    for (label, amount) in &[
-        ("YTD Gross", data.ytd_gross),
-        ("YTD EPF (Employee)", data.ytd_epf_employee),
-        ("YTD SOCSO (Employee)", data.ytd_socso_employee),
-        ("YTD EIS (Employee)", data.ytd_eis_employee),
-        ("YTD PCB", data.ytd_pcb),
-        ("YTD Zakat", data.ytd_zakat),
-        ("YTD Net", data.ytd_net),
-    ] {
-        if *amount > 0 {
-            ensure_space(6.0, &mut y, &mut ops, &mut pages);
-            draw_row(
-                &mut ops,
-                font,
-                bold,
-                9.0,
-                left + 5.0,
-                right,
-                y,
-                label,
-                &sen_to_rm(*amount),
-                false,
-            );
-            y -= 5.0;
-        }
-    }
-
-    // Footer
-    add_text(
-        &mut ops,
-        font,
-        7.0,
-        left,
-        15.0,
-        "This is a computer-generated payslip. No signature is required.",
-    );
-    pages.push(ops);
-
-    pages
-        .into_iter()
-        .map(|page_ops| PdfPage::new(Mm(210.0), Mm(297.0), page_ops))
-        .collect()
+    // printpdf is synchronous CPU work — rendering N pages inline would hold a
+    // tokio worker thread (and the request's share of the 30s budget) hostage,
+    // so the render runs on the blocking pool under the shared semaphore.
+    run_pdf_render(move || {
+        let logo = load_company_logo_bytes(payload.company.logo_url.as_deref());
+        let mut noop = |_, _| {};
+        payroll_pdf::render_bulk_payslips_pdf(&payload, host_font_set(), logo.as_deref(), &mut noop)
+            .map_err(map_pdf_error)
+    })
+    .await
 }

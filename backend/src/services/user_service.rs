@@ -256,6 +256,15 @@ pub async fn create_user(
         .await
         .map_err(map_user_write_error)?;
 
+    if super::auth_service::is_hard_2fa_enforced(&mut tx).await?
+        && roles
+            .iter()
+            .any(|r| super::auth_service::TWO_FACTOR_REQUIRED_ROLES.contains(&r.as_str()))
+    {
+        let grace_until = time::OffsetDateTime::now_utc() + time::Duration::hours(24);
+        users::set_two_factor_grace_until(&mut *tx, row.id, Some(grace_until)).await?;
+    }
+
     audit_logs::insert(
         &mut *tx,
         Some(active_company_id),
@@ -400,8 +409,11 @@ pub async fn list_users_with_role(
                     name: row.company_name,
                 });
         }
+        let totp_enabled =
+            crate::repositories::user_totp::enabled_user_ids(pool, &user_ids).await?;
         for user in &mut result {
             user.companies = by_user.remove(&user.id).unwrap_or_default();
+            user.two_factor_enabled = totp_enabled.contains(&user.id);
             if !caller_is_super_admin
                 && let Some(active_cid) = user.company_id
                 && !user.companies.iter().any(|c| c.id == active_cid)
@@ -590,6 +602,9 @@ pub async fn update_user(
 
     let mut user = updated.into_user();
     user.companies = get_user_companies(pool, user_id).await?;
+    user.two_factor_enabled = crate::repositories::user_totp::find_by_user(pool, user_id)
+        .await?
+        .is_some_and(|t| t.enabled);
     Ok(user)
 }
 

@@ -1,7 +1,7 @@
 //! Final settlement calculator (prorated final pay + EA 1955 s.60I leave encashment)
 //! and draft payroll entry staging for offboarding employees.
 
-use rust_decimal::Decimal;
+use rust_decimal::{Decimal, RoundingStrategy};
 use sqlx::PgPool;
 use time::Date;
 use uuid::Uuid;
@@ -12,9 +12,56 @@ use crate::models::employee::{
     FinalSettlementChecklist, FinalSettlementPreview, StageFinalSettlementResponse,
 };
 use crate::models::payroll::checked_round_sen;
-use crate::repositories::payroll_entries;
 use crate::repositories::reads::offboarding as offboarding_reads;
+use crate::repositories::{leave_balances, pay_components, payroll_entries, payroll_runs};
 use crate::services::audit_service::{self, AuditRequestMeta};
+
+/// EA 1955 s.60E(3A): completed full months of service within the employee's
+/// active period of the final calendar year.
+pub fn completed_months_in_final_year(date_joined: Date, resignation_date: Date, year: i32) -> i32 {
+    let Some(jan1) = datetime::ymd(year, 1, 1) else {
+        return 0;
+    };
+    let start = jan1.max(date_joined);
+    if resignation_date < start {
+        return 0;
+    }
+    let end_excl = resignation_date.next_day().unwrap_or(resignation_date);
+    let mut months = (end_excl.year() - start.year()) * 12
+        + (datetime::month_num(end_excl) as i32 - datetime::month_num(start) as i32);
+    if end_excl.day() < start.day() {
+        months -= 1;
+    }
+    months.clamp(0, 12)
+}
+
+/// EA 1955 s.60E(3A) pro-ration of annual leave entitlement upon termination/resignation.
+pub fn prorate_annual_leave_s60e(
+    entitled_days: Decimal,
+    date_joined: Date,
+    resignation_date: Date,
+    year: i32,
+) -> Decimal {
+    if entitled_days <= Decimal::ZERO || resignation_date.year() < year {
+        return Decimal::ZERO;
+    }
+    if resignation_date.year() > year {
+        return entitled_days;
+    }
+    let completed_months = completed_months_in_final_year(date_joined, resignation_date, year);
+    let active_months_in_year = if date_joined.year() < year {
+        12
+    } else if date_joined.year() == year {
+        (12 - datetime::month_num(date_joined) as i32 + 1).max(1)
+    } else {
+        12
+    };
+    let raw =
+        entitled_days * Decimal::from(completed_months) / Decimal::from(active_months_in_year);
+    raw.round_dp_with_strategy(0, RoundingStrategy::MidpointAwayFromZero)
+        .min(entitled_days)
+        .max(Decimal::ZERO)
+}
 
 pub async fn preview_final_settlement(
     pool: &PgPool,
@@ -67,14 +114,31 @@ pub async fn preview_final_settlement(
     )?;
 
     let (
-        unused_annual_leave_days,
-        (pending_earnings_sen, pending_deductions_sen, encashment_already_staged),
+        (entitled_days, available_carried_forward, taken_days, pending_days),
+        (
+            pending_earnings_sen,
+            pending_deductions_sen,
+            encashment_already_staged,
+            staged_encashment_sen,
+        ),
         (has_open_attendance_session, active_device_count),
     ) = tokio::try_join!(
-        offboarding_reads::annual_leave_remaining_days(pool, company_id, employee_id, year),
+        offboarding_reads::annual_leave_balance_snapshot(
+            pool,
+            company_id,
+            employee_id,
+            year,
+            resignation_date
+        ),
         offboarding_reads::pending_period_entry_totals(pool, company_id, employee_id, year, month),
         offboarding_reads::open_attendance_and_devices(pool, company_id, employee_id),
     )?;
+
+    let earned_annual_leave_days =
+        prorate_annual_leave_s60e(entitled_days, emp.date_joined, resignation_date, year);
+    let unused_annual_leave_days =
+        (earned_annual_leave_days + available_carried_forward - taken_days - pending_days)
+            .max(Decimal::ZERO);
 
     let daily_orp_sen = checked_round_sen(Decimal::from(emp.basic_salary) / Decimal::from(26))?;
     let leave_encashment_sen = if unused_annual_leave_days > Decimal::ZERO {
@@ -85,6 +149,7 @@ pub async fn preview_final_settlement(
 
     let estimated_gross_settlement_sen = prorated_salary_sen
         .saturating_add(leave_encashment_sen)
+        .saturating_add(staged_encashment_sen)
         .saturating_add(pending_earnings_sen)
         .saturating_sub(pending_deductions_sen);
 
@@ -99,6 +164,7 @@ pub async fn preview_final_settlement(
         worked_days_in_final_month,
         days_in_final_month,
         prorated_salary_sen,
+        earned_annual_leave_days,
         unused_annual_leave_days,
         daily_orp_sen,
         leave_encashment_sen,
@@ -163,6 +229,21 @@ pub async fn stage_leave_encashment(
 
     let period_year = resignation_date.year();
     let period_month = datetime::month_num(resignation_date) as i32;
+    if payroll_runs::has_committed_for_employee_period(
+        pool,
+        company_id,
+        employee_id,
+        emp.payroll_group_id,
+        period_year,
+        period_month,
+    )
+    .await?
+    {
+        return Err(AppError::Conflict(
+            "Cannot stage leave encashment: payroll for the employee's final pay period is already approved or paid."
+                .into(),
+        ));
+    }
     let desc = format!(
         "Annual leave encashment on cessation ({} day(s))",
         preview.unused_annual_leave_days.normalize()
@@ -170,7 +251,22 @@ pub async fn stage_leave_encashment(
 
     let mut tx = pool.begin().await?;
     offboarding_reads::lock_employee_row(&mut *tx, company_id, employee_id).await?;
-    let (_, _, already_staged) = offboarding_reads::pending_period_entry_totals(
+    if payroll_runs::has_committed_for_employee_period(
+        &mut *tx,
+        company_id,
+        employee_id,
+        emp.payroll_group_id,
+        period_year,
+        period_month,
+    )
+    .await?
+    {
+        return Err(AppError::Conflict(
+            "Cannot stage leave encashment: payroll for the employee's final pay period is already approved or paid."
+                .into(),
+        ));
+    }
+    let (_, _, already_staged, _) = offboarding_reads::pending_period_entry_totals(
         &mut *tx,
         company_id,
         employee_id,
@@ -183,6 +279,8 @@ pub async fn stage_leave_encashment(
             "Leave encashment is already staged for this employee's final pay period.".into(),
         ));
     }
+    let encashment_component =
+        pay_components::get_by_code_for_company(&mut *tx, company_id, "LEAVE_ENCASHMENT").await?;
     let entry = payroll_entries::insert(
         &mut *tx,
         employee_id,
@@ -196,7 +294,15 @@ pub async fn stage_leave_encashment(
         Some(preview.unused_annual_leave_days),
         Some(preview.daily_orp_sen),
         Some(true),
+        encashment_component.map(|pc| pc.id),
         actor_id,
+    )
+    .await?;
+    leave_balances::deduct_annual_leave_for_encashment(
+        &mut *tx,
+        company_id,
+        employee_id,
+        period_year,
     )
     .await?;
 
@@ -228,4 +334,38 @@ pub async fn stage_leave_encashment(
         period_year,
         period_month,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rust_decimal_macros::dec;
+
+    fn d(y: i32, m: u32, day: u32) -> Date {
+        datetime::ymd(y, m, day).unwrap()
+    }
+
+    #[test]
+    fn prorates_annual_leave_per_ea1955_s60e_3a() {
+        // Full 12 completed months -> full entitlement
+        assert_eq!(
+            prorate_annual_leave_s60e(dec!(14), d(2020, 1, 1), d(2026, 12, 31), 2026),
+            dec!(14)
+        );
+        // 10 completed months (Jan 1 .. Nov 15): 14 * 10 / 12 = 11.67 -> 12
+        assert_eq!(
+            prorate_annual_leave_s60e(dec!(14), d(2020, 1, 1), d(2026, 11, 15), 2026),
+            dec!(12)
+        );
+        // Mid-year joiner Jul 1 -> Dec 15 (5 completed months out of 6 active months): 4 * 5 / 6 = 3.33 -> 3
+        assert_eq!(
+            prorate_annual_leave_s60e(dec!(4), d(2026, 7, 1), d(2026, 12, 15), 2026),
+            dec!(3)
+        );
+        // Boundary < 0.5 rounds down: 14 * 1 / 12 = 1.17 -> 1; 10 * 5 / 12 = 4.17 -> 4; exact 0.5 rounds up
+        assert_eq!(
+            prorate_annual_leave_s60e(dec!(9), d(2020, 1, 1), d(2026, 6, 30), 2026),
+            dec!(5) // 9 * 6 / 12 = 4.5 -> 5 per s.60E(1) proviso
+        );
+    }
 }

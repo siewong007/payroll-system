@@ -17,8 +17,10 @@ export const createHoliday = (data: CreateHolidayRequest) =>
 export const updateHoliday = (id: string, data: UpdateHolidayRequest) =>
   api.put<Holiday>(`/calendar/holidays/${id}`, data).then(r => r.data);
 
-export const deleteHoliday = (id: string) =>
-  api.delete(`/calendar/holidays/${id}`).then(r => r.data);
+export const deleteHoliday = (
+  id: string,
+  params?: { scope?: 'all' | 'this_year'; occurrence_year?: number },
+) => api.delete(`/calendar/holidays/${id}`, { params }).then(r => r.data);
 
 export const getWorkingDays = () =>
   api.get<WorkingDayConfig[]>('/calendar/working-days').then(r => r.data);

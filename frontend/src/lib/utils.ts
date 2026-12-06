@@ -1,6 +1,6 @@
 import { type ClassValue, clsx } from 'clsx';
 import i18n from '@/i18n';
-import { SERVER_ERROR_KEYS, SERVER_ERROR_PATTERNS } from '@/i18n/serverErrorMap';
+import { translateServerMessageWithMap } from '@/lib/serverErrorTranslator';
 export { formatDate, formatMYR, formatRelativeTime } from '@/lib/format';
 
 // Simple cn utility without tailwind-merge for now
@@ -77,16 +77,9 @@ export function isImageUrl(url: string): boolean {
  * SERVER_ERROR_PATTERNS. Unknown text passes through verbatim.
  */
 export function translateServerMessage(msg: string): string {
-  const key = SERVER_ERROR_KEYS[msg];
-  if (key) return i18n.t(key);
-  for (const { re, key: pKey, args } of SERVER_ERROR_PATTERNS) {
-    const m = msg.match(re);
-    if (m) {
-      const vars = Object.fromEntries(args.map((a, i) => [a, m[i + 1]]));
-      return i18n.t(pKey, vars);
-    }
-  }
-  return msg;
+  return translateServerMessageWithMap(msg, (key, vars) =>
+    vars ? i18n.t(key, vars) : i18n.t(key),
+  );
 }
 
 /**

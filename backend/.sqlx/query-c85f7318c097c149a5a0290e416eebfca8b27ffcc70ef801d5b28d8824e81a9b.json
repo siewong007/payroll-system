@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE background_jobs\n        SET status = 'running',\n            started_at = now(),\n            worker_id = $2,\n            lease_expires_at = now() + make_interval(secs => $3)\n        WHERE id = $1 AND status = 'pending'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Float8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c85f7318c097c149a5a0290e416eebfca8b27ffcc70ef801d5b28d8824e81a9b"
+}

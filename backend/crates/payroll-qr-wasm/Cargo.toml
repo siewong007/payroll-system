@@ -1,0 +1,19 @@
+[package]
+name = "payroll-qr-wasm"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+quircs = "0.10"
+wasm-bindgen = "0.2"
+
+[dev-dependencies]
+qrcodegen = "1.8"
+wasm-bindgen-test = "0.3"
+
+[package.metadata.wasm-pack.profile.release]
+wasm-opt = ["-Oz", "--enable-bulk-memory", "--enable-nontrapping-float-to-int", "--enable-sign-ext"]

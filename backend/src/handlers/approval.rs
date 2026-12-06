@@ -6,20 +6,27 @@ use uuid::Uuid;
 
 use crate::core::app_state::AppState;
 use crate::core::auth::{AuthUser, Permission};
-use crate::core::error::AppResult;
+use crate::core::error::{AppError, AppResult};
 use crate::models::approval::{
-    AdminClaimRequest, AdminLeaveRequest, AdminOvertimeRequest, PendingApprovalCountResponse,
-    ReviewRequest, StatusQuery,
+    AdminClaimRequest, AdminLeaveRequest, AdminOvertimeRequest, ApprovalDelegation, ApprovalRule,
+    BulkApprovalRequest, BulkApprovalResponse, CreateApprovalDelegationRequest,
+    CreateApprovalRuleRequest, EmployeeChangeRequest, PendingApprovalCountResponse,
+    PendingSalaryChange, ReviewRequest, StatusQuery, UpdateApprovalRuleRequest,
 };
+use crate::models::employee::SalaryHistory;
 use crate::models::pagination::PaginatedResponse;
 use crate::models::portal::{
     Claim, CreateClaimRequest, CreateLeaveRequest, CreateOvertimeRequest, LeaveRequest,
     OvertimeApplication, UpdateClaimRequest, UpdateLeaveRequest, UpdateOvertimeRequest,
 };
-use crate::services::approval_service::{
-    self, ClaimWithEmployee, LeaveRequestWithEmployee, OvertimeWithEmployee, Reviewer,
-};
 use crate::services::audit_service::AuditRequestMeta;
+use crate::services::{
+    approval_routing_service,
+    approval_service::{
+        self, ClaimWithEmployee, LeaveRequestWithEmployee, OvertimeWithEmployee, Reviewer,
+    },
+    change_request_service,
+};
 
 /// Maker-checker context for the three `approve_*` handlers.
 ///
@@ -32,6 +39,30 @@ fn reviewer(auth: &AuthUser) -> Reviewer {
         user_id: auth.0.sub,
         may_self_approve: auth.has_any_role(&["super_admin"]),
     }
+}
+
+async fn apply_scope_filter(
+    pool: &sqlx::PgPool,
+    company_id: Uuid,
+    auth: &AuthUser,
+    scope: Option<&str>,
+    entity_type: &str,
+    filter: &mut crate::models::approval::ApprovalFilter,
+) -> AppResult<()> {
+    if scope
+        .map(str::trim)
+        .is_some_and(|s| s.eq_ignore_ascii_case("team"))
+    {
+        let manager_emp_ids = approval_routing_service::resolve_team_manager_employee_ids(
+            pool,
+            company_id,
+            auth.0.sub,
+            entity_type,
+        )
+        .await?;
+        filter.manager_employee_ids = Some(manager_emp_ids);
+    }
+    Ok(())
 }
 
 // ─── Pending Counts ───
@@ -54,10 +85,20 @@ pub async fn list_leave_requests(
 ) -> AppResult<Json<PaginatedResponse<LeaveRequestWithEmployee>>> {
     let company_id = auth.authorize(Permission::ViewApprovals)?;
     let (page, per_page, offset) = q.pagination();
-    let (data, total) = approval_service::get_pending_leave_requests(
+    let mut filter = q.filter();
+    apply_scope_filter(
         &state.pool,
         company_id,
-        q.status.as_deref(),
+        &auth,
+        q.scope.as_deref(),
+        "leave",
+        &mut filter,
+    )
+    .await?;
+    let (data, total) = approval_service::list_leave_requests_filtered(
+        &state.pool,
+        company_id,
+        &filter,
         per_page,
         offset,
     )
@@ -87,6 +128,7 @@ pub async fn create_leave_request(
             start_date: req.start_date,
             end_date: req.end_date,
             days: req.days,
+            half_day_session: req.half_day_session,
             reason: req.reason,
             attachment_url: req.attachment_url,
             attachment_name: req.attachment_name,
@@ -186,8 +228,9 @@ pub async fn reject_leave(
     Json(req): Json<ReviewRequest>,
 ) -> AppResult<Json<LeaveRequest>> {
     let company_id = auth.authorize(Permission::ManageApprovals)?;
-    let lr = approval_service::reject_leave(
+    let lr = approval_service::reject_leave_with_mailer(
         &state.pool,
+        &state.mailer,
         company_id,
         id,
         auth.0.sub,
@@ -207,14 +250,19 @@ pub async fn list_claims(
 ) -> AppResult<Json<PaginatedResponse<ClaimWithEmployee>>> {
     let company_id = auth.authorize(Permission::ViewApprovals)?;
     let (page, per_page, offset) = q.pagination();
-    let (data, total) = approval_service::get_pending_claims(
+    let mut filter = q.filter();
+    apply_scope_filter(
         &state.pool,
         company_id,
-        q.status.as_deref(),
-        per_page,
-        offset,
+        &auth,
+        q.scope.as_deref(),
+        "claim",
+        &mut filter,
     )
     .await?;
+    let (data, total) =
+        approval_service::list_claims_filtered(&state.pool, company_id, &filter, per_page, offset)
+            .await?;
     Ok(Json(PaginatedResponse {
         data,
         total,
@@ -341,8 +389,9 @@ pub async fn reject_claim(
     Json(req): Json<ReviewRequest>,
 ) -> AppResult<Json<Claim>> {
     let company_id = auth.authorize(Permission::ManageApprovals)?;
-    let claim = approval_service::reject_claim(
+    let claim = approval_service::reject_claim_with_mailer(
         &state.pool,
+        &state.mailer,
         company_id,
         id,
         auth.0.sub,
@@ -362,10 +411,20 @@ pub async fn list_overtime(
 ) -> AppResult<Json<PaginatedResponse<OvertimeWithEmployee>>> {
     let company_id = auth.authorize(Permission::ViewApprovals)?;
     let (page, per_page, offset) = q.pagination();
-    let (data, total) = approval_service::get_pending_overtime(
+    let mut filter = q.filter();
+    apply_scope_filter(
         &state.pool,
         company_id,
-        q.status.as_deref(),
+        &auth,
+        q.scope.as_deref(),
+        "overtime",
+        &mut filter,
+    )
+    .await?;
+    let (data, total) = approval_service::list_overtime_filtered(
+        &state.pool,
+        company_id,
+        &filter,
         per_page,
         offset,
     )
@@ -471,8 +530,9 @@ pub async fn approve_overtime(
     Json(req): Json<ReviewRequest>,
 ) -> AppResult<Json<OvertimeApplication>> {
     let company_id = auth.authorize(Permission::ManageApprovals)?;
-    let ot = approval_service::approve_overtime(
+    let ot = approval_service::approve_overtime_with_mailer(
         &state.pool,
+        &state.mailer,
         company_id,
         id,
         reviewer(&auth),
@@ -491,8 +551,9 @@ pub async fn reject_overtime(
     Json(req): Json<ReviewRequest>,
 ) -> AppResult<Json<OvertimeApplication>> {
     let company_id = auth.authorize(Permission::ManageApprovals)?;
-    let ot = approval_service::reject_overtime(
+    let ot = approval_service::reject_overtime_with_mailer(
         &state.pool,
+        &state.mailer,
         company_id,
         id,
         auth.0.sub,
@@ -501,4 +562,317 @@ pub async fn reject_overtime(
     )
     .await?;
     Ok(Json(ot))
+}
+
+pub async fn bulk_leave_action(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    audit_meta: AuditRequestMeta,
+    Json(req): Json<BulkApprovalRequest>,
+) -> AppResult<Json<BulkApprovalResponse>> {
+    let company_id = auth.authorize(Permission::ManageApprovals)?;
+    let res = approval_service::bulk_leave_action(
+        &state.pool,
+        &state.mailer,
+        company_id,
+        reviewer(&auth),
+        req,
+        Some(&audit_meta),
+    )
+    .await?;
+    Ok(Json(res))
+}
+
+pub async fn bulk_claims_action(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    audit_meta: AuditRequestMeta,
+    Json(req): Json<BulkApprovalRequest>,
+) -> AppResult<Json<BulkApprovalResponse>> {
+    let company_id = auth.authorize(Permission::ManageApprovals)?;
+    let res = approval_service::bulk_claims_action(
+        &state.pool,
+        &state.mailer,
+        company_id,
+        reviewer(&auth),
+        req,
+        Some(&audit_meta),
+    )
+    .await?;
+    Ok(Json(res))
+}
+
+pub async fn bulk_overtime_action(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    audit_meta: AuditRequestMeta,
+    Json(req): Json<BulkApprovalRequest>,
+) -> AppResult<Json<BulkApprovalResponse>> {
+    let company_id = auth.authorize(Permission::ManageApprovals)?;
+    let res = approval_service::bulk_overtime_action(
+        &state.pool,
+        &state.mailer,
+        company_id,
+        reviewer(&auth),
+        req,
+        Some(&audit_meta),
+    )
+    .await?;
+    Ok(Json(res))
+}
+
+// ─── Multi-Level Approval Rules ───
+
+pub async fn list_approval_rules(
+    State(state): State<AppState>,
+    auth: AuthUser,
+) -> AppResult<Json<Vec<ApprovalRule>>> {
+    let company_id = auth.authorize(Permission::ViewApprovals)?;
+    let rules = approval_routing_service::list_rules(&state.pool, company_id).await?;
+    Ok(Json(rules))
+}
+
+pub async fn create_approval_rule(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    audit_meta: AuditRequestMeta,
+    Json(req): Json<CreateApprovalRuleRequest>,
+) -> AppResult<Json<ApprovalRule>> {
+    let company_id = auth.authorize(Permission::ManageApprovals)?;
+    let rule = approval_routing_service::create_rule(
+        &state.pool,
+        company_id,
+        req,
+        auth.0.sub,
+        Some(&audit_meta),
+    )
+    .await?;
+    Ok(Json(rule))
+}
+
+pub async fn update_approval_rule(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    audit_meta: AuditRequestMeta,
+    Path(id): Path<Uuid>,
+    Json(req): Json<UpdateApprovalRuleRequest>,
+) -> AppResult<Json<ApprovalRule>> {
+    let company_id = auth.authorize(Permission::ManageApprovals)?;
+    let rule = approval_routing_service::update_rule(
+        &state.pool,
+        company_id,
+        id,
+        req,
+        auth.0.sub,
+        Some(&audit_meta),
+    )
+    .await?;
+    Ok(Json(rule))
+}
+
+pub async fn delete_approval_rule(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    audit_meta: AuditRequestMeta,
+    Path(id): Path<Uuid>,
+) -> AppResult<Json<serde_json::Value>> {
+    let company_id = auth.authorize(Permission::ManageApprovals)?;
+    approval_routing_service::delete_rule(
+        &state.pool,
+        company_id,
+        id,
+        auth.0.sub,
+        Some(&audit_meta),
+    )
+    .await?;
+    Ok(Json(serde_json::json!({ "success": true })))
+}
+
+// ─── Out-of-Office Approval Delegations ───
+
+pub async fn list_approval_delegations(
+    State(state): State<AppState>,
+    auth: AuthUser,
+) -> AppResult<Json<Vec<ApprovalDelegation>>> {
+    let company_id = auth.authorize(Permission::ViewApprovals)?;
+    let can_manage_all = auth.can(Permission::ManageApprovals);
+    let rows = approval_routing_service::list_delegations(
+        &state.pool,
+        company_id,
+        auth.0.sub,
+        can_manage_all,
+    )
+    .await?;
+    Ok(Json(rows))
+}
+
+pub async fn create_approval_delegation(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    audit_meta: AuditRequestMeta,
+    Json(req): Json<CreateApprovalDelegationRequest>,
+) -> AppResult<Json<ApprovalDelegation>> {
+    let company_id = auth.authorize(Permission::ViewApprovals)?;
+    let can_manage_all = auth.can(Permission::ManageApprovals);
+    let row = approval_routing_service::create_delegation(
+        &state.pool,
+        company_id,
+        req,
+        auth.0.sub,
+        can_manage_all,
+        Some(&audit_meta),
+    )
+    .await?;
+    Ok(Json(row))
+}
+
+pub async fn delete_approval_delegation(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    audit_meta: AuditRequestMeta,
+    Path(id): Path<Uuid>,
+) -> AppResult<Json<serde_json::Value>> {
+    let company_id = auth.authorize(Permission::ViewApprovals)?;
+    let can_manage_all = auth.can(Permission::ManageApprovals);
+    approval_routing_service::delete_delegation(
+        &state.pool,
+        company_id,
+        id,
+        auth.0.sub,
+        can_manage_all,
+        Some(&audit_meta),
+    )
+    .await?;
+    Ok(Json(serde_json::json!({ "success": true })))
+}
+
+// ─── Four-Eyes Pending Salary Changes ───
+
+fn ensure_salary_change_reviewer(auth: &AuthUser) -> AppResult<Uuid> {
+    let company_id = auth.company_id()?;
+    let allowed = auth.can(Permission::ApprovePayroll)
+        || (auth.can(Permission::ManageEmployees) && auth.can(Permission::ViewSalaryHistory));
+    if !allowed {
+        return Err(AppError::Forbidden(
+            "You do not have permission to approve or reject salary changes".into(),
+        ));
+    }
+    Ok(company_id)
+}
+
+pub async fn list_pending_salary_changes(
+    State(state): State<AppState>,
+    auth: AuthUser,
+) -> AppResult<Json<Vec<PendingSalaryChange>>> {
+    let company_id = auth.authorize(Permission::ViewSalaryHistory)?;
+    let rows =
+        approval_routing_service::list_pending_salary_changes(&state.pool, company_id).await?;
+    Ok(Json(rows))
+}
+
+pub async fn approve_salary_change(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    audit_meta: AuditRequestMeta,
+    Path(id): Path<Uuid>,
+    body: Option<Json<ReviewRequest>>,
+) -> AppResult<Json<SalaryHistory>> {
+    let company_id = ensure_salary_change_reviewer(&auth)?;
+    let notes = body.and_then(|Json(r)| r.notes);
+    let rev = reviewer(&auth);
+    let updated = approval_routing_service::approve_salary_change(
+        &state.pool,
+        company_id,
+        id,
+        rev.user_id,
+        rev.may_self_approve,
+        notes.as_deref(),
+        Some(&audit_meta),
+    )
+    .await?;
+    Ok(Json(updated))
+}
+
+pub async fn reject_salary_change(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    audit_meta: AuditRequestMeta,
+    Path(id): Path<Uuid>,
+    body: Option<Json<ReviewRequest>>,
+) -> AppResult<Json<SalaryHistory>> {
+    let company_id = ensure_salary_change_reviewer(&auth)?;
+    let notes = body.and_then(|Json(r)| r.notes);
+    let updated = approval_routing_service::reject_salary_change(
+        &state.pool,
+        company_id,
+        id,
+        auth.0.sub,
+        notes.as_deref(),
+        Some(&audit_meta),
+    )
+    .await?;
+    Ok(Json(updated))
+}
+
+// ─── ESS Profile / Bank / Tax-Relief Change Requests ───
+
+#[derive(Debug, serde::Deserialize)]
+pub struct ChangeRequestListQuery {
+    pub status: Option<String>,
+}
+
+pub async fn list_profile_change_requests(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Query(q): Query<ChangeRequestListQuery>,
+) -> AppResult<Json<Vec<EmployeeChangeRequest>>> {
+    let company_id = auth.authorize(Permission::ViewEmployees)?;
+    let rows =
+        change_request_service::list_company_requests(&state.pool, company_id, q.status.as_deref())
+            .await?;
+    Ok(Json(rows))
+}
+
+pub async fn approve_profile_change_request(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    audit_meta: AuditRequestMeta,
+    Path(id): Path<Uuid>,
+    body: Option<Json<ReviewRequest>>,
+) -> AppResult<Json<EmployeeChangeRequest>> {
+    let company_id = auth.authorize(Permission::ManageEmployees)?;
+    let notes = body.and_then(|Json(r)| r.notes);
+    let rev = reviewer(&auth);
+    let updated = change_request_service::approve_request(
+        &state.pool,
+        company_id,
+        id,
+        rev.user_id,
+        rev.may_self_approve,
+        notes.as_deref(),
+        Some(&audit_meta),
+    )
+    .await?;
+    Ok(Json(updated))
+}
+
+pub async fn reject_profile_change_request(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    audit_meta: AuditRequestMeta,
+    Path(id): Path<Uuid>,
+    body: Option<Json<ReviewRequest>>,
+) -> AppResult<Json<EmployeeChangeRequest>> {
+    let company_id = auth.authorize(Permission::ManageEmployees)?;
+    let notes = body.and_then(|Json(r)| r.notes);
+    let updated = change_request_service::reject_request(
+        &state.pool,
+        company_id,
+        id,
+        auth.0.sub,
+        notes.as_deref(),
+        Some(&audit_meta),
+    )
+    .await?;
+    Ok(Json(updated))
 }

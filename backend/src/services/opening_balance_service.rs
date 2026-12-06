@@ -15,7 +15,7 @@ use crate::models::opening_balance::{
     Cp38DirectiveRecord, CreateCp38DirectiveRequest, CreateTp1ClaimRequest,
     ImportOpeningBalanceBatchRequest, OpeningBalanceBatch, OpeningBalanceBatchDetail,
     OpeningControlTotals, OpeningCp38Input, OpeningLeaveBalanceInput, OpeningTp3Input,
-    ReconcileOpeningBalanceRequest, Tp1ClaimRecord,
+    ReconcileOpeningBalanceRequest, Tp1CatalogItem, Tp1ClaimRecord,
 };
 use crate::models::payroll::MAX_MONEY_SEN;
 use crate::models::portal::LeaveType;
@@ -694,13 +694,28 @@ pub async fn reconcile_batch(
 
         if let Some(directives) = eff.cp38_directives {
             for d in directives {
+                let reference = d.directive_reference.trim();
+                if opening_balances::exists_active_cp38_directive(
+                    &mut *tx,
+                    company_id,
+                    emp_id,
+                    reconciled.tax_year,
+                    reference,
+                    d.monthly_amount,
+                    d.start_month,
+                    d.end_month,
+                )
+                .await?
+                {
+                    continue;
+                }
                 let record = opening_balances::insert_cp38_directive(
                     &mut *tx,
                     Uuid::now_v7(),
                     company_id,
                     emp_id,
                     reconciled.tax_year,
-                    d.directive_reference.trim(),
+                    reference,
                     d.monthly_amount,
                     d.start_month,
                     d.end_month,
@@ -796,11 +811,147 @@ pub async fn reconcile_batch(
     Ok(reconciled)
 }
 
+pub async fn discard_draft_batch(
+    pool: &PgPool,
+    company_id: Uuid,
+    batch_id: Uuid,
+    actor_user_id: Uuid,
+    audit_meta: Option<&AuditRequestMeta>,
+) -> AppResult<()> {
+    let initial = opening_balances::get_batch(pool, batch_id, company_id)
+        .await?
+        .ok_or_else(|| AppError::NotFound("Opening balance batch not found".into()))?;
+
+    let mut tx = pool.begin().await?;
+    payroll_runs::acquire_tax_year_lock(&mut *tx, company_id, initial.tax_year).await?;
+
+    let old_batch = opening_balances::get_batch_locked(&mut *tx, batch_id, company_id)
+        .await?
+        .ok_or_else(|| AppError::NotFound("Opening balance batch not found".into()))?;
+
+    if old_batch.status != "draft" {
+        return Err(AppError::BadRequest(format!(
+            "Only draft opening balance batches can be discarded (current status: '{}')",
+            old_batch.status
+        )));
+    }
+
+    let deleted = opening_balances::delete_draft_batch(&mut *tx, batch_id, company_id).await?;
+    if deleted == 0 {
+        return Err(AppError::BadRequest(
+            "Opening balance batch could not be discarded".into(),
+        ));
+    }
+
+    audit_service::log_action_with_metadata(
+        &mut *tx,
+        Some(company_id),
+        Some(actor_user_id),
+        "discard_opening_balance_batch",
+        "payroll_opening_balance_batch",
+        Some(batch_id),
+        Some(serde_json::json!({
+            "tax_year": old_batch.tax_year,
+            "as_of_month": old_batch.as_of_month,
+            "source_system": old_batch.source_system,
+            "employee_count": old_batch.employee_count,
+        })),
+        None,
+        Some(&format!(
+            "Discarded draft opening balance batch for tax year {} (as of month {})",
+            old_batch.tax_year, old_batch.as_of_month
+        )),
+        audit_meta,
+    )
+    .await?;
+
+    tx.commit().await?;
+    Ok(())
+}
+
+pub const TP1_RELIEF_CATALOG: &[Tp1CatalogItem] = &[
+    Tp1CatalogItem {
+        code: "PARENTS_MEDICAL",
+        label: "Medical treatment, special needs & carer expenses for parents",
+        annual_cap_sen: Some(800_000),
+    },
+    Tp1CatalogItem {
+        code: "BASIC_EQUIPMENT",
+        label: "Basic supporting equipment for disabled self, spouse, child or parent",
+        annual_cap_sen: Some(600_000),
+    },
+    Tp1CatalogItem {
+        code: "EDUCATION_SELF",
+        label: "Education fees (self)",
+        annual_cap_sen: Some(700_000),
+    },
+    Tp1CatalogItem {
+        code: "MEDICAL_SERIOUS",
+        label: "Medical expenses for serious diseases, fertility & vaccination",
+        annual_cap_sen: Some(1_000_000),
+    },
+    Tp1CatalogItem {
+        code: "LIFESTYLE",
+        label: "Lifestyle (books, PC, smartphone, internet, skill courses)",
+        annual_cap_sen: Some(250_000),
+    },
+    Tp1CatalogItem {
+        code: "LIFESTYLE_SPORTS",
+        label: "Additional lifestyle for sports equipment & facility rental",
+        annual_cap_sen: Some(100_000),
+    },
+    Tp1CatalogItem {
+        code: "BREASTFEEDING",
+        label: "Purchase of breastfeeding equipment (once every 2 years)",
+        annual_cap_sen: Some(100_000),
+    },
+    Tp1CatalogItem {
+        code: "CHILDCARE",
+        label: "Child care fees to a registered child care centre / kindergarten",
+        annual_cap_sen: Some(300_000),
+    },
+    Tp1CatalogItem {
+        code: "SSPN",
+        label: "Net deposit in Skim Simpanan Pendidikan Nasional (SSPN)",
+        annual_cap_sen: Some(800_000),
+    },
+    Tp1CatalogItem {
+        code: "LIFE_INSURANCE_EPF",
+        label: "Additional life insurance / takaful premiums (non-public servant)",
+        annual_cap_sen: Some(300_000),
+    },
+    Tp1CatalogItem {
+        code: "PRS_ANNUITY",
+        label: "Private Retirement Scheme (PRS) and deferred annuity",
+        annual_cap_sen: Some(300_000),
+    },
+    Tp1CatalogItem {
+        code: "EDUCATION_MEDICAL_INSURANCE",
+        label: "Education and medical insurance",
+        annual_cap_sen: Some(400_000),
+    },
+    Tp1CatalogItem {
+        code: "EV_CHARGING",
+        label: "Electric vehicle charging facilities & domestic food waste composter",
+        annual_cap_sen: Some(250_000),
+    },
+    Tp1CatalogItem {
+        code: "OTHER_TP1",
+        label: "Other LHDN Borang TP1 allowable deduction",
+        annual_cap_sen: None,
+    },
+];
+
+pub fn get_tp1_catalog() -> &'static [Tp1CatalogItem] {
+    TP1_RELIEF_CATALOG
+}
+
 pub async fn create_tp1_claim(
     pool: &PgPool,
     company_id: Uuid,
     employee_id: Uuid,
     actor_user_id: Uuid,
+    hide_archived: bool,
     req: CreateTp1ClaimRequest,
     audit_meta: Option<&AuditRequestMeta>,
 ) -> AppResult<Tp1ClaimRecord> {
@@ -848,9 +999,33 @@ pub async fn create_tp1_claim(
             req.claim_month, req.tax_year
         )));
     }
-    let (full_name, emp_no) = employees::name_and_number(&mut *tx, employee_id, company_id)
-        .await?
-        .ok_or_else(|| AppError::NotFound("Employee not found".into()))?;
+    let (full_name, emp_no) =
+        employees::name_and_number_visible(&mut *tx, employee_id, company_id, hide_archived)
+            .await?
+            .ok_or_else(|| AppError::NotFound("Employee not found".into()))?;
+
+    let catalog_match = TP1_RELIEF_CATALOG
+        .iter()
+        .find(|item| item.code.eq_ignore_ascii_case(code));
+    let canonical_code = catalog_match.map(|item| item.code).unwrap_or(code);
+    if let Some(cap) = catalog_match.and_then(|item| item.annual_cap_sen) {
+        let existing_total = opening_balances::sum_tp1_for_code_in_year(
+            &mut *tx,
+            company_id,
+            employee_id,
+            req.tax_year,
+            canonical_code,
+        )
+        .await?;
+        if existing_total.saturating_add(req.amount_sen) > cap {
+            return Err(AppError::BadRequest(format!(
+                "TP1 claim '{}' exceeds annual statutory limit of RM {:.2} (existing YTD RM {:.2})",
+                canonical_code,
+                cap as f64 / 100.0,
+                existing_total as f64 / 100.0
+            )));
+        }
+    }
 
     let record = opening_balances::insert_tp1_claim(
         &mut *tx,
@@ -859,7 +1034,7 @@ pub async fn create_tp1_claim(
         employee_id,
         req.tax_year,
         req.claim_month,
-        code,
+        canonical_code,
         req.amount_sen,
         req.description
             .as_deref()
@@ -898,9 +1073,10 @@ pub async fn list_tp1_claims(
     pool: &PgPool,
     company_id: Uuid,
     employee_id: Uuid,
+    hide_archived: bool,
     tax_year: Option<i32>,
 ) -> AppResult<Vec<Tp1ClaimRecord>> {
-    if employees::name_and_number(pool, employee_id, company_id)
+    if employees::name_and_number_visible(pool, employee_id, company_id, hide_archived)
         .await?
         .is_none()
     {
@@ -909,11 +1085,87 @@ pub async fn list_tp1_claims(
     opening_balances::list_tp1_claims(pool, company_id, employee_id, tax_year).await
 }
 
+pub async fn delete_tp1_claim(
+    pool: &PgPool,
+    company_id: Uuid,
+    employee_id: Uuid,
+    claim_id: Uuid,
+    actor_user_id: Uuid,
+    hide_archived: bool,
+    audit_meta: Option<&AuditRequestMeta>,
+) -> AppResult<()> {
+    let mut tx = pool.begin().await?;
+    let (full_name, emp_no) =
+        employees::name_and_number_visible(&mut *tx, employee_id, company_id, hide_archived)
+            .await?
+            .ok_or_else(|| AppError::NotFound("Employee not found".into()))?;
+    ensure_not_self_targeted_unless_super_admin(
+        &mut tx,
+        actor_user_id,
+        employee_id,
+        company_id,
+        "You cannot delete a TP1 tax relief claim on your own employee record",
+    )
+    .await?;
+    let claim = opening_balances::get_tp1_claim(&mut *tx, claim_id, employee_id, company_id)
+        .await?
+        .ok_or_else(|| AppError::NotFound("TP1 claim not found for employee".into()))?;
+
+    payroll_runs::acquire_tax_year_lock(&mut *tx, company_id, claim.tax_year).await?;
+    if opening_balances::has_committed_run_for_tax_year(
+        &mut *tx,
+        company_id,
+        claim.tax_year,
+        claim.claim_month - 1,
+    )
+    .await?
+    {
+        return Err(AppError::Conflict(format!(
+            "Cannot delete TP1 claim '{}' for {:02}/{}: committed payroll runs already cover this period",
+            claim.relief_code, claim.claim_month, claim.tax_year
+        )));
+    }
+
+    let deleted =
+        opening_balances::delete_tp1_claim(&mut *tx, claim_id, employee_id, company_id).await?;
+    if deleted == 0 {
+        return Err(AppError::NotFound(
+            "TP1 claim not found for employee".into(),
+        ));
+    }
+
+    audit_service::log_action_with_metadata(
+        &mut *tx,
+        Some(company_id),
+        Some(actor_user_id),
+        "delete_tp1_claim",
+        "employee_tp1_claim",
+        Some(claim_id),
+        Some(serde_json::to_value(&claim).unwrap_or_default()),
+        None,
+        Some(&format!(
+            "Deleted TP1 claim '{}' ({} sen) for {} {} ({:02}/{})",
+            claim.relief_code,
+            claim.amount_sen,
+            emp_no,
+            full_name,
+            claim.claim_month,
+            claim.tax_year
+        )),
+        audit_meta,
+    )
+    .await?;
+
+    tx.commit().await?;
+    Ok(())
+}
+
 pub async fn create_cp38_directive(
     pool: &PgPool,
     company_id: Uuid,
     employee_id: Uuid,
     actor_user_id: Uuid,
+    hide_archived: bool,
     req: CreateCp38DirectiveRequest,
     audit_meta: Option<&AuditRequestMeta>,
 ) -> AppResult<Cp38DirectiveRecord> {
@@ -967,9 +1219,10 @@ pub async fn create_cp38_directive(
             req.start_month, req.tax_year
         )));
     }
-    let (full_name, emp_no) = employees::name_and_number(&mut *tx, employee_id, company_id)
-        .await?
-        .ok_or_else(|| AppError::NotFound("Employee not found".into()))?;
+    let (full_name, emp_no) =
+        employees::name_and_number_visible(&mut *tx, employee_id, company_id, hide_archived)
+            .await?
+            .ok_or_else(|| AppError::NotFound("Employee not found".into()))?;
 
     let record = opening_balances::insert_cp38_directive(
         &mut *tx,
@@ -1020,9 +1273,10 @@ pub async fn list_cp38_directives(
     pool: &PgPool,
     company_id: Uuid,
     employee_id: Uuid,
+    hide_archived: bool,
     tax_year: Option<i32>,
 ) -> AppResult<Vec<Cp38DirectiveRecord>> {
-    if employees::name_and_number(pool, employee_id, company_id)
+    if employees::name_and_number_visible(pool, employee_id, company_id, hide_archived)
         .await?
         .is_none()
     {
@@ -1037,9 +1291,16 @@ pub async fn deactivate_cp38_directive(
     employee_id: Uuid,
     directive_id: Uuid,
     actor_user_id: Uuid,
+    hide_archived: bool,
     audit_meta: Option<&AuditRequestMeta>,
 ) -> AppResult<Cp38DirectiveRecord> {
     let mut tx = pool.begin().await?;
+    if employees::name_and_number_visible(&mut *tx, employee_id, company_id, hide_archived)
+        .await?
+        .is_none()
+    {
+        return Err(AppError::NotFound("Employee not found".into()));
+    }
     ensure_not_self_targeted_unless_super_admin(
         &mut tx,
         actor_user_id,

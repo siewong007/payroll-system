@@ -531,7 +531,7 @@ async fn offboarding_final_settlement_calculates_ea_encashment_and_stages_once()
         .expect("denied settlement");
     assert_eq!(denied.status(), StatusCode::FORBIDDEN);
 
-    // Preview final settlement: 15/30 days = 130_000 sen + 4 days * 10_000 = 40_000 sen -> 170_000 sen
+    // Preview final settlement: 15/30 days = 130_000 sen + s.60E(3A) 10 completed months (14 * 10 / 12 = 12 earned - 10 taken = 2 days) * 10_000 = 20_000 sen -> 150_000 sen
     let preview_resp = app
         .clone()
         .oneshot(request(
@@ -548,8 +548,9 @@ async fn offboarding_final_settlement_calculates_ea_encashment_and_stages_once()
     assert_eq!(preview_before["days_in_final_month"], 30);
     assert_eq!(preview_before["prorated_salary_sen"], 130_000);
     assert_eq!(preview_before["daily_orp_sen"], 10_000);
-    assert_eq!(preview_before["leave_encashment_sen"], 40_000);
-    assert_eq!(preview_before["estimated_gross_settlement_sen"], 170_000);
+    assert_eq!(preview_before["earned_annual_leave_days"], "12");
+    assert_eq!(preview_before["leave_encashment_sen"], 20_000);
+    assert_eq!(preview_before["estimated_gross_settlement_sen"], 150_000);
     assert_eq!(preview_before["checklist"]["cp22a_ready"], true);
     assert_eq!(
         preview_before["checklist"]["encashment_already_staged"],
@@ -569,7 +570,7 @@ async fn offboarding_final_settlement_calculates_ea_encashment_and_stages_once()
         .expect("stage leave encashment");
     assert_eq!(stage_resp.status(), StatusCode::OK);
     let stage_json = body_json(stage_resp).await;
-    assert_eq!(stage_json["amount_sen"], 40_000);
+    assert_eq!(stage_json["amount_sen"], 20_000);
     assert_eq!(stage_json["period_year"], 2026);
     assert_eq!(stage_json["period_month"], 11);
 

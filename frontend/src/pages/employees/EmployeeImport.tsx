@@ -3,7 +3,12 @@ import { Trans, useTranslation } from 'react-i18next';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router';
 import { Upload, Download, CheckCircle, XCircle, AlertTriangle, FileSpreadsheet, Loader2 } from 'lucide-react';
-import { downloadImportTemplate, validateImport, confirmImport } from '@/api/employees';
+import {
+  downloadImportCredentialsCsv,
+  downloadImportTemplate,
+  validateImport,
+  confirmImport,
+} from '@/api/employees';
 import { getJob } from '@/api/jobs';
 import { triggerBlobDownload } from '@/lib/download';
 import { getErrorMessage, translateServerMessage } from '@/lib/utils';
@@ -27,6 +32,8 @@ export function EmployeeImport() {
   const [result, setResult] = useState<ImportConfirmResponse | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const [downloadingFormat, setDownloadingFormat] = useState<'csv' | 'xlsx' | null>(null);
+  const [downloadingCreds, setDownloadingCreds] = useState(false);
+  const [credentialsDownloaded, setCredentialsDownloaded] = useState(false);
   const [statusFilter, setStatusFilter] = useState<'all' | 'valid' | 'error' | 'duplicate'>('all');
   const isDesktop = useMediaQuery('(min-width: 768px)', true);
 
@@ -371,7 +378,7 @@ export function EmployeeImport() {
               return isDesktop ? (
                 <div className="max-h-96 overflow-auto">
                   <table className="w-full text-sm">
-                    <thead className="bg-gray-50 dark:bg-slate-800 sticky top-0 z-10 border-b border-gray-200 dark:border-slate-700">
+                    <thead className="bg-[var(--surface-subtle)] sticky top-0 z-10 border-b border-[var(--border)]">
                       <tr>
                         <th className="px-3 py-2 text-left font-medium text-gray-600 dark:text-slate-300">{t('employees.import.colRow')}</th>
                         <th className="px-3 py-2 text-left font-medium text-gray-600 dark:text-slate-300">{t('common.status')}</th>
@@ -589,13 +596,39 @@ export function EmployeeImport() {
             </div>
           )}
 
-          <button
-            type="button"
-            onClick={() => navigate('/employees')}
-            className="btn-primary w-full sm:w-auto"
-          >
-            {t('employees.import.viewEmployees')}
-          </button>
+          <div className="flex flex-wrap justify-center gap-3">
+            {result.credentials_available && jobId && !credentialsDownloaded && (
+              <button
+                type="button"
+                disabled={downloadingCreds}
+                onClick={async () => {
+                  setDownloadingCreds(true);
+                  try {
+                    await downloadImportCredentialsCsv(jobId);
+                    setCredentialsDownloaded(true);
+                    toast.success(t('employees.import.credentialsDownloaded'));
+                  } catch (err) {
+                    toast.error(getErrorMessage(err));
+                  } finally {
+                    setDownloadingCreds(false);
+                  }
+                }}
+                className="btn-secondary w-full sm:w-auto"
+              >
+                <Download className="w-4 h-4" aria-hidden="true" />
+                {downloadingCreds
+                  ? t('common.exporting')
+                  : t('employees.import.downloadCredentials')}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => navigate('/employees')}
+              className="btn-primary w-full sm:w-auto"
+            >
+              {t('employees.import.viewEmployees')}
+            </button>
+          </div>
         </div>
       )}
     </div>

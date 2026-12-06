@@ -1,0 +1,229 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT el.id, el.company_id, el.employee_id, el.template_id, el.letter_type,\n            el.recipient_email, el.recipient_name, el.subject, el.status, el.error_message,\n            el.sent_at, el.created_at, el.created_by,\n            el.cc_emails, el.bcc_emails, el.reply_to, el.attachment_filename\n        FROM email_logs el\n        LEFT JOIN employees e ON e.id = el.employee_id\n        WHERE el.company_id = $1\n          AND ($2::uuid IS NULL OR el.employee_id = $2)\n          AND ($3::text IS NULL OR el.status = $3)\n          AND ($4::text IS NULL OR el.letter_type = $4)\n          AND ($5::text IS NULL OR el.recipient_email ILIKE $5 ESCAPE '\\' OR COALESCE(el.recipient_name, '') ILIKE $5 ESCAPE '\\' OR el.subject ILIKE $5 ESCAPE '\\')\n          AND ($6::timestamptz IS NULL OR el.created_at >= $6)\n          AND ($7::timestamptz IS NULL OR el.created_at < $7)\n          AND ($8::bool IS NOT TRUE OR e.id IS NULL OR e.archived_at IS NULL)\n        ORDER BY el.created_at DESC\n        LIMIT $9 OFFSET $10",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "email_logs",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "company_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "email_logs",
+            "name": "company_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "employee_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "email_logs",
+            "name": "employee_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "template_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "email_logs",
+            "name": "template_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "letter_type",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "email_logs",
+            "name": "letter_type"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "recipient_email",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "email_logs",
+            "name": "recipient_email"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "recipient_name",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "email_logs",
+            "name": "recipient_name"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "subject",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "email_logs",
+            "name": "subject"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "status",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "email_logs",
+            "name": "status"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "error_message",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "email_logs",
+            "name": "error_message"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "sent_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "email_logs",
+            "name": "sent_at"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "email_logs",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "created_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "email_logs",
+            "name": "created_by"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "cc_emails",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "email_logs",
+            "name": "cc_emails"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "bcc_emails",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "email_logs",
+            "name": "bcc_emails"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "reply_to",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "email_logs",
+            "name": "reply_to"
+          }
+        }
+      },
+      {
+        "ordinal": 16,
+        "name": "attachment_filename",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "email_logs",
+            "name": "attachment_filename"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text",
+        "Text",
+        "Timestamptz",
+        "Timestamptz",
+        "Bool",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      true,
+      false,
+      false,
+      true,
+      false,
+      false,
+      true,
+      true,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "0d2e62e432713ba23a6011da4fdb9a5e2b4ce332c524a80052800fd19974824b"
+}

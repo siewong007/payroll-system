@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE pay_components\n           SET is_active = FALSE, updated_by = $3, updated_at = NOW()\n           WHERE id = $1 AND company_id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5643fc4f9813ecca78ea26715050ea1185a893b88a5abf3bd82ee8fd1ad084b6"
+}

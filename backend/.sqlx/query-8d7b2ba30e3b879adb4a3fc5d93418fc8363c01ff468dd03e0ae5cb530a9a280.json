@@ -1,0 +1,170 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT NULL::uuid AS \"id?\",\n                  ea.pay_component_id AS \"pay_component_id?\",\n                  ea.employee_id,\n                  ea.category,\n                  COALESCE(\n                      pc.item_type,\n                      CASE WHEN ea.category = 'earning' THEN 'allowance'::text\n                           ELSE 'other_deduction'::text END\n                  ) AS \"item_type!\",\n                  ea.name AS \"description!\",\n                  ea.amount,\n                  COALESCE(ea.is_taxable, pc.subject_to_pcb, TRUE) AS \"is_taxable!\",\n                  COALESCE(pc.subject_to_epf, ea.category = 'earning') AS \"subject_to_epf!\",\n                  COALESCE(pc.subject_to_socso, ea.category = 'earning') AS \"subject_to_socso!\",\n                  COALESCE(pc.subject_to_eis, ea.category = 'earning') AS \"subject_to_eis!\",\n                  COALESCE(pc.subject_to_hrdf, ea.category = 'earning') AS \"subject_to_hrdf!\",\n                  pc.tax_exempt_cap_sen AS \"tax_exempt_cap_sen?\",\n                  COALESCE(pc.proration_mode, 'calendar_days'::text) AS \"proration_mode!\",\n                  ea.effective_from AS \"effective_from?\",\n                  ea.effective_to AS \"effective_to?\"\n           FROM employee_allowances ea\n           LEFT JOIN pay_components pc ON pc.id = ea.pay_component_id\n           WHERE ea.employee_id = ANY($1) AND ea.is_active = TRUE AND ea.is_recurring = TRUE\n             AND ea.effective_from <= $3\n             AND (ea.effective_to IS NULL OR ea.effective_to >= $2)\n           ORDER BY ea.employee_id, ea.category, ea.name",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id?",
+        "type_info": "Uuid",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "pay_component_id?",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "employee_allowances",
+            "name": "pay_component_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "employee_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "employee_allowances",
+            "name": "employee_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "category",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "employee_allowances",
+            "name": "category"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "item_type!",
+        "type_info": "Varchar",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "description!",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "employee_allowances",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "amount",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "employee_allowances",
+            "name": "amount"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "is_taxable!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 8,
+        "name": "subject_to_epf!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 9,
+        "name": "subject_to_socso!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 10,
+        "name": "subject_to_eis!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 11,
+        "name": "subject_to_hrdf!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 12,
+        "name": "tax_exempt_cap_sen?",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "pay_components",
+            "name": "tax_exempt_cap_sen"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "proration_mode!",
+        "type_info": "Varchar",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 14,
+        "name": "effective_from?",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "employee_allowances",
+            "name": "effective_from"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "effective_to?",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "employee_allowances",
+            "name": "effective_to"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "Date",
+        "Date"
+      ]
+    },
+    "nullable": [
+      null,
+      true,
+      false,
+      false,
+      null,
+      false,
+      false,
+      null,
+      null,
+      null,
+      null,
+      null,
+      true,
+      null,
+      false,
+      true
+    ]
+  },
+  "hash": "8d7b2ba30e3b879adb4a3fc5d93418fc8363c01ff468dd03e0ae5cb530a9a280"
+}

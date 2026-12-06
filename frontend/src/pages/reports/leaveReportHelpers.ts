@@ -16,8 +16,8 @@ export function getLeaveEligibility(
 
   if (name.includes('paternity')) {
     if (gender !== 'male') return { eligible: false, reason: t('reports.eligibility.maleOnly') };
-    if ((numChildren ?? 0) === 0) {
-      return { eligible: false, reason: t('reports.eligibility.noChildren') };
+    if ((numChildren ?? 0) >= 5) {
+      return { eligible: false, reason: t('portal.leave.eligibilityChildren') };
     }
   }
 

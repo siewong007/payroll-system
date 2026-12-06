@@ -2,10 +2,13 @@ import { useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import {
-  LogIn, LogOut, CheckCircle2, Clock, MapPin, Calendar, AlertTriangle, WifiOff, ChevronLeft, ChevronRight,
+  LogIn, LogOut, CheckCircle2, Clock, MapPin, Calendar, AlertTriangle, WifiOff, ChevronLeft, ChevronRight, Download, CalendarClock,
 } from 'lucide-react';
 import { getAttendanceMethod, getMyAttendance, getMyTodayAttendance, type AttendanceRecord } from '@/api/attendance';
+import { exportMyShiftsIcs, getMyShifts } from '@/api/portal';
 import { CheckInCard } from '@/components/attendance/CheckInCard';
+import { PortalBreakCard } from '@/components/portal/PortalBreakCard';
+import { PortalShiftSwapsCard } from '@/components/portal/PortalShiftSwapsCard';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { HelpArticleLink } from '@/pages/help/HelpArticleLink';
 import { PageHeader } from '@/components/ui/PageHeader';
@@ -258,6 +261,13 @@ export function MyAttendance() {
     queryFn: getMyTodayAttendance,
     enabled: hasEmployee,
   });
+  const [shiftDays, setShiftDays] = useState<7 | 14 | 30>(14);
+  const [exportingShifts, setExportingShifts] = useState(false);
+  const { data: myShiftsData } = useQuery({
+    queryKey: ['portal-my-shifts', shiftDays],
+    queryFn: () => getMyShifts({ days: shiftDays }),
+    enabled: hasCompany && hasEmployee,
+  });
   const {
     data: historyResult,
     isLoading: historyLoading,
@@ -300,6 +310,99 @@ export function MyAttendance() {
       {/* The same card as the portal home — one implementation of check-in,
           so the two surfaces cannot drift apart. */}
       <CheckInCard />
+
+      {hasEmployee && hasCompany && (
+        <PortalBreakCard hasOpenShift={Boolean(activeOpenId)} timeZone={timeZone} />
+      )}
+
+      {hasEmployee && hasCompany && myShiftsData && (
+        <div className="card !p-0 overflow-hidden">
+          <div className="px-4 sm:px-5 py-4 border-b border-gray-100 dark:border-slate-800 flex flex-wrap items-center gap-3">
+            <div className="flex items-center gap-2">
+              <CalendarClock className="w-4 h-4 text-[var(--accent-1)]" aria-hidden="true" />
+              <h2 className="font-semibold text-gray-900 dark:text-slate-100 text-sm">
+                {t('portal.myAttendance.upcomingShifts')}
+              </h2>
+            </div>
+            <div className="w-full sm:w-auto sm:ml-auto flex flex-wrap items-center gap-2">
+              <div className="inline-flex rounded-xl border border-gray-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-0.5">
+                {([7, 14, 30] as const).map((daysCount) => (
+                  <button
+                    key={daysCount}
+                    type="button"
+                    aria-pressed={shiftDays === daysCount}
+                    onClick={() => setShiftDays(daysCount)}
+                    className={`min-h-9 sm:min-h-7 px-2.5 rounded-lg text-xs font-medium transition-colors ${
+                      shiftDays === daysCount
+                        ? 'bg-[var(--accent-1)] text-[var(--accent-fg)]'
+                        : 'text-gray-600 dark:text-slate-300'
+                    }`}
+                  >
+                    {t('portal.myAttendance.daysWindow', { count: daysCount })}
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                disabled={exportingShifts}
+                onClick={async () => {
+                  setExportingShifts(true);
+                  try {
+                    await exportMyShiftsIcs({ days: shiftDays });
+                  } finally {
+                    setExportingShifts(false);
+                  }
+                }}
+                className="btn-secondary min-h-9 sm:min-h-8 !py-1 !px-3 text-xs"
+              >
+                <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                {t('portal.myAttendance.exportShiftsIcs')}
+              </button>
+            </div>
+          </div>
+          <div className="divide-y divide-gray-100 dark:divide-slate-800 max-h-80 overflow-y-auto">
+            {myShiftsData.days.map((day) => (
+              <div key={day.date} className="px-4 sm:px-5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="font-medium text-gray-900 dark:text-slate-100 tabular-nums">
+                    {day.date}
+                  </span>
+                  {day.is_holiday && (
+                    <span className="rounded-full bg-amber-50 dark:bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">
+                      {day.holiday_name || t('attendance.shifts.holiday')}
+                    </span>
+                  )}
+                  {day.on_leave && day.leave_type_name && (
+                    <span className="rounded-full bg-sky-50 dark:bg-sky-500/15 px-2 py-0.5 text-[11px] font-medium text-sky-700 dark:text-sky-300">
+                      {day.leave_type_name}
+                    </span>
+                  )}
+                </div>
+                <div className="flex items-center gap-2 text-gray-600 dark:text-slate-300 tabular-nums">
+                  {day.mode === 'off' ? (
+                    <span className="rounded-full bg-gray-100 dark:bg-slate-800 px-2 py-0.5 text-gray-600 dark:text-slate-300">
+                      {t('attendance.shifts.modeOff')}
+                    </span>
+                  ) : day.mode === 'open' ? (
+                    <span className="rounded-full bg-teal-50 dark:bg-teal-900/50 px-2 py-0.5 text-teal-700 dark:text-teal-200">
+                      {day.template_name || t('attendance.shifts.modeOpen')}
+                    </span>
+                  ) : day.start_time && day.end_time ? (
+                    <span>
+                      {day.template_name ? `${day.template_name} · ` : ''}
+                      {day.start_time.slice(0, 5)}–{day.end_time.slice(0, 5)}
+                    </span>
+                  ) : (
+                    <span className="text-gray-400">{t('attendance.shifts.noSchedule')}</span>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {hasEmployee && hasCompany && <PortalShiftSwapsCard />}
 
       {hasEmployee && (
         <div className="card !p-0 overflow-hidden">

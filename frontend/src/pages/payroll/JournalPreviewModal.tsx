@@ -1,19 +1,26 @@
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Download, Loader2 } from 'lucide-react';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { formatMYR, translateServerMessage } from '@/lib/utils';
 import { formatPeriod } from '@/lib/format';
 import { Modal } from '@/components/ui/Modal';
-import type { JournalPreview } from '@/types';
+import type { GlExportFormat, JournalPreview } from '@/types';
 
 export function JournalPreviewModal({
   journal,
   onClose,
+  onExportGl,
+  exportingGl = false,
 }: {
   journal: JournalPreview | null;
   onClose: () => void;
+  onExportGl?: (format: GlExportFormat) => Promise<void> | void;
+  exportingGl?: boolean;
 }) {
   const { t } = useTranslation();
   const isDesktop = useMediaQuery('(min-width: 768px)', true);
+  const [glFormat, setGlFormat] = useState<GlExportFormat>('csv');
   return (
       <Modal
         open={journal !== null}
@@ -22,6 +29,41 @@ export function JournalPreviewModal({
           period: journal ? formatPeriod(journal.period_year, journal.period_month) : '',
         })}
         maxWidth="max-w-3xl"
+        footer={
+          journal && onExportGl ? (
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <select
+                  value={glFormat}
+                  onChange={(e) => setGlFormat(e.target.value as GlExportFormat)}
+                  aria-label={t('payroll.detail.glFormatLabel')}
+                  className="form-input !w-auto min-h-10 text-sm"
+                >
+                  <option value="csv">{t('payroll.detail.glFormats.csv')}</option>
+                  <option value="autocount">{t('payroll.detail.glFormats.autocount')}</option>
+                  <option value="sql_accounting">{t('payroll.detail.glFormats.sql_accounting')}</option>
+                  <option value="xero">{t('payroll.detail.glFormats.xero')}</option>
+                </select>
+                <button
+                  type="button"
+                  disabled={exportingGl}
+                  onClick={() => void onExportGl(glFormat)}
+                  className="btn-primary min-h-10 disabled:opacity-50"
+                >
+                  {exportingGl ? (
+                    <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <Download className="w-4 h-4" aria-hidden="true" />
+                  )}
+                  {exportingGl ? t('common.downloading') : t('payroll.detail.exportGl')}
+                </button>
+              </div>
+              <button type="button" onClick={onClose} className="btn-secondary min-h-10">
+                {t('common.close')}
+              </button>
+            </div>
+          ) : undefined
+        }
       >
         {journal && (
           <div>

@@ -1,0 +1,824 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, company_id, employee_number, full_name, ic_number, passport_number,\n            date_of_birth, gender::text AS \"gender?\", nationality, race::text AS \"race?\",\n            residency_status::text AS \"residency_status!\", marital_status::text AS \"marital_status?\",\n            email, phone, address_line1, address_line2, city, state, postcode,\n            department, designation, cost_centre, branch, employment_type::text AS \"employment_type!\",\n            date_joined, probation_start, probation_end, confirmation_date,\n            date_resigned, resignation_reason, basic_salary, hourly_rate, daily_rate,\n            bank_name, bank_account_number, bank_account_type,\n            tax_identification_number, epf_number, socso_number, eis_number,\n            working_spouse, num_children, epf_category, lindung_24h_opted_out,\n            socso_prior_contributor, eis_prior_contributor, is_tax_resident,\n            is_disabled, spouse_disabled, num_disabled_children, num_children_18_plus_edu,\n            bik_monthly_sen, vola_monthly_sen, is_muslim, zakat_eligible,\n            zakat_monthly_amount, ptptn_monthly_amount, tabung_haji_amount,\n            hrdf_contribution, payroll_group_id, manager_id, salary_group, is_active, archived_at,\n            deleted_at, created_at, updated_at, created_by, updated_by\n        FROM employees\n        WHERE company_id = $1 AND payroll_group_id = $2\n        AND deleted_at IS NULL\n        AND (is_active = TRUE OR date_resigned IS NOT NULL)\n        AND date_joined <= $3\n        AND (date_resigned IS NULL OR date_resigned >= $4)\n        AND ($5::uuid[] IS NULL OR id = ANY($5))\n        AND ($6::bool = FALSE OR (date_resigned IS NOT NULL AND date_resigned >= $4 AND date_resigned <= $3))",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "company_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "company_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "employee_number",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "employee_number"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "full_name",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "full_name"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "ic_number",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "ic_number"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "passport_number",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "passport_number"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "date_of_birth",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "date_of_birth"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "gender?",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 8,
+        "name": "nationality",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "nationality"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "race?",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 10,
+        "name": "residency_status!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 11,
+        "name": "marital_status?",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 12,
+        "name": "email",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "email"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "phone",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "phone"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "address_line1",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "address_line1"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "address_line2",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "address_line2"
+          }
+        }
+      },
+      {
+        "ordinal": 16,
+        "name": "city",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "city"
+          }
+        }
+      },
+      {
+        "ordinal": 17,
+        "name": "state",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "state"
+          }
+        }
+      },
+      {
+        "ordinal": 18,
+        "name": "postcode",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "postcode"
+          }
+        }
+      },
+      {
+        "ordinal": 19,
+        "name": "department",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "department"
+          }
+        }
+      },
+      {
+        "ordinal": 20,
+        "name": "designation",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "designation"
+          }
+        }
+      },
+      {
+        "ordinal": 21,
+        "name": "cost_centre",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "cost_centre"
+          }
+        }
+      },
+      {
+        "ordinal": 22,
+        "name": "branch",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "branch"
+          }
+        }
+      },
+      {
+        "ordinal": 23,
+        "name": "employment_type!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 24,
+        "name": "date_joined",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "date_joined"
+          }
+        }
+      },
+      {
+        "ordinal": 25,
+        "name": "probation_start",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "probation_start"
+          }
+        }
+      },
+      {
+        "ordinal": 26,
+        "name": "probation_end",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "probation_end"
+          }
+        }
+      },
+      {
+        "ordinal": 27,
+        "name": "confirmation_date",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "confirmation_date"
+          }
+        }
+      },
+      {
+        "ordinal": 28,
+        "name": "date_resigned",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "date_resigned"
+          }
+        }
+      },
+      {
+        "ordinal": 29,
+        "name": "resignation_reason",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "resignation_reason"
+          }
+        }
+      },
+      {
+        "ordinal": 30,
+        "name": "basic_salary",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "basic_salary"
+          }
+        }
+      },
+      {
+        "ordinal": 31,
+        "name": "hourly_rate",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "hourly_rate"
+          }
+        }
+      },
+      {
+        "ordinal": 32,
+        "name": "daily_rate",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "daily_rate"
+          }
+        }
+      },
+      {
+        "ordinal": 33,
+        "name": "bank_name",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "bank_name"
+          }
+        }
+      },
+      {
+        "ordinal": 34,
+        "name": "bank_account_number",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "bank_account_number"
+          }
+        }
+      },
+      {
+        "ordinal": 35,
+        "name": "bank_account_type",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "bank_account_type"
+          }
+        }
+      },
+      {
+        "ordinal": 36,
+        "name": "tax_identification_number",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "tax_identification_number"
+          }
+        }
+      },
+      {
+        "ordinal": 37,
+        "name": "epf_number",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "epf_number"
+          }
+        }
+      },
+      {
+        "ordinal": 38,
+        "name": "socso_number",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "socso_number"
+          }
+        }
+      },
+      {
+        "ordinal": 39,
+        "name": "eis_number",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "eis_number"
+          }
+        }
+      },
+      {
+        "ordinal": 40,
+        "name": "working_spouse",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "working_spouse"
+          }
+        }
+      },
+      {
+        "ordinal": 41,
+        "name": "num_children",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "num_children"
+          }
+        }
+      },
+      {
+        "ordinal": 42,
+        "name": "epf_category",
+        "type_info": "Bpchar",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "epf_category"
+          }
+        }
+      },
+      {
+        "ordinal": 43,
+        "name": "lindung_24h_opted_out",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "lindung_24h_opted_out"
+          }
+        }
+      },
+      {
+        "ordinal": 44,
+        "name": "socso_prior_contributor",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "socso_prior_contributor"
+          }
+        }
+      },
+      {
+        "ordinal": 45,
+        "name": "eis_prior_contributor",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "eis_prior_contributor"
+          }
+        }
+      },
+      {
+        "ordinal": 46,
+        "name": "is_tax_resident",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "is_tax_resident"
+          }
+        }
+      },
+      {
+        "ordinal": 47,
+        "name": "is_disabled",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "is_disabled"
+          }
+        }
+      },
+      {
+        "ordinal": 48,
+        "name": "spouse_disabled",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "spouse_disabled"
+          }
+        }
+      },
+      {
+        "ordinal": 49,
+        "name": "num_disabled_children",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "num_disabled_children"
+          }
+        }
+      },
+      {
+        "ordinal": 50,
+        "name": "num_children_18_plus_edu",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "num_children_18_plus_edu"
+          }
+        }
+      },
+      {
+        "ordinal": 51,
+        "name": "bik_monthly_sen",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "bik_monthly_sen"
+          }
+        }
+      },
+      {
+        "ordinal": 52,
+        "name": "vola_monthly_sen",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "vola_monthly_sen"
+          }
+        }
+      },
+      {
+        "ordinal": 53,
+        "name": "is_muslim",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "is_muslim"
+          }
+        }
+      },
+      {
+        "ordinal": 54,
+        "name": "zakat_eligible",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "zakat_eligible"
+          }
+        }
+      },
+      {
+        "ordinal": 55,
+        "name": "zakat_monthly_amount",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "zakat_monthly_amount"
+          }
+        }
+      },
+      {
+        "ordinal": 56,
+        "name": "ptptn_monthly_amount",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "ptptn_monthly_amount"
+          }
+        }
+      },
+      {
+        "ordinal": 57,
+        "name": "tabung_haji_amount",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "tabung_haji_amount"
+          }
+        }
+      },
+      {
+        "ordinal": 58,
+        "name": "hrdf_contribution",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "hrdf_contribution"
+          }
+        }
+      },
+      {
+        "ordinal": 59,
+        "name": "payroll_group_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "payroll_group_id"
+          }
+        }
+      },
+      {
+        "ordinal": 60,
+        "name": "manager_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "manager_id"
+          }
+        }
+      },
+      {
+        "ordinal": 61,
+        "name": "salary_group",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "salary_group"
+          }
+        }
+      },
+      {
+        "ordinal": 62,
+        "name": "is_active",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "is_active"
+          }
+        }
+      },
+      {
+        "ordinal": 63,
+        "name": "archived_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "archived_at"
+          }
+        }
+      },
+      {
+        "ordinal": 64,
+        "name": "deleted_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "deleted_at"
+          }
+        }
+      },
+      {
+        "ordinal": 65,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 66,
+        "name": "updated_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "updated_at"
+          }
+        }
+      },
+      {
+        "ordinal": 67,
+        "name": "created_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "created_by"
+          }
+        }
+      },
+      {
+        "ordinal": 68,
+        "name": "updated_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "updated_by"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Date",
+        "Date",
+        "UuidArray",
+        "Bool"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      null,
+      true,
+      null,
+      null,
+      null,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      null,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      false,
+      true,
+      true,
+      false,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "6418054601582f11a277adeacfc943719d25b9de458ce9d179a6d136db530f26"
+}

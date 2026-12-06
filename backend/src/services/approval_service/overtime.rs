@@ -11,11 +11,12 @@ use crate::repositories::{
     payroll_entries, payroll_runs, users as user_repo,
 };
 use crate::services::audit_service::AuditRequestMeta;
+use crate::services::email_service;
 use crate::services::notification_service;
 use crate::services::settings_service;
 
 use super::common::{
-    Reviewer, audit_self_approval_override, ensure_employee_in_company,
+    Reviewer, audit_self_approval_override, ensure_employee_in_company, ensure_level2_authorized,
     ensure_not_creator_or_editor, ensure_not_self_approval_on, ensure_overtime_hours_within_window,
     parse_overtime_times, validate_overtime_type_for_date,
 };
@@ -34,7 +35,7 @@ pub async fn create_overtime_admin(
     let ot_type = req.ot_type.as_deref().unwrap_or("normal");
     let (start_time, end_time) = parse_overtime_times(&req.start_time, &req.end_time)?;
     ensure_overtime_hours_within_window(req.hours, start_time, end_time)?;
-    validate_overtime_type_for_date(pool, company_id, req.ot_date, ot_type).await?;
+    validate_overtime_type_for_date(pool, company_id, employee_id, req.ot_date, ot_type).await?;
 
     let mut tx = pool.begin().await?;
     employee_repo::lock_for_update(&mut *tx, employee_id, company_id).await?;
@@ -67,7 +68,7 @@ pub async fn create_overtime_admin(
         ));
     }
 
-    let overtime = overtime_applications::insert(
+    let mut overtime = overtime_applications::insert(
         &mut *tx,
         employee_id,
         company_id,
@@ -80,6 +81,20 @@ pub async fn create_overtime_admin(
         actor_id,
     )
     .await?;
+    let required_levels = crate::services::approval_routing_service::evaluate_required_levels(
+        &mut *tx, company_id, "overtime", 0, req.hours,
+    )
+    .await?;
+    if required_levels > 1 {
+        overtime_applications::set_required_levels(
+            &mut *tx,
+            overtime.id,
+            company_id,
+            required_levels,
+        )
+        .await?;
+        overtime.required_approval_levels = required_levels;
+    }
     tx.commit().await?;
 
     let _ = crate::services::audit_service::log_action_with_metadata(
@@ -143,7 +158,14 @@ pub async fn update_overtime_admin(
     // out-of-range row fails until the hours are corrected.
     let hours = req.hours.unwrap_or(current.hours);
     ensure_overtime_hours_within_window(hours, start_time, end_time)?;
-    validate_overtime_type_for_date(pool, company_id, effective_ot_date, ot_type).await?;
+    validate_overtime_type_for_date(
+        pool,
+        company_id,
+        effective_employee_id,
+        effective_ot_date,
+        ot_type,
+    )
+    .await?;
 
     let mut tx = pool.begin().await?;
     let (first_emp, second_emp) = if current.employee_id <= effective_employee_id {
@@ -518,6 +540,67 @@ pub async fn get_pending_overtime(
     Ok((apps, total))
 }
 
+pub async fn list_overtime_filtered(
+    pool: &PgPool,
+    company_id: Uuid,
+    filter: &crate::models::approval::ApprovalFilter,
+    limit: i64,
+    offset: i64,
+) -> AppResult<(Vec<OvertimeWithEmployee>, i64)> {
+    let total = approval_reads::count_overtime_filtered(pool, company_id, filter).await?;
+    let apps =
+        approval_reads::list_overtime_filtered(pool, company_id, filter, limit, offset).await?;
+    Ok((apps, total))
+}
+
+pub async fn bulk_overtime_action(
+    pool: &PgPool,
+    mailer: &email_service::SharedMailer,
+    company_id: Uuid,
+    reviewer: Reviewer,
+    req: crate::models::approval::BulkApprovalRequest,
+    audit_meta: Option<&AuditRequestMeta>,
+) -> AppResult<crate::models::approval::BulkApprovalResponse> {
+    let (ids, approve, notes) = super::common::validate_bulk_request(&req)?;
+    let mut succeeded = Vec::new();
+    let mut failed = Vec::new();
+    for id in ids {
+        let res = if approve {
+            approve_overtime_with_mailer(
+                pool,
+                mailer,
+                company_id,
+                id,
+                reviewer,
+                notes.as_deref(),
+                audit_meta,
+            )
+            .await
+            .map(|_| ())
+        } else {
+            reject_overtime_with_mailer(
+                pool,
+                mailer,
+                company_id,
+                id,
+                reviewer.user_id,
+                notes.as_deref(),
+                audit_meta,
+            )
+            .await
+            .map(|_| ())
+        };
+        match res {
+            Ok(()) => succeeded.push(id),
+            Err(err) => failed.push(crate::models::approval::BulkApprovalError {
+                id,
+                error: err.client_response().1,
+            }),
+        }
+    }
+    Ok(crate::models::approval::BulkApprovalResponse { succeeded, failed })
+}
+
 /// An overtime payroll entry, computed but not yet written.
 struct StagedOvertime {
     period_year: i32,
@@ -529,6 +612,40 @@ struct StagedOvertime {
 
 pub async fn approve_overtime(
     pool: &PgPool,
+    company_id: Uuid,
+    ot_id: Uuid,
+    reviewer: Reviewer,
+    notes: Option<&str>,
+    audit_meta: Option<&AuditRequestMeta>,
+) -> AppResult<OvertimeApplication> {
+    approve_overtime_with_mailer_opt(pool, None, company_id, ot_id, reviewer, notes, audit_meta)
+        .await
+}
+
+pub async fn approve_overtime_with_mailer(
+    pool: &PgPool,
+    mailer: &email_service::SharedMailer,
+    company_id: Uuid,
+    ot_id: Uuid,
+    reviewer: Reviewer,
+    notes: Option<&str>,
+    audit_meta: Option<&AuditRequestMeta>,
+) -> AppResult<OvertimeApplication> {
+    approve_overtime_with_mailer_opt(
+        pool,
+        Some(mailer),
+        company_id,
+        ot_id,
+        reviewer,
+        notes,
+        audit_meta,
+    )
+    .await
+}
+
+async fn approve_overtime_with_mailer_opt(
+    pool: &PgPool,
+    mailer: Option<&email_service::SharedMailer>,
     company_id: Uuid,
     ot_id: Uuid,
     reviewer: Reviewer,
@@ -619,6 +736,59 @@ pub async fn approve_overtime(
                 .into(),
         ));
     }
+
+    if let Some(advanced) =
+        overtime_applications::advance_level1(&mut *tx, ot_id, company_id, reviewer_id, notes)
+            .await?
+    {
+        ensure_not_self_approval_on(
+            &mut *tx,
+            &reviewer,
+            company_id,
+            advanced.employee_id,
+            "overtime",
+        )
+        .await?;
+        ensure_not_creator_or_editor(
+            &reviewer,
+            advanced.created_by,
+            advanced.updated_by,
+            &advanced.editor_ids,
+            "overtime application",
+        )?;
+        tx.commit().await?;
+
+        let _ = crate::services::audit_service::log_action_with_metadata(
+            pool,
+            Some(company_id),
+            Some(reviewer_id),
+            "approval_level1_approved",
+            "overtime",
+            Some(advanced.id),
+            None,
+            Some(serde_json::to_value(&advanced).unwrap_or_default()),
+            Some("Overtime approved at Level 1; awaiting Level 2 review"),
+            audit_meta,
+        )
+        .await;
+
+        let _ = notification_service::notify_admins(
+            pool,
+            company_id,
+            "overtime_level2_pending",
+            "Level 2 Overtime Approval Needed",
+            &format!(
+                "Overtime application ({} h on {}) cleared Level 1 and awaits Level 2 sign-off.",
+                advanced.hours, advanced.ot_date
+            ),
+            Some("overtime"),
+            Some(advanced.id),
+        )
+        .await;
+
+        return Ok(advanced);
+    }
+
     let ot = overtime_applications::set_approved(&mut *tx, ot_id, company_id, reviewer_id, notes)
         .await?
         .ok_or_else(|| AppError::BadRequest("OT application not found or not pending".into()))?;
@@ -634,6 +804,19 @@ pub async fn approve_overtime(
         &ot.editor_ids,
         "overtime application",
     )?;
+    if ot.required_approval_levels == 2 {
+        ensure_level2_authorized(
+            &mut tx,
+            company_id,
+            &reviewer,
+            "overtime",
+            0,
+            ot.hours,
+            ot.level1_reviewed_by,
+            "overtime application",
+        )
+        .await?;
+    }
 
     // The CAS guarantees the application was still pending, not that it was
     // unchanged since the figures above were computed.
@@ -731,6 +914,40 @@ pub async fn approve_overtime(
         .await;
     }
 
+    if let Some(mailer) = mailer
+        && let Ok(Some(emp)) = approval_reads::employee_email_info(pool, ot.employee_id).await
+        && let Some(recipient_email) = emp.email.as_deref().filter(|e| !e.trim().is_empty())
+        && email_service::should_email_employee(pool, company_id, ot.employee_id, "approvals").await
+    {
+        let date_str = ot.ot_date.to_string();
+        let hours_str = format!("{} hour(s)", ot.hours);
+        let body = email_service::approval_email_html(
+            &emp.full_name,
+            &emp.company_name,
+            "Overtime",
+            &[
+                ("Date", &date_str),
+                ("Hours", &hours_str),
+                ("Type", &ot.ot_type),
+            ],
+            "The approved overtime will be included in your next payroll.",
+        );
+        let _ = email_service::enqueue_email_with_mailer(
+            mailer,
+            pool,
+            company_id,
+            Some(ot.employee_id),
+            None,
+            "overtime_approved",
+            recipient_email,
+            &emp.full_name,
+            &format!("Overtime Approved - {} ({} hrs)", ot.ot_date, ot.hours),
+            &body,
+            reviewer_id,
+        )
+        .await;
+    }
+
     // Audit Log
     let _ = crate::services::audit_service::log_action_with_metadata(
         pool,
@@ -760,6 +977,48 @@ pub async fn reject_overtime(
     notes: Option<&str>,
     audit_meta: Option<&AuditRequestMeta>,
 ) -> AppResult<OvertimeApplication> {
+    reject_overtime_with_mailer_opt(
+        pool,
+        None,
+        company_id,
+        ot_id,
+        reviewer_id,
+        notes,
+        audit_meta,
+    )
+    .await
+}
+
+pub async fn reject_overtime_with_mailer(
+    pool: &PgPool,
+    mailer: &email_service::SharedMailer,
+    company_id: Uuid,
+    ot_id: Uuid,
+    reviewer_id: Uuid,
+    notes: Option<&str>,
+    audit_meta: Option<&AuditRequestMeta>,
+) -> AppResult<OvertimeApplication> {
+    reject_overtime_with_mailer_opt(
+        pool,
+        Some(mailer),
+        company_id,
+        ot_id,
+        reviewer_id,
+        notes,
+        audit_meta,
+    )
+    .await
+}
+
+async fn reject_overtime_with_mailer_opt(
+    pool: &PgPool,
+    mailer: Option<&email_service::SharedMailer>,
+    company_id: Uuid,
+    ot_id: Uuid,
+    reviewer_id: Uuid,
+    notes: Option<&str>,
+    audit_meta: Option<&AuditRequestMeta>,
+) -> AppResult<OvertimeApplication> {
     let ot = overtime_applications::set_rejected(pool, ot_id, company_id, reviewer_id, notes)
         .await?
         .ok_or_else(|| AppError::BadRequest("OT application not found or not pending".into()))?;
@@ -780,6 +1039,36 @@ pub async fn reject_overtime(
             ),
             Some("overtime"),
             Some(ot.id),
+        )
+        .await;
+    }
+
+    if let Some(mailer) = mailer
+        && let Ok(Some(emp)) = approval_reads::employee_email_info(pool, ot.employee_id).await
+        && let Some(recipient_email) = emp.email.as_deref().filter(|e| !e.trim().is_empty())
+        && email_service::should_email_employee(pool, company_id, ot.employee_id, "approvals").await
+    {
+        let date_str = ot.ot_date.to_string();
+        let hours_str = format!("{} hour(s)", ot.hours);
+        let body = email_service::rejection_email_html(
+            &emp.full_name,
+            &emp.company_name,
+            "Overtime",
+            &[("Date", &date_str), ("Hours", &hours_str)],
+            notes,
+        );
+        let _ = email_service::enqueue_email_with_mailer(
+            mailer,
+            pool,
+            company_id,
+            Some(ot.employee_id),
+            None,
+            "overtime_rejected",
+            recipient_email,
+            &emp.full_name,
+            &format!("Overtime Not Approved - {} ({} hrs)", ot.ot_date, ot.hours),
+            &body,
+            reviewer_id,
         )
         .await;
     }

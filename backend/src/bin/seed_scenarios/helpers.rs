@@ -21,12 +21,14 @@ pub(super) const SEEDED_COMPANY_NAMES: &[&str] = &[
     "Aurelia Tech Sdn Bhd",
     "Selatan Manufacturing Sdn Bhd",
     "Merlion Digital Pte Ltd",
+    "Salim Inn Hospitality Sdn Bhd",
 ];
 
 pub(super) const SEEDED_EMAIL_DOMAINS: &[&str] = &[
     "%@aureliatech.test",
     "%@selatanmfg.test",
     "%@merliondigital.test",
+    "%@saliminn-demo.test",
     "%@payrollmy.test",
 ];
 

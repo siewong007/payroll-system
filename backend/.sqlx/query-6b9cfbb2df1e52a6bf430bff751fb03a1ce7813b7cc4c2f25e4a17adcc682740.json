@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE background_jobs\n        SET lease_expires_at = now() + make_interval(secs => $3)\n        WHERE id = $1 AND status = 'running' AND worker_id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Float8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6b9cfbb2df1e52a6bf430bff751fb03a1ce7813b7cc4c2f25e4a17adcc682740"
+}

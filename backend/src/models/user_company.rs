@@ -31,6 +31,7 @@ pub struct UserWithCompanies {
     pub created_at: OffsetDateTime,
     // populated separately
     pub companies: Vec<CompanySummary>,
+    pub two_factor_enabled: bool,
 }
 
 /// Plain row mirror of the user columns selected for `UserWithCompanies`. Needed
@@ -61,6 +62,7 @@ impl UserRow {
             is_active: self.is_active,
             created_at: self.created_at,
             companies: Vec::new(),
+            two_factor_enabled: false,
         }
     }
 }

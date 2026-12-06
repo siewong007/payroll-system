@@ -53,11 +53,12 @@ export interface ImportConfirmResponse {
   portal_accounts_created: number;
   leave_balances_created: number;
   provisioning_warnings: string[];
+  credentials_available?: boolean;
 }
 
 export interface AuditLog {
   id: string;
-  company_id?: string;
+  company_id?: string | null;
   user_id: string | null;
   entity_type: string;
   entity_id: string | null;

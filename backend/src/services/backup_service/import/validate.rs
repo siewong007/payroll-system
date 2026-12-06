@@ -9,9 +9,10 @@ use crate::models::backup::CompanyBackup;
 pub(super) const MAX_EMPLOYEE_NUMBER_CHARS: usize = 50;
 
 /// Archive format versions this importer understands. `1.1` added the
-/// attendance configuration; `1.0` archives are still restorable and are simply
-/// unable to speak to it.
-pub(super) const SUPPORTED_FORMAT_VERSIONS: [&str; 2] = ["1.0", "1.1"];
+/// attendance configuration; `1.2` added Wave 1–4 tables (TP1/CP38/opening balances,
+/// shift templates/schedules/dated overrides/off days, holiday exceptions, merit,
+/// networks, and user groups). Older archives remain restorable.
+pub(super) const SUPPORTED_FORMAT_VERSIONS: [&str; 3] = ["1.0", "1.1", "1.2"];
 
 /// `companies.geofence_mode` values permitted by `companies_geofence_mode_check`.
 pub(super) const GEOFENCE_MODES: [&str; 3] = ["none", "warn", "enforce"];
@@ -229,6 +230,40 @@ pub(super) fn validate_backup_row_caps(backup: &CompanyBackup) -> AppResult<()> 
             backup.company_work_schedules.len(),
         ),
         ("company_locations", backup.company_locations.len()),
+        ("code_items", backup.code_items.len()),
+        ("pay_components", backup.pay_components.len()),
+        ("employee_tp1_claims", backup.employee_tp1_claims.len()),
+        (
+            "employee_cp38_directives",
+            backup.employee_cp38_directives.len(),
+        ),
+        (
+            "payroll_opening_balance_batches",
+            backup.payroll_opening_balance_batches.len(),
+        ),
+        (
+            "employee_opening_balances",
+            backup.employee_opening_balances.len(),
+        ),
+        ("shift_templates", backup.shift_templates.len()),
+        (
+            "employee_work_schedules",
+            backup.employee_work_schedules.len(),
+        ),
+        (
+            "employee_shift_off_days",
+            backup.employee_shift_off_days.len(),
+        ),
+        ("employee_dated_shifts", backup.employee_dated_shifts.len()),
+        ("holiday_exceptions", backup.holiday_exceptions.len()),
+        ("merit_items", backup.merit_items.len()),
+        ("merit_entries", backup.merit_entries.len()),
+        ("company_networks", backup.company_networks.len()),
+        ("user_groups", backup.user_groups.len()),
+        (
+            "user_group_permissions",
+            backup.user_group_permissions.len(),
+        ),
     ] {
         if len > MAX_TABLE_ROWS {
             return Err(AppError::BadRequest(format!(

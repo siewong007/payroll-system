@@ -12,6 +12,7 @@ import {
 import { useConfirm } from '@/lib/confirm';
 import { getErrorMessage } from '@/lib/utils';
 import type { TFunction } from 'i18next';
+import { GeofenceMapPicker } from './GeofenceMapPicker';
 
 const MODE_VALUES = ['none', 'warn', 'enforce'] as const;
 
@@ -49,7 +50,13 @@ function validateLocationCoords(
   return { latitude, longitude, radius_meters: radius };
 }
 
-function AddLocationForm({ onClose }: { onClose: () => void }) {
+function AddLocationForm({
+  onClose,
+  existingLocations,
+}: {
+  onClose: () => void;
+  existingLocations: CompanyLocation[];
+}) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const [form, setForm] = useState({ name: '', latitude: '', longitude: '', radius_meters: '200' });
@@ -164,6 +171,16 @@ function AddLocationForm({ onClose }: { onClose: () => void }) {
           className="form-input !w-full sm:!w-32"
         />
       </div>
+      <GeofenceMapPicker
+        latitude={form.latitude.trim() ? Number(form.latitude) : null}
+        longitude={form.longitude.trim() ? Number(form.longitude) : null}
+        radiusMeters={Number(form.radius_meters) || 200}
+        existingLocations={existingLocations}
+        onChange={(lat, lng) =>
+          setForm((p) => ({ ...p, latitude: String(lat), longitude: String(lng) }))
+        }
+        onRadiusChange={(r) => setForm((p) => ({ ...p, radius_meters: String(r) }))}
+      />
       {error && (
         <p role="alert" className="text-sm text-red-600 dark:text-red-400 flex items-center gap-1">
           <AlertCircle className="w-3.5 h-3.5 shrink-0" />{error}
@@ -186,7 +203,13 @@ function AddLocationForm({ onClose }: { onClose: () => void }) {
   );
 }
 
-function LocationRow({ loc }: { loc: CompanyLocation }) {
+function LocationRow({
+  loc,
+  existingLocations,
+}: {
+  loc: CompanyLocation;
+  existingLocations: CompanyLocation[];
+}) {
   const { t } = useTranslation();
   const confirmDialog = useConfirm();
   const queryClient = useQueryClient();
@@ -200,12 +223,13 @@ function LocationRow({ loc }: { loc: CompanyLocation }) {
   const [error, setError] = useState('');
 
   const updateMut = useMutation({
-    mutationFn: (payload: { name: string; latitude: number; longitude: number; radius_meters: number }) =>
+    mutationFn: (payload: { name?: string; latitude?: number; longitude?: number; radius_meters?: number; is_active?: boolean }) =>
       updateLocation(loc.id, payload),
     onSuccess: () => {
       setError('');
       setEditing(false);
       void queryClient.invalidateQueries({ queryKey: ['geofence-locations'] });
+      void queryClient.invalidateQueries({ queryKey: ['attendance-method'] });
     },
     onError: (e) => setError(getErrorMessage(e, t('attendance.geofence.updateFailed'))),
   });
@@ -268,6 +292,17 @@ function LocationRow({ loc }: { loc: CompanyLocation }) {
             className="form-input"
           />
         </div>
+        <GeofenceMapPicker
+          latitude={form.latitude.trim() ? Number(form.latitude) : null}
+          longitude={form.longitude.trim() ? Number(form.longitude) : null}
+          radiusMeters={Number(form.radius_meters) || 200}
+          existingLocations={existingLocations}
+          editingId={loc.id}
+          onChange={(lat, lng) =>
+            setForm((p) => ({ ...p, latitude: String(lat), longitude: String(lng) }))
+          }
+          onRadiusChange={(r) => setForm((p) => ({ ...p, radius_meters: String(r) }))}
+        />
         {error && (
           <p role="alert" className="text-xs text-red-600 dark:text-red-400 flex items-center gap-1">
             <AlertCircle className="w-3.5 h-3.5 shrink-0" />{error}
@@ -306,13 +341,34 @@ function LocationRow({ loc }: { loc: CompanyLocation }) {
   return (
     <div className="py-2.5 px-1 space-y-1">
       <div className="flex items-center gap-3">
-        <MapPin className="w-4 h-4 text-sky-500 shrink-0" />
+        <MapPin className={`w-4 h-4 shrink-0 ${loc.is_active ? 'text-sky-500' : 'text-gray-300 dark:text-slate-600'}`} />
         <div className="flex-1 min-w-0">
-          <p className="text-sm font-medium text-gray-900 dark:text-slate-100 truncate">{loc.name}</p>
+          <div className="flex items-center gap-2">
+            <p className="text-sm font-medium text-gray-900 dark:text-slate-100 truncate">{loc.name}</p>
+            {!loc.is_active && (
+              <span className="rounded-full bg-gray-100 dark:bg-slate-800 px-2 py-0.5 text-[10px] font-medium text-gray-500 dark:text-slate-400">
+                {t('common.inactive')}
+              </span>
+            )}
+          </div>
           <p className="text-xs text-gray-500 dark:text-slate-400">
             {t('attendance.geofence.coords', { lat: loc.latitude.toFixed(4), lng: loc.longitude.toFixed(4), radius: loc.radius_meters })}
           </p>
         </div>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={loc.is_active}
+          disabled={updateMut.isPending}
+          onClick={() => updateMut.mutate({ is_active: !loc.is_active })}
+          className={`min-h-8 px-2.5 rounded-lg text-xs font-medium border transition-colors ${
+            loc.is_active
+              ? 'border-emerald-200 dark:border-emerald-500/30 bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+              : 'border-gray-200 dark:border-slate-700 bg-gray-100 dark:bg-slate-800 text-gray-600 dark:text-slate-400'
+          }`}
+        >
+          {loc.is_active ? t('common.active') : t('common.inactive')}
+        </button>
         <button
           type="button"
           onClick={() => {
@@ -449,7 +505,9 @@ export function GeofenceCard() {
             </button>
           </div>
 
-          {showAdd && <AddLocationForm onClose={() => setShowAdd(false)} />}
+          {showAdd && (
+            <AddLocationForm existingLocations={locations} onClose={() => setShowAdd(false)} />
+          )}
 
           {locationsLoading ? (
             <div className="flex items-center justify-center py-6">
@@ -475,7 +533,7 @@ export function GeofenceCard() {
           ) : (
             <div className="divide-y divide-gray-100 dark:divide-slate-800">
               {locations.map(loc => (
-                <LocationRow key={loc.id} loc={loc} />
+                <LocationRow key={loc.id} loc={loc} existingLocations={locations} />
               ))}
             </div>
           )}

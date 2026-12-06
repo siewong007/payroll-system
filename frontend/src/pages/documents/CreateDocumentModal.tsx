@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useMutation } from '@tanstack/react-query';
 import { Link as LinkIcon, Loader2, Upload, X } from 'lucide-react';
-import { getDocumentCategories, createDocument } from '@/api/documents';
+import { getDocumentCategories, createDocument, updateDocument } from '@/api/documents';
 import { uploadFile } from '@/api/portal';
 import { FormField } from '@/components/ui/FormField';
 import { Modal } from '@/components/ui/Modal';
@@ -10,17 +10,20 @@ import { EmployeePicker } from '@/components/employees/EmployeePicker';
 import { usePermissions } from '@/hooks/usePermissions';
 import { useToast } from '@/lib/toast';
 import { getErrorMessage } from '@/lib/utils';
+import type { Document } from '@/types';
 import { ALLOWED_UPLOAD_ACCEPT, MAX_UPLOAD_BYTES } from './documentUtils';
 
 export function CreateDocumentModal({
   defaultEmployeeId,
   defaultEmployeeLabel,
+  editingDocument,
   canMarkConfidential,
   onClose,
   onCreated,
 }: {
   defaultEmployeeId?: string;
   defaultEmployeeLabel?: string;
+  editingDocument?: Document;
   canMarkConfidential: boolean;
   onClose: () => void;
   onCreated: () => void;
@@ -35,22 +38,26 @@ export function CreateDocumentModal({
 
   const { data: categories } = useQuery({
     queryKey: ['document-categories'],
-    queryFn: getDocumentCategories,
+    queryFn: () => getDocumentCategories(),
   });
 
+  const isEditing = Boolean(editingDocument);
+
   const [form, setForm] = useState({
-    title: '',
-    description: '',
-    file_name: '',
-    file_url: '',
-    file_size: undefined as number | undefined,
-    mime_type: undefined as string | undefined,
-    category_id: '',
-    issue_date: '',
-    expiry_date: '',
-    is_confidential: false,
+    title: editingDocument?.title ?? '',
+    description: editingDocument?.description ?? '',
+    file_name: editingDocument?.file_name ?? '',
+    file_url: editingDocument?.file_url ?? '',
+    file_size: (editingDocument?.file_size ?? undefined) as number | undefined,
+    mime_type: (editingDocument?.mime_type ?? undefined) as string | undefined,
+    category_id: editingDocument?.category_id ?? '',
+    status: (editingDocument?.status ?? 'active') as 'active' | 'expired' | 'archived',
+    issue_date: editingDocument?.issue_date ?? '',
+    expiry_date: editingDocument?.expiry_date ?? '',
+    is_confidential: editingDocument?.is_confidential ?? false,
+    tags: editingDocument?.tags ?? '',
   });
-  const [employeeId, setEmployeeId] = useState(defaultEmployeeId ?? '');
+  const [employeeId, setEmployeeId] = useState(editingDocument?.employee_id ?? defaultEmployeeId ?? '');
   const [inputMode, setInputMode] = useState<'upload' | 'url'>('upload');
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState('');
@@ -61,7 +68,7 @@ export function CreateDocumentModal({
     }
   }, [error]);
 
-  const mutation = useMutation({
+  const createMutation = useMutation({
     mutationFn: createDocument,
     onSuccess: () => {
       toast.success(t('documents.createSuccess'));
@@ -69,6 +76,18 @@ export function CreateDocumentModal({
     },
     onError: (err) => setError(getErrorMessage(err, t('documents.createFailed'))),
   });
+
+  const updateMutation = useMutation({
+    mutationFn: (payload: Parameters<typeof updateDocument>[1]) =>
+      updateDocument(editingDocument!.id, payload),
+    onSuccess: () => {
+      toast.success(t('documents.updateSuccess'));
+      onCreated();
+    },
+    onError: (err) => setError(getErrorMessage(err, t('documents.updateFailed'))),
+  });
+
+  const isSaving = createMutation.isPending || updateMutation.isPending;
 
   const handleFileUpload = async (file: File) => {
     setError('');
@@ -108,17 +127,43 @@ export function CreateDocumentModal({
       return;
     }
     setError('');
-    mutation.mutate({
-      ...form,
+    if (isEditing && editingDocument) {
+      const trimmedDesc = form.description.trim();
+      const trimmedTags = form.tags.trim();
+      updateMutation.mutate({
+        title,
+        description: trimmedDesc || undefined,
+        clear_description: Boolean(editingDocument.description && !trimmedDesc),
+        category_id: form.category_id || undefined,
+        clear_category_id: Boolean(editingDocument.category_id && !form.category_id),
+        status: form.status,
+        issue_date: form.issue_date || undefined,
+        clear_issue_date: Boolean(editingDocument.issue_date && !form.issue_date),
+        expiry_date: form.expiry_date || undefined,
+        clear_expiry_date: Boolean(editingDocument.expiry_date && !form.expiry_date),
+        tags: trimmedTags || undefined,
+        clear_tags: Boolean(editingDocument.tags && !trimmedTags),
+        is_confidential: canMarkConfidential ? form.is_confidential : undefined,
+        file_name: fileName !== editingDocument.file_name || fileUrl !== editingDocument.file_url ? fileName : undefined,
+        file_url: fileUrl !== editingDocument.file_url ? fileUrl : undefined,
+        file_size: fileUrl !== editingDocument.file_url ? form.file_size : undefined,
+        mime_type: fileUrl !== editingDocument.file_url ? form.mime_type : undefined,
+      });
+      return;
+    }
+    createMutation.mutate({
+      employee_id: employeeId || undefined,
+      category_id: form.category_id || undefined,
       title,
       description: form.description.trim() || undefined,
       file_name: fileName,
       file_url: fileUrl,
-      is_confidential: canMarkConfidential ? form.is_confidential : false,
-      employee_id: employeeId || undefined,
-      category_id: form.category_id || undefined,
+      file_size: form.file_size,
+      mime_type: form.mime_type,
       issue_date: form.issue_date || undefined,
       expiry_date: form.expiry_date || undefined,
+      is_confidential: canMarkConfidential ? form.is_confidential : false,
+      tags: form.tags.trim() || undefined,
     });
   };
 
@@ -126,18 +171,18 @@ export function CreateDocumentModal({
     <Modal
       open
       onClose={() => {
-        if (!mutation.isPending && !uploading) {
+        if (!isSaving && !uploading) {
           onClose();
         }
       }}
-      title={t('documents.add')}
+      title={isEditing ? t('documents.editDocument') : t('documents.add')}
       maxWidth="max-w-xl"
       footer={
         <div className="flex flex-col-reverse sm:flex-row justify-end gap-3">
           <button
             type="button"
             onClick={onClose}
-            disabled={mutation.isPending || uploading}
+            disabled={isSaving || uploading}
             className="btn-secondary w-full sm:w-auto"
           >
             {t('common.cancel')}
@@ -145,11 +190,17 @@ export function CreateDocumentModal({
           <button
             type="submit"
             form={formId}
-            disabled={mutation.isPending || uploading}
+            disabled={isSaving || uploading}
             className="btn-primary w-full sm:w-auto"
           >
-            {mutation.isPending && <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />}
-            {mutation.isPending ? t('common.creating') : t('documents.create')}
+            {isSaving && <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />}
+            {isEditing
+              ? isSaving
+                ? t('common.saving')
+                : t('common.save')
+              : isSaving
+                ? t('common.creating')
+                : t('documents.create')}
           </button>
         </div>
       }
@@ -311,7 +362,7 @@ export function CreateDocumentModal({
           </FormField>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            {canViewEmployees && (
+            {canViewEmployees && !isEditing && (
               <FormField label={t('common.employee')}>
                 {(aria) => (
                   <EmployeePicker
@@ -380,6 +431,28 @@ export function CreateDocumentModal({
               )}
             </FormField>
           </div>
+
+          {isEditing && (
+            <FormField label={t('common.status')}>
+              {(aria) => (
+                <select
+                  {...aria}
+                  value={form.status}
+                  onChange={(e) =>
+                    setForm((f) => ({
+                      ...f,
+                      status: e.target.value as 'active' | 'expired' | 'archived',
+                    }))
+                  }
+                  className="form-input"
+                >
+                  <option value="active">{t('documents.status.active')}</option>
+                  <option value="expired">{t('documents.status.expired')}</option>
+                  <option value="archived">{t('documents.status.archived')}</option>
+                </select>
+              )}
+            </FormField>
+          )}
 
           {canMarkConfidential && (
             <label className="min-h-11 sm:min-h-9 flex items-center gap-2.5 cursor-pointer pt-1">

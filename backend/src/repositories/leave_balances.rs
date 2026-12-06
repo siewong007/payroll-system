@@ -45,16 +45,33 @@ pub async fn add_pending_within_entitlement(
     leave_type_id: Uuid,
     days: Decimal,
     year: i32,
+    as_of_date: time::Date,
 ) -> AppResult<u64> {
     let rows = sqlx::query!(
         r#"UPDATE leave_balances
         SET pending_days = pending_days + $3, updated_at = NOW()
         WHERE employee_id = $1 AND leave_type_id = $2 AND year = $4
-          AND taken_days + pending_days + $3 <= entitled_days + carried_forward"#,
+          AND taken_days + pending_days + $3 <= entitled_days + CASE
+              WHEN carry_forward_expires_at IS NULL OR carry_forward_expires_at >= $5::date
+                  THEN carried_forward
+              ELSE LEAST(
+                  carried_forward,
+                  COALESCE((
+                      SELECT SUM(lr.days)
+                      FROM leave_requests lr
+                      WHERE lr.employee_id = leave_balances.employee_id
+                        AND lr.leave_type_id = leave_balances.leave_type_id
+                        AND EXTRACT(YEAR FROM lr.start_date)::int = leave_balances.year
+                        AND lr.status IN ('approved', 'pending')
+                        AND lr.start_date <= leave_balances.carry_forward_expires_at
+                  ), 0::numeric)
+              )
+          END"#,
         employee_id,
         leave_type_id,
         days,
         year,
+        as_of_date,
     )
     .execute(executor)
     .await?;
@@ -240,14 +257,34 @@ pub async fn get_balance_for_year(
     employee_id: Uuid,
     leave_type_id: Uuid,
     year: i32,
+    as_of_date: time::Date,
 ) -> AppResult<Option<(Decimal, Decimal, Decimal, Decimal)>> {
     let balance = sqlx::query!(
-        r#"SELECT entitled_days, taken_days, pending_days, carried_forward
-                    FROM leave_balances
-                    WHERE employee_id = $1 AND leave_type_id = $2 AND year = $3"#,
+        r#"SELECT entitled_days,
+                  taken_days,
+                  pending_days,
+                  CASE
+                      WHEN carry_forward_expires_at IS NULL OR carry_forward_expires_at >= $4::date
+                          THEN carried_forward
+                      ELSE LEAST(
+                          carried_forward,
+                          COALESCE((
+                              SELECT SUM(lr.days)
+                              FROM leave_requests lr
+                              WHERE lr.employee_id = leave_balances.employee_id
+                                AND lr.leave_type_id = leave_balances.leave_type_id
+                                AND EXTRACT(YEAR FROM lr.start_date)::int = leave_balances.year
+                                AND lr.status IN ('approved', 'pending')
+                                AND lr.start_date <= leave_balances.carry_forward_expires_at
+                          ), 0::numeric)
+                      )
+                  END AS "effective_carried!"
+           FROM leave_balances
+           WHERE employee_id = $1 AND leave_type_id = $2 AND year = $3"#,
         employee_id,
         leave_type_id,
         year,
+        as_of_date,
     )
     .fetch_optional(executor)
     .await?;
@@ -256,7 +293,7 @@ pub async fn get_balance_for_year(
             b.entitled_days,
             b.taken_days,
             b.pending_days,
-            b.carried_forward,
+            b.effective_carried,
         )
     }))
 }
@@ -330,22 +367,26 @@ pub async fn upsert_carried_forward_batch(
     years: &[i32],
     entitled_days: &[Decimal],
     carried_forward: &[Decimal],
+    carry_forward_expires_at: &[Option<time::Date>],
 ) -> AppResult<u64> {
     if employee_ids.is_empty() {
         return Ok(0);
     }
     let res = sqlx::query!(
-        r#"INSERT INTO leave_balances (employee_id, leave_type_id, year, entitled_days, carried_forward)
-            SELECT employee_id, leave_type_id, year, entitled_days, GREATEST(carried_forward, 0::numeric)
-            FROM UNNEST($1::uuid[], $2::uuid[], $3::int4[], $4::numeric[], $5::numeric[])
-                AS t(employee_id, leave_type_id, year, entitled_days, carried_forward)
+        r#"INSERT INTO leave_balances (employee_id, leave_type_id, year, entitled_days, carried_forward, carry_forward_expires_at)
+            SELECT employee_id, leave_type_id, year, entitled_days, GREATEST(carried_forward, 0::numeric), carry_forward_expires_at
+            FROM UNNEST($1::uuid[], $2::uuid[], $3::int4[], $4::numeric[], $5::numeric[], $6::date[])
+                AS t(employee_id, leave_type_id, year, entitled_days, carried_forward, carry_forward_expires_at)
             ON CONFLICT (employee_id, leave_type_id, year)
-            DO UPDATE SET carried_forward = GREATEST(EXCLUDED.carried_forward, 0::numeric), updated_at = NOW()"#,
+            DO UPDATE SET carried_forward = GREATEST(EXCLUDED.carried_forward, 0::numeric),
+                          carry_forward_expires_at = EXCLUDED.carry_forward_expires_at,
+                          updated_at = NOW()"#,
         employee_ids,
         leave_type_ids,
         years,
         entitled_days,
         carried_forward,
+        carry_forward_expires_at as &[Option<time::Date>],
     )
     .execute(executor)
     .await?;
@@ -405,4 +446,35 @@ pub async fn upsert_opening_balance(
     .execute(executor)
     .await?;
     Ok(())
+}
+
+/// Consume remaining annual leave days on cessation when staging final-settlement
+/// leave encashment, preventing double-encashment or post-staging leave booking.
+pub async fn deduct_annual_leave_for_encashment(
+    executor: impl Executor<'_, Database = Postgres>,
+    company_id: Uuid,
+    employee_id: Uuid,
+    year: i32,
+) -> AppResult<u64> {
+    let res = sqlx::query!(
+        r#"UPDATE leave_balances lb
+           SET taken_days = GREATEST(
+                   lb.taken_days,
+                   lb.entitled_days + lb.carried_forward - lb.pending_days
+               ),
+               updated_at = NOW()
+           FROM leave_types lt
+           WHERE lb.leave_type_id = lt.id
+             AND lt.company_id = $1
+             AND lb.employee_id = $2
+             AND lb.year = $3
+             AND lt.name ILIKE 'Annual%'
+             AND (lb.entitled_days + lb.carried_forward - lb.taken_days - lb.pending_days) > 0"#,
+        company_id,
+        employee_id,
+        year,
+    )
+    .execute(executor)
+    .await?;
+    Ok(res.rows_affected())
 }

@@ -14,8 +14,8 @@ export function HrComplianceAlertsCard() {
   const canViewDocuments = userCan(user, 'view_documents');
 
   const { data, isLoading, isError } = useQuery({
-    queryKey: ['dashboard-hr-alerts', 30],
-    queryFn: () => getHrComplianceAlerts(30),
+    queryKey: ['dashboard-hr-alerts'],
+    queryFn: () => getHrComplianceAlerts(),
   });
 
   if (isLoading) {
@@ -32,6 +32,8 @@ export function HrComplianceAlertsCard() {
   }
 
   const totalAlerts = data.ending_probations.length + data.expiring_documents.length;
+  const probationDays = data.probation_window_days ?? data.window_days;
+  const expiryDays = data.expiry_window_days ?? data.window_days;
 
   return (
     <section className="card space-y-4" aria-labelledby="compliance-alerts-heading">
@@ -41,7 +43,11 @@ export function HrComplianceAlertsCard() {
             {t('ux.dashboard.compliance.title')}
           </h2>
           <p className="text-xs text-gray-500 dark:text-slate-400">
-            {t('ux.dashboard.compliance.subtitle', { days: data.window_days })}
+            {t('ux.dashboard.compliance.subtitleWindows', {
+              probationDays,
+              expiryDays,
+              defaultValue: t('ux.dashboard.compliance.subtitle', { days: probationDays }),
+            })}
           </p>
         </div>
         {totalAlerts === 0 && (

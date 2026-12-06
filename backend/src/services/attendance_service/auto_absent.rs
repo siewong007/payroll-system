@@ -52,13 +52,32 @@ pub async fn mark_absent_for_company_date(
             "Absences can only be backfilled up to {MAX_ABSENT_BACKFILL_DAYS} days in the past"
         )));
     }
-    let mut marked = mark_absent_for_date(pool, &tz, date, Some(company_id)).await?;
+    let inserted =
+        attendance_records::mark_absent_returning(pool, &tz, date, Some(company_id)).await?;
+    let mut marked = inserted.len() as i64;
+    if !inserted.is_empty() {
+        let emp_ids: Vec<Uuid> = inserted.into_iter().map(|(_, emp_id)| emp_id).collect();
+        let _ = crate::services::notification_service::notify_auto_absent(
+            pool, company_id, &emp_ids, date,
+        )
+        .await;
+    }
     // Evening / overnight shifts on a past date have ended; judge them too.
     if date < today {
-        marked +=
+        let late_inserted =
             attendance_records::mark_absent_late_shift_returning(pool, &tz, date, Some(company_id))
-                .await?
-                .len() as i64;
+                .await?;
+        marked += late_inserted.len() as i64;
+        if !late_inserted.is_empty() {
+            let emp_ids: Vec<Uuid> = late_inserted
+                .into_iter()
+                .map(|(_, emp_id)| emp_id)
+                .collect();
+            let _ = crate::services::notification_service::notify_auto_absent(
+                pool, company_id, &emp_ids, date,
+            )
+            .await;
+        }
     }
     Ok(marked)
 }

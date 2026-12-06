@@ -15,6 +15,7 @@ pub struct ShiftTemplate {
     #[serde(with = "crate::core::datetime::serde_time")]
     pub end_time: Time,
     pub grace_minutes: i32,
+    pub unpaid_break_minutes: Option<i32>,
     #[serde(with = "crate::core::datetime::serde_rfc3339")]
     pub created_at: OffsetDateTime,
     #[serde(with = "crate::core::datetime::serde_rfc3339")]
@@ -33,6 +34,7 @@ pub struct ShiftTemplateRequest {
     #[serde(default)]
     pub end_time: String,
     pub grace_minutes: Option<i32>,
+    pub unpaid_break_minutes: Option<i32>,
 }
 
 /// One stored weekday row of one schedule version.
@@ -323,4 +325,227 @@ pub struct RosterSettingChange {
     pub end_time: Option<Time>,
     pub grace_minutes: Option<i32>,
     pub created: bool,
+}
+
+// ─── Hospitality Week Roster, Dated Overrides, Copy Week & Portal Shifts ───
+
+#[derive(Debug, Deserialize)]
+pub struct WeekRosterQuery {
+    pub start_date: Option<Date>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ShiftComplianceWarning {
+    pub code: String,
+    pub severity: String,
+    pub date: Option<Date>,
+    pub details: serde_json::Value,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct WeekRosterCell {
+    pub date: Date,
+    pub day_of_week: i16,
+    pub mode: ShiftDayMode,
+    #[serde(default, with = "crate::core::datetime::serde_time::option")]
+    pub start_time: Option<Time>,
+    #[serde(default, with = "crate::core::datetime::serde_time::option")]
+    pub end_time: Option<Time>,
+    pub grace_minutes: Option<i32>,
+    pub unpaid_break_minutes: Option<i32>,
+    pub shift_template_id: Option<Uuid>,
+    pub template_name: Option<String>,
+    pub scheduled_minutes: i32,
+    pub off_once: bool,
+    pub has_date_override: bool,
+    pub is_holiday: bool,
+    pub holiday_name: Option<String>,
+    pub on_leave: bool,
+    pub leave_type_name: Option<String>,
+    pub leave_status: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct WeekRosterEmployee {
+    pub employee_id: Uuid,
+    pub full_name: String,
+    pub employee_number: String,
+    pub department: Option<String>,
+    pub has_own_schedule: bool,
+    pub current_effective_from: Option<Date>,
+    pub next_effective_from: Option<Date>,
+    pub weekly_scheduled_minutes: i32,
+    pub rest_days_count: i32,
+    pub monthly_ot_minutes: i64,
+    pub warnings: Vec<ShiftComplianceWarning>,
+    pub days: Vec<WeekRosterCell>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct TemplateCoverageCount {
+    pub template_id: Option<Uuid>,
+    pub template_name: String,
+    pub count: i64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct DailyCoverageSummary {
+    pub date: Date,
+    pub scheduled_count: i64,
+    pub off_count: i64,
+    pub leave_count: i64,
+    pub is_holiday: bool,
+    pub holiday_name: Option<String>,
+    pub by_template: Vec<TemplateCoverageCount>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct WeekRosterResponse {
+    pub start_date: Date,
+    pub end_date: Date,
+    pub today: Date,
+    pub company_default: Option<CompanyDefaultTiming>,
+    pub employees: Vec<WeekRosterEmployee>,
+    pub daily_coverage: Vec<DailyCoverageSummary>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct SetDatedShiftRequest {
+    pub date: Date,
+    pub employee_ids: Vec<Uuid>,
+    pub mode: ShiftDayMode,
+    pub start_time: Option<String>,
+    pub end_time: Option<String>,
+    pub grace_minutes: Option<i32>,
+    pub shift_template_id: Option<Uuid>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct SetDatedShiftResult {
+    pub date: Date,
+    pub updated: i64,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CopyWeekRequest {
+    pub source_start_date: Date,
+    pub target_start_date: Date,
+    #[serde(default)]
+    pub employee_ids: Option<Vec<Uuid>>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct CopyWeekResult {
+    pub source_start_date: Date,
+    pub target_start_date: Date,
+    pub updated_employees: usize,
+    pub updated_days: usize,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct PortalShiftsQuery {
+    pub start_date: Option<Date>,
+    pub days: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct PortalShiftDay {
+    pub date: Date,
+    pub day_of_week: i16,
+    pub mode: ShiftDayMode,
+    #[serde(default, with = "crate::core::datetime::serde_time::option")]
+    pub start_time: Option<Time>,
+    #[serde(default, with = "crate::core::datetime::serde_time::option")]
+    pub end_time: Option<Time>,
+    pub grace_minutes: Option<i32>,
+    pub unpaid_break_minutes: Option<i32>,
+    pub template_name: Option<String>,
+    pub off_once: bool,
+    pub has_date_override: bool,
+    pub is_holiday: bool,
+    pub holiday_name: Option<String>,
+    pub on_leave: bool,
+    pub leave_type_name: Option<String>,
+    pub leave_status: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct PortalShiftsResponse {
+    pub start_date: Date,
+    pub end_date: Date,
+    pub timezone: String,
+    pub company_default: Option<CompanyDefaultTiming>,
+    pub days: Vec<PortalShiftDay>,
+}
+
+#[derive(Debug, sqlx::FromRow)]
+pub struct EmployeeShiftRangeRow {
+    pub employee_id: Uuid,
+    pub full_name: String,
+    pub employee_number: String,
+    pub department: Option<String>,
+    pub work_date: Date,
+    pub row_is_active: Option<bool>,
+    pub row_is_day_off: Option<bool>,
+    pub row_is_open: Option<bool>,
+    pub row_start_time: Option<Time>,
+    pub row_end_time: Option<Time>,
+    pub row_grace_minutes: Option<i32>,
+    pub row_template_name: Option<String>,
+    pub row_template_unpaid_break_minutes: Option<i32>,
+    pub row_template_id: Option<Uuid>,
+    pub off_once: bool,
+    pub has_date_override: bool,
+    pub current_effective_from: Option<Date>,
+    pub next_effective_from: Option<Date>,
+    pub leave_type_name: Option<String>,
+    pub leave_status: Option<String>,
+}
+
+#[derive(Debug, sqlx::FromRow)]
+pub struct EmployeeMonthlyOtRow {
+    pub employee_id: Uuid,
+    pub ot_minutes: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
+pub struct ShiftSwap {
+    pub id: Uuid,
+    pub company_id: Uuid,
+    pub requester_employee_id: Uuid,
+    pub target_employee_id: Uuid,
+    pub requester_work_date: Date,
+    pub target_work_date: Date,
+    pub reason: Option<String>,
+    pub status: String,
+    pub peer_responded_by: Option<Uuid>,
+    #[serde(default, with = "crate::core::datetime::serde_rfc3339::option")]
+    pub peer_responded_at: Option<time::OffsetDateTime>,
+    pub reviewed_by: Option<Uuid>,
+    #[serde(default, with = "crate::core::datetime::serde_rfc3339::option")]
+    pub reviewed_at: Option<time::OffsetDateTime>,
+    pub review_notes: Option<String>,
+    pub created_by: Option<Uuid>,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub created_at: time::OffsetDateTime,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub updated_at: time::OffsetDateTime,
+    pub requester_name: Option<String>,
+    pub requester_number: Option<String>,
+    pub target_name: Option<String>,
+    pub target_number: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CreateShiftSwapRequest {
+    pub target_employee_id: Uuid,
+    pub requester_work_date: Date,
+    pub target_work_date: Date,
+    pub reason: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct PeerRespondShiftSwapRequest {
+    pub accept: bool,
+    pub notes: Option<String>,
 }

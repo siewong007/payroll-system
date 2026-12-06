@@ -69,6 +69,30 @@ describe('SecurityHardening', () => {
     expect(caddyConf).toContain(expectedHash);
   });
 
+  it('allows wasm-unsafe-eval inside script-src without unsafe-eval or COEP in index.html, Caddyfile CSP, and SW MIME checks', () => {
+    const indexPath = path.resolve(import.meta.dirname, '../../index.html');
+    const caddyPath = path.resolve(
+      import.meta.dirname,
+      '../../../deploy/payrollmy-site.Caddyfile.example',
+    );
+    const swPath = path.resolve(import.meta.dirname, '../../public/sw.js');
+    const indexHtml = fs.readFileSync(indexPath, 'utf8');
+    const caddyConf = fs.readFileSync(caddyPath, 'utf8');
+    const swSource = fs.readFileSync(swPath, 'utf8');
+
+    const indexScriptSrc = indexHtml.match(/script-src\s+([^;]+);/);
+    const caddyScriptSrc = caddyConf.match(/script-src\s+([^;]+);/);
+    expect(indexScriptSrc?.[1]).toContain("'wasm-unsafe-eval'");
+    expect(caddyScriptSrc?.[1]).toContain("'wasm-unsafe-eval'");
+    expect(indexHtml).not.toContain("'unsafe-eval'");
+    expect(caddyConf).not.toContain("'unsafe-eval'");
+    expect(caddyConf).not.toContain('Cross-Origin-Embedder-Policy');
+    expect(caddyConf).toContain('application/wasm');
+    expect(swSource).toContain("url.pathname.endsWith('.wasm')");
+    expect(swSource).toContain("contentType.includes('application/wasm')");
+    expect(swSource).toContain('response.status === 200');
+  });
+
   it('rejects untrusted OAuth2 authorize_url destinations returned from server', async () => {
     const postSpy = vi.spyOn(api, 'post');
 

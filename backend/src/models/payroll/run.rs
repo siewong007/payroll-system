@@ -70,6 +70,9 @@ pub struct PayrollRun {
     pub payroll_group_id: Uuid,
     pub period_year: i32,
     pub period_month: i32,
+    pub run_type: String,
+    pub run_sequence: i32,
+    pub employee_ids: Option<Vec<Uuid>>,
     pub tax_year: i32,
     pub contribution_year: i32,
     pub contribution_month: i32,
@@ -175,6 +178,12 @@ pub struct PayrollItem {
     pub days_worked: Option<rust_decimal::Decimal>,
     pub is_prorated: Option<bool>,
 
+    pub epf_wage: Option<i64>,
+    pub socso_wage: Option<i64>,
+    pub eis_wage: Option<i64>,
+    pub hrdf_wage: Option<i64>,
+    pub hrdf_levy: i64,
+
     #[serde(with = "crate::core::datetime::serde_rfc3339")]
     pub created_at: OffsetDateTime,
     #[serde(with = "crate::core::datetime::serde_rfc3339")]
@@ -188,6 +197,7 @@ pub struct PayrollItem {
 pub struct PayrollItemDetail {
     pub id: Uuid,
     pub payroll_item_id: Uuid,
+    pub pay_component_id: Option<Uuid>,
     pub category: String,
     pub item_type: String,
     pub description: String,
@@ -216,6 +226,7 @@ pub struct PayrollEntry {
     pub payroll_run_id: Option<Uuid>,
     pub overtime_application_id: Option<Uuid>,
     pub leave_request_id: Option<Uuid>,
+    pub pay_component_id: Option<Uuid>,
     #[serde(with = "crate::core::datetime::serde_rfc3339")]
     pub created_at: OffsetDateTime,
     #[serde(with = "crate::core::datetime::serde_rfc3339")]
@@ -244,6 +255,9 @@ pub struct PayrollEntryWithEmployee {
     pub payroll_run_id: Option<Uuid>,
     pub overtime_application_id: Option<Uuid>,
     pub leave_request_id: Option<Uuid>,
+    pub pay_component_id: Option<Uuid>,
+    pub pay_component_code: Option<String>,
+    pub pay_component_name: Option<String>,
     #[serde(with = "crate::core::datetime::serde_rfc3339")]
     pub created_at: OffsetDateTime,
     #[serde(with = "crate::core::datetime::serde_rfc3339")]
@@ -259,13 +273,16 @@ pub struct CreatePayrollEntryRequest {
     pub employee_id: Uuid,
     pub period_year: i32,
     pub period_month: i32,
+    #[serde(default)]
     pub category: String,
+    #[serde(default)]
     pub item_type: String,
     pub description: String,
     pub amount: i64,
     pub quantity: Option<rust_decimal::Decimal>,
     pub rate: Option<i64>,
     pub is_taxable: Option<bool>,
+    pub pay_component_id: Option<Uuid>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -282,6 +299,8 @@ pub struct UpdatePayrollEntryRequest {
     pub clear_quantity: Option<bool>,
     pub clear_rate: Option<bool>,
     pub is_taxable: Option<bool>,
+    pub pay_component_id: Option<Uuid>,
+    pub clear_pay_component: Option<bool>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -289,11 +308,19 @@ pub struct UpdatePayrollPcbRequest {
     pub pcb_amount: i64,
 }
 
+fn default_run_type() -> String {
+    "regular".to_string()
+}
+
 #[derive(Debug, Deserialize)]
 pub struct ProcessPayrollRequest {
     pub payroll_group_id: Uuid,
     pub period_year: i32,
     pub period_month: i32,
+    #[serde(default = "default_run_type")]
+    pub run_type: String,
+    #[serde(default)]
+    pub employee_ids: Option<Vec<Uuid>>,
     pub pay_date: Option<Date>,
     #[serde(default)]
     pub tax_year: Option<i32>,
@@ -350,6 +377,26 @@ pub(crate) type YtdTotals = (i64, i64, i64, i64, i64, i64, i64, i64, i64);
 /// Prior-employer `(income, epf, pcb, socso, zakat)` declared on a TP3 form.
 pub(crate) type Tp3Totals = (i64, i64, i64, i64, i64);
 
+/// Same-month statutory wages and contributions already computed in earlier
+/// active runs (e.g. a regular run followed by a bonus/commission run in the
+/// same month) so combined monthly RM6,000 SOCSO/EIS ceilings and EPF/HRDF
+/// schedules are never double-charged.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct SameMonthPriorTotals {
+    pub(crate) epf_wage: i64,
+    pub(crate) epf_employee: i64,
+    pub(crate) epf_employer: i64,
+    pub(crate) socso_wage: i64,
+    pub(crate) socso_employee: i64,
+    pub(crate) socso_employer: i64,
+    pub(crate) eis_wage: i64,
+    pub(crate) eis_employee: i64,
+    pub(crate) eis_employer: i64,
+    pub(crate) lindung_24h_employee: i64,
+    pub(crate) hrdf_wage: i64,
+    pub(crate) hrdf_levy: i64,
+}
+
 pub(crate) struct BulkPayrollData {
     /// Every configured recurring allowance/deduction line overlapping the
     /// period. There is deliberately no pre-summed total beside them: each line
@@ -361,6 +408,10 @@ pub(crate) struct BulkPayrollData {
     pub(crate) variable_earnings: HashMap<Uuid, i64>,
     /// `variable_earnings` narrowed to the rows flagged taxable, for the PCB base.
     pub(crate) taxable_variable_earnings: HashMap<Uuid, i64>,
+    pub(crate) epf_variable_earnings: HashMap<Uuid, i64>,
+    pub(crate) socso_variable_earnings: HashMap<Uuid, i64>,
+    pub(crate) eis_variable_earnings: HashMap<Uuid, i64>,
+    pub(crate) hrdf_variable_earnings: HashMap<Uuid, i64>,
     pub(crate) variable_deductions: HashMap<Uuid, i64>,
     /// Staged unpaid-leave deductions as `(amount, working_days)`. Already inside
     /// `variable_deductions`; carried separately so the payslip can report them
@@ -385,7 +436,14 @@ pub(crate) struct BulkPayrollData {
     pub(crate) monthly_allowances: HashMap<Uuid, i64>,
     pub(crate) bonus_commission: HashMap<Uuid, (i64, i64)>,
     pub(crate) taxable_bonus_commission: HashMap<Uuid, (i64, i64)>,
+    pub(crate) epf_additional: HashMap<Uuid, i64>,
+    pub(crate) socso_additional: HashMap<Uuid, i64>,
+    pub(crate) eis_additional: HashMap<Uuid, i64>,
     pub(crate) staged_entry_ids: HashMap<Uuid, Vec<Uuid>>,
+    pub(crate) ytd_component_earnings: HashMap<(Uuid, Uuid), i64>,
+    pub(crate) same_month_prior: HashMap<Uuid, SameMonthPriorTotals>,
+    pub(crate) hrdf_enabled: bool,
+    pub(crate) hrdf_rate_percent: Decimal,
     pub(crate) ot_settings: OvertimeSettings,
 }
 
@@ -552,6 +610,7 @@ impl OvertimeSettings {
 /// statutory rates are effective-dated.
 #[derive(Debug, Clone)]
 pub struct PayslipLine {
+    pub pay_component_id: Option<Uuid>,
     pub category: String,
     pub item_type: String,
     pub description: String,
@@ -563,6 +622,7 @@ pub struct PayslipLine {
 impl PayslipLine {
     pub fn earning(item_type: &str, description: impl Into<String>, amount: i64) -> Self {
         Self {
+            pay_component_id: None,
             category: "earning".into(),
             item_type: item_type.into(),
             description: description.into(),
@@ -574,6 +634,7 @@ impl PayslipLine {
 
     pub fn deduction(item_type: &str, description: impl Into<String>, amount: i64) -> Self {
         Self {
+            pay_component_id: None,
             category: "deduction".into(),
             item_type: item_type.into(),
             description: description.into(),
@@ -592,6 +653,11 @@ impl PayslipLine {
         self.is_statutory = true;
         self
     }
+
+    pub fn with_pay_component(mut self, pay_component_id: Option<Uuid>) -> Self {
+        self.pay_component_id = pay_component_id;
+        self
+    }
 }
 
 /// One contributing line behind an employee's payslip figures, as read from its
@@ -603,6 +669,7 @@ impl PayslipLine {
 #[derive(Debug, Clone)]
 pub struct PayslipSourceLine {
     pub id: Option<Uuid>,
+    pub pay_component_id: Option<Uuid>,
     pub employee_id: Uuid,
     pub category: String,
     /// What the stored breakdown line is labelled. Real for a staged entry;
@@ -612,6 +679,12 @@ pub struct PayslipSourceLine {
     pub description: String,
     pub amount: i64,
     pub is_taxable: bool,
+    pub subject_to_epf: bool,
+    pub subject_to_socso: bool,
+    pub subject_to_eis: bool,
+    pub subject_to_hrdf: bool,
+    pub tax_exempt_cap_sen: Option<i64>,
+    pub proration_mode: String,
     pub effective_from: Option<Date>,
     pub effective_to: Option<Date>,
 }
@@ -620,6 +693,7 @@ pub struct PayslipSourceLine {
 #[derive(Debug, Clone)]
 pub struct StagedEntryRow {
     pub id: Uuid,
+    pub pay_component_id: Option<Uuid>,
     pub employee_id: Uuid,
     pub category: String,
     pub item_type: String,
@@ -627,6 +701,18 @@ pub struct StagedEntryRow {
     pub amount: i64,
     pub quantity: Option<Decimal>,
     pub is_taxable: bool,
+    pub subject_to_epf: bool,
+    pub subject_to_socso: bool,
+    pub subject_to_eis: bool,
+    pub subject_to_hrdf: bool,
+    pub tax_exempt_cap_sen: Option<i64>,
+}
+
+#[derive(Debug)]
+pub struct YtdComponentTotal {
+    pub employee_id: Uuid,
+    pub pay_component_id: Uuid,
+    pub total_amount: i64,
 }
 
 /// Aggregated item-level figures summed in one pass for `journal_preview`.
@@ -680,6 +766,11 @@ pub struct PayrollItemBatchInsert {
     pub working_days: Option<i32>,
     pub days_worked: Option<Decimal>,
     pub is_prorated: bool,
+    pub epf_wage: i64,
+    pub socso_wage: i64,
+    pub eis_wage: i64,
+    pub hrdf_wage: i64,
+    pub hrdf_levy: i64,
     pub unpaid_leave_deduction: i64,
     pub unpaid_leave_days: Decimal,
     pub bank_name: Option<String>,

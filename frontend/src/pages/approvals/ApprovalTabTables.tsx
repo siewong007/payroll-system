@@ -69,25 +69,37 @@ export function LeaveApprovalsTable({
               canManageApprovals
                 ? (request) => (
                     <div className="flex flex-wrap items-center justify-between gap-2 w-full">
-                      {!isDesktop && request.status === 'pending' && !isSelfApproval(request.employee_id) && (
-                        <div className="flex items-center gap-1.5 flex-1">
+                      {request.status === 'pending' && !isSelfApproval(request.employee_id) && (
+                        <div className={isDesktop ? 'flex items-center gap-1' : 'flex items-center gap-1.5 flex-1'}>
                           <button
                             type="button"
                             onClick={() => onReject(request.id, reviewNotes[request.id], () => {})}
                             disabled={rejectPending || approvePending}
-                            className="min-h-11 flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-red-200 dark:border-red-500/40 text-red-600 dark:text-red-400 text-xs font-medium hover:bg-red-50 dark:hover:bg-red-500/15 disabled:opacity-50"
+                            aria-label={t('common.reject')}
+                            title={t('common.reject')}
+                            className={
+                              isDesktop
+                                ? 'min-h-8 inline-flex items-center justify-center p-1.5 rounded-lg border border-red-200 dark:border-red-500/40 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-500/15 disabled:opacity-50'
+                                : 'min-h-11 flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-red-200 dark:border-red-500/40 text-red-600 dark:text-red-400 text-xs font-medium hover:bg-red-50 dark:hover:bg-red-500/15 disabled:opacity-50'
+                            }
                           >
                             <XCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                            {t('common.reject')}
+                            {!isDesktop && t('common.reject')}
                           </button>
                           <button
                             type="button"
                             onClick={() => onApprove(request.id, reviewNotes[request.id], () => {})}
                             disabled={approvePending || rejectPending}
-                            className="min-h-11 flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-600 text-white text-xs font-medium hover:bg-emerald-700 disabled:opacity-50"
+                            aria-label={t('common.approve')}
+                            title={t('common.approve')}
+                            className={
+                              isDesktop
+                                ? 'min-h-8 inline-flex items-center justify-center p-1.5 rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50'
+                                : 'min-h-11 flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-600 text-white text-xs font-medium hover:bg-emerald-700 disabled:opacity-50'
+                            }
                           >
                             <CheckCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                            {t('common.approve')}
+                            {!isDesktop && t('common.approve')}
                           </button>
                         </div>
                       )}
@@ -278,25 +290,37 @@ export function ClaimApprovalsTable({
               canManageApprovals
                 ? (claim) => (
                     <div className="flex flex-wrap items-center justify-between gap-2 w-full">
-                      {!isDesktop && claim.status === 'pending' && !isSelfApproval(claim.employee_id) && (
-                        <div className="flex items-center gap-1.5 flex-1">
+                      {claim.status === 'pending' && !isSelfApproval(claim.employee_id) && (
+                        <div className={isDesktop ? 'flex items-center gap-1' : 'flex items-center gap-1.5 flex-1'}>
                           <button
                             type="button"
                             onClick={() => onReject(claim.id, reviewNotes[claim.id], () => {})}
                             disabled={rejectPending || approvePending}
-                            className="min-h-11 flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-red-200 dark:border-red-500/40 text-red-600 dark:text-red-400 text-xs font-medium hover:bg-red-50 dark:hover:bg-red-500/15 disabled:opacity-50"
+                            aria-label={t('common.reject')}
+                            title={t('common.reject')}
+                            className={
+                              isDesktop
+                                ? 'min-h-8 inline-flex items-center justify-center p-1.5 rounded-lg border border-red-200 dark:border-red-500/40 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-500/15 disabled:opacity-50'
+                                : 'min-h-11 flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-red-200 dark:border-red-500/40 text-red-600 dark:text-red-400 text-xs font-medium hover:bg-red-50 dark:hover:bg-red-500/15 disabled:opacity-50'
+                            }
                           >
                             <XCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                            {t('common.reject')}
+                            {!isDesktop && t('common.reject')}
                           </button>
                           <button
                             type="button"
                             onClick={() => onApprove(claim.id, reviewNotes[claim.id], () => {})}
                             disabled={approvePending || rejectPending}
-                            className="min-h-11 flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-600 text-white text-xs font-medium hover:bg-emerald-700 disabled:opacity-50"
+                            aria-label={t('common.approve')}
+                            title={t('common.approve')}
+                            className={
+                              isDesktop
+                                ? 'min-h-8 inline-flex items-center justify-center p-1.5 rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50'
+                                : 'min-h-11 flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-600 text-white text-xs font-medium hover:bg-emerald-700 disabled:opacity-50'
+                            }
                           >
                             <CheckCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                            {t('common.approve')}
+                            {!isDesktop && t('common.approve')}
                           </button>
                         </div>
                       )}
@@ -500,25 +524,37 @@ export function OvertimeApprovalsTable({
               canManageApprovals
                 ? (overtime) => (
                     <div className="flex flex-wrap items-center justify-between gap-2 w-full">
-                      {!isDesktop && overtime.status === 'pending' && !isSelfApproval(overtime.employee_id) && (
-                        <div className="flex items-center gap-1.5 flex-1">
+                      {overtime.status === 'pending' && !isSelfApproval(overtime.employee_id) && (
+                        <div className={isDesktop ? 'flex items-center gap-1' : 'flex items-center gap-1.5 flex-1'}>
                           <button
                             type="button"
                             onClick={() => onReject(overtime.id, reviewNotes[overtime.id], () => {})}
                             disabled={rejectPending || approvePending}
-                            className="min-h-11 flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-red-200 dark:border-red-500/40 text-red-600 dark:text-red-400 text-xs font-medium hover:bg-red-50 dark:hover:bg-red-500/15 disabled:opacity-50"
+                            aria-label={t('common.reject')}
+                            title={t('common.reject')}
+                            className={
+                              isDesktop
+                                ? 'min-h-8 inline-flex items-center justify-center p-1.5 rounded-lg border border-red-200 dark:border-red-500/40 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-500/15 disabled:opacity-50'
+                                : 'min-h-11 flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-red-200 dark:border-red-500/40 text-red-600 dark:text-red-400 text-xs font-medium hover:bg-red-50 dark:hover:bg-red-500/15 disabled:opacity-50'
+                            }
                           >
                             <XCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                            {t('common.reject')}
+                            {!isDesktop && t('common.reject')}
                           </button>
                           <button
                             type="button"
                             onClick={() => onApprove(overtime.id, reviewNotes[overtime.id], () => {})}
                             disabled={approvePending || rejectPending}
-                            className="min-h-11 flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-600 text-white text-xs font-medium hover:bg-emerald-700 disabled:opacity-50"
+                            aria-label={t('common.approve')}
+                            title={t('common.approve')}
+                            className={
+                              isDesktop
+                                ? 'min-h-8 inline-flex items-center justify-center p-1.5 rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50'
+                                : 'min-h-11 flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-600 text-white text-xs font-medium hover:bg-emerald-700 disabled:opacity-50'
+                            }
                           >
                             <CheckCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                            {t('common.approve')}
+                            {!isDesktop && t('common.approve')}
                           </button>
                         </div>
                       )}

@@ -29,7 +29,7 @@ const ROOT = join(fileURLToPath(new URL('.', import.meta.url)), '..');
 const FE_SRC = join(ROOT, 'frontend', 'src');
 const BE_SRC = join(ROOT, 'backend', 'src');
 
-const SKIP_DIRS = new Set(['node_modules', 'dist', 'tests', 'locales', '.git']);
+const SKIP_DIRS = new Set(['node_modules', 'dist', 'tests', 'locales', '.git', 'generated']);
 const SKIP_FILES = new Set(['serverErrorMap.ts']);
 
 // Attributes whose values are always user-visible when they hold literals.

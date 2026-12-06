@@ -56,6 +56,8 @@ export const zhCNCommon: typeof enCommon = {
     retry: '重试',
     reload: '重新加载',
     loadFailed: '加载数据失败',
+    collapse: '收起',
+    external: '外部',
     optional: '可选',
     required: '必填',
     selected: '已选 {{count}} 项',
@@ -144,6 +146,7 @@ export const zhCNCommon: typeof enCommon = {
     id: 'ID',
     action: '操作',
     generating: '生成中…',
+    generatingProgress: '生成中 {{done}}/{{total}}…',
     downloading: '下载中…',
     noData: '暂无数据',
     offlineBanner: '您当前处于离线状态，恢复网络连接前更改可能无法保存。',
@@ -191,6 +194,7 @@ export const zhCNCommon: typeof enCommon = {
     collapseSidebar: '收起侧边栏',
     expandSidebar: '展开侧边栏',
     quickSearch: '快速导航',
+    navigationMenu: '导航菜单',
     companies: '公司',
     users: '用户',
     roles: '角色',
@@ -214,6 +218,7 @@ export const zhCNCommon: typeof enCommon = {
       claims: '报销',
       overtime: '加班',
       teamCalendar: '团队日历',
+      documents: '文档',
       notifications: '通知',
       more: '更多',
       profileShort: '资料',
@@ -391,6 +396,10 @@ export const zhCNCommon: typeof enCommon = {
       archived: '已归档',
       expiring: '即将到期（{{days}}天）',
     },
+    bankAccountType: {
+      savings: '储蓄账户',
+      current: '活期账户',
+    },
     claimCategory: {
       Transport: '交通',
       Meals: '餐饮',
@@ -417,6 +426,18 @@ export const zhCNCommon: typeof enCommon = {
       light: '浅色',
       dark: '深色',
       system: '跟随系统',
+    },
+    festive: {
+      label: '节日主题',
+      none: '默认',
+      auto: '自动',
+      christmas: '圣诞节',
+      newYear: '新年',
+      hariRaya: '开斋节',
+      deepavali: '屠妖节',
+      effectsLabel: '氛围动效',
+      effectsOn: '开启',
+      effectsOff: '关闭',
     },
     commandPalette: {
       placeholder: '跳转到页面、切换语言或执行操作…',
@@ -490,6 +511,7 @@ export const zhCNCommon: typeof enCommon = {
       compliance: {
         title: '人事合规提醒',
         subtitle: '未来 {{days}} 天内到期（含已逾期）',
+        subtitleWindows: '试用期 {{probationDays}} 天内 · 证件文件 {{expiryDays}} 天内',
         allClear: '一切正常',
         probationsTitle: '即将结束试用期（{{count}}）',
         documentsTitle: '即将到期证件与文件（{{count}}）',
@@ -713,6 +735,7 @@ export const zhCNCommon: typeof enCommon = {
       testTitle: 'PayrollMY 测试通知',
       testBody: '此设备上的通知功能运行正常。',
       testSentToast: '测试通知已发送。',
+      testZeroSentToast: '没有活跃的推送订阅收到测试通知，请尝试重新连接推送。',
       testFailedToast: '无法在此设备上显示通知。',
     },
     update: {
@@ -730,6 +753,48 @@ export const zhCNCommon: typeof enCommon = {
       upToDateToast: '当前已是最新版本（v{{version}}）。',
       checkFailedToast: '暂时无法检查更新，请稍后再试。',
       currentVersion: '版本 {{version}}',
+    },
+  },
+  notifications: {
+    templates: {
+      payroll: {
+        payslip_ready: {
+          title: '工资单已生成',
+          message: '您 {{month}}/{{year}} 的工资单现已可用。',
+        },
+      },
+      shifts: {
+        schedule_updated: {
+          title: '排班已更新',
+          message: '{{summary}}',
+        },
+        swap_requested: {
+          title: '换班申请',
+          message: '{{requester}} 请求与您调换班次（{{requester_date}} ↔ {{target_date}}）。',
+        },
+        swap_peer_accepted: {
+          title: '同事已同意换班',
+          message: '{{colleague}} 已同意换班申请（{{requester_date}} ↔ {{target_date}}），等待主管审批。',
+        },
+        swap_pending_approval: {
+          title: '换班待审批',
+          message: '{{requester}} 与 {{target}} 已同意互换班次（{{requester_date}} ↔ {{target_date}}）。',
+        },
+        swap_approved: {
+          title: '换班已批准',
+          message: '您的换班申请（{{requester_date}} ↔ {{target_date}}）已获批准。',
+        },
+        swap_rejected: {
+          title: '换班已拒绝',
+          message: '您的换班申请（{{requester_date}} ↔ {{target_date}}）已被拒绝。',
+        },
+      },
+      attendance: {
+        auto_absent: {
+          title: '考勤通知',
+          message: '系统检测到 {{date}} 无打卡记录，您已被标记为缺勤。',
+        },
+      },
     },
   },
 };

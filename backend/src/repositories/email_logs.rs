@@ -17,15 +17,51 @@ pub async fn count(
     employee_id: Option<Uuid>,
     hide_archived: bool,
 ) -> AppResult<i64> {
+    count_filtered(
+        executor,
+        company_id,
+        employee_id,
+        None,
+        None,
+        None,
+        None,
+        None,
+        hide_archived,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+pub async fn count_filtered(
+    executor: impl Executor<'_, Database = Postgres>,
+    company_id: Uuid,
+    employee_id: Option<Uuid>,
+    status: Option<&str>,
+    letter_type: Option<&str>,
+    search_pattern: Option<&str>,
+    from_utc: Option<OffsetDateTime>,
+    to_utc: Option<OffsetDateTime>,
+    hide_archived: bool,
+) -> AppResult<i64> {
     let total = sqlx::query_scalar!(
         r#"SELECT COUNT(*) AS "count!"
         FROM email_logs el
         LEFT JOIN employees e ON e.id = el.employee_id
         WHERE el.company_id = $1
           AND ($2::uuid IS NULL OR el.employee_id = $2)
-          AND ($3::bool IS NOT TRUE OR e.id IS NULL OR e.archived_at IS NULL)"#,
+          AND ($3::text IS NULL OR el.status = $3)
+          AND ($4::text IS NULL OR el.letter_type = $4)
+          AND ($5::text IS NULL OR el.recipient_email ILIKE $5 ESCAPE '\' OR COALESCE(el.recipient_name, '') ILIKE $5 ESCAPE '\' OR el.subject ILIKE $5 ESCAPE '\')
+          AND ($6::timestamptz IS NULL OR el.created_at >= $6)
+          AND ($7::timestamptz IS NULL OR el.created_at < $7)
+          AND ($8::bool IS NOT TRUE OR e.id IS NULL OR e.archived_at IS NULL)"#,
         company_id,
         employee_id,
+        status,
+        letter_type,
+        search_pattern,
+        from_utc,
+        to_utc,
         hide_archived,
     )
     .fetch_one(executor)
@@ -33,11 +69,6 @@ pub async fn count(
     Ok(total)
 }
 
-/// One page of log rows *without* their bodies.
-///
-/// The columns are listed explicitly on purpose: the previous `SELECT *` meant
-/// `body_html` started being returned the moment the column existed, and the
-/// welcome letter's body contains the account's initial password.
 pub async fn list(
     executor: impl Executor<'_, Database = Postgres>,
     company_id: Uuid,
@@ -46,20 +77,61 @@ pub async fn list(
     limit: i64,
     offset: i64,
 ) -> AppResult<Vec<EmailLogSummary>> {
+    list_filtered(
+        executor,
+        company_id,
+        employee_id,
+        None,
+        None,
+        None,
+        None,
+        None,
+        hide_archived,
+        limit,
+        offset,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+pub async fn list_filtered(
+    executor: impl Executor<'_, Database = Postgres>,
+    company_id: Uuid,
+    employee_id: Option<Uuid>,
+    status: Option<&str>,
+    letter_type: Option<&str>,
+    search_pattern: Option<&str>,
+    from_utc: Option<OffsetDateTime>,
+    to_utc: Option<OffsetDateTime>,
+    hide_archived: bool,
+    limit: i64,
+    offset: i64,
+) -> AppResult<Vec<EmailLogSummary>> {
     let logs = sqlx::query_as!(
         EmailLogSummary,
         r#"SELECT el.id, el.company_id, el.employee_id, el.template_id, el.letter_type,
             el.recipient_email, el.recipient_name, el.subject, el.status, el.error_message,
-            el.sent_at, el.created_at, el.created_by
+            el.sent_at, el.created_at, el.created_by,
+            el.cc_emails, el.bcc_emails, el.reply_to, el.attachment_filename
         FROM email_logs el
         LEFT JOIN employees e ON e.id = el.employee_id
         WHERE el.company_id = $1
           AND ($2::uuid IS NULL OR el.employee_id = $2)
-          AND ($3::bool IS NOT TRUE OR e.id IS NULL OR e.archived_at IS NULL)
+          AND ($3::text IS NULL OR el.status = $3)
+          AND ($4::text IS NULL OR el.letter_type = $4)
+          AND ($5::text IS NULL OR el.recipient_email ILIKE $5 ESCAPE '\' OR COALESCE(el.recipient_name, '') ILIKE $5 ESCAPE '\' OR el.subject ILIKE $5 ESCAPE '\')
+          AND ($6::timestamptz IS NULL OR el.created_at >= $6)
+          AND ($7::timestamptz IS NULL OR el.created_at < $7)
+          AND ($8::bool IS NOT TRUE OR e.id IS NULL OR e.archived_at IS NULL)
         ORDER BY el.created_at DESC
-        LIMIT $4 OFFSET $5"#,
+        LIMIT $9 OFFSET $10"#,
         company_id,
         employee_id,
+        status,
+        letter_type,
+        search_pattern,
+        from_utc,
+        to_utc,
         hide_archived,
         limit,
         offset,
@@ -69,7 +141,146 @@ pub async fn list(
     Ok(logs)
 }
 
-/// Record a new email before SMTP send or outbox retry.
+#[allow(clippy::too_many_arguments)]
+pub async fn insert_with_delivery_state_and_options(
+    executor: impl Executor<'_, Database = Postgres>,
+    company_id: Uuid,
+    employee_id: Option<Uuid>,
+    template_id: Option<Uuid>,
+    letter_type: &str,
+    recipient_email: &str,
+    recipient_name: &str,
+    subject: &str,
+    body_html: &str,
+    status: &str,
+    error_message: Option<&str>,
+    attempts: i32,
+    max_attempts: i32,
+    next_retry_at: Option<OffsetDateTime>,
+    cc_emails: Option<&str>,
+    bcc_emails: Option<&str>,
+    reply_to: Option<&str>,
+    attachment_filename: Option<&str>,
+    created_by: Uuid,
+) -> AppResult<EmailLog> {
+    let log = sqlx::query_as!(
+        EmailLog,
+        r#"INSERT INTO email_logs
+        (company_id, employee_id, template_id, letter_type, recipient_email, recipient_name,
+         subject, body_html, status, error_message, attempts, max_attempts, next_retry_at,
+         cc_emails, bcc_emails, reply_to, attachment_filename, created_by)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
+        RETURNING *"#,
+        company_id,
+        employee_id,
+        template_id,
+        letter_type,
+        recipient_email,
+        recipient_name,
+        subject,
+        body_html,
+        status,
+        error_message,
+        attempts,
+        max_attempts,
+        next_retry_at,
+        cc_emails,
+        bcc_emails,
+        reply_to,
+        attachment_filename,
+        created_by,
+    )
+    .fetch_one(executor)
+    .await?;
+    Ok(log)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub async fn insert_queued_with_options(
+    executor: impl Executor<'_, Database = Postgres>,
+    company_id: Uuid,
+    employee_id: Option<Uuid>,
+    template_id: Option<Uuid>,
+    letter_type: &str,
+    recipient_email: &str,
+    recipient_name: &str,
+    subject: &str,
+    body_html: &str,
+    cc_emails: Option<&str>,
+    bcc_emails: Option<&str>,
+    reply_to: Option<&str>,
+    attachment_filename: Option<&str>,
+    created_by: Uuid,
+) -> AppResult<EmailLog> {
+    let log = sqlx::query_as!(
+        EmailLog,
+        r#"INSERT INTO email_logs
+        (company_id, employee_id, template_id, letter_type, recipient_email, recipient_name,
+         subject, body_html, status, error_message, attempts, max_attempts, next_retry_at,
+         cc_emails, bcc_emails, reply_to, attachment_filename, created_by)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'pending', NULL, 0, 3, NOW(), $9, $10, $11, $12, $13)
+        RETURNING *"#,
+        company_id,
+        employee_id,
+        template_id,
+        letter_type,
+        recipient_email,
+        recipient_name,
+        subject,
+        body_html,
+        cc_emails,
+        bcc_emails,
+        reply_to,
+        attachment_filename,
+        created_by,
+    )
+    .fetch_one(executor)
+    .await?;
+    Ok(log)
+}
+
+pub async fn get_by_id(
+    executor: impl Executor<'_, Database = Postgres>,
+    id: Uuid,
+    company_id: Uuid,
+) -> AppResult<Option<EmailLog>> {
+    let row = sqlx::query_as!(
+        EmailLog,
+        "SELECT * FROM email_logs WHERE id = $1 AND company_id = $2",
+        id,
+        company_id,
+    )
+    .fetch_optional(executor)
+    .await?;
+    Ok(row)
+}
+
+pub async fn requeue_failed(
+    executor: impl Executor<'_, Database = Postgres>,
+    id: Uuid,
+    company_id: Uuid,
+) -> AppResult<Option<EmailLog>> {
+    let row = sqlx::query_as!(
+        EmailLog,
+        r#"UPDATE email_logs
+           SET status = 'pending',
+               attempts = 0,
+               max_attempts = GREATEST(max_attempts, 3),
+               next_retry_at = NOW(),
+               error_message = NULL
+           WHERE id = $1
+             AND company_id = $2
+             AND status = 'failed'
+             AND max_attempts <> 1
+           RETURNING *"#,
+        id,
+        company_id,
+    )
+    .fetch_optional(executor)
+    .await?;
+    Ok(row)
+}
+
 #[allow(clippy::too_many_arguments)]
 pub async fn insert_with_delivery_state(
     executor: impl Executor<'_, Database = Postgres>,
@@ -145,6 +356,40 @@ pub async fn insert_queued(
         recipient_name,
         subject,
         body_html,
+        created_by,
+    )
+    .fetch_one(executor)
+    .await?;
+    Ok(log)
+}
+
+/// Insert an immediately-due outbox row with an attached payslip PDF reference (`payslip_item_id`).
+#[allow(clippy::too_many_arguments)]
+pub async fn insert_queued_with_payslip(
+    executor: impl Executor<'_, Database = Postgres>,
+    company_id: Uuid,
+    employee_id: Uuid,
+    recipient_email: &str,
+    recipient_name: &str,
+    subject: &str,
+    body_html: &str,
+    payslip_item_id: Uuid,
+    created_by: Uuid,
+) -> AppResult<EmailLog> {
+    let log = sqlx::query_as!(
+        EmailLog,
+        r#"INSERT INTO email_logs
+        (company_id, employee_id, template_id, letter_type, recipient_email, recipient_name,
+         subject, body_html, status, error_message, attempts, max_attempts, next_retry_at, payslip_item_id, created_by)
+        VALUES ($1, $2, NULL, 'payslip', $3, $4, $5, $6, 'pending', NULL, 0, 3, NOW(), $7, $8)
+        RETURNING *"#,
+        company_id,
+        employee_id,
+        recipient_email,
+        recipient_name,
+        subject,
+        body_html,
+        payslip_item_id,
         created_by,
     )
     .fetch_one(executor)

@@ -28,6 +28,9 @@ vi.mock('@/api/notifications', () => ({
   getNotificationCount: vi.fn(),
   markAsRead: vi.fn(),
   markAllRead: vi.fn(),
+  deleteNotification: vi.fn(),
+  getNotificationPreferences: vi.fn(),
+  updateNotificationPreferences: vi.fn(),
 }));
 
 vi.mock('@/components/pwa/NotificationActivationCard', () => ({
@@ -248,7 +251,12 @@ describe('Notifications filter & permission-aware routing', () => {
     );
 
     const submittedBtn = await screen.findByText('Leave request submitted');
-    expect(getNotifications).toHaveBeenCalledWith(false, 100);
+    expect(getNotifications).toHaveBeenCalledWith({
+      unread_only: false,
+      limit: 50,
+      offset: 0,
+      category: undefined,
+    });
 
     await user.click(submittedBtn);
     expect(mockNavigate).toHaveBeenCalledWith('/approvals?tab=leave');
@@ -259,7 +267,12 @@ describe('Notifications filter & permission-aware routing', () => {
 
     await user.click(screen.getByRole('button', { name: 'Unread' }));
     await waitFor(() => {
-      expect(getNotifications).toHaveBeenCalledWith(true, 100);
+      expect(getNotifications).toHaveBeenCalledWith({
+        unread_only: true,
+        limit: 50,
+        offset: 0,
+        category: undefined,
+      });
     });
   });
 

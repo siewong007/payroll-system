@@ -51,6 +51,7 @@ export function WorkScheduleCard() {
     start_time?: string;
     end_time?: string;
     grace_minutes?: number;
+    unpaid_break_minutes?: number;
     timezone?: string;
   }>({ key: 'default' });
 
@@ -59,6 +60,7 @@ export function WorkScheduleCard() {
     start_time: activeDraft.start_time ?? timeToHHMM(schedule?.start_time),
     end_time: activeDraft.end_time ?? (schedule ? timeToHHMM(schedule.end_time) : '18:00'),
     grace_minutes: activeDraft.grace_minutes ?? schedule?.grace_minutes ?? 15,
+    unpaid_break_minutes: activeDraft.unpaid_break_minutes ?? schedule?.unpaid_break_minutes ?? 60,
     timezone: activeDraft.timezone ?? schedule?.timezone ?? 'Asia/Kuala_Lumpur',
   };
 
@@ -74,6 +76,7 @@ export function WorkScheduleCard() {
       start_time: form.start_time,
       end_time: form.end_time,
       grace_minutes: form.grace_minutes,
+      unpaid_break_minutes: form.unpaid_break_minutes,
       timezone: form.timezone,
     }),
     onSuccess: () => {
@@ -143,24 +146,44 @@ export function WorkScheduleCard() {
           />
         </div>
 
-        {/* Grace period */}
-        <FormField
-          label={t('attendance.schedule.gracePeriod')}
-          hint={t('attendance.schedule.graceHint', { minutes: form.grace_minutes, start: form.start_time })}
-        >
-          {(aria) => (
-            <input
-              {...aria}
-              type="number"
-              inputMode="numeric"
-              min={0}
-              max={120}
-              value={form.grace_minutes}
-              onChange={e => updateForm({ grace_minutes: Math.max(0, Math.min(120, parseInt(e.target.value, 10) || 0)) })}
-              className="form-input !w-full sm:!w-32"
-            />
-          )}
-        </FormField>
+        {/* Grace period & Unpaid break */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <FormField
+            label={t('attendance.schedule.gracePeriod')}
+            hint={t('attendance.schedule.graceHint', { minutes: form.grace_minutes, start: form.start_time })}
+          >
+            {(aria) => (
+              <input
+                {...aria}
+                type="number"
+                inputMode="numeric"
+                min={0}
+                max={120}
+                value={form.grace_minutes}
+                onChange={e => updateForm({ grace_minutes: Math.max(0, Math.min(120, parseInt(e.target.value, 10) || 0)) })}
+                className="form-input !w-full sm:!w-32"
+              />
+            )}
+          </FormField>
+
+          <FormField
+            label={t('attendance.schedule.unpaidBreak')}
+            hint={t('attendance.schedule.unpaidBreakHint', { minutes: form.unpaid_break_minutes })}
+          >
+            {(aria) => (
+              <input
+                {...aria}
+                type="number"
+                inputMode="numeric"
+                min={0}
+                max={480}
+                value={form.unpaid_break_minutes}
+                onChange={e => updateForm({ unpaid_break_minutes: Math.max(0, Math.min(480, parseInt(e.target.value, 10) || 0)) })}
+                className="form-input !w-full sm:!w-32"
+              />
+            )}
+          </FormField>
+        </div>
 
         {/* Timezone */}
         <FormField label={t('attendance.schedule.timezone')}>

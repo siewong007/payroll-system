@@ -1,0 +1,76 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT ps.id, ps.user_agent, ps.failure_count, ps.last_seen_at, ps.created_at\n           FROM push_subscriptions ps\n           JOIN users u ON u.id = ps.user_id\n           LEFT JOIN user_sessions us ON us.id = ps.session_id\n           WHERE ps.user_id = $1\n             AND ps.revoked_at IS NULL\n             AND u.is_active = TRUE\n             AND u.deleted_at IS NULL\n             AND u.archived_at IS NULL\n             AND (ps.session_id IS NULL OR (us.revoked_at IS NULL AND us.expires_at > NOW()))\n           ORDER BY ps.last_seen_at DESC",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "push_subscriptions",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "user_agent",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "push_subscriptions",
+            "name": "user_agent"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "failure_count",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "push_subscriptions",
+            "name": "failure_count"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "last_seen_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "push_subscriptions",
+            "name": "last_seen_at"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "push_subscriptions",
+            "name": "created_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "85962f0cd80a2b1474e2b5c41798c05a07ea07bfabbe09e95ea3da5824c6feae"
+}

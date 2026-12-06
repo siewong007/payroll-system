@@ -126,7 +126,7 @@ export function UserFormModal({
       emailChanged ||
       isActiveChanged;
   const deactivating = !isCreate && !form.is_active && user?.is_active !== false;
-  const willRevokeSessions = companiesChanged || rolesChanged || deactivating;
+  const willRevokeSessions = companiesChanged || rolesChanged || deactivating || emailChanged;
 
   const mutation = useMutation({
     mutationFn: () => {

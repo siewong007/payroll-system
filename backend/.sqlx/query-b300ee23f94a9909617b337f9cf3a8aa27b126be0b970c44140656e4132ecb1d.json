@@ -1,0 +1,308 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO pay_components (\n               company_id, code, name, description, category, item_type,\n               subject_to_epf, subject_to_socso, subject_to_eis, subject_to_pcb, subject_to_hrdf,\n               tax_exempt_cap_sen, proration_mode, ea_form_box, gl_account_code,\n               sort_order, is_system, is_active, created_by, updated_by\n           )\n           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, FALSE, TRUE, $17, $17)\n           RETURNING id, company_id, code, name, description, category, item_type,\n                     subject_to_epf, subject_to_socso, subject_to_eis, subject_to_pcb, subject_to_hrdf,\n                     tax_exempt_cap_sen, proration_mode, ea_form_box, gl_account_code,\n                     sort_order, is_system, is_active, created_by, updated_by, created_at, updated_at",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "pay_components",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "company_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "pay_components",
+            "name": "company_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "code",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "pay_components",
+            "name": "code"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "name",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "pay_components",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "description",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "pay_components",
+            "name": "description"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "category",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "pay_components",
+            "name": "category"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "item_type",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "pay_components",
+            "name": "item_type"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "subject_to_epf",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "pay_components",
+            "name": "subject_to_epf"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "subject_to_socso",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "pay_components",
+            "name": "subject_to_socso"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "subject_to_eis",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "pay_components",
+            "name": "subject_to_eis"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "subject_to_pcb",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "pay_components",
+            "name": "subject_to_pcb"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "subject_to_hrdf",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "pay_components",
+            "name": "subject_to_hrdf"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "tax_exempt_cap_sen",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "pay_components",
+            "name": "tax_exempt_cap_sen"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "proration_mode",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "pay_components",
+            "name": "proration_mode"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "ea_form_box",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "pay_components",
+            "name": "ea_form_box"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "gl_account_code",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "pay_components",
+            "name": "gl_account_code"
+          }
+        }
+      },
+      {
+        "ordinal": 16,
+        "name": "sort_order",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "pay_components",
+            "name": "sort_order"
+          }
+        }
+      },
+      {
+        "ordinal": 17,
+        "name": "is_system",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "pay_components",
+            "name": "is_system"
+          }
+        }
+      },
+      {
+        "ordinal": 18,
+        "name": "is_active",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "pay_components",
+            "name": "is_active"
+          }
+        }
+      },
+      {
+        "ordinal": 19,
+        "name": "created_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "pay_components",
+            "name": "created_by"
+          }
+        }
+      },
+      {
+        "ordinal": 20,
+        "name": "updated_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "pay_components",
+            "name": "updated_by"
+          }
+        }
+      },
+      {
+        "ordinal": 21,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "pay_components",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 22,
+        "name": "updated_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "pay_components",
+            "name": "updated_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Varchar",
+        "Varchar",
+        "Varchar",
+        "Varchar",
+        "Varchar",
+        "Bool",
+        "Bool",
+        "Bool",
+        "Bool",
+        "Bool",
+        "Int8",
+        "Varchar",
+        "Varchar",
+        "Varchar",
+        "Int4",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      true,
+      true,
+      false,
+      false,
+      false,
+      true,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "b300ee23f94a9909617b337f9cf3a8aa27b126be0b970c44140656e4132ecb1d"
+}

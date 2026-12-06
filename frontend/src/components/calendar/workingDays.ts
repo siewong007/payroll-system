@@ -3,6 +3,7 @@ export const DAY_INDICES = [0, 1, 2, 3, 4, 5, 6] as const;
 export const DISPLAY_ORDER = [1, 2, 3, 4, 5, 6, 0] as const;
 
 export const WEEKDAYS_ONLY: boolean[] = [false, true, true, true, true, true, false];
+export const SUN_THU_WEEKDAYS: boolean[] = [true, true, true, true, true, false, false];
 export const ALL_SEVEN_DAYS: boolean[] = [true, true, true, true, true, true, true];
 
 /** Resolve a day's flag, defaulting to Mon–Fri when the company has no rows. */

@@ -10,6 +10,8 @@ dist/
 **/dist/
 .vite/
 **/.vite/
+.vitest/
+**/.vitest/
 coverage/
 **/coverage/
 
@@ -64,4 +66,12 @@ payroll-system.amd64
 # Tooling
 .husky/_/
 package-lock.json
+playwright-report/
+test-results/
+blob-report/
+# Playwright / testing artifacts
+playwright/.cache/
+
+# Generated wasm-pack outputs (built via scripts/build-wasm.sh)
+frontend/src/wasm/generated/
 

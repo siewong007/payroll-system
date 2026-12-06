@@ -1,4 +1,5 @@
 import api from './client';
+import type { ShiftSwap } from './portal';
 
 /** `default` = company default schedule, `work` = own shift, `off` = rest day. */
 export type ShiftDayMode = 'default' | 'work' | 'off' | 'open';
@@ -15,6 +16,7 @@ export interface ShiftTemplate {
   start_time: string; // "HH:MM:SS"
   end_time: string;
   grace_minutes: number;
+  unpaid_break_minutes?: number | null;
   created_at: string;
   updated_at: string;
 }
@@ -25,6 +27,7 @@ export interface ShiftTemplateInput {
   start_time: string; // "HH:MM"
   end_time: string;
   grace_minutes?: number;
+  unpaid_break_minutes?: number | null;
 }
 
 export interface ShiftDay {
@@ -111,6 +114,110 @@ export function getShiftOverview(date?: string): Promise<ShiftOverviewResponse> 
   return api.get('/employee-shifts', { params: date ? { date } : undefined }).then((r) => r.data);
 }
 
+export interface ShiftComplianceWarning {
+  code:
+    | 'weekly_hours_exceeded'
+    | 'no_weekly_rest_day'
+    | 'short_turnaround'
+    | 'monthly_ot_limit_near'
+    | 'monthly_ot_limit_exceeded'
+    | string;
+  severity: string;
+  date: string | null;
+  details: Record<string, number>;
+}
+
+export interface WeekRosterCell {
+  date: string;
+  day_of_week: number;
+  mode: ShiftDayMode;
+  start_time: string | null;
+  end_time: string | null;
+  grace_minutes: number | null;
+  unpaid_break_minutes: number | null;
+  shift_template_id: string | null;
+  template_name: string | null;
+  scheduled_minutes: number;
+  off_once: boolean;
+  has_date_override: boolean;
+  is_holiday: boolean;
+  holiday_name: string | null;
+  on_leave: boolean;
+  leave_type_name: string | null;
+  leave_status: string | null;
+}
+
+export interface WeekRosterEmployee {
+  employee_id: string;
+  full_name: string;
+  employee_number: string;
+  department: string | null;
+  has_own_schedule: boolean;
+  current_effective_from: string | null;
+  next_effective_from: string | null;
+  weekly_scheduled_minutes: number;
+  rest_days_count: number;
+  monthly_ot_minutes: number;
+  warnings: ShiftComplianceWarning[];
+  days: WeekRosterCell[];
+}
+
+export interface TemplateCoverageCount {
+  template_id: string | null;
+  template_name: string;
+  count: number;
+}
+
+export interface DailyCoverageSummary {
+  date: string;
+  scheduled_count: number;
+  off_count: number;
+  leave_count: number;
+  is_holiday: boolean;
+  holiday_name: string | null;
+  by_template: TemplateCoverageCount[];
+}
+
+export interface WeekRosterResponse {
+  start_date: string;
+  end_date: string;
+  today: string;
+  company_default: CompanyDefaultTiming | null;
+  employees: WeekRosterEmployee[];
+  daily_coverage: DailyCoverageSummary[];
+}
+
+export function getWeekRoster(startDate?: string): Promise<WeekRosterResponse> {
+  return api
+    .get('/employee-shifts/week', { params: startDate ? { start_date: startDate } : undefined })
+    .then((r) => r.data);
+}
+
+export function setDatedShifts(data: {
+  date: string;
+  employee_ids: string[];
+  mode: ShiftDayMode;
+  start_time?: string;
+  end_time?: string;
+  grace_minutes?: number;
+  shift_template_id?: string | null;
+}): Promise<{ date: string; updated: number }> {
+  return api.put('/employee-shifts/dated', data).then((r) => r.data);
+}
+
+export function copyPreviousWeek(data: {
+  source_start_date: string;
+  target_start_date: string;
+  employee_ids?: string[];
+}): Promise<{
+  source_start_date: string;
+  target_start_date: string;
+  updated_employees: number;
+  updated_days: number;
+}> {
+  return api.post('/employee-shifts/copy-week', data).then((r) => r.data);
+}
+
 export function getEmployeeShifts(employeeId: string): Promise<EmployeeShiftDetail> {
   return api.get(`/employee-shifts/${employeeId}`).then((r) => r.data);
 }
@@ -140,6 +247,26 @@ export function deleteEmployeeShiftVersion(
 /** "HH:MM:SS" → "HH:MM". */
 export function hhmm(t: string | null | undefined): string {
   return t ? t.slice(0, 5) : '';
+}
+
+export type { ShiftSwap };
+
+export function listCompanyShiftSwaps(status?: string): Promise<ShiftSwap[]> {
+  return api
+    .get<ShiftSwap[]>('/employee-shifts/swaps', { params: status ? { status } : undefined })
+    .then((r) => r.data);
+}
+
+export function approveShiftSwap(id: string, notes?: string): Promise<ShiftSwap> {
+  return api
+    .post<ShiftSwap>(`/employee-shifts/swaps/${id}/approve`, notes ? { notes } : {})
+    .then((r) => r.data);
+}
+
+export function rejectShiftSwap(id: string, notes?: string): Promise<ShiftSwap> {
+  return api
+    .post<ShiftSwap>(`/employee-shifts/swaps/${id}/reject`, notes ? { notes } : {})
+    .then((r) => r.data);
 }
 
 /** A shift whose end is not after its start finishes the next day. */

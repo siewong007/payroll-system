@@ -31,6 +31,10 @@ export function LeaveTypesSection() {
   const [isPaid, setIsPaid] = useState(true);
   const [maxCarryForward, setMaxCarryForward] = useState('0');
   const [carryExpiryMonths, setCarryExpiryMonths] = useState('3');
+  const [countMode, setCountMode] = useState<'working_days' | 'calendar_days'>('working_days');
+  const [prorateMidYear, setProrateMidYear] = useState(true);
+  const [requiresAttachment, setRequiresAttachment] = useState(false);
+  const [tenureTiers, setTenureTiers] = useState<{ min_years: number; days: string }[]>([]);
   const [isActive, setIsActive] = useState(true);
   const [formError, setFormError] = useState('');
 
@@ -47,6 +51,10 @@ export function LeaveTypesSection() {
     setIsPaid(true);
     setMaxCarryForward('0');
     setCarryExpiryMonths('3');
+    setCountMode('working_days');
+    setProrateMidYear(true);
+    setRequiresAttachment(false);
+    setTenureTiers([]);
     setIsActive(true);
     setFormError('');
     setModalOpen(true);
@@ -60,6 +68,15 @@ export function LeaveTypesSection() {
     setIsPaid(lt.is_paid);
     setMaxCarryForward(lt.max_carry_forward);
     setCarryExpiryMonths(String(lt.carry_forward_expiry_months));
+    setCountMode(lt.count_mode ?? 'working_days');
+    setProrateMidYear(lt.prorate_mid_year ?? true);
+    setRequiresAttachment(lt.requires_attachment ?? false);
+    setTenureTiers(
+      (lt.tenure_tiers ?? []).map((tier) => ({
+        min_years: tier.min_years,
+        days: String(tier.days),
+      })),
+    );
     setIsActive(lt.is_active);
     setFormError('');
     setModalOpen(true);
@@ -68,6 +85,12 @@ export function LeaveTypesSection() {
   const saveMutation = useMutation({
     mutationFn: async () => {
       const expiry = Number(carryExpiryMonths);
+      const cleanTiers = tenureTiers
+        .map((tier) => ({
+          min_years: Math.max(0, Math.round(Number(tier.min_years) || 0)),
+          days: tier.days.trim(),
+        }))
+        .filter((tier) => tier.days.length > 0);
       if (editing) {
         return updateLeaveType(editing.id, {
           ...(editing.is_system ? {} : { name: name.trim(), is_active: isActive }),
@@ -77,6 +100,10 @@ export function LeaveTypesSection() {
           is_paid: isPaid,
           max_carry_forward: maxCarryForward.trim(),
           carry_forward_expiry_months: Number.isFinite(expiry) ? expiry : 3,
+          count_mode: countMode,
+          prorate_mid_year: prorateMidYear,
+          requires_attachment: requiresAttachment,
+          ...(cleanTiers.length > 0 ? { tenure_tiers: cleanTiers } : { clear_tenure_tiers: true }),
         });
       }
       return createLeaveType({
@@ -86,6 +113,10 @@ export function LeaveTypesSection() {
         is_paid: isPaid,
         max_carry_forward: maxCarryForward.trim(),
         carry_forward_expiry_months: Number.isFinite(expiry) ? expiry : 3,
+        count_mode: countMode,
+        prorate_mid_year: prorateMidYear,
+        requires_attachment: requiresAttachment,
+        ...(cleanTiers.length > 0 ? { tenure_tiers: cleanTiers } : {}),
       });
     },
     onSuccess: async () => {
@@ -339,6 +370,152 @@ export function LeaveTypesSection() {
                 />
               )}
             </FormField>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <FormField label={t('settings.leaveTypes.fields.countMode')}>
+              {(aria) => (
+                <select
+                  {...aria}
+                  value={countMode}
+                  onChange={(e) =>
+                    setCountMode(e.target.value as 'working_days' | 'calendar_days')
+                  }
+                  className="form-input"
+                >
+                  <option value="working_days">
+                    {t('settings.leaveTypes.countModes.working_days')}
+                  </option>
+                  <option value="calendar_days">
+                    {t('settings.leaveTypes.countModes.calendar_days')}
+                  </option>
+                </select>
+              )}
+            </FormField>
+            <div className="flex flex-col justify-end gap-2 pb-1">
+              <label className="flex items-center gap-2 text-sm text-gray-800 dark:text-slate-200 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={prorateMidYear}
+                  onChange={(e) => setProrateMidYear(e.target.checked)}
+                  className="rounded border-gray-300 dark:border-slate-600"
+                />
+                {t('settings.leaveTypes.fields.prorateMidYear')}
+              </label>
+              <label className="flex items-center gap-2 text-sm text-gray-800 dark:text-slate-200 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={requiresAttachment}
+                  onChange={(e) => setRequiresAttachment(e.target.checked)}
+                  className="rounded border-gray-300 dark:border-slate-600"
+                />
+                {t('settings.leaveTypes.fields.requiresAttachment')}
+              </label>
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-gray-200 dark:border-slate-700 p-3 space-y-2.5 bg-gray-50/60 dark:bg-slate-800/40">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className="text-xs font-semibold text-gray-700 dark:text-slate-200">
+                  {t('settings.leaveTypes.fields.tenureTiers')}
+                </p>
+                <p className="text-[11px] text-gray-500 dark:text-slate-400">
+                  {t('settings.leaveTypes.fields.tenureTiersHint')}
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const lower = name.toLowerCase();
+                    if (lower.includes('sick') || lower.includes('medical')) {
+                      setTenureTiers([
+                        { min_years: 0, days: '14' },
+                        { min_years: 2, days: '18' },
+                        { min_years: 5, days: '22' },
+                      ]);
+                    } else {
+                      setTenureTiers([
+                        { min_years: 0, days: '8' },
+                        { min_years: 2, days: '12' },
+                        { min_years: 5, days: '16' },
+                      ]);
+                    }
+                  }}
+                  className="btn-secondary !min-h-8 !py-1 !px-2.5 !text-xs"
+                >
+                  {t('settings.leaveTypes.ea1955Preset')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setTenureTiers((prev) => [
+                      ...prev,
+                      {
+                        min_years: prev.length === 0 ? 0 : (prev[prev.length - 1]?.min_years ?? 0) + 2,
+                        days: defaultDays || '14',
+                      },
+                    ])
+                  }
+                  className="btn-secondary !min-h-8 !py-1 !px-2.5 !text-xs"
+                >
+                  <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                  {t('settings.leaveTypes.addTier')}
+                </button>
+              </div>
+            </div>
+            {tenureTiers.length > 0 && (
+              <div className="space-y-1.5">
+                {tenureTiers.map((tier, idx) => (
+                  <div key={idx} className="grid grid-cols-[1fr_1fr_auto] items-center gap-2">
+                    <label className="flex items-center gap-1.5 text-xs text-gray-600 dark:text-slate-300">
+                      <span className="shrink-0">{t('settings.leaveTypes.tierMinYears')}</span>
+                      <input
+                        type="number"
+                        min="0"
+                        max="60"
+                        value={tier.min_years}
+                        onChange={(e) => {
+                          const v = Number(e.target.value);
+                          setTenureTiers((prev) =>
+                            prev.map((row, i) =>
+                              i === idx ? { ...row, min_years: Number.isFinite(v) ? v : 0 } : row,
+                            ),
+                          );
+                        }}
+                        className="form-input !py-1 text-xs tabular-nums"
+                      />
+                    </label>
+                    <label className="flex items-center gap-1.5 text-xs text-gray-600 dark:text-slate-300">
+                      <span className="shrink-0">{t('settings.leaveTypes.tierDays')}</span>
+                      <input
+                        type="number"
+                        step="0.5"
+                        min="0"
+                        max="365"
+                        value={tier.days}
+                        onChange={(e) => {
+                          const v = e.target.value;
+                          setTenureTiers((prev) =>
+                            prev.map((row, i) => (i === idx ? { ...row, days: v } : row)),
+                          );
+                        }}
+                        className="form-input !py-1 text-xs tabular-nums"
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => setTenureTiers((prev) => prev.filter((_, i) => i !== idx))}
+                      aria-label={t('common.delete')}
+                      className="min-h-8 min-w-8 flex items-center justify-center rounded-lg text-gray-400 hover:text-red-500"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
 
           <div className="flex flex-wrap gap-6">

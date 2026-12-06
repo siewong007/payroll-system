@@ -84,6 +84,8 @@ export const enMerit = {
     lateMinutes: '{{minutes}} min late',
     alreadyRecorded: 'Recorded',
     recordLate: 'Record',
+    recordAll: 'Record All ({{count}})',
+    bulkRecorded: 'Recorded {{count}} late arrival demerit(s) ({{skipped}} skipped).',
     noPerMinuteItem: 'No per-minute item',
     sheet: {
       lateGuidance: 'Points are deducted for each minute late.',

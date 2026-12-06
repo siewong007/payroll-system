@@ -1,14 +1,24 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, Building2, ChevronLeft, ChevronRight, FileText, Plus, Search, User, X } from 'lucide-react';
-import { getDocuments } from '@/api/documents';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { AlertTriangle, Building2, ChevronLeft, ChevronRight, FileText, FolderCog, Pencil, Plus, Search, Trash2, User, X } from 'lucide-react';
+import {
+  createDocumentCategory,
+  deleteDocumentCategory,
+  getDocumentCategories,
+  getDocuments,
+  getExpiringDocuments,
+  updateDocumentCategory,
+} from '@/api/documents';
 import { getEmployees } from '@/api/employees';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { Modal } from '@/components/ui/Modal';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { useAuth } from '@/context/AuthContext';
 import { usePermissions } from '@/hooks/usePermissions';
+import { useConfirm } from '@/lib/confirm';
+import { useToast } from '@/lib/toast';
 import { getErrorMessage } from '@/lib/utils';
 import { CreateDocumentModal } from './CreateDocumentModal';
 import { EmployeeDocumentsModal } from './EmployeeDocumentsModal';
@@ -28,6 +38,12 @@ export function DocumentsPage() {
   const [page, setPage] = useState(1);
   const [selectedTarget, setSelectedTarget] = useState<DocsTarget | null>(null);
   const [showCreate, setShowCreate] = useState(false);
+  const [showCategories, setShowCategories] = useState(false);
+  const [catName, setCatName] = useState('');
+  const [catDesc, setCatDesc] = useState('');
+  const [editingCatId, setEditingCatId] = useState<string | null>(null);
+  const toast = useToast();
+  const confirmDialog = useConfirm();
 
   useEffect(() => {
     if (!search) {
@@ -59,6 +75,49 @@ export function DocumentsPage() {
     queryFn: () => getDocuments({ company_wide: true, page: 1, per_page: 1 }),
   });
 
+  const expiringSummary = useQuery({
+    queryKey: ['documents', companyId, 'expiring-default'],
+    queryFn: () => getExpiringDocuments(),
+  });
+
+  const { data: categoriesList = [] } = useQuery({
+    queryKey: ['document-categories', 'all'],
+    queryFn: () => getDocumentCategories(true),
+    enabled: showCategories && canManageDocs,
+  });
+
+  const saveCategoryMutation = useMutation({
+    mutationFn: async () => {
+      const name = catName.trim();
+      const desc = catDesc.trim();
+      if (editingCatId) {
+        return updateDocumentCategory(editingCatId, {
+          name,
+          description: desc || undefined,
+          clear_description: !desc,
+        });
+      }
+      return createDocumentCategory({ name, description: desc || undefined });
+    },
+    onSuccess: () => {
+      toast.success(t(editingCatId ? 'documents.categoryUpdated' : 'documents.categoryCreated'));
+      setCatName('');
+      setCatDesc('');
+      setEditingCatId(null);
+      queryClient.invalidateQueries({ queryKey: ['document-categories'] });
+    },
+    onError: (err) => toast.error(getErrorMessage(err)),
+  });
+
+  const deleteCategoryMutation = useMutation({
+    mutationFn: deleteDocumentCategory,
+    onSuccess: (res) => {
+      toast.success(res.deactivated ? t('documents.categoryDeactivated') : t('documents.categoryDeleted'));
+      queryClient.invalidateQueries({ queryKey: ['document-categories'] });
+    },
+    onError: (err) => toast.error(getErrorMessage(err)),
+  });
+
   const companyWideCount = companyDocsSummary.data?.total ?? 0;
 
   const employeeList = employees?.data ?? [];
@@ -71,17 +130,34 @@ export function DocumentsPage() {
         title={t('documents.title')}
         actions={
           canManageDocs ? (
-            <button
-              type="button"
-              onClick={() => setShowCreate(true)}
-              className="btn-primary w-full sm:w-auto"
-            >
-              <Plus className="w-4 h-4" aria-hidden="true" />
-              {t('documents.add')}
-            </button>
+            <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+              <button
+                type="button"
+                onClick={() => setShowCategories(true)}
+                className="btn-secondary w-full sm:w-auto"
+              >
+                <FolderCog className="w-4 h-4" aria-hidden="true" />
+                {t('documents.manageCategories')}
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowCreate(true)}
+                className="btn-primary w-full sm:w-auto"
+              >
+                <Plus className="w-4 h-4" aria-hidden="true" />
+                {t('documents.add')}
+              </button>
+            </div>
           ) : undefined
         }
       />
+
+      {(expiringSummary.data?.length ?? 0) > 0 && (
+        <div className="mb-4 rounded-xl border border-amber-200 dark:border-amber-500/30 bg-amber-50/70 dark:bg-amber-500/10 px-4 py-3 flex items-center gap-2.5 text-sm text-amber-800 dark:text-amber-200">
+          <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
+          <span>{t('documents.expiringSoonBanner', { count: expiringSummary.data?.length ?? 0 })}</span>
+        </div>
+      )}
 
       {/* Company-Wide Documents card */}
       <button
@@ -271,6 +347,117 @@ export function DocumentsPage() {
             queryClient.invalidateQueries({ queryKey: ['documents'] });
           }}
         />
+      )}
+
+      {showCategories && canManageDocs && (
+        <Modal
+          open
+          onClose={() => {
+            setShowCategories(false);
+            setEditingCatId(null);
+            setCatName('');
+            setCatDesc('');
+          }}
+          title={t('documents.manageCategories')}
+          maxWidth="max-w-lg"
+        >
+          <div className="space-y-4">
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (catName.trim()) saveCategoryMutation.mutate();
+              }}
+              className="space-y-2.5 rounded-xl border border-gray-200 dark:border-slate-800 p-3"
+            >
+              <input
+                type="text"
+                value={catName}
+                onChange={(e) => setCatName(e.target.value)}
+                placeholder={t('documents.categoryNamePlaceholder')}
+                className="form-input"
+                required
+              />
+              <input
+                type="text"
+                value={catDesc}
+                onChange={(e) => setCatDesc(e.target.value)}
+                placeholder={t('common.description')}
+                className="form-input"
+              />
+              <div className="flex justify-end gap-2">
+                {editingCatId && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingCatId(null);
+                      setCatName('');
+                      setCatDesc('');
+                    }}
+                    className="btn-secondary"
+                  >
+                    {t('common.cancel')}
+                  </button>
+                )}
+                <button
+                  type="submit"
+                  disabled={!catName.trim() || saveCategoryMutation.isPending}
+                  className="btn-primary"
+                >
+                  {editingCatId ? t('common.save') : t('common.add')}
+                </button>
+              </div>
+            </form>
+
+            <div className="divide-y divide-gray-100 dark:divide-slate-800 max-h-64 overflow-y-auto">
+              {categoriesList.map((cat) => (
+                <div key={cat.id} className="py-2.5 flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="text-sm font-medium text-gray-900 dark:text-slate-100 flex items-center gap-2">
+                      <span className="truncate">{cat.name}</span>
+                      {!cat.is_active && (
+                        <span className="text-xs px-1.5 py-0.5 rounded bg-gray-100 dark:bg-slate-800 text-gray-500">
+                          {t('common.inactive')}
+                        </span>
+                      )}
+                    </div>
+                    {cat.description && (
+                      <p className="text-xs text-gray-500 dark:text-slate-400 truncate">{cat.description}</p>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingCatId(cat.id);
+                        setCatName(cat.name);
+                        setCatDesc(cat.description ?? '');
+                      }}
+                      aria-label={t('common.edit')}
+                      className="p-1.5 text-gray-500 hover:text-[var(--accent-1)] rounded"
+                    >
+                      <Pencil className="w-4 h-4" aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={deleteCategoryMutation.isPending}
+                      onClick={async () => {
+                        const ok = await confirmDialog({
+                          description: t('documents.deleteCategoryConfirm'),
+                          variant: 'danger',
+                        });
+                        if (ok) deleteCategoryMutation.mutate(cat.id);
+                      }}
+                      aria-label={t('common.delete')}
+                      className="p-1.5 text-gray-500 hover:text-red-600 rounded"
+                    >
+                      <Trash2 className="w-4 h-4" aria-hidden="true" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </Modal>
       )}
     </div>
   );

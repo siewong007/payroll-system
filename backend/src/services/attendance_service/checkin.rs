@@ -180,6 +180,14 @@ pub(super) async fn record_checkin_with_security(
     ensure_no_active_checkin(pool, employee_id, &tz).await?;
 
     let security = attendance_device_service::get_security_settings(pool, company_id).await?;
+    if !security.allow_split_shifts
+        && attendance_records::exists_completed_checkin_today(pool, employee_id, &tz).await?
+    {
+        return Err(AppError::BadRequest(
+            "You have already completed a shift today. Split shifts are disabled for this company."
+                .into(),
+        ));
+    }
     let raw_photo = if security.photo_mode == "none" {
         None
     } else {
@@ -346,7 +354,18 @@ pub(super) async fn record_checkin_with_security(
         }
     };
 
-    observe_network(pool, company_id, employee_id, client_ip, kiosk_minted).await;
+    let geofence_anchored =
+        crate::services::geofence_service::geofence_anchor(pool, company_id, latitude, longitude)
+            .await
+            .unwrap_or(false);
+    observe_network(
+        pool,
+        company_id,
+        employee_id,
+        client_ip,
+        kiosk_minted || geofence_anchored,
+    )
+    .await;
     Ok(record)
 }
 
@@ -592,6 +611,7 @@ pub async fn check_out_with_context(
     let max_overtime_hours = settings_service::overtime_settings(pool, company_id)
         .await
         .max_overtime_hours_per_day;
+    let tz = get_company_timezone(pool, company_id).await;
 
     let open_row = attendance_records::find_latest_open_24h(pool, employee_id, company_id).await?;
     let device_outcome = if let Some(user_id) = ctx.user_id {
@@ -646,7 +666,6 @@ pub async fn check_out_with_context(
     };
     let saved_photo = match raw_photo {
         Some(raw) => {
-            let tz = get_company_timezone(pool, company_id).await;
             if attendance_records::count_photos_for_employee_today(
                 pool,
                 company_id,
@@ -689,6 +708,7 @@ pub async fn check_out_with_context(
                 latitude,
                 longitude,
                 company_id,
+                tz: &tz,
                 outside_geofence,
                 offsite_network,
                 max_overtime_hours,

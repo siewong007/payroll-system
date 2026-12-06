@@ -27,7 +27,7 @@ HR, attendance, leave, and maker-checker approval workflows may enter production
 
 1. Compute December 2026 figures using an LHDN-verified external calculator or verified payroll software.
 2. Record and review the reconciled Jan–Nov 2026 opening balances via the P0 opening balance batch workflow.
-3. Record the December 2026 run via `POST /api/payroll/runs/import-external` (`calculation_mode = 'external_verified'`), preserving `external_source_system`, `external_source_sha256`, and `external_review_notes`.
+3. Record the December 2026 run via `POST /api/payroll/runs/import-external` (`calculation_mode = 'external_verified'`), preserving `external_source_system`, `external_source_sha256`, and `external_review_notes` while atomically retiring matching staged inputs via `consume_staged_inputs`.
 4. Complete standard four-eyes submission, approval, bank payment CSV generation, GL journal preview, and statutory/EA/Form E/CP8D exports on the imported run.
 5. Whenever candidate statutory tables are loaded in staging, run `GET /api/payroll/runs/{id}/parallel-validate` against the imported run to inspect employee-by-employee statutory variances without modifying live run records.
 

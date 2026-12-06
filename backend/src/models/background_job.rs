@@ -33,4 +33,5 @@ pub struct BackgroundJob {
 pub mod job_type {
     pub const PAYROLL_RUN: &str = "payroll_run";
     pub const EMPLOYEE_IMPORT: &str = "employee_import";
+    pub const BACKUP_IMPORT: &str = "backup_import";
 }

@@ -82,7 +82,10 @@ export function PayrollGroupsSection() {
     },
     onSuccess: async () => {
       setModalOpen(false);
-      await queryClient.invalidateQueries({ queryKey: ['payroll-groups'] });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['payroll-groups'] }),
+        queryClient.invalidateQueries({ queryKey: ['payrollGroups'] }),
+      ]);
       toast.success(t('settings.payrollGroups.saved'));
     },
     onError: (err) => {
@@ -95,7 +98,10 @@ export function PayrollGroupsSection() {
   const deleteMutation = useMutation({
     mutationFn: (id: string) => deletePayrollGroup(id),
     onSuccess: async (res) => {
-      await queryClient.invalidateQueries({ queryKey: ['payroll-groups'] });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['payroll-groups'] }),
+        queryClient.invalidateQueries({ queryKey: ['payrollGroups'] }),
+      ]);
       toast.success(
         res.deactivated
           ? t('settings.payrollGroups.deactivated')

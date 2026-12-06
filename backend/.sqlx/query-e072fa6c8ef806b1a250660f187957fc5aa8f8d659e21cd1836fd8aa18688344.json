@@ -1,0 +1,47 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT\n               COALESCE(\n                   SUM(amount) FILTER (\n                       WHERE category = 'earning'\n                         AND is_processed = FALSE\n                         AND item_type <> 'leave_encashment'\n                   ),\n                   0\n               )::bigint AS \"earnings!\",\n               COALESCE(\n                   SUM(amount) FILTER (WHERE category = 'deduction' AND is_processed = FALSE),\n                   0\n               )::bigint AS \"deductions!\",\n               COALESCE(BOOL_OR(item_type = 'leave_encashment'), FALSE) AS \"has_encashment!\",\n               COALESCE(\n                   SUM(amount) FILTER (\n                       WHERE category = 'earning'\n                         AND is_processed = FALSE\n                         AND item_type = 'leave_encashment'\n                   ),\n                   0\n               )::bigint AS \"staged_encashment!\"\n           FROM payroll_entries\n           WHERE company_id = $1\n             AND employee_id = $2\n             AND period_year = $3\n             AND period_month = $4",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "earnings!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "deductions!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "has_encashment!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "staged_encashment!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Int4",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "e072fa6c8ef806b1a250660f187957fc5aa8f8d659e21cd1836fd8aa18688344"
+}

@@ -30,10 +30,29 @@ use crate::services::audit_service;
 
 pub async fn import_company(
     pool: &PgPool,
+    backup: CompanyBackup,
+    target_company_id: Option<Uuid>,
+    importing_user_id: Uuid,
+    audit_meta: Option<&AuditRequestMeta>,
+) -> AppResult<ImportResult> {
+    import_company_with_job(
+        pool,
+        backup,
+        target_company_id,
+        importing_user_id,
+        audit_meta,
+        None,
+    )
+    .await
+}
+
+pub async fn import_company_with_job(
+    pool: &PgPool,
     mut backup: CompanyBackup,
     target_company_id: Option<Uuid>,
     importing_user_id: Uuid,
     audit_meta: Option<&AuditRequestMeta>,
+    exclude_job_id: Option<Uuid>,
 ) -> AppResult<ImportResult> {
     if !SUPPORTED_FORMAT_VERSIONS.contains(&backup.metadata.format_version.as_str()) {
         return Err(AppError::BadRequest(format!(
@@ -163,6 +182,48 @@ pub async fn import_company(
     for loc in &backup.company_locations {
         remap.insert(loc.id, Uuid::now_v7());
     }
+    for ci in &backup.code_items {
+        remap.insert(ci.id, Uuid::now_v7());
+    }
+    for pc in &backup.pay_components {
+        remap.insert(pc.id, Uuid::now_v7());
+    }
+    for tp1 in &backup.employee_tp1_claims {
+        remap.insert(tp1.id, Uuid::now_v7());
+    }
+    for cp38 in &backup.employee_cp38_directives {
+        remap.insert(cp38.id, Uuid::now_v7());
+    }
+    for obb in &backup.payroll_opening_balance_batches {
+        remap.insert(obb.id, Uuid::now_v7());
+    }
+    for ob in &backup.employee_opening_balances {
+        remap.insert(ob.id, Uuid::now_v7());
+    }
+    for st in &backup.shift_templates {
+        remap.insert(st.id, Uuid::now_v7());
+    }
+    for ws in &backup.employee_work_schedules {
+        remap.insert(ws.id, Uuid::now_v7());
+    }
+    for sd in &backup.employee_shift_off_days {
+        remap.insert(sd.id, Uuid::now_v7());
+    }
+    for he in &backup.holiday_exceptions {
+        remap.insert(he.id, Uuid::now_v7());
+    }
+    for mi in &backup.merit_items {
+        remap.insert(mi.id, Uuid::now_v7());
+    }
+    for me in &backup.merit_entries {
+        remap.insert(me.id, Uuid::now_v7());
+    }
+    for cn in &backup.company_networks {
+        remap.insert(cn.id, Uuid::now_v7());
+    }
+    for ug in &backup.user_groups {
+        remap.insert(ug.id, Uuid::now_v7());
+    }
 
     // `remap` is complete from here on; every id the importer writes is either
     // minted above or `new_company_id`. The field label is what makes a
@@ -239,12 +300,16 @@ pub async fn import_company(
         // also clears `notifications` and `bulk_import_sessions`, neither of
         // which is in `CompanyBackup` and both of which point at entities being
         // replaced wholesale.
-        let removed_uploads = companies::delete_company_data(&mut tx, new_company_id).await?;
+        let removed_uploads =
+            companies::delete_company_data_excluding_job(&mut tx, new_company_id, exclude_job_id)
+                .await?;
         backup_repo::update_company(&mut *tx, new_company_id, &backup.company, now).await?;
         removed_uploads
     } else {
         backup.company.auto_absent_last_run_date = None;
         backup_repo::insert_company(&mut *tx, new_company_id, &backup.company).await?;
+        crate::repositories::user_companies::insert(&mut *tx, importing_user_id, new_company_id)
+            .await?;
         Vec::new()
     };
 
@@ -311,12 +376,26 @@ pub async fn import_company(
         crate::repositories::push_subscriptions::revoke_all_for_user(&mut *tx, *user_id).await?;
     }
 
+    for ci in &backup.code_items {
+        backup_repo::insert_code_item(&mut *tx, r(ci.id, "code_items.id")?, new_company_id, ci)
+            .await?;
+    }
+    for pc in &backup.pay_components {
+        backup_repo::insert_pay_component(
+            &mut *tx,
+            r(pc.id, "pay_components.id")?,
+            new_company_id,
+            pc,
+        )
+        .await?;
+    }
     for a in &backup.employee_allowances {
         backup_repo::insert_employee_allowance(
             &mut *tx,
             r(a.id, "employee_allowances.id")?,
             r(a.employee_id, "employee_allowances.employee_id")?,
             new_company_id,
+            ro(a.pay_component_id, "employee_allowances.pay_component_id")?,
             a,
         )
         .await?;
@@ -356,6 +435,7 @@ pub async fn import_company(
             taken_days: lb.taken_days,
             pending_days: lb.pending_days,
             carried_forward: lb.carried_forward,
+            carry_forward_expires_at: lb.carry_forward_expires_at,
             created_at: lb.created_at,
             updated_at: lb.updated_at,
         };
@@ -481,6 +561,10 @@ pub async fn import_company(
             &mut *tx,
             r(pid.id, "payroll_item_details.id")?,
             r(pid.payroll_item_id, "payroll_item_details.payroll_item_id")?,
+            ro(
+                pid.pay_component_id,
+                "payroll_item_details.pay_component_id",
+            )?,
             pid,
         )
         .await?;
@@ -491,6 +575,7 @@ pub async fn import_company(
             r(pe.id, "payroll_entries.id")?,
             r(pe.employee_id, "payroll_entries.employee_id")?,
             new_company_id,
+            ro(pe.pay_component_id, "payroll_entries.pay_component_id")?,
             ro(pe.payroll_run_id, "payroll_entries.payroll_run_id")?,
             ro(
                 pe.overtime_application_id,
@@ -537,6 +622,250 @@ pub async fn import_company(
     }
     for h in &backup.holidays {
         backup_repo::insert_holiday(&mut *tx, r(h.id, "holidays.id")?, new_company_id, h).await?;
+    }
+    let mut actor_ids = HashSet::new();
+    for c in &backup.employee_tp1_claims {
+        actor_ids.extend(c.created_by);
+    }
+    for d in &backup.employee_cp38_directives {
+        actor_ids.extend(d.created_by);
+    }
+    for b in &backup.payroll_opening_balance_batches {
+        actor_ids.insert(b.imported_by);
+        actor_ids.extend(b.reconciled_by);
+    }
+    for ws in &backup.employee_work_schedules {
+        actor_ids.extend(ws.created_by);
+    }
+    for sd in &backup.employee_shift_off_days {
+        actor_ids.extend(sd.created_by);
+    }
+    for ds in &backup.employee_dated_shifts {
+        actor_ids.extend(ds.created_by);
+    }
+    for he in &backup.holiday_exceptions {
+        actor_ids.extend(he.created_by);
+    }
+    for me in &backup.merit_entries {
+        actor_ids.extend(me.recorded_by);
+    }
+    for cn in &backup.company_networks {
+        actor_ids.extend(cn.approved_by);
+    }
+    for ug in &backup.user_groups {
+        actor_ids.extend(ug.created_by);
+        actor_ids.extend(ug.updated_by);
+    }
+    for ugp in &backup.user_group_permissions {
+        actor_ids.extend(ugp.granted_by);
+    }
+    let actor_id_list: Vec<Uuid> = actor_ids.into_iter().collect();
+    let valid_users = backup_repo::existing_user_ids(&mut *tx, &actor_id_list).await?;
+    let valid_user = |u: Option<Uuid>| u.filter(|id| valid_users.contains(id));
+
+    for he in &backup.holiday_exceptions {
+        backup_repo::insert_holiday_exception(
+            &mut *tx,
+            r(he.id, "holiday_exceptions.id")?,
+            new_company_id,
+            r(he.holiday_id, "holiday_exceptions.holiday_id")?,
+            valid_user(he.created_by),
+            he,
+        )
+        .await?;
+    }
+    for c in &backup.employee_tp1_claims {
+        backup_repo::insert_employee_tp1_claim(
+            &mut *tx,
+            r(c.id, "employee_tp1_claims.id")?,
+            new_company_id,
+            r(c.employee_id, "employee_tp1_claims.employee_id")?,
+            valid_user(c.created_by),
+            c,
+        )
+        .await?;
+    }
+    for d in &backup.employee_cp38_directives {
+        backup_repo::insert_employee_cp38_directive(
+            &mut *tx,
+            r(d.id, "employee_cp38_directives.id")?,
+            new_company_id,
+            r(d.employee_id, "employee_cp38_directives.employee_id")?,
+            valid_user(d.created_by),
+            d,
+        )
+        .await?;
+    }
+    let mut downgraded_opening_batches = 0usize;
+    for b in &backup.payroll_opening_balance_batches {
+        let imported_by = if valid_users.contains(&b.imported_by) {
+            b.imported_by
+        } else {
+            importing_user_id
+        };
+        let reconciled_by = valid_user(b.reconciled_by).filter(|id| *id != imported_by);
+        let (status, final_imported_by, final_reconciled_by, final_reconciled_at) =
+            if b.status == "reconciled" {
+                if let (Some(rec_by), Some(rec_at)) = (reconciled_by, b.reconciled_at)
+                    && valid_users.contains(&b.imported_by)
+                {
+                    ("reconciled", b.imported_by, Some(rec_by), Some(rec_at))
+                } else {
+                    downgraded_opening_batches += 1;
+                    ("draft", importing_user_id, None, None)
+                }
+            } else {
+                (
+                    b.status.as_str(),
+                    imported_by,
+                    reconciled_by,
+                    b.reconciled_at,
+                )
+            };
+        backup_repo::insert_opening_balance_batch(
+            &mut *tx,
+            r(b.id, "payroll_opening_balance_batches.id")?,
+            new_company_id,
+            status,
+            final_imported_by,
+            final_reconciled_by,
+            final_reconciled_at,
+            b,
+        )
+        .await?;
+    }
+    if downgraded_opening_batches > 0 {
+        warnings.push(format!(
+            "Reset {downgraded_opening_batches} reconciled opening balance batch(es) to draft because the original four-eyes actors are unavailable; review and reconcile again."
+        ));
+    }
+    for ob in &backup.employee_opening_balances {
+        backup_repo::insert_employee_opening_balance(
+            &mut *tx,
+            r(ob.id, "employee_opening_balances.id")?,
+            r(ob.batch_id, "employee_opening_balances.batch_id")?,
+            new_company_id,
+            r(ob.employee_id, "employee_opening_balances.employee_id")?,
+            ob,
+        )
+        .await?;
+    }
+    for st in &backup.shift_templates {
+        backup_repo::insert_shift_template(
+            &mut *tx,
+            r(st.id, "shift_templates.id")?,
+            new_company_id,
+            st,
+        )
+        .await?;
+    }
+    for ws in &backup.employee_work_schedules {
+        backup_repo::insert_employee_work_schedule(
+            &mut *tx,
+            r(ws.id, "employee_work_schedules.id")?,
+            r(ws.employee_id, "employee_work_schedules.employee_id")?,
+            new_company_id,
+            ro(
+                ws.shift_template_id,
+                "employee_work_schedules.shift_template_id",
+            )?,
+            valid_user(ws.created_by),
+            ws,
+        )
+        .await?;
+    }
+    for sd in &backup.employee_shift_off_days {
+        backup_repo::insert_employee_shift_off_day(
+            &mut *tx,
+            r(sd.id, "employee_shift_off_days.id")?,
+            new_company_id,
+            r(sd.employee_id, "employee_shift_off_days.employee_id")?,
+            valid_user(sd.created_by),
+            sd,
+        )
+        .await?;
+    }
+    for ds in &backup.employee_dated_shifts {
+        backup_repo::insert_employee_dated_shift(
+            &mut *tx,
+            new_company_id,
+            r(ds.employee_id, "employee_dated_shifts.employee_id")?,
+            ro(
+                ds.shift_template_id,
+                "employee_dated_shifts.shift_template_id",
+            )?,
+            valid_user(ds.created_by),
+            ds,
+        )
+        .await?;
+    }
+    let mut deactivated_merit_items = Vec::new();
+    for mi in &backup.merit_items {
+        let new_id = r(mi.id, "merit_items.id")?;
+        if !mi.is_active {
+            deactivated_merit_items.push(new_id);
+        }
+        backup_repo::insert_merit_item(&mut *tx, new_id, new_company_id, true, mi).await?;
+    }
+    for me in &backup.merit_entries {
+        backup_repo::insert_merit_entry(
+            &mut *tx,
+            r(me.id, "merit_entries.id")?,
+            new_company_id,
+            r(me.employee_id, "merit_entries.employee_id")?,
+            r(me.item_id, "merit_entries.item_id")?,
+            valid_user(me.recorded_by),
+            me,
+        )
+        .await?;
+    }
+    for inactive_item_id in deactivated_merit_items {
+        backup_repo::set_merit_item_active(&mut *tx, inactive_item_id, false).await?;
+    }
+    for cn in &backup.company_networks {
+        backup_repo::insert_company_network(
+            &mut *tx,
+            r(cn.id, "company_networks.id")?,
+            new_company_id,
+            valid_user(cn.approved_by),
+            cn,
+        )
+        .await?;
+    }
+    for ug in &backup.user_groups {
+        backup_repo::insert_user_group(
+            &mut *tx,
+            r(ug.id, "user_groups.id")?,
+            new_company_id,
+            valid_user(ug.created_by),
+            valid_user(ug.updated_by),
+            ug,
+        )
+        .await?;
+    }
+    let mut skipped_platform_group_perms = 0usize;
+    let mut restored_group_perms = 0usize;
+    for ugp in &backup.user_group_permissions {
+        if matches!(
+            ugp.permission.as_str(),
+            "manage_companies" | "manage_platform_settings" | "manage_backups" | "manage_users"
+        ) {
+            skipped_platform_group_perms += 1;
+            continue;
+        }
+        backup_repo::insert_user_group_permission(
+            &mut *tx,
+            r(ugp.group_id, "user_group_permissions.group_id")?,
+            valid_user(ugp.granted_by),
+            ugp,
+        )
+        .await?;
+        restored_group_perms += 1;
+    }
+    if skipped_platform_group_perms > 0 {
+        warnings.push(format!(
+            "Skipped {skipped_platform_group_perms} platform-only permission assignment(s) inside user groups."
+        ));
     }
     for w in &backup.working_day_config {
         backup_repo::insert_working_day_config(
@@ -587,9 +916,15 @@ pub async fn import_company(
     // that genuinely had none), and deleting on that ambiguity is the worse
     // error: restoring an old archive over a live Jakarta tenant would drop
     // their schedule and `provision_defaults` would hand them MYT back.
+    let is_legacy_archive = backup.metadata.format_version != "1.2";
     if backup.company_work_schedules.is_empty() {
+        let override_note = if is_legacy_archive {
+            " A backup does not carry per-employee shift overrides."
+        } else {
+            ""
+        };
         warnings.push(format!(
-            "This backup carries no work schedule, so the restored company keeps or receives the default 09:00-18:00 shift, 15-minute grace, 4.0 half-day hours and {}. Attendance day bucketing, lateness and half-day classification all follow it, so check Settings before the first attendance day. A backup does not carry per-employee shift overrides.",
+            "This backup carries no work schedule, so the restored company keeps or receives the default 09:00-18:00 shift, 15-minute grace, 4.0 half-day hours and {}. Attendance day bucketing, lateness and half-day classification all follow it, so check Settings before the first attendance day.{override_note}",
             timezone::DEFAULT_TIMEZONE
         ));
     } else {
@@ -603,10 +938,12 @@ pub async fn import_company(
             )
             .await?;
         }
-        warnings.push(
-            "A backup does not carry per-employee shift overrides; check employee schedules if any overrides existed."
-                .to_owned(),
-        );
+        if is_legacy_archive {
+            warnings.push(
+                "A backup does not carry per-employee shift overrides; check employee schedules if any overrides existed."
+                    .to_owned(),
+            );
+        }
     }
 
     if backup.company_locations.is_empty() {
@@ -644,9 +981,10 @@ pub async fn import_company(
 
     if let Some(mode) = backup.company.attendance_network_mode.as_deref()
         && matches!(mode, "warn" | "enforce")
+        && !backup.company_networks.iter().any(|cn| cn.is_active)
     {
         warnings.push(format!(
-            "Attendance network binding is set to \"{mode}\", but company backups do not include approved office networks; nothing will be enforced until a network is added."
+            "Attendance network binding is set to \"{mode}\", but this backup contains no active approved office networks; nothing will be enforced until a network is added."
         ));
     }
 
@@ -807,6 +1145,43 @@ pub async fn import_company(
         backup.company_work_schedules.len(),
     );
     records_imported.insert("company_locations".into(), backup.company_locations.len());
+    records_imported.insert("code_items".into(), backup.code_items.len());
+    records_imported.insert("pay_components".into(), backup.pay_components.len());
+    records_imported.insert(
+        "employee_tp1_claims".into(),
+        backup.employee_tp1_claims.len(),
+    );
+    records_imported.insert(
+        "employee_cp38_directives".into(),
+        backup.employee_cp38_directives.len(),
+    );
+    records_imported.insert(
+        "payroll_opening_balance_batches".into(),
+        backup.payroll_opening_balance_batches.len(),
+    );
+    records_imported.insert(
+        "employee_opening_balances".into(),
+        backup.employee_opening_balances.len(),
+    );
+    records_imported.insert("shift_templates".into(), backup.shift_templates.len());
+    records_imported.insert(
+        "employee_work_schedules".into(),
+        backup.employee_work_schedules.len(),
+    );
+    records_imported.insert(
+        "employee_shift_off_days".into(),
+        backup.employee_shift_off_days.len(),
+    );
+    records_imported.insert(
+        "employee_dated_shifts".into(),
+        backup.employee_dated_shifts.len(),
+    );
+    records_imported.insert("holiday_exceptions".into(), backup.holiday_exceptions.len());
+    records_imported.insert("merit_items".into(), backup.merit_items.len());
+    records_imported.insert("merit_entries".into(), backup.merit_entries.len());
+    records_imported.insert("company_networks".into(), backup.company_networks.len());
+    records_imported.insert("user_groups".into(), backup.user_groups.len());
+    records_imported.insert("user_group_permissions".into(), restored_group_perms);
     records_imported.insert("employee_logins_deactivated".into(), deactivated.len());
 
     Ok(ImportResult {

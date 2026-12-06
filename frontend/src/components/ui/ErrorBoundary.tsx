@@ -133,7 +133,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
     }
 
     return (
-      <main className="flex min-h-screen items-center justify-center bg-[var(--background)] px-4 py-12">
+      <main className="festive-shell relative z-[1] flex min-h-screen items-center justify-center bg-[var(--background)] px-4 py-12">
         <section className="w-full max-w-lg text-center" aria-labelledby="boundary-title">
           <div className="mx-auto mb-6 flex h-12 w-12 items-center justify-center rounded-xl border border-red-200 dark:border-red-500/30 bg-red-50 dark:bg-red-500/15 text-red-700 dark:text-red-300">
             <AlertTriangle className="h-6 w-6" aria-hidden="true" />

@@ -1,0 +1,143 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO shift_templates (id, company_id, name, start_time, end_time, grace_minutes, unpaid_break_minutes, is_open)\n         VALUES ($1,$2,$3,$4,$5,$6,$7,$8)\n         RETURNING id, company_id, name, start_time, end_time, grace_minutes, unpaid_break_minutes, is_open, created_at, updated_at",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "shift_templates",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "company_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "shift_templates",
+            "name": "company_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "name",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "shift_templates",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "start_time",
+        "type_info": "Time",
+        "origin": {
+          "Table": {
+            "table": "shift_templates",
+            "name": "start_time"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "end_time",
+        "type_info": "Time",
+        "origin": {
+          "Table": {
+            "table": "shift_templates",
+            "name": "end_time"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "grace_minutes",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "shift_templates",
+            "name": "grace_minutes"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "unpaid_break_minutes",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "shift_templates",
+            "name": "unpaid_break_minutes"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "is_open",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "shift_templates",
+            "name": "is_open"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "shift_templates",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "updated_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "shift_templates",
+            "name": "updated_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Varchar",
+        "Time",
+        "Time",
+        "Int4",
+        "Int4",
+        "Bool"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "df9989bd8313b73d321cd97df56e6a4868f8154feb2b8aaf7925cc7c16e71aaf"
+}

@@ -179,6 +179,52 @@ pub(crate) async fn overtime_settings(pool: &PgPool, company_id: Uuid) -> Overti
     }
 }
 
+pub(crate) async fn bool_setting(
+    pool: &PgPool,
+    company_id: Uuid,
+    category: &str,
+    key: &str,
+    default: bool,
+) -> bool {
+    let Ok(Some(setting)) = company_settings::get(pool, company_id, category, key).await else {
+        return default;
+    };
+    if let Some(b) = setting.value.as_bool() {
+        return b;
+    }
+    if let Some(s) = setting.value.as_str() {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "true" | "1" | "yes" => return true,
+            "false" | "0" | "no" => return false,
+            _ => {}
+        }
+    }
+    default
+}
+
+pub(crate) async fn positive_days_setting(
+    pool: &PgPool,
+    company_id: Uuid,
+    category: &str,
+    key: &str,
+    default: i32,
+    max: i32,
+) -> i32 {
+    let Ok(Some(setting)) = company_settings::get(pool, company_id, category, key).await else {
+        return default;
+    };
+    let raw = setting.value.as_i64().or_else(|| {
+        setting
+            .value
+            .as_str()
+            .and_then(|s| s.trim().parse::<i64>().ok())
+    });
+    match raw {
+        Some(v) if v >= 1 => (v.min(i64::from(max))) as i32,
+        _ => default,
+    }
+}
+
 /// One audit row per changed setting, carrying the old and new value.
 ///
 /// Company settings drive the payroll engine — overtime multipliers, rounding,

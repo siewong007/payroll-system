@@ -152,6 +152,19 @@ async fn revoke_session_family(pool: &PgPool, user_id: Uuid, session_id: Uuid) -
     user_sessions::revoke(&mut *tx, user_id, session_id).await?;
     refresh_tokens::revoke_for_session(&mut *tx, session_id).await?;
     crate::repositories::push_subscriptions::revoke_for_session(&mut *tx, session_id).await?;
+    crate::services::audit_service::log_action_with_metadata(
+        &mut *tx,
+        None,
+        Some(user_id),
+        "refresh_token_reuse_detected",
+        "auth",
+        Some(session_id),
+        None,
+        Some(serde_json::json!({ "session_id": session_id })),
+        Some("Refresh token reuse detected — revoked session family"),
+        None,
+    )
+    .await?;
     tx.commit().await?;
     Ok(())
 }
@@ -164,11 +177,13 @@ pub async fn list_sessions(
 }
 
 pub async fn revoke_session(pool: &PgPool, user_id: Uuid, session_id: Uuid) -> AppResult<bool> {
-    if !user_sessions::revoke(pool, user_id, session_id).await? {
+    let mut tx = pool.begin().await?;
+    if !user_sessions::revoke(&mut *tx, user_id, session_id).await? {
         return Ok(false);
     }
-    refresh_tokens::revoke_for_session(pool, session_id).await?;
-    crate::repositories::push_subscriptions::revoke_for_session(pool, session_id).await?;
+    refresh_tokens::revoke_for_session(&mut *tx, session_id).await?;
+    crate::repositories::push_subscriptions::revoke_for_session(&mut *tx, session_id).await?;
+    tx.commit().await?;
     Ok(true)
 }
 
@@ -177,16 +192,18 @@ pub async fn revoke_other_sessions(
     user_id: Uuid,
     current_session_id: Uuid,
 ) -> AppResult<u64> {
-    let count = user_sessions::revoke_others(pool, user_id, current_session_id).await?;
+    let mut tx = pool.begin().await?;
+    let count = user_sessions::revoke_others(&mut *tx, user_id, current_session_id).await?;
     // The session state is the immediate JWT revocation source; stale refresh
     // rows are also revoked so they cannot be exchanged later.
-    refresh_tokens::revoke_for_revoked_sessions(pool, user_id, current_session_id).await?;
+    refresh_tokens::revoke_for_revoked_sessions(&mut *tx, user_id, current_session_id).await?;
     crate::repositories::push_subscriptions::revoke_for_revoked_sessions(
-        pool,
+        &mut *tx,
         user_id,
         current_session_id,
     )
     .await?;
+    tx.commit().await?;
     Ok(count)
 }
 

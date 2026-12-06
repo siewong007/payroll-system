@@ -93,6 +93,19 @@ export function PayrollPreviewPanel({
           small
         />
         <TotalCard label="PCB" value={formatMYR(preview.total_pcb)} small />
+        {preview.total_lindung_24h_employee > 0 && (
+          <TotalCard
+            label={t('payroll.fields.lindung24hShort')}
+            value={formatMYR(preview.total_lindung_24h_employee)}
+            small
+          />
+        )}
+        {preview.total_cp38 > 0 && (
+          <TotalCard label="CP38" value={formatMYR(preview.total_cp38)} small />
+        )}
+        {preview.total_zakat > 0 && (
+          <TotalCard label={t('payroll.fields.zakat')} value={formatMYR(preview.total_zakat)} small />
+        )}
       </div>
 
       <div className="card overflow-hidden !p-0">
@@ -105,19 +118,22 @@ export function PayrollPreviewPanel({
         {isDesktop ? (
         <div className="overflow-x-auto">
           <table className="w-full">
-            <thead className="bg-gray-50 dark:bg-slate-950/70 text-left">
+            <thead className="bg-[var(--surface-subtle)] text-left">
               <tr>
-                <th className="sticky left-0 z-10 bg-gray-50 dark:bg-slate-950 px-4 py-3 text-xs font-medium uppercase tracking-wide text-gray-500 dark:text-slate-400 whitespace-nowrap">
+                <th className="sticky left-0 z-10 bg-[var(--surface-subtle)] px-4 py-3 text-xs font-medium uppercase tracking-wide text-[var(--muted-foreground)] whitespace-nowrap">
                   {t('employees.columns.employee')}
                 </th>
                 <th className="px-4 py-3 text-right text-xs font-medium uppercase tracking-wide text-gray-500 dark:text-slate-400 whitespace-nowrap">{t('payroll.cols.basic')}</th>
                 <th className="px-4 py-3 text-right text-xs font-medium uppercase tracking-wide text-gray-500 dark:text-slate-400 whitespace-nowrap">{t('payroll.cols.allowances')}</th>
                 <th className="px-4 py-3 text-right text-xs font-medium uppercase tracking-wide text-gray-500 dark:text-slate-400 whitespace-nowrap">{t('payroll.cols.ot')}</th>
                 <th className="px-4 py-3 text-right text-xs font-medium uppercase tracking-wide text-gray-500 dark:text-slate-400 whitespace-nowrap">{t('payroll.cols.gross')}</th>
+                <th className="px-4 py-3 text-right text-xs font-medium uppercase tracking-wide text-gray-500 dark:text-slate-400 whitespace-nowrap">{t('payroll.cols.claims')}</th>
                 <th className="px-4 py-3 text-right text-xs font-medium uppercase tracking-wide text-gray-500 dark:text-slate-400 whitespace-nowrap">EPF</th>
                 <th className="px-4 py-3 text-right text-xs font-medium uppercase tracking-wide text-gray-500 dark:text-slate-400 whitespace-nowrap">SOCSO</th>
                 <th className="px-4 py-3 text-right text-xs font-medium uppercase tracking-wide text-gray-500 dark:text-slate-400 whitespace-nowrap">EIS</th>
+                <th className="px-4 py-3 text-right text-xs font-medium uppercase tracking-wide text-gray-500 dark:text-slate-400 whitespace-nowrap">{t('payroll.fields.lindung24hShort')}</th>
                 <th className="px-4 py-3 text-right text-xs font-medium uppercase tracking-wide text-gray-500 dark:text-slate-400 whitespace-nowrap">PCB</th>
+                <th className="px-4 py-3 text-right text-xs font-medium uppercase tracking-wide text-gray-500 dark:text-slate-400 whitespace-nowrap">CP38</th>
                 <th className="px-4 py-3 text-right text-xs font-medium uppercase tracking-wide text-gray-500 dark:text-slate-400 whitespace-nowrap">{t('payroll.cols.net')}</th>
               </tr>
             </thead>
@@ -135,7 +151,7 @@ export function PayrollPreviewPanel({
                     className={`sticky left-0 z-10 px-4 py-3 max-w-[160px] sm:max-w-xs whitespace-nowrap transition-colors ${
                       employee.error
                         ? 'bg-red-50 dark:bg-[#2a1216]'
-                        : 'bg-white dark:bg-slate-900 group-hover:bg-gray-50 dark:group-hover:bg-slate-800'
+                        : 'bg-[var(--card)] group-hover:bg-[var(--surface-subtle)]'
                     }`}
                   >
                     <div className="text-sm font-medium text-gray-900 dark:text-slate-100 truncate">
@@ -156,7 +172,7 @@ export function PayrollPreviewPanel({
                     )}
                   </td>
                   {employee.error ? (
-                    <td colSpan={9} className="px-4 py-3 text-right text-sm text-red-600 dark:text-red-400 whitespace-nowrap">
+                    <td colSpan={12} className="px-4 py-3 text-right text-sm text-red-600 dark:text-red-400 whitespace-nowrap">
                       {t('payroll.preview.notCalculable')}
                     </td>
                   ) : (
@@ -169,10 +185,19 @@ export function PayrollPreviewPanel({
                         {employee.total_overtime > 0 ? formatMYR(employee.total_overtime) : '\u2014'}
                       </td>
                       <td className="px-4 py-3 text-right text-sm tabular-nums whitespace-nowrap text-gray-900 dark:text-slate-100">{formatMYR(employee.gross_salary)}</td>
+                      <td className="px-4 py-3 text-right text-sm tabular-nums whitespace-nowrap text-gray-900 dark:text-slate-100">
+                        {employee.total_claims > 0 ? formatMYR(employee.total_claims) : '\u2014'}
+                      </td>
                       <td className="px-4 py-3 text-right text-sm tabular-nums whitespace-nowrap text-gray-900 dark:text-slate-100">{formatMYR(employee.epf_employee)}</td>
                       <td className="px-4 py-3 text-right text-sm tabular-nums whitespace-nowrap text-gray-900 dark:text-slate-100">{formatMYR(employee.socso_employee)}</td>
                       <td className="px-4 py-3 text-right text-sm tabular-nums whitespace-nowrap text-gray-900 dark:text-slate-100">{formatMYR(employee.eis_employee)}</td>
+                      <td className="px-4 py-3 text-right text-sm tabular-nums whitespace-nowrap text-gray-900 dark:text-slate-100">
+                        {employee.lindung_24h_employee > 0 ? formatMYR(employee.lindung_24h_employee) : '\u2014'}
+                      </td>
                       <td className="px-4 py-3 text-right text-sm tabular-nums whitespace-nowrap text-gray-900 dark:text-slate-100">{formatMYR(employee.pcb_amount)}</td>
+                      <td className="px-4 py-3 text-right text-sm tabular-nums whitespace-nowrap text-gray-900 dark:text-slate-100">
+                        {employee.cp38_amount > 0 ? formatMYR(employee.cp38_amount) : '\u2014'}
+                      </td>
                       <td className="px-4 py-3 text-right text-sm font-bold tabular-nums whitespace-nowrap text-emerald-700 dark:text-emerald-400">
                         {formatMYR(employee.net_salary)}
                       </td>
@@ -223,12 +248,19 @@ export function PayrollPreviewPanel({
                   <div>
                     <span className="text-gray-500 dark:text-slate-400 block">EPF/SOCSO/EIS</span>
                     <span className="font-medium text-gray-900 dark:text-slate-100">
-                      {formatMYR(employee.epf_employee + employee.socso_employee + employee.eis_employee)}
+                      {formatMYR(
+                        employee.epf_employee +
+                          employee.socso_employee +
+                          employee.eis_employee +
+                          employee.lindung_24h_employee,
+                      )}
                     </span>
                   </div>
                   <div className="text-right">
-                    <span className="text-gray-500 dark:text-slate-400 block">PCB</span>
-                    <span className="font-medium text-gray-900 dark:text-slate-100">{formatMYR(employee.pcb_amount)}</span>
+                    <span className="text-gray-500 dark:text-slate-400 block">PCB{employee.cp38_amount > 0 ? ' + CP38' : ''}</span>
+                    <span className="font-medium text-gray-900 dark:text-slate-100">
+                      {formatMYR(employee.pcb_amount + employee.cp38_amount)}
+                    </span>
                   </div>
                 </div>
               )}

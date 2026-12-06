@@ -36,6 +36,7 @@ export function RosterImportModal({
   const heading = useRef<HTMLHeadingElement>(null);
   const [stage, setStage] = useState<'upload' | 'review' | 'confirm' | 'published'>('upload');
   const [file, setFile] = useState<File>();
+  const [fileError, setFileError] = useState('');
   const [effectiveFrom, setEffectiveFrom] = useState(date >= today ? date : today);
   const [scope, setScope] = useState<RosterImportScope>('week_only');
   const [review, setReview] = useState<RosterImportPreview>();
@@ -66,6 +67,7 @@ export function RosterImportModal({
       }),
     onSuccess: (_, snapshot) => {
       void queryClient.invalidateQueries({ queryKey: ['shift-overview'] });
+      void queryClient.invalidateQueries({ queryKey: ['shift-week-roster'] });
       void queryClient.invalidateQueries({ queryKey: ['employee-shifts'] });
       void queryClient.invalidateQueries({ queryKey: ['shift-templates'] });
       onPublished(snapshot.batch.effective_from);
@@ -194,12 +196,24 @@ export function RosterImportModal({
                 className="form-input mt-1 min-w-0"
                 disabled={busy}
                 onChange={(event) => {
-                  setFile(event.target.files?.[0]);
+                  const picked = event.target.files?.[0];
                   preview.reset();
+                  if (picked && picked.size > 4 * 1024 * 1024) {
+                    setFile(undefined);
+                    setFileError(t('serverErrors.fileTooLargeMaximumSizeIsXMb', { arg0: 4 }));
+                    return;
+                  }
+                  setFileError('');
+                  setFile(picked);
                 }}
               />
             </label>
             {file && <p className="break-all text-sm">{file.name}</p>}
+            {fileError && (
+              <p role="alert" className="text-red-700 dark:text-red-300">
+                {fileError}
+              </p>
+            )}
             {preview.isError && (
               <p role="alert" className="whitespace-pre-line text-red-700 dark:text-red-300">
                 {getErrorMessage(preview.error, t('attendance.shifts.loadFailed'))}

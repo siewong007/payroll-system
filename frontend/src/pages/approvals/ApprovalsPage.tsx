@@ -5,8 +5,8 @@ import { useConfirm } from '@/lib/confirm';
 import { usePermissions } from '@/hooks/usePermissions';
 import { useToast } from '@/lib/toast';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, ExternalLink, Filter, Image, Loader2, Paperclip, Plus, Trash2, X } from 'lucide-react';
-import { approveClaim, approveLeave, approveOvertime, cancelClaim, cancelLeaveRequest, cancelOvertimeRequest, deleteClaim, deleteLeaveRequest, deleteOvertimeRequest, getClaims, getLeaveRequests, getOvertimeRequests, getPendingApprovalCounts, rejectClaim, rejectLeave, rejectOvertime, type ClaimWithEmployee, type LeaveRequestWithEmployee, type OvertimeWithEmployee } from '@/api/approvals';
+import { AlertTriangle, CheckCircle, ExternalLink, Filter, Image, Loader2, Paperclip, Plus, Search, Trash2, X, XCircle } from 'lucide-react';
+import { approveClaim, approveLeave, approveOvertime, bulkActionApprovals, cancelClaim, cancelLeaveRequest, cancelOvertimeRequest, deleteClaim, deleteLeaveRequest, deleteOvertimeRequest, getClaims, getLeaveRequests, getOvertimeRequests, getPendingApprovalCounts, rejectClaim, rejectLeave, rejectOvertime, type ClaimWithEmployee, type LeaveRequestWithEmployee, type OvertimeWithEmployee } from '@/api/approvals';
 import { getLeaveTypes } from '@/api/portal';
 import { AttachmentLink } from '@/components/ui/AttachmentPreview';
 import { type Column } from '@/components/ui/DataTable';
@@ -21,8 +21,33 @@ import { ClaimCrudModal } from './ClaimCrudModal';
 import { OvertimeCrudModal } from './OvertimeCrudModal';
 import { EMPTY_LEAVE_TYPES, PER_PAGE, fmt, otTypeMultiplier } from './approvalConfig';
 import { ClaimApprovalsTable, LeaveApprovalsTable, OvertimeApprovalsTable } from './ApprovalTabTables';
+import {
+  ProfileChangesPanel,
+  RulesAndDelegationsPanel,
+  SalaryChangesPanel,
+} from '@/components/approvals/ApprovalGovernanceSection';
+import { claimCategoryLabel } from '@/pages/portal/claimConstants';
 
-const statusBadge = (status: string) => <RequestStatusBadge status={status} />;
+type QueueTab = 'leave' | 'claims' | 'overtime';
+type ApprovalTab = QueueTab | 'salary_changes' | 'profile_changes' | 'governance';
+
+const isQueueTab = (t: ApprovalTab): t is QueueTab =>
+  t === 'leave' || t === 'claims' || t === 'overtime';
+
+const statusBadge = (
+  status: string,
+  currentLevel?: number,
+  requiredLevels?: number,
+) => (
+  <div className="inline-flex flex-wrap items-center gap-1.5">
+    <RequestStatusBadge status={status} />
+    {status === 'pending' && (requiredLevels ?? 1) > 1 && (
+      <span className="inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-blue-50 text-blue-700 border border-blue-200 dark:bg-blue-500/15 dark:text-blue-300 dark:border-blue-500/30 tabular-nums">
+        L{currentLevel ?? 1}/{requiredLevels}
+      </span>
+    )}
+  </div>
+);
 
 export function ApprovalsPage() {
   const { t } = useTranslation();
@@ -32,12 +57,31 @@ export function ApprovalsPage() {
   const { user } = useAuth();
   const { can } = usePermissions();
   const canManageApprovals = can('manage_approvals');
+  const canViewSalaryChanges = can('view_salary_history');
+  const canViewProfileChanges = can('view_employees');
   const urlTabParam = searchParams.get('tab');
-  const resolvedUrlTab: 'leave' | 'claims' | 'overtime' =
-    urlTabParam === 'claims' || urlTabParam === 'overtime' ? urlTabParam : 'leave';
-  const [tab, setTabState] = useState<'leave' | 'claims' | 'overtime'>(resolvedUrlTab);
+  const resolvedUrlTab: ApprovalTab =
+    urlTabParam === 'claims' ||
+    urlTabParam === 'overtime' ||
+    urlTabParam === 'salary_changes' ||
+    urlTabParam === 'profile_changes' ||
+    urlTabParam === 'governance'
+      ? urlTabParam
+      : 'leave';
+  const [tab, setTabState] = useState<ApprovalTab>(resolvedUrlTab);
+  const [scope, setScope] = useState<'all' | 'team'>('all');
   const [statusFilter, setStatusFilter] = useState<string>('pending');
+  const [searchFilter, setSearchFilter] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [departmentFilter, setDepartmentFilter] = useState('');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
   const [page, setPageState] = useState(1);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedSearch(searchFilter.trim()), 250);
+    return () => window.clearTimeout(timer);
+  }, [searchFilter]);
   const [reviewNotes, setReviewNotes] = useState<Record<string, string>>({});
   const [leaveEditor, setLeaveEditor] = useState<LeaveRequestWithEmployee | null>(null);
   const [claimEditor, setClaimEditor] = useState<ClaimWithEmployee | null>(null);
@@ -50,7 +94,7 @@ export function ApprovalsPage() {
   const [showOvertimeModal, setShowOvertimeModal] = useState(false);
   const prevUrlTabRef = useRef(resolvedUrlTab);
 
-  const setTab = (next: 'leave' | 'claims' | 'overtime') => {
+  const setTab = (next: ApprovalTab) => {
     setTabState(next);
     const params = new URLSearchParams(searchParams);
     if (next === 'leave') params.delete('tab');
@@ -93,24 +137,34 @@ export function ApprovalsPage() {
   // the queue total — so a manager with more than 100 requests saw "100 of 100"
   // and could never reach the rest. Since the sort is newest-first, the rows
   // being hidden were the oldest and most overdue.
+  const listFilterParams = {
+    status: statusFilter || undefined,
+    scope,
+    search: debouncedSearch || undefined,
+    department: departmentFilter.trim() || undefined,
+    date_from: dateFrom || undefined,
+    date_to: dateTo || undefined,
+    page,
+    per_page: PER_PAGE,
+  };
+
   const leaveQuery = useQuery({
-    queryKey: ['approvals-leave', statusFilter, page],
-    queryFn: () => getLeaveRequests({ status: statusFilter || undefined, page, per_page: PER_PAGE }),
+    queryKey: ['approvals-leave', listFilterParams],
+    queryFn: () => getLeaveRequests(listFilterParams),
     enabled: tab === 'leave',
     placeholderData: keepPreviousData,
   });
 
   const claimsQuery = useQuery({
-    queryKey: ['approvals-claims', statusFilter, page],
-    queryFn: () => getClaims({ status: statusFilter || undefined, page, per_page: PER_PAGE }),
+    queryKey: ['approvals-claims', listFilterParams],
+    queryFn: () => getClaims(listFilterParams),
     enabled: tab === 'claims',
     placeholderData: keepPreviousData,
   });
 
   const overtimeQuery = useQuery({
-    queryKey: ['approvals-overtime', statusFilter, page],
-    queryFn: () =>
-      getOvertimeRequests({ status: statusFilter || undefined, page, per_page: PER_PAGE }),
+    queryKey: ['approvals-overtime', listFilterParams],
+    queryFn: () => getOvertimeRequests(listFilterParams),
     enabled: tab === 'overtime',
     placeholderData: keepPreviousData,
   });
@@ -271,10 +325,10 @@ export function ApprovalsPage() {
     refreshOvertime();
   };
 
-  const cancelActionFor = (target: typeof tab) =>
+  const cancelActionFor = (target: QueueTab) =>
     target === 'leave' ? cancelLeaveRequest : target === 'claims' ? cancelClaim : cancelOvertimeRequest;
 
-  const deleteActionFor = (target: typeof tab) =>
+  const deleteActionFor = (target: QueueTab) =>
     target === 'leave' ? deleteLeaveRequest : target === 'claims' ? deleteClaim : deleteOvertimeRequest;
 
   // `runBulk` reports a partial failure as a value, so the refetch below runs on
@@ -283,7 +337,7 @@ export function ApprovalsPage() {
   // `onSuccess` entirely: nothing invalidated, nothing was deselected, and the
   // rows that had succeeded went on showing their stale status.
   const bulkCancelM = useMutation({
-    mutationFn: ({ ids, target }: { ids: string[]; target: typeof tab }) =>
+    mutationFn: ({ ids, target }: { ids: string[]; target: QueueTab }) =>
       runBulk(ids, cancelActionFor(target)),
     onSuccess: (outcome) => {
       setSelectedApprovalIds(outcome.failed.map((failure) => failure.id));
@@ -296,7 +350,7 @@ export function ApprovalsPage() {
   });
 
   const bulkDeleteM = useMutation({
-    mutationFn: ({ ids, target }: { ids: string[]; target: typeof tab }) =>
+    mutationFn: ({ ids, target }: { ids: string[]; target: QueueTab }) =>
       runBulk(ids, deleteActionFor(target)),
     onSuccess: (outcome) => {
       setSelectedApprovalIds(outcome.failed.map((failure) => failure.id));
@@ -305,6 +359,33 @@ export function ApprovalsPage() {
       if (!msg) toast.success(t('approvals.deletedSuccess'));
     },
     onError: (err: unknown) => setBulkError(getErrorMessage(err, t('approvals.bulkDeleteFailed'))),
+    onSettled: refreshAll,
+  });
+
+  const bulkDecisionM = useMutation({
+    mutationFn: ({
+      ids,
+      action,
+      target,
+    }: {
+      ids: string[];
+      action: 'approve' | 'reject';
+      target: QueueTab;
+    }) => bulkActionApprovals(target, { ids, action }),
+    onSuccess: (res, vars) => {
+      setSelectedApprovalIds(res.failed.map((f) => f.id));
+      if (res.failed.length > 0) {
+        setBulkError(
+          res.failed.map((f) => f.error).slice(0, 3).join('; '),
+        );
+      } else {
+        setBulkError('');
+        toast.success(
+          t(vars.action === 'approve' ? 'approvals.approvedSuccess' : 'approvals.rejectedSuccess'),
+        );
+      }
+    },
+    onError: (err: unknown) => setBulkError(getErrorMessage(err, t('approvals.actionFailed'))),
     onSettled: refreshAll,
   });
 
@@ -331,6 +412,9 @@ export function ApprovalsPage() {
       ? claimsQuery.data?.data ?? []
       : overtimeQuery.data?.data ?? [];
   const selectedRows = activeRows.filter((row) => selectedApprovalIds.includes(row.id));
+  const selectedApprovableIds = selectedRows
+    .filter((row) => row.status === 'pending' && !isSelfApproval(row.employee_id))
+    .map((row) => row.id);
   const selectedCancelableIds = selectedRows
     .filter((row) => ['pending', 'approved', 'rejected'].includes(row.status))
     .map((row) => row.id);
@@ -371,7 +455,12 @@ export function ApprovalsPage() {
           <span className="text-gray-400 dark:text-slate-500">{'\u2014'}</span>
         ),
     },
-    { key: 'status', header: t('common.status'), render: (request) => statusBadge(request.status) },
+    {
+      key: 'status',
+      header: t('common.status'),
+      render: (request) =>
+        statusBadge(request.status, request.current_approval_level, request.required_approval_levels),
+    },
   ];
 
   const claimColumns: Column<ClaimWithEmployee>[] = [
@@ -397,7 +486,7 @@ export function ApprovalsPage() {
       ),
       primary: true,
     },
-    { key: 'category', header: t('common.category'), render: (claim) => claim.category || '\u2014' },
+    { key: 'category', header: t('common.category'), render: (claim) => (claim.category ? claimCategoryLabel(claim.category) : '\u2014') },
     { key: 'amount', header: t('common.amount'), align: 'right', render: (claim) => <span className="font-semibold tabular-nums whitespace-nowrap">{fmt(claim.amount)}</span> },
     { key: 'date', header: t('common.date'), render: (claim) => <span className="text-gray-600 dark:text-slate-300 whitespace-nowrap">{claim.expense_date}</span> },
     {
@@ -421,7 +510,12 @@ export function ApprovalsPage() {
           <span className="text-gray-400 dark:text-slate-500">{'\u2014'}</span>
         ),
     },
-    { key: 'status', header: t('common.status'), render: (claim) => statusBadge(claim.status) },
+    {
+      key: 'status',
+      header: t('common.status'),
+      render: (claim) =>
+        statusBadge(claim.status, claim.current_approval_level, claim.required_approval_levels),
+    },
   ];
 
   const overtimeColumns: Column<OvertimeWithEmployee>[] = [
@@ -461,7 +555,12 @@ export function ApprovalsPage() {
     },
     { key: 'hours', header: t('common.hours'), align: 'right', render: (overtime) => <span className="font-semibold tabular-nums whitespace-nowrap">{Number(overtime.hours)}h</span> },
     { key: 'reason', header: t('common.reason'), render: (overtime) => <span className="text-gray-500 dark:text-slate-400 max-w-[180px] truncate block">{overtime.reason || '\u2014'}</span> },
-    { key: 'status', header: t('common.status'), render: (overtime) => statusBadge(overtime.status) },
+    {
+      key: 'status',
+      header: t('common.status'),
+      render: (overtime) =>
+        statusBadge(overtime.status, overtime.current_approval_level, overtime.required_approval_levels),
+    },
   ];
 
   const headerButtonLabel = useMemo(() => {
@@ -475,14 +574,20 @@ export function ApprovalsPage() {
     : ['pending', 'approved', 'rejected', 'cancelled', ''];
 
   const activeQuery = tab === 'leave' ? leaveQuery : tab === 'claims' ? claimsQuery : overtimeQuery;
-  const bulkPending = bulkCancelM.isPending || bulkDeleteM.isPending;
-  const resetFilterAction = statusFilter ? (
+  const bulkPending = bulkCancelM.isPending || bulkDeleteM.isPending || bulkDecisionM.isPending;
+  const hasFilters = Boolean(statusFilter || searchFilter || departmentFilter || dateFrom || dateTo);
+  const resetFilterAction = hasFilters ? (
     <button
       type="button"
       onClick={() => {
         setSelectedApprovalIds([]);
         setBulkError('');
         setStatusFilter('');
+        setSearchFilter('');
+        setDebouncedSearch('');
+        setDepartmentFilter('');
+        setDateFrom('');
+        setDateTo('');
         setPageState(1);
       }}
       className="btn-secondary"
@@ -499,7 +604,7 @@ export function ApprovalsPage() {
           title={t('approvals.title')}
           subtitle={t('approvals.subtitle')}
           actions={
-            canManageApprovals ? (
+            canManageApprovals && isQueueTab(tab) ? (
               <button type="button" onClick={openCreateModal} className="btn-primary w-full sm:w-auto">
                 <Plus className="w-4 h-4" aria-hidden="true" /> {headerButtonLabel}
               </button>
@@ -508,8 +613,17 @@ export function ApprovalsPage() {
         />
 
         <div className="flex gap-1 border-b border-gray-200 dark:border-slate-800 overflow-x-auto">
-          {(['leave', 'claims', 'overtime'] as const).map((itemTab) => {
-            const count = pendingCountForTab(itemTab);
+          {(
+            [
+              'leave',
+              'claims',
+              'overtime',
+              ...(canViewSalaryChanges ? (['salary_changes'] as const) : []),
+              ...(canViewProfileChanges ? (['profile_changes'] as const) : []),
+              'governance',
+            ] as const
+          ).map((itemTab) => {
+            const count = isQueueTab(itemTab) ? pendingCountForTab(itemTab) : 0;
             return (
               <button
                 key={itemTab}
@@ -542,6 +656,38 @@ export function ApprovalsPage() {
           })}
         </div>
 
+        {tab === 'salary_changes' ? (
+          <SalaryChangesPanel />
+        ) : tab === 'profile_changes' ? (
+          <ProfileChangesPanel />
+        ) : tab === 'governance' ? (
+          <RulesAndDelegationsPanel />
+        ) : (
+        <>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="inline-flex rounded-lg border border-gray-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-0.5" role="group" aria-label={t('approvals.scope.label')}>
+            {(['all', 'team'] as const).map((nextScope) => (
+              <button
+                key={nextScope}
+                type="button"
+                aria-pressed={scope === nextScope}
+                onClick={() => {
+                  setScope(nextScope);
+                  setSelectedApprovalIds([]);
+                  setPageState(1);
+                }}
+                className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors ${
+                  scope === nextScope
+                    ? 'bg-[var(--accent-1)] text-[var(--accent-fg)]'
+                    : 'text-gray-600 dark:text-slate-300 hover:text-gray-900 dark:hover:text-white'
+                }`}
+              >
+                {t(`approvals.scope.${nextScope}`)}
+              </button>
+            ))}
+          </div>
+        </div>
+
         <div className="flex items-center gap-2 overflow-x-auto pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0 scrollbar-thin">
           <Filter className="w-4 h-4 text-gray-500 dark:text-slate-400 shrink-0" aria-hidden="true" />
           {statusOptions.map((status) => (
@@ -564,6 +710,57 @@ export function ApprovalsPage() {
               {status ? t(`enums.requestStatus.${status}`) : t('common.all')}
             </button>
           ))}
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+          <div className="relative">
+            <Search
+              className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 pointer-events-none"
+              aria-hidden="true"
+            />
+            <input
+              type="text"
+              value={searchFilter}
+              onChange={(e) => {
+                setSearchFilter(e.target.value);
+                setPageState(1);
+              }}
+              placeholder={t('approvals.searchPlaceholder')}
+              aria-label={t('approvals.searchPlaceholder')}
+              className="form-input pl-9 py-2 text-sm"
+            />
+          </div>
+          <input
+            type="text"
+            value={departmentFilter}
+            onChange={(e) => {
+              setDepartmentFilter(e.target.value);
+              setPageState(1);
+            }}
+            placeholder={t('employees.fields.department')}
+            aria-label={t('employees.fields.department')}
+            className="form-input py-2 text-sm"
+          />
+          <input
+            type="date"
+            value={dateFrom}
+            onChange={(e) => {
+              setDateFrom(e.target.value);
+              setPageState(1);
+            }}
+            aria-label={t('common.startDate')}
+            className="form-input py-2 text-sm tabular-nums"
+          />
+          <input
+            type="date"
+            value={dateTo}
+            onChange={(e) => {
+              setDateTo(e.target.value);
+              setPageState(1);
+            }}
+            aria-label={t('common.endDate')}
+            className="form-input py-2 text-sm tabular-nums"
+          />
         </div>
 
         {canManageApprovals && selectedApprovalIds.length > 0 && (
@@ -589,13 +786,63 @@ export function ApprovalsPage() {
                   type="button"
                   onClick={async () => {
                     const ok = await confirmDialog({
+                      description: t('approvals.bulkApproveConfirm', {
+                        count: selectedApprovableIds.length,
+                      }),
+                      confirmLabel: t('approvals.approveSelected'),
+                      variant: 'primary',
+                    });
+                    if (ok) {
+                      setBulkError('');
+                      bulkDecisionM.mutate({
+                        ids: selectedApprovableIds,
+                        action: 'approve',
+                        target: tab as QueueTab,
+                      });
+                    }
+                  }}
+                  disabled={selectedApprovableIds.length === 0 || bulkPending}
+                  className="btn-primary flex-1 sm:flex-none !py-2 text-sm disabled:opacity-50"
+                >
+                  <CheckCircle className="w-4 h-4" aria-hidden="true" />
+                  {t('approvals.approveSelected')}
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const ok = await confirmDialog({
+                      description: t('approvals.bulkRejectConfirm', {
+                        count: selectedApprovableIds.length,
+                      }),
+                      confirmLabel: t('approvals.rejectSelected'),
+                      variant: 'warning',
+                    });
+                    if (ok) {
+                      setBulkError('');
+                      bulkDecisionM.mutate({
+                        ids: selectedApprovableIds,
+                        action: 'reject',
+                        target: tab as QueueTab,
+                      });
+                    }
+                  }}
+                  disabled={selectedApprovableIds.length === 0 || bulkPending}
+                  className="btn-secondary flex-1 sm:flex-none !py-2 text-sm text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-500/30 disabled:opacity-50"
+                >
+                  <XCircle className="w-4 h-4" aria-hidden="true" />
+                  {t('approvals.rejectSelected')}
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const ok = await confirmDialog({
                       description: t('approvals.bulkCancelConfirm', { count: selectedCancelableIds.length }),
                       confirmLabel: t('common.cancelSelected'),
                       variant: 'warning',
                     });
                     if (ok) {
                       setBulkError('');
-                      bulkCancelM.mutate({ ids: selectedCancelableIds, target: tab });
+                      bulkCancelM.mutate({ ids: selectedCancelableIds, target: tab as QueueTab });
                     }
                   }}
                   disabled={selectedCancelableIds.length === 0 || bulkPending}
@@ -617,7 +864,7 @@ export function ApprovalsPage() {
                     });
                     if (ok) {
                       setBulkError('');
-                      bulkDeleteM.mutate({ ids: selectedDeletableIds, target: tab });
+                      bulkDeleteM.mutate({ ids: selectedDeletableIds, target: tab as QueueTab });
                     }
                   }}
                   disabled={selectedDeletableIds.length === 0 || bulkPending}
@@ -734,6 +981,8 @@ export function ApprovalsPage() {
               />
             )}
           </div>
+        )}
+        </>
         )}
       </div>
 

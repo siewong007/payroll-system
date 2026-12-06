@@ -15,7 +15,9 @@ INSERT INTO statutory_rule_sets (
     ('legacy-prototype-eis-2024', 'eis', '2024-01-01', '2024-12-31', 'prototype',
      'Legacy academic approximation; replace with complete effective-dated PERKESO Act 800 schedules.'),
     ('legacy-prototype-pcb-2024', 'pcb', '2024-01-01', '2024-12-31', 'prototype',
-     'Legacy simplified calculator inputs; not LHDN MTD conformance data.')
+     'Legacy simplified calculator inputs; not LHDN MTD conformance data.'),
+    ('legacy-prototype-lindung-24h-2026', 'lindung_24h', '2026-06-01', '2026-12-31', 'prototype',
+     'Legacy prototype SKBBK table; replace with complete official PERKESO LINDUNG 24 JAM schedule.')
 ON CONFLICT (dataset_key) DO NOTHING;
 
 -- Legacy prototype EPF lookup values (not an official Third Schedule).
@@ -300,8 +302,40 @@ CROSS JOIN statutory_rule_sets rules
 WHERE rules.dataset_key = 'legacy-prototype-pcb-2024'
 ON CONFLICT (rule_set_id, effective_year, relief_type) DO NOTHING;
 
+-- Legacy prototype LINDUNG 24 JAM (SKBBK) lookup bands (effective 2026-06-01).
+WITH source_rows (
+    wage_from, wage_to, employee_contribution, effective_from, effective_to
+) AS (VALUES
+    (1::bigint, 100000::bigint, 100::bigint, DATE '2026-06-01', DATE '2026-12-31'),
+    (100001::bigint, 200000::bigint, 150::bigint, DATE '2026-06-01', DATE '2026-12-31'),
+    (200001::bigint, 300000::bigint, 200::bigint, DATE '2026-06-01', DATE '2026-12-31'),
+    (300001::bigint, 400000::bigint, 250::bigint, DATE '2026-06-01', DATE '2026-12-31'),
+    (400001::bigint, 500000::bigint, 300::bigint, DATE '2026-06-01', DATE '2026-12-31'),
+    (500001::bigint, 600000::bigint, 350::bigint, DATE '2026-06-01', DATE '2026-12-31')
+)
+INSERT INTO lindung_24h_rates (
+    rule_set_id, wage_from, wage_to, employee_contribution, effective_from, effective_to
+)
+SELECT rules.id,
+       source_rows.wage_from,
+       source_rows.wage_to,
+       source_rows.employee_contribution,
+       source_rows.effective_from,
+       source_rows.effective_to
+FROM source_rows
+CROSS JOIN statutory_rule_sets rules
+WHERE rules.dataset_key = 'legacy-prototype-lindung-24h-2026'
+  AND NOT EXISTS (
+      SELECT 1
+      FROM lindung_24h_rates existing
+      WHERE existing.rule_set_id = rules.id
+        AND existing.wage_from = source_rows.wage_from
+  );
+
 -- Production-safe platform defaults.
 INSERT INTO platform_settings (key, value) VALUES
     ('attendance_method', 'qr_code'),
-    ('allow_company_override', 'false')
+    ('allow_company_override', 'false'),
+    ('enforce_2fa', 'false'),
+    ('pcb_calculator_status', 'disabled')
 ON CONFLICT (key) DO NOTHING;

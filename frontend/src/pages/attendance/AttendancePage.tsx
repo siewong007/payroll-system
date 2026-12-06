@@ -52,7 +52,7 @@ type AttendanceTab = 'records' | 'summary' | 'anomalies' | 'shifts' | 'settings'
 
 const NO_FILTERS = {
   date_from: '', date_to: '', status: '', method: '', employee_id: '',
-  open_only: false, outside_geofence_only: false, offsite_network_only: false, flagged_only: false,
+  open_only: false, outside_geofence_only: false, offsite_network_only: false, flagged_only: false, has_photo: false,
 };
 
 export function AttendancePage() {
@@ -68,6 +68,7 @@ export function AttendancePage() {
   const urlOutsideGeofence = searchParams.get('outside_geofence') === '1';
   const urlOffsiteNetwork = searchParams.get('offsite_network') === '1';
   const urlFlagged = searchParams.get('flagged') === '1';
+  const urlHasPhoto = searchParams.get('has_photo') === '1';
   const urlTab = searchParams.get('tab');
 
   const canView = can('view_attendance');
@@ -106,8 +107,9 @@ export function AttendancePage() {
         outside_geofence_only: urlOutsideGeofence,
         offsite_network_only: urlOffsiteNetwork,
         flagged_only: urlFlagged,
+        has_photo: urlHasPhoto,
       },
-    [filterOverrides, urlStatus, urlOpenOnly, urlOutsideGeofence, urlOffsiteNetwork, urlFlagged],
+    [filterOverrides, urlStatus, urlOpenOnly, urlOutsideGeofence, urlOffsiteNetwork, urlFlagged, urlHasPhoto],
   );
 
   const [showManual, setShowManual] = useState(false);
@@ -145,6 +147,7 @@ export function AttendancePage() {
       outside_geofence_only: filters.outside_geofence_only || undefined,
       offsite_network_only: filters.offsite_network_only || undefined,
       flagged_only: filters.flagged_only || undefined,
+      has_photo: filters.has_photo || undefined,
       page,
       per_page:  perPage,
     }),
@@ -186,13 +189,14 @@ export function AttendancePage() {
 
   const clearFilters = () => {
     setFilterOverrides(NO_FILTERS);
-    if (urlStatus || urlOpenOnly || urlOutsideGeofence || urlOffsiteNetwork || urlFlagged) {
+    if (urlStatus || urlOpenOnly || urlOutsideGeofence || urlOffsiteNetwork || urlFlagged || urlHasPhoto) {
       const next = new URLSearchParams(searchParams);
       next.delete('status');
       next.delete('open_only');
       next.delete('outside_geofence');
       next.delete('offsite_network');
       next.delete('flagged');
+      next.delete('has_photo');
       setSearchParams(next, { replace: true });
     }
     setPage(1);
@@ -208,6 +212,7 @@ export function AttendancePage() {
     filters.outside_geofence_only,
     filters.offsite_network_only,
     filters.flagged_only,
+    filters.has_photo,
   ].filter(Boolean).length;
   const hasFilters = activeFilterCount > 0;
 
@@ -313,6 +318,7 @@ export function AttendancePage() {
                       outside_geofence_only: filters.outside_geofence_only || undefined,
                       offsite_network_only:  filters.offsite_network_only || undefined,
                       flagged_only:          filters.flagged_only || undefined,
+                      has_photo:             filters.has_photo || undefined,
                     });
                   } catch (e) {
                     setPageError(getErrorMessage(e, t('attendance.page.exportFailed')));
@@ -450,6 +456,16 @@ export function AttendancePage() {
               setFilterOverrides({ ...NO_FILTERS, flagged_only: true });
               setPage(1);
             }}
+            onViewPairRecords={(employeeId, dateFrom, dateTo) => {
+              setTab('records');
+              setFilterOverrides({
+                ...NO_FILTERS,
+                employee_id: employeeId,
+                ...(dateFrom ? { date_from: dateFrom } : {}),
+                ...(dateTo ? { date_to: dateTo } : {}),
+              });
+              setPage(1);
+            }}
             onReviewDevices={() => {
               if (canConfigure) setTab('settings');
             }}
@@ -514,6 +530,7 @@ export function AttendancePage() {
                       ['outside_geofence_only', 'attendance.page.offsiteOnly'],
                       ['offsite_network_only', 'attendance.page.offsiteNetworkOnly'],
                       ['flagged_only', 'attendance.page.flaggedOnly'],
+                      ['has_photo', 'attendance.page.withPhotos'],
                     ] as const
                   ).map(([key, labelKey]) => {
                     const active = filters[key];
@@ -687,6 +704,15 @@ export function AttendancePage() {
                   />
                   {t('attendance.page.flaggedOnly')}
                 </label>
+                <label className="min-h-11 sm:min-h-9 flex w-full sm:w-auto items-center gap-2 text-sm text-gray-600 dark:text-slate-300 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={filters.has_photo}
+                    onChange={e => updateFilter('has_photo', e.target.checked)}
+                    className="w-4 h-4 rounded border-gray-300 dark:border-slate-600 accent-[var(--accent-1)]"
+                  />
+                  {t('attendance.page.withPhotos')}
+                </label>
                 {hasFilters && (
                   <button
                     type="button"
@@ -765,14 +791,26 @@ export function AttendancePage() {
       )}
       </div>
 
-      {showManual && <ManualEntryModal onClose={() => setShowManual(false)} />}
+      {showManual && <ManualEntryModal timeZone={timeZone} onClose={() => setShowManual(false)} />}
       {showHeaderKiosks && (
         <Suspense fallback={null}>
           <KioskCredentialsModal onClose={() => setShowHeaderKiosks(false)} />
         </Suspense>
       )}
-      {editRecord && <EditAttendanceModal record={editRecord} onClose={() => setEditRecord(null)} />}
-      {photoRecord && <AttendancePhotoModal record={photoRecord} onClose={() => setPhotoRecord(null)} />}
+      {editRecord && (
+        <EditAttendanceModal
+          record={editRecord}
+          timeZone={timeZone}
+          onClose={() => setEditRecord(null)}
+        />
+      )}
+      {photoRecord && (
+        <AttendancePhotoModal
+          record={photoRecord}
+          timeZone={timeZone}
+          onClose={() => setPhotoRecord(null)}
+        />
+      )}
     </div>
   );
 }

@@ -375,3 +375,29 @@ pub async fn purge_stale(
     .await?;
     Ok(res.rows_affected())
 }
+
+pub async fn revoke_all_for_employee(
+    executor: impl Executor<'_, Database = Postgres>,
+    company_id: Uuid,
+    employee_id: Uuid,
+    revoked_by: Uuid,
+    reason: &str,
+) -> AppResult<u64> {
+    let res = sqlx::query!(
+        r#"UPDATE employee_attendance_devices
+           SET status = 'revoked',
+               revoked_by = $3,
+               revoked_at = NOW(),
+               revoke_reason = $4
+           WHERE company_id = $1
+             AND employee_id = $2
+             AND status <> 'revoked'"#,
+        company_id,
+        employee_id,
+        revoked_by,
+        reason,
+    )
+    .execute(executor)
+    .await?;
+    Ok(res.rows_affected())
+}

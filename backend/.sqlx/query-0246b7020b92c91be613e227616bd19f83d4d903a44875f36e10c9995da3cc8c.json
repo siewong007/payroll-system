@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO payroll_item_details\n            (payroll_item_id, pay_component_id, category, item_type, description, amount, is_taxable, is_statutory)\n        SELECT $1, pay_component_id, category, item_type, description, amount, is_taxable, is_statutory\n        FROM UNNEST($2::uuid[], $3::varchar[], $4::varchar[], $5::varchar[], $6::bigint[], $7::bool[], $8::bool[])\n            AS t(pay_component_id, category, item_type, description, amount, is_taxable, is_statutory)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "UuidArray",
+        "VarcharArray",
+        "VarcharArray",
+        "VarcharArray",
+        "Int8Array",
+        "BoolArray",
+        "BoolArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0246b7020b92c91be613e227616bd19f83d4d903a44875f36e10c9995da3cc8c"
+}

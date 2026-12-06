@@ -1,9 +1,87 @@
+use std::collections::HashMap;
+use std::sync::{LazyLock, Mutex};
+use std::time::{Duration, Instant};
+
 use sqlx::{Executor, PgPool};
+
+const IMPORT_CREDENTIALS_TTL: Duration = Duration::from_secs(600);
+
+#[derive(Clone)]
+struct ImportCredentialRow {
+    employee_number: String,
+    full_name: String,
+    email: String,
+    temporary_password: String,
+}
+
+struct CachedImportCredentials {
+    company_id: Uuid,
+    expires_at: Instant,
+    rows: Vec<ImportCredentialRow>,
+}
+
+static IMPORT_CREDENTIALS_CACHE: LazyLock<Mutex<HashMap<Uuid, CachedImportCredentials>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
+fn sweep_expired_credentials(map: &mut HashMap<Uuid, CachedImportCredentials>, now: Instant) {
+    map.retain(|_, entry| entry.expires_at > now);
+}
+
+fn cache_import_credentials(job_id: Uuid, company_id: Uuid, rows: Vec<ImportCredentialRow>) {
+    if rows.is_empty() {
+        return;
+    }
+    let now = Instant::now();
+    if let Ok(mut guard) = IMPORT_CREDENTIALS_CACHE.lock() {
+        sweep_expired_credentials(&mut guard, now);
+        guard.insert(
+            job_id,
+            CachedImportCredentials {
+                company_id,
+                expires_at: now + IMPORT_CREDENTIALS_TTL,
+                rows,
+            },
+        );
+    }
+}
+
+/// Claim and remove cached one-time temporary portal credentials generated
+/// during an async employee import job.
+pub fn take_import_credentials_csv(job_id: Uuid, company_id: Uuid) -> Option<String> {
+    let now = Instant::now();
+    let entry = {
+        let mut guard = IMPORT_CREDENTIALS_CACHE.lock().ok()?;
+        sweep_expired_credentials(&mut guard, now);
+        match guard.get(&job_id) {
+            Some(found) if found.company_id == company_id => guard.remove(&job_id)?,
+            _ => return None,
+        }
+    };
+
+    let mut wtr = csv::Writer::from_writer(Vec::new());
+    let _ = wtr.write_record([
+        "Employee Number",
+        "Full Name",
+        "Email",
+        "Temporary Password",
+    ]);
+    for row in entry.rows {
+        let emp_no = crate::services::csv_helpers::neutralize_formula(&row.employee_number);
+        let name = crate::services::csv_helpers::neutralize_formula(&row.full_name);
+        let email = crate::services::csv_helpers::neutralize_formula(&row.email);
+        let pw = crate::services::csv_helpers::neutralize_formula(&row.temporary_password);
+        let _ = wtr.write_record([emp_no, name, email, pw]);
+    }
+    wtr.into_inner()
+        .ok()
+        .and_then(|bytes| String::from_utf8(bytes).ok())
+}
 
 /// One committed import row awaiting post-commit provisioning.
 struct ProvisionRow {
     row_number: usize,
     employee_id: Uuid,
+    employee_number: String,
     email: Option<String>,
     full_name: String,
     ic_number: Option<String>,
@@ -110,6 +188,15 @@ fn row_to_create_request(row: &ImportRowRaw) -> CreateEmployeeRequest {
             .map(|s| s.trim().to_uppercase())
             .filter(|s| !s.is_empty()),
         lindung_24h_opted_out: None,
+        socso_prior_contributor: None,
+        eis_prior_contributor: None,
+        is_tax_resident: None,
+        is_disabled: None,
+        spouse_disabled: None,
+        num_disabled_children: None,
+        num_children_18_plus_edu: None,
+        bik_monthly_sen: None,
+        vola_monthly_sen: None,
         is_muslim: row.is_muslim.as_ref().and_then(|s| parse_bool(s).ok()),
         zakat_eligible: row.zakat_eligible.as_ref().and_then(|s| parse_bool(s).ok()),
         zakat_monthly_amount: row
@@ -128,6 +215,7 @@ fn row_to_create_request(row: &ImportRowRaw) -> CreateEmployeeRequest {
             .payroll_group_id
             .as_ref()
             .and_then(|s| Uuid::parse_str(s).ok()),
+        manager_id: None,
         salary_group: row.salary_group.clone(),
     }
 }
@@ -139,11 +227,12 @@ pub async fn confirm_import(
     req: ImportConfirmRequest,
     audit_meta: Option<&AuditRequestMeta>,
 ) -> AppResult<ImportConfirmResponse> {
-    confirm_import_inner(pool, company_id, user_id, req, audit_meta, None, None).await
+    confirm_import_inner(pool, company_id, user_id, req, audit_meta, None, None, None).await
 }
 
 /// `confirm_import` with an optional progress reporter and optional mailer context
 /// so provisioned portal accounts receive their initial welcome email post-commit.
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn confirm_import_inner(
     pool: &PgPool,
     company_id: Uuid,
@@ -155,6 +244,7 @@ pub(crate) async fn confirm_import_inner(
         &crate::services::email_service::SharedMailer,
         &crate::core::config::AppConfig,
     )>,
+    job_id: Option<Uuid>,
 ) -> AppResult<ImportConfirmResponse> {
     let session = bulk_import_sessions::get(pool, req.session_id)
         .await?
@@ -252,6 +342,7 @@ pub(crate) async fn confirm_import_inner(
                 to_provision.push(ProvisionRow {
                     row_number: row_validation.row_number,
                     employee_id: id,
+                    employee_number: create_req.employee_number.clone(),
                     email: create_req.email.clone(),
                     full_name: create_req.full_name.clone(),
                     ic_number: create_req.ic_number.clone(),
@@ -334,9 +425,22 @@ pub(crate) async fn confirm_import_inner(
     };
 
     let current_year = time::OffsetDateTime::now_utc().year();
+    let auto_welcome_email = if to_provision.is_empty() {
+        true
+    } else {
+        crate::services::settings_service::bool_setting(
+            pool,
+            company_id,
+            "email",
+            "auto_welcome_email",
+            true,
+        )
+        .await
+    };
     let mut portal_accounts_created = 0usize;
     let mut leave_balances_created = 0usize;
     let mut provisioning_warnings = Vec::new();
+    let mut unemailed_credentials: Vec<ImportCredentialRow> = Vec::new();
     let active_leave_types = if to_provision.is_empty() {
         Vec::new()
     } else {
@@ -354,6 +458,7 @@ pub(crate) async fn confirm_import_inner(
     for ProvisionRow {
         row_number,
         employee_id: id,
+        employee_number,
         email,
         full_name,
         ic_number,
@@ -375,26 +480,43 @@ pub(crate) async fn confirm_import_inner(
             {
                 Ok(Some(info)) => {
                     portal_accounts_created += 1;
+                    let mut emailed = false;
                     if info.created
+                        && auto_welcome_email
                         && let Some((mailer, config)) = mail_ctx
+                        && mailer.is_enabled()
                         && let Some(ref cname) = company_name
                     {
                         let default_pw = info
                             .default_password
                             .as_deref()
                             .unwrap_or("(your IC number)");
-                        if let Err(err) = crate::services::email_service::send_welcome_email(
+                        match crate::services::email_service::send_welcome_email(
                             mailer, config, pool, company_id, cname, *id, full_name, email,
                             default_pw, user_id,
                         )
                         .await
                         {
-                            tracing::error!(
-                                employee_id = %id,
-                                error = %err,
-                                "Failed to dispatch bulk-import welcome email"
-                            );
+                            Ok(_) => emailed = true,
+                            Err(err) => {
+                                tracing::error!(
+                                    employee_id = %id,
+                                    error = %err,
+                                    "Failed to dispatch bulk-import welcome email"
+                                );
+                            }
                         }
+                    }
+                    if info.created
+                        && !emailed
+                        && let Some(pw) = info.default_password
+                    {
+                        unemailed_credentials.push(ImportCredentialRow {
+                            employee_number: employee_number.clone(),
+                            full_name: full_name.clone(),
+                            email: email.to_string(),
+                            temporary_password: pw,
+                        });
                     }
                 }
                 Ok(None) => {}
@@ -429,6 +551,15 @@ pub(crate) async fn confirm_import_inner(
         }
     }
 
+    let credentials_available = if let Some(jid) = job_id
+        && !unemailed_credentials.is_empty()
+    {
+        cache_import_credentials(jid, company_id, unemailed_credentials);
+        true
+    } else {
+        false
+    };
+
     Ok(ImportConfirmResponse {
         imported_count,
         skipped_count,
@@ -436,5 +567,6 @@ pub(crate) async fn confirm_import_inner(
         portal_accounts_created,
         leave_balances_created,
         provisioning_warnings,
+        credentials_available,
     })
 }

@@ -20,6 +20,7 @@ pub async fn insert_lines(
         return Ok(());
     }
 
+    let pay_component_ids: Vec<Option<Uuid>> = lines.iter().map(|l| l.pay_component_id).collect();
     let categories: Vec<String> = lines.iter().map(|l| l.category.clone()).collect();
     let item_types: Vec<String> = lines.iter().map(|l| l.item_type.clone()).collect();
     let descriptions: Vec<String> = lines.iter().map(|l| l.description.clone()).collect();
@@ -29,11 +30,12 @@ pub async fn insert_lines(
 
     sqlx::query!(
         r#"INSERT INTO payroll_item_details
-            (payroll_item_id, category, item_type, description, amount, is_taxable, is_statutory)
-        SELECT $1, category, item_type, description, amount, is_taxable, is_statutory
-        FROM UNNEST($2::varchar[], $3::varchar[], $4::varchar[], $5::bigint[], $6::bool[], $7::bool[])
-            AS t(category, item_type, description, amount, is_taxable, is_statutory)"#,
+            (payroll_item_id, pay_component_id, category, item_type, description, amount, is_taxable, is_statutory)
+        SELECT $1, pay_component_id, category, item_type, description, amount, is_taxable, is_statutory
+        FROM UNNEST($2::uuid[], $3::varchar[], $4::varchar[], $5::varchar[], $6::bigint[], $7::bool[], $8::bool[])
+            AS t(pay_component_id, category, item_type, description, amount, is_taxable, is_statutory)"#,
         payroll_item_id,
+        &pay_component_ids as &[Option<Uuid>],
         &categories,
         &item_types,
         &descriptions,
@@ -57,6 +59,7 @@ pub async fn insert_lines_batch(
 
     for chunk in rows.chunks(2_000) {
         let mut item_ids = Vec::with_capacity(chunk.len());
+        let mut pay_component_ids: Vec<Option<Uuid>> = Vec::with_capacity(chunk.len());
         let mut categories = Vec::with_capacity(chunk.len());
         let mut item_types = Vec::with_capacity(chunk.len());
         let mut descriptions = Vec::with_capacity(chunk.len());
@@ -66,6 +69,7 @@ pub async fn insert_lines_batch(
 
         for (item_id, line) in chunk {
             item_ids.push(*item_id);
+            pay_component_ids.push(line.pay_component_id);
             categories.push(line.category.clone());
             item_types.push(line.item_type.clone());
             descriptions.push(line.description.clone());
@@ -76,11 +80,12 @@ pub async fn insert_lines_batch(
 
         sqlx::query!(
             r#"INSERT INTO payroll_item_details
-                (payroll_item_id, category, item_type, description, amount, is_taxable, is_statutory)
-            SELECT item_id, category, item_type, description, amount, is_taxable, is_statutory
-            FROM UNNEST($1::uuid[], $2::varchar[], $3::varchar[], $4::varchar[], $5::bigint[], $6::bool[], $7::bool[])
-                AS t(item_id, category, item_type, description, amount, is_taxable, is_statutory)"#,
+                (payroll_item_id, pay_component_id, category, item_type, description, amount, is_taxable, is_statutory)
+            SELECT item_id, pay_component_id, category, item_type, description, amount, is_taxable, is_statutory
+            FROM UNNEST($1::uuid[], $2::uuid[], $3::varchar[], $4::varchar[], $5::varchar[], $6::bigint[], $7::bool[], $8::bool[])
+                AS t(item_id, pay_component_id, category, item_type, description, amount, is_taxable, is_statutory)"#,
             &item_ids,
+            &pay_component_ids as &[Option<Uuid>],
             &categories,
             &item_types,
             &descriptions,
@@ -101,7 +106,7 @@ pub async fn list_for_item(
 ) -> AppResult<Vec<PayrollItemDetail>> {
     let rows = sqlx::query_as!(
         PayrollItemDetail,
-        r#"SELECT id, payroll_item_id, category, item_type, description, amount,
+        r#"SELECT id, payroll_item_id, pay_component_id, category, item_type, description, amount,
                   is_taxable, is_statutory, created_at
         FROM payroll_item_details
         WHERE payroll_item_id = $1
@@ -127,7 +132,7 @@ pub async fn list_for_items(
     }
     let rows = sqlx::query_as!(
         PayrollItemDetail,
-        r#"SELECT id, payroll_item_id, category, item_type, description, amount,
+        r#"SELECT id, payroll_item_id, pay_component_id, category, item_type, description, amount,
                   is_taxable, is_statutory, created_at
         FROM payroll_item_details
         WHERE payroll_item_id = ANY($1)

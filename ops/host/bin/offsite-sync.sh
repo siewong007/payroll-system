@@ -46,7 +46,7 @@ common=(--transfers 2 --checkers 4 --bwlimit 8M --retries 3 --low-level-retries 
 
 # label|source dir|include pattern(s, comma separated)
 sources=(
-  "payroll|/opt/payroll/backups|nightly-*"
+  "payroll|/opt/payroll/backups|nightly-*,uploads-*"
   "saliminn|/opt/saliminn/backups|nightly-*,uploads-*"
   "online-shopping|/opt/online-shopping/backups|*.age,*.sha256"
   "grace-ride|/opt/grace-ride/backups|nightly-*"

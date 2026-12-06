@@ -95,7 +95,7 @@ describe('PermissionGuard route matrix', () => {
   // the part that lives in App.tsx.
   const matrix: {
     route: string;
-    requires: PermissionKey;
+    requires: PermissionKey | PermissionKey[];
     admits: AppRole[];
     denies: AppRole[];
   }[] = [
@@ -145,6 +145,12 @@ describe('PermissionGuard route matrix', () => {
       denies: ['payroll_admin', 'hr_manager', 'finance', 'exec', 'employee'],
     },
     {
+      route: '/user-groups',
+      requires: 'manage_company_groups',
+      admits: ['super_admin', 'admin', 'manager'],
+      denies: ['payroll_admin', 'hr_manager', 'finance', 'exec', 'employee'],
+    },
+    {
       route: '/backup',
       requires: 'manage_backups',
       // The archive carries payroll_items, salary_history and raw employee
@@ -169,9 +175,9 @@ describe('PermissionGuard route matrix', () => {
     },
     {
       route: '/merit',
-      requires: 'manage_merit',
-      admits: ['super_admin', 'admin', 'manager'],
-      denies: ['payroll_admin', 'hr_manager', 'finance', 'exec', 'employee'],
+      requires: ['view_merit', 'manage_merit'],
+      admits: ['super_admin', 'admin', 'manager', 'hr_manager'],
+      denies: ['payroll_admin', 'finance', 'exec', 'employee'],
     },
     {
       route: '/teams',

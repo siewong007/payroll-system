@@ -24,6 +24,8 @@ export interface EndingProbationAlert {
 
 export interface HrComplianceAlerts {
   window_days: number;
+  probation_window_days?: number;
+  expiry_window_days?: number;
   expiring_documents: ExpiringDocumentAlert[];
   ending_probations: EndingProbationAlert[];
 }
@@ -35,9 +37,9 @@ export async function getDashboardSummary(windowDays = 7): Promise<DashboardSumm
   return data;
 }
 
-export async function getHrComplianceAlerts(days = 30): Promise<HrComplianceAlerts> {
+export async function getHrComplianceAlerts(days?: number): Promise<HrComplianceAlerts> {
   const { data } = await api.get<HrComplianceAlerts>('/dashboard/hr-alerts', {
-    params: { days },
+    params: days !== undefined ? { days } : undefined,
   });
   return data;
 }

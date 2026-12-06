@@ -85,6 +85,8 @@ export const zhTWMerit: typeof enMerit = {
     lateMinutes: '遲到 {{minutes}} 分鐘',
     alreadyRecorded: '已記錄',
     recordLate: '記錄',
+    recordAll: '全部記錄 ({{count}})',
+    bulkRecorded: '已記錄 {{count}} 筆遲到扣分（已略過 {{skipped}} 筆）。',
     noPerMinuteItem: '無按分鐘項目',
     sheet: {
       lateGuidance: '按遲到的分鐘數扣分。',

@@ -33,14 +33,19 @@ const reportsMocks = vi.hoisted(() => ({
   downloadEaForm: vi.fn(),
   downloadBatchEaForms: vi.fn(),
   getFormESummary: vi.fn(),
+  downloadFormEPdf: vi.fn(),
   downloadCp8dExport: vi.fn(),
   downloadCp22Form: vi.fn(),
   downloadCp22aForm: vi.fn(),
+  getStatutoryPreflight: vi.fn(),
+  listCp22Queue: vi.fn(),
 }));
 const employeeMocks = vi.hoisted(() => ({
   getEmployees: vi.fn(),
   listTp1Claims: vi.fn(),
   createTp1Claim: vi.fn(),
+  deleteTp1Claim: vi.fn(),
+  getTp1Catalog: vi.fn(),
   listCp38Directives: vi.fn(),
   createCp38Directive: vi.fn(),
   deactivateCp38Directive: vi.fn(),
@@ -191,8 +196,21 @@ beforeEach(() => {
   reportsMocks.downloadStatutoryExport.mockResolvedValue(undefined);
   reportsMocks.downloadBatchEaForms.mockResolvedValue(undefined);
   reportsMocks.downloadCp8dExport.mockResolvedValue(undefined);
+  reportsMocks.getStatutoryPreflight.mockResolvedValue({
+    year: 2026,
+    month: 12,
+    employee_count: 1,
+    ready: true,
+    error_count: 0,
+    warning_count: 0,
+    issues: [],
+  });
+  reportsMocks.listCp22Queue.mockResolvedValue([]);
 
   employeeMocks.listTp1Claims.mockResolvedValue([]);
+  employeeMocks.getTp1Catalog.mockResolvedValue([
+    { code: 'LIFESTYLE', label: 'Lifestyle', annual_cap_sen: 250000 },
+  ]);
   employeeMocks.listCp38Directives.mockResolvedValue([]);
   employeeMocks.listTp3Records.mockResolvedValue([]);
   employeeMocks.createTp1Claim.mockResolvedValue({ id: 'tp1-1' });
@@ -322,14 +340,20 @@ describe('Phase 1 payroll cutover & statutory UI', () => {
     expect(await screen.findByText('Acme Sdn Bhd · E E99887766 · 202601000123')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: i18n.t('reports.downloadCp8d') }));
     await waitFor(() => {
-      expect(reportsMocks.downloadCp8dExport).toHaveBeenCalledWith(2026);
+      expect(reportsMocks.downloadCp8dExport).toHaveBeenCalledWith(2026, 'epraisi');
     });
 
     await user.click(screen.getByRole('tab', { name: i18n.t('reports.tabs.eaForm') }));
     const zipBtn = await screen.findByRole('button', { name: i18n.t('reports.downloadAllZip') });
     await user.click(zipBtn);
     await waitFor(() => {
-      expect(reportsMocks.downloadBatchEaForms).toHaveBeenCalledWith(2026);
+      expect(reportsMocks.downloadBatchEaForms).toHaveBeenCalledWith(
+        2026,
+        expect.objectContaining({
+          signal: expect.any(AbortSignal),
+          onProgress: expect.any(Function),
+        }),
+      );
     });
 
     await user.click(screen.getByRole('tab', { name: i18n.t('reports.tabs.leave') }));
@@ -374,14 +398,14 @@ describe('Phase 1 payroll cutover & statutory UI', () => {
 
     renderWithProviders(<EmployeeTaxRecordsSection employeeId="emp-1" canEdit />);
     await user.click(screen.getByRole('button', { name: i18n.t('employees.taxRecords.addTp1') }));
-    await user.type(screen.getByLabelText(/Relief Code/i), 'lifestyle');
+    await user.selectOptions(screen.getByLabelText(/Relief Code/i), 'LIFESTYLE');
     await user.type(screen.getByLabelText(/Amount \(RM\)/i), '250.00');
     await user.click(screen.getByRole('button', { name: i18n.t('common.save') }));
     await waitFor(() => {
       expect(employeeMocks.createTp1Claim).toHaveBeenCalledWith(
         'emp-1',
         expect.objectContaining({
-          relief_code: 'lifestyle',
+          relief_code: 'LIFESTYLE',
           amount_sen: 25000,
         }),
       );

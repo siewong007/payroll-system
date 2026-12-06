@@ -177,6 +177,11 @@ pub async fn insert_batch(
         let mut bank_names: Vec<Option<String>> = Vec::with_capacity(len);
         let mut bank_account_numbers: Vec<Option<String>> = Vec::with_capacity(len);
         let mut bank_account_types: Vec<Option<String>> = Vec::with_capacity(len);
+        let mut epf_wages: Vec<Option<i64>> = Vec::with_capacity(len);
+        let mut socso_wages: Vec<Option<i64>> = Vec::with_capacity(len);
+        let mut eis_wages: Vec<Option<i64>> = Vec::with_capacity(len);
+        let mut hrdf_wages: Vec<Option<i64>> = Vec::with_capacity(len);
+        let mut hrdf_levies: Vec<i64> = Vec::with_capacity(len);
 
         for row in chunk {
             ids.push(row.id);
@@ -222,6 +227,11 @@ pub async fn insert_batch(
             bank_names.push(row.bank_name.clone());
             bank_account_numbers.push(row.bank_account_number.clone());
             bank_account_types.push(row.bank_account_type.clone());
+            epf_wages.push(Some(row.epf_wage));
+            socso_wages.push(Some(row.socso_wage));
+            eis_wages.push(Some(row.eis_wage));
+            hrdf_wages.push(Some(row.hrdf_wage));
+            hrdf_levies.push(row.hrdf_levy);
         }
 
         sqlx::query!(
@@ -239,7 +249,8 @@ pub async fn insert_batch(
                 unpaid_leave_deduction, unpaid_leave_days,
                 taxable_gross,
                 bank_name, bank_account_number, bank_account_type,
-                lindung_24h_employee, ytd_lindung_24h_employee, cp38_amount, ytd_cp38
+                lindung_24h_employee, ytd_lindung_24h_employee, cp38_amount, ytd_cp38,
+                epf_wage, socso_wage, eis_wage, hrdf_wage, hrdf_levy
             )
             SELECT
                 t.id, $1, t.employee_id,
@@ -255,7 +266,8 @@ pub async fn insert_batch(
                 t.unpaid_leave_deduction, t.unpaid_leave_days,
                 t.taxable_gross,
                 t.bank_name, t.bank_account_number, t.bank_account_type,
-                t.lindung_24h_employee, t.ytd_lindung_24h_employee, t.cp38_amount, t.ytd_cp38
+                t.lindung_24h_employee, t.ytd_lindung_24h_employee, t.cp38_amount, t.ytd_cp38,
+                t.epf_wage, t.socso_wage, t.eis_wage, t.hrdf_wage, t.hrdf_levy
             FROM UNNEST(
                 $2::uuid[], $3::uuid[],
                 $4::bigint[], $5::bigint[], $6::bigint[], $7::bigint[], $8::bigint[],
@@ -270,7 +282,8 @@ pub async fn insert_batch(
                 $35::bigint[], $36::numeric[],
                 $37::bigint[],
                 $38::text[], $39::text[], $40::text[],
-                $41::bigint[], $42::bigint[], $43::bigint[], $44::bigint[]
+                $41::bigint[], $42::bigint[], $43::bigint[], $44::bigint[],
+                $45::bigint[], $46::bigint[], $47::bigint[], $48::bigint[], $49::bigint[]
             ) AS t(
                 id, employee_id,
                 basic_salary, gross_salary, total_allowances, total_overtime, total_claims,
@@ -285,7 +298,8 @@ pub async fn insert_batch(
                 unpaid_leave_deduction, unpaid_leave_days,
                 taxable_gross,
                 bank_name, bank_account_number, bank_account_type,
-                lindung_24h_employee, ytd_lindung_24h_employee, cp38_amount, ytd_cp38
+                lindung_24h_employee, ytd_lindung_24h_employee, cp38_amount, ytd_cp38,
+                epf_wage, socso_wage, eis_wage, hrdf_wage, hrdf_levy
             )"#,
             payroll_run_id,
             &ids,
@@ -331,6 +345,11 @@ pub async fn insert_batch(
             &ytd_lindung_24h_employee,
             &cp38_amounts,
             &ytd_cp38,
+            &epf_wages as &[Option<i64>],
+            &socso_wages as &[Option<i64>],
+            &eis_wages as &[Option<i64>],
+            &hrdf_wages as &[Option<i64>],
+            &hrdf_levies,
         )
         .execute(&mut *executor)
         .await?;

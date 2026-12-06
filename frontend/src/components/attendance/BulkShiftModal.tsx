@@ -55,6 +55,7 @@ export function BulkShiftModal({ staff, templates, today, date, onClose, onPubli
     }),
     onSuccess: (result, snapshot) => {
       void queryClient.invalidateQueries({ queryKey: ['shift-overview'] });
+      void queryClient.invalidateQueries({ queryKey: ['shift-week-roster'] });
       void queryClient.invalidateQueries({ queryKey: ['employee-shifts'] });
       onPublished(snapshot.batch.effective_from);
       setPublished(result.published);

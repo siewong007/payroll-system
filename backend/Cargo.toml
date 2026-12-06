@@ -1,3 +1,12 @@
+[workspace]
+members = [".", "crates/*"]
+default-members = ["."]
+resolver = "3"
+
+[workspace.package]
+version = "0.2.0"
+edition = "2024"
+
 [package]
 name = "payroll-system"
 version = "0.2.0"
@@ -18,6 +27,7 @@ required-features = ["dev-seed"]
 [dependencies]
 # Web framework
 axum = { version = "0.8", features = ["macros", "multipart"] }
+tokio-stream = { version = "0.1", features = ["sync"] }
 http-body = "1"
 tokio = { version = "1", features = ["full"] }
 tower = "0.5"
@@ -73,7 +83,8 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 
 # PDF generation
-printpdf = { version = "0.13.0", default-features = false }
+payroll-pdf = { path = "crates/payroll-pdf" }
+lopdf = { version = "0.47.0", default-features = false }
 
 # Excel
 calamine = "0.39"

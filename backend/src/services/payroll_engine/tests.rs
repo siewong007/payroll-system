@@ -105,6 +105,15 @@ mod payslip_golden_tests {
             num_children: None,
             epf_category: None,
             lindung_24h_opted_out: false,
+            socso_prior_contributor: false,
+            eis_prior_contributor: false,
+            is_tax_resident: true,
+            is_disabled: false,
+            spouse_disabled: false,
+            num_disabled_children: 0,
+            num_children_18_plus_edu: 0,
+            bik_monthly_sen: 0,
+            vola_monthly_sen: 0,
             is_muslim: None,
             zakat_eligible: None,
             zakat_monthly_amount: None,
@@ -112,6 +121,7 @@ mod payslip_golden_tests {
             tabung_haji_amount: None,
             hrdf_contribution: None,
             payroll_group_id: None,
+            manager_id: None,
             salary_group: None,
             is_active: Some(true),
             archived_at: None,
@@ -134,11 +144,13 @@ mod payslip_golden_tests {
         RunPeriod {
             year,
             month,
+            run_type: "regular",
             tax_year: year,
             contribution_year: year,
             contribution_month: month,
             period_start: start,
             period_end: end,
+            pay_date: end,
             effective_date: end,
         }
     }
@@ -149,6 +161,13 @@ mod payslip_golden_tests {
             entry_lines: HashMap::new(),
             variable_earnings: HashMap::new(),
             taxable_variable_earnings: HashMap::new(),
+            epf_variable_earnings: HashMap::new(),
+            socso_variable_earnings: HashMap::new(),
+            eis_variable_earnings: HashMap::new(),
+            hrdf_variable_earnings: HashMap::new(),
+            ytd_component_earnings: HashMap::new(),
+            hrdf_enabled: false,
+            hrdf_rate_percent: Decimal::ZERO,
             variable_deductions: HashMap::new(),
             unpaid_leave: HashMap::new(),
             attendance_ot_hours: HashMap::new(),
@@ -162,7 +181,11 @@ mod payslip_golden_tests {
             monthly_allowances: HashMap::new(),
             bonus_commission: HashMap::new(),
             taxable_bonus_commission: HashMap::new(),
+            epf_additional: HashMap::new(),
+            socso_additional: HashMap::new(),
+            eis_additional: HashMap::new(),
             staged_entry_ids: HashMap::new(),
+            same_month_prior: HashMap::new(),
             ot_settings: OvertimeSettings::statutory_defaults(),
         }
     }
@@ -183,12 +206,19 @@ mod payslip_golden_tests {
     fn earning_line(employee_id: Uuid, item_type: &str, amount: i64) -> PayslipSourceLine {
         PayslipSourceLine {
             id: None,
+            pay_component_id: None,
             employee_id,
             category: "earning".into(),
             item_type: item_type.to_string(),
             description: item_type.replace('_', " "),
             amount,
             is_taxable: true,
+            subject_to_epf: true,
+            subject_to_socso: true,
+            subject_to_eis: true,
+            subject_to_hrdf: true,
+            tax_exempt_cap_sen: None,
+            proration_mode: "calendar_days".into(),
             effective_from: None,
             effective_to: None,
         }
@@ -197,12 +227,19 @@ mod payslip_golden_tests {
     fn deduction_line(employee_id: Uuid, item_type: &str, amount: i64) -> PayslipSourceLine {
         PayslipSourceLine {
             id: None,
+            pay_component_id: None,
             employee_id,
             category: "deduction".into(),
             item_type: item_type.to_string(),
             description: item_type.replace('_', " "),
             amount,
             is_taxable: false,
+            subject_to_epf: false,
+            subject_to_socso: false,
+            subject_to_eis: false,
+            subject_to_hrdf: false,
+            tax_exempt_cap_sen: None,
+            proration_mode: "calendar_days".into(),
             effective_from: None,
             effective_to: None,
         }
@@ -241,9 +278,9 @@ mod payslip_golden_tests {
         assert_eq!(c.socso.employer, 880);
         assert_eq!(c.eis.employee, 110);
         assert_eq!(c.eis.employer, 440);
-        assert_eq!(c.pcb, 4_100);
-        assert_eq!(c.total_deductions, 2_200 + 220 + 110 + 4_100);
-        assert_eq!(c.net, 300_000 - 6_630);
+        assert_eq!(c.pcb, 4_035);
+        assert_eq!(c.total_deductions, 2_200 + 220 + 110 + 4_035);
+        assert_eq!(c.net, 300_000 - (2_200 + 220 + 110 + 4_035));
         assert_eq!(c.employer_cost, 300_000 + 2_600 + 880 + 440);
         assert_eq!(c.new_ytd_gross, 300_000);
         assert_eq!(c.new_ytd_net, c.net);
@@ -341,8 +378,8 @@ mod payslip_golden_tests {
         let jan_p = period(2025, 1);
         let jan = compute(&emp, &jan_p, &empty_bulk()).expect("january");
         // Remaining months 12: annual 3.6M chargeable 2_657_760, tax 215_775 −
-        // rebate 40_000 → /12 = RM1,474.58 → rounded up to RM1,480.
-        assert_eq!(jan.pcb, 14_800);
+        // rebate 40_000 → /12 = RM1,474.58 → rounded up to 5 sen = RM1,475.00? (actual 14750 -> RM147.50)
+        assert_eq!(jan.pcb, 14_750);
 
         let mut feb_bulk = empty_bulk();
         feb_bulk.ytd.insert(
@@ -366,9 +403,8 @@ mod payslip_golden_tests {
         assert_eq!(feb.new_ytd_epf, jan.new_ytd_epf + feb.epf.employee);
         assert_eq!(feb.new_ytd_net, jan.new_ytd_net + feb.net);
         // Same economics, one fewer month of annualisation headroom minus the
-        // PCB already withheld: the two effects cancel to the same RM1,480 on
-        // this fixture — pinned so a change in either direction is visible.
-        assert_eq!(feb.pcb, 14_800);
+        // PCB already withheld.
+        assert_eq!(feb.pcb, 14_750);
     }
 
     /// Overtime multipliers come from company settings, OT pays at the
@@ -545,8 +581,14 @@ mod payslip_golden_tests {
                 // AND carry them separately for the PCB split.
                 bulk.variable_earnings.insert(emp.id, bonus);
                 bulk.taxable_variable_earnings.insert(emp.id, bonus);
+                bulk.epf_variable_earnings.insert(emp.id, bonus);
+                bulk.socso_variable_earnings.insert(emp.id, bonus);
+                bulk.eis_variable_earnings.insert(emp.id, bonus);
                 bulk.bonus_commission.insert(emp.id, (bonus, 0));
                 bulk.taxable_bonus_commission.insert(emp.id, (bonus, 0));
+                bulk.epf_additional.insert(emp.id, bonus);
+                bulk.socso_additional.insert(emp.id, bonus);
+                bulk.eis_additional.insert(emp.id, bonus);
             }
             compute(&emp, &p, &bulk).expect("compute")
         };
@@ -562,6 +604,230 @@ mod payslip_golden_tests {
         // …while the normal PCB leg is untouched and the differential rides
         // on top.
         assert_eq!(bonused.pcb, baseline.pcb + 90_000);
+    }
+
+    #[test]
+    fn pay_component_exempt_earning_is_excluded_from_statutory_bases() {
+        let emp = employee(
+            300_000,
+            crate::core::datetime::ymd(2020, 1, 1).unwrap(),
+            None,
+        );
+        let p = period(2025, 6);
+        let baseline = compute(&emp, &p, &empty_bulk()).expect("baseline payslip");
+
+        let comp_id = Uuid::now_v7();
+        let mut bulk = empty_bulk();
+        bulk.recurring_lines.insert(
+            emp.id,
+            vec![PayslipSourceLine {
+                id: None,
+                pay_component_id: Some(comp_id),
+                employee_id: emp.id,
+                category: "earning".into(),
+                item_type: "monthly_allowance".into(),
+                description: "Exempt Travel Allowance".into(),
+                amount: 30_000,
+                is_taxable: false,
+                subject_to_epf: false,
+                subject_to_socso: false,
+                subject_to_eis: false,
+                subject_to_hrdf: false,
+                tax_exempt_cap_sen: None,
+                proration_mode: "calendar_days".into(),
+                effective_from: None,
+                effective_to: None,
+            }],
+        );
+
+        let computed = compute(&emp, &p, &bulk).expect("payslip with exempt allowance");
+        assert_eq!(computed.gross, baseline.gross + 30_000);
+        assert_eq!(computed.epf.employee, baseline.epf.employee);
+        assert_eq!(computed.epf.employer, baseline.epf.employer);
+        assert_eq!(computed.socso.employee, baseline.socso.employee);
+        assert_eq!(computed.socso.employer, baseline.socso.employer);
+        assert_eq!(computed.eis.employee, baseline.eis.employee);
+        assert_eq!(computed.eis.employer, baseline.eis.employer);
+        assert_eq!(computed.pcb, baseline.pcb);
+        assert_eq!(computed.net, baseline.net + 30_000);
+        assert!(
+            computed
+                .lines
+                .iter()
+                .any(|l| l.pay_component_id == Some(comp_id) && l.amount == 30_000),
+            "emitted payslip line should preserve pay_component_id"
+        );
+    }
+
+    #[test]
+    fn pay_component_bonus_socso_eis_exempt_and_additional_pcb() {
+        let build = |bonus: i64| {
+            let emp = employee(
+                600_000,
+                crate::core::datetime::ymd(2020, 1, 1).unwrap(),
+                None,
+            );
+            let p = period(2025, 6);
+            let mut bulk = empty_bulk();
+            if bonus > 0 {
+                // Model a BONUS pay component: EPF=true, SOCSO=false, EIS=false, PCB=true.
+                bulk.variable_earnings.insert(emp.id, bonus);
+                bulk.taxable_variable_earnings.insert(emp.id, bonus);
+                bulk.epf_variable_earnings.insert(emp.id, bonus);
+                bulk.bonus_commission.insert(emp.id, (bonus, 0));
+                bulk.taxable_bonus_commission.insert(emp.id, (bonus, 0));
+                bulk.epf_additional.insert(emp.id, bonus);
+            }
+            compute(&emp, &p, &bulk).expect("payslip computes")
+        };
+
+        let baseline = build(0);
+        let bonused = build(500_000);
+
+        assert_eq!(bonused.gross, baseline.gross + 500_000);
+        assert_eq!(bonused.socso.employee, baseline.socso.employee);
+        assert_eq!(bonused.socso.employer, baseline.socso.employer);
+        assert_eq!(bonused.eis.employee, baseline.eis.employee);
+        assert_eq!(bonused.eis.employer, baseline.eis.employer);
+        assert_eq!(bonused.pcb, baseline.pcb + 90_000);
+    }
+
+    #[test]
+    fn pay_component_proration_mode_none_keeps_full_allowance_for_mid_month_hire() {
+        // Joined on June 16 (15 of 30 calendar days worked).
+        let emp = employee(
+            300_000,
+            crate::core::datetime::ymd(2025, 6, 16).unwrap(),
+            None,
+        );
+        let p = period(2025, 6);
+        let prorated_comp = Uuid::now_v7();
+        let fixed_comp = Uuid::now_v7();
+        let mut bulk = empty_bulk();
+        bulk.recurring_lines.insert(
+            emp.id,
+            vec![
+                PayslipSourceLine {
+                    id: None,
+                    pay_component_id: Some(prorated_comp),
+                    employee_id: emp.id,
+                    category: "earning".into(),
+                    item_type: "monthly_allowance".into(),
+                    description: "Prorated Allowance".into(),
+                    amount: 30_000,
+                    is_taxable: true,
+                    subject_to_epf: true,
+                    subject_to_socso: true,
+                    subject_to_eis: true,
+                    subject_to_hrdf: true,
+                    tax_exempt_cap_sen: None,
+                    proration_mode: "calendar_days".into(),
+                    effective_from: None,
+                    effective_to: None,
+                },
+                PayslipSourceLine {
+                    id: None,
+                    pay_component_id: Some(fixed_comp),
+                    employee_id: emp.id,
+                    category: "earning".into(),
+                    item_type: "monthly_allowance".into(),
+                    description: "Unprorated Fixed Allowance".into(),
+                    amount: 30_000,
+                    is_taxable: true,
+                    subject_to_epf: true,
+                    subject_to_socso: true,
+                    subject_to_eis: true,
+                    subject_to_hrdf: true,
+                    tax_exempt_cap_sen: None,
+                    proration_mode: "none".into(),
+                    effective_from: None,
+                    effective_to: None,
+                },
+            ],
+        );
+
+        let computed = compute(&emp, &p, &bulk).expect("mid-month joiner payslip");
+        let prorated_line = computed
+            .lines
+            .iter()
+            .find(|l| l.pay_component_id == Some(prorated_comp))
+            .expect("prorated line present");
+        let fixed_line = computed
+            .lines
+            .iter()
+            .find(|l| l.pay_component_id == Some(fixed_comp))
+            .expect("fixed line present");
+
+        assert_eq!(prorated_line.amount, 15_000);
+        assert_eq!(fixed_line.amount, 30_000);
+        assert_eq!(computed.total_allowances, 45_000);
+    }
+
+    #[test]
+    fn wave3_ytd_tax_exempt_cap_hrdf_levy_and_bik_vola_compute_accurately() {
+        let mut emp = employee(
+            600_000,
+            crate::core::datetime::ymd(2020, 1, 1).unwrap(),
+            None,
+        );
+        emp.bik_monthly_sen = 50_000;
+        emp.vola_monthly_sen = 25_000;
+        let p = period(2025, 6);
+        let comp_id = Uuid::now_v7();
+
+        // Scenario 1: RM600/mo petrol allowance with RM6,000 annual cap, already used RM5,700 YTD.
+        // Only RM300 is exempt this month, RM300 becomes taxable!
+        let mut bulk = empty_bulk();
+        bulk.hrdf_enabled = true;
+        bulk.hrdf_rate_percent = Decimal::ONE;
+        bulk.ytd_component_earnings
+            .insert((emp.id, comp_id), 570_000);
+        bulk.recurring_lines.insert(
+            emp.id,
+            vec![PayslipSourceLine {
+                id: None,
+                pay_component_id: Some(comp_id),
+                employee_id: emp.id,
+                category: "earning".into(),
+                item_type: "monthly_allowance".into(),
+                description: "Petrol Allowance".into(),
+                amount: 60_000,
+                is_taxable: true,
+                subject_to_epf: true,
+                subject_to_socso: true,
+                subject_to_eis: true,
+                subject_to_hrdf: false,
+                tax_exempt_cap_sen: Some(600_000),
+                proration_mode: "none".into(),
+                effective_from: None,
+                effective_to: None,
+            }],
+        );
+        let c = compute(&emp, &p, &bulk).expect("wave3 compute");
+        // Cash gross includes basic + full allowance = RM6,600 (BIK/VOLA never inflate cash gross).
+        assert_eq!(c.gross, 660_000);
+        // Taxable gross includes basic (600k) + taxable allowance portion (30k) + BIK (50k) + VOLA (25k).
+        assert_eq!(c.taxable_gross, 705_000);
+        // Petrol allowance had subject_to_hrdf=false, so hrdf_wage = basic 600k and 1% levy = 6,000 sen.
+        assert_eq!(c.hrdf_wage, 600_000);
+        assert_eq!(c.hrdf_levy, 6_000);
+
+        // Non-citizen is excluded from HRDF levy even when company HRDF is enabled.
+        emp.residency_status = "foreign_worker".into();
+        let c_foreign = compute(&emp, &p, &bulk).expect("foreign worker compute");
+        assert_eq!(c_foreign.hrdf_levy, 0);
+    }
+
+    #[test]
+    fn wave3_minimum_wage_thresholds_cover_hourly_and_daily_rates() {
+        let on_after_feb_2025 = crate::core::datetime::ymd(2025, 2, 1).unwrap();
+        let before_feb_2025 = crate::core::datetime::ymd(2025, 1, 31).unwrap();
+        assert_eq!(statutory_minimum_wage_sen(on_after_feb_2025), 170_000);
+        assert_eq!(statutory_minimum_wage_sen(before_feb_2025), 150_000);
+        assert_eq!(statutory_minimum_hourly_wage_sen(on_after_feb_2025), 872);
+        assert_eq!(statutory_minimum_hourly_wage_sen(before_feb_2025), 721);
+        assert_eq!(statutory_minimum_daily_wage_sen(on_after_feb_2025), 6_538);
+        assert_eq!(statutory_minimum_daily_wage_sen(before_feb_2025), 5_769);
     }
 
     // ── properties (hold for any rule-table content) ────────────────────

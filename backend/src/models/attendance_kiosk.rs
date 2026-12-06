@@ -16,11 +16,14 @@ pub struct KioskCredential {
     pub last_used_ip: Option<String>,
     #[serde(default, with = "crate::core::datetime::serde_rfc3339::option")]
     pub revoked_at: Option<OffsetDateTime>,
+    pub has_pin: bool,
 }
 
 #[derive(Deserialize)]
 pub struct CreateKioskCredentialRequest {
     pub label: String,
+    #[serde(default)]
+    pub pin: Option<String>,
     #[serde(default)]
     pub actor_password: Option<String>,
     #[serde(default)]
@@ -31,6 +34,7 @@ impl std::fmt::Debug for CreateKioskCredentialRequest {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("CreateKioskCredentialRequest")
             .field("label", &self.label)
+            .field("pin", &self.pin.as_ref().map(|_| "***"))
             .field(
                 "actor_password",
                 &self.actor_password.as_ref().map(|_| "***"),
@@ -41,6 +45,24 @@ impl std::fmt::Debug for CreateKioskCredentialRequest {
             )
             .finish()
     }
+}
+
+#[derive(Deserialize)]
+pub struct VerifyKioskPinRequest {
+    pub pin: String,
+}
+
+impl std::fmt::Debug for VerifyKioskPinRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("VerifyKioskPinRequest")
+            .field("pin", &"***")
+            .finish()
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub struct VerifyKioskPinResponse {
+    pub valid: bool,
 }
 
 #[derive(Debug, Serialize)]

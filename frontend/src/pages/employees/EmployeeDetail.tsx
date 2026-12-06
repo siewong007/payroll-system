@@ -2,11 +2,21 @@ import { useState } from 'react';
 import { useParams, useNavigate } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, Archive, ArchiveRestore, CalendarPlus, DollarSign, Shield, Pencil, Lock, User } from 'lucide-react';
-import { archiveEmployee, getEmployee, getSalaryHistory, initializeLeaveBalances, unarchiveEmployee } from '@/api/employees';
+import { AlertTriangle, Archive, ArchiveRestore, CalendarPlus, DollarSign, Shield, Pencil, Lock, User, UserPlus } from 'lucide-react';
+import {
+  archiveEmployee,
+  getEmployee,
+  getSalaryHistory,
+  initializeLeaveBalances,
+  provisionEmployeeAccount,
+  unarchiveEmployee,
+  type EmployeeAccountInfo,
+} from '@/api/employees';
 import { Modal } from '@/components/ui/Modal';
 import { FormField } from '@/components/ui/FormField';
+import { EmployeeAccountDialog } from './EmployeeAccountDialog';
 import { EmployeeTaxRecordsSection } from './EmployeeTaxRecordsSection';
+import { EmployeeAllowancesSection } from './EmployeeAllowancesSection';
 import { EmployeeOffboardingCard } from './EmployeeOffboardingCard';
 import { useAuth } from '@/context/AuthContext';
 import { formatMYR, formatDate, getErrorMessage } from '@/lib/utils';
@@ -78,7 +88,23 @@ export function EmployeeDetail() {
   const showPersonalSensitive = canViewPayroll || canManageEmployees;
   const [showEdit, setShowEdit] = useState(false);
   const [showInitLeave, setShowInitLeave] = useState(false);
+  const [accountDialog, setAccountDialog] = useState<EmployeeAccountInfo | null>(null);
   const [initLeaveYear, setInitLeaveYear] = useState(() => new Date().getFullYear());
+
+  const provisionAccountMutation = useMutation({
+    mutationFn: () => provisionEmployeeAccount(id!),
+    onSuccess: (res) => {
+      if (res.account) {
+        setAccountDialog(res.account);
+      } else {
+        toast.success(t('employees.provisionAccountSuccess'));
+      }
+      void queryClient.invalidateQueries({ queryKey: ['employee', id] });
+    },
+    onError: (err) => {
+      toast.error(getErrorMessage(err));
+    },
+  });
 
   const initLeaveMutation = useMutation({
     mutationFn: () => initializeLeaveBalances(id!, initLeaveYear),
@@ -111,6 +137,13 @@ export function EmployeeDetail() {
     queryKey: ['employee', id],
     queryFn: () => getEmployee(id!),
     enabled: !!id,
+  });
+
+  const managerId = employee?.manager_id ?? null;
+  const { data: reportingManager } = useQuery({
+    queryKey: ['employee', managerId],
+    queryFn: () => getEmployee(managerId!),
+    enabled: Boolean(managerId),
   });
 
   const {
@@ -251,6 +284,17 @@ export function EmployeeDetail() {
             )}
             {canManageEmployees && (
               <>
+                {employee.email && employee.is_active && !employee.archived_at && (
+                  <button
+                    type="button"
+                    disabled={provisionAccountMutation.isPending}
+                    onClick={() => provisionAccountMutation.mutate()}
+                    className="btn-secondary w-full sm:w-auto"
+                  >
+                    <UserPlus className="w-4 h-4" aria-hidden="true" />
+                    {t('employees.provisionAccountButton')}
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => setShowInitLeave(true)}
@@ -335,6 +379,14 @@ export function EmployeeDetail() {
             <InfoField label={t('employees.fields.accountNo')} value={employee.bank_account_number} restricted={!canViewPayroll} copyable={canViewPayroll} />
             <InfoField label={t('employees.fields.costCentre')} value={employee.cost_centre} />
             <InfoField label={t('employees.fields.branch')} value={employee.branch} />
+            <InfoField
+              label={t('employees.fields.reportingManager')}
+              value={
+                reportingManager
+                  ? `${reportingManager.full_name} (${reportingManager.employee_number})`
+                  : null
+              }
+            />
           </div>
         </section>
 
@@ -357,8 +409,24 @@ export function EmployeeDetail() {
               <InfoField label={t('employees.fields.socsoNumber')} value={employee.socso_number} copyable />
               <InfoField label={t('employees.fields.eisNumber')} value={employee.eis_number} copyable />
               <InfoField label={t('employees.fields.residency')} value={residency} />
+              <InfoField
+                label={t('employees.form.taxResidency')}
+                value={employee.is_tax_resident === false ? t('employees.form.taxNonResident') : t('employees.form.taxResident')}
+              />
               <InfoField label={t('employees.fields.workingSpouse')} value={employee.working_spouse ? t('common.yes') : t('common.no')} />
               <InfoField label={t('employees.fields.children')} value={String(employee.num_children ?? 0)} />
+              {(employee.num_children_18_plus_edu ?? 0) > 0 && (
+                <InfoField label={t('employees.form.numChildren18PlusEdu')} value={String(employee.num_children_18_plus_edu)} />
+              )}
+              {(employee.num_disabled_children ?? 0) > 0 && (
+                <InfoField label={t('employees.form.numDisabledChildren')} value={String(employee.num_disabled_children)} />
+              )}
+              {(employee.bik_monthly_sen ?? 0) > 0 && (
+                <InfoField label={t('employees.form.bikMonthly')} value={formatMYR(employee.bik_monthly_sen!)} />
+              )}
+              {(employee.vola_monthly_sen ?? 0) > 0 && (
+                <InfoField label={t('employees.form.volaMonthly')} value={formatMYR(employee.vola_monthly_sen!)} />
+              )}
               <InfoField label={t('employees.fields.muslim')} value={employee.is_muslim ? t('common.yes') : t('common.no')} />
               {employee.zakat_eligible && (
                 <InfoField label={t('employees.fields.zakatMonthly')} value={formatMYR(employee.zakat_monthly_amount ?? 0)} />
@@ -502,11 +570,18 @@ export function EmployeeDetail() {
         </section>
       )}
 
-      {canViewPayroll && employee.date_resigned && (
+      {canViewPayroll && (
         <EmployeeOffboardingCard
           employeeId={employee.id}
           dateResigned={employee.date_resigned}
           canStage={can('manage_payroll_draft')}
+        />
+      )}
+
+      {canViewPayroll && (
+        <EmployeeAllowancesSection
+          employeeId={employee.id}
+          canEdit={can('manage_payroll_draft')}
         />
       )}
 
@@ -566,6 +641,11 @@ export function EmployeeDetail() {
           onClose={() => setShowEdit(false)}
         />
       )}
+
+      <EmployeeAccountDialog
+        accountDialog={accountDialog}
+        onDone={() => setAccountDialog(null)}
+      />
     </div>
   );
 }

@@ -2,6 +2,7 @@ import { useEffect, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { FormField } from '@/components/ui/FormField';
 import { Modal } from '@/components/ui/Modal';
+import { useCodeItems } from '@/hooks/useCodeItems';
 import type { Holiday, CreateHolidayRequest } from '@/types';
 import { HOLIDAY_TYPE_VALUES, emptyHolidayForm } from './calendarUtils';
 
@@ -25,6 +26,7 @@ export function HolidayModal({
   const { t } = useTranslation();
   const formId = useId();
   const stateListId = useId();
+  const { getGroup } = useCodeItems(['MY_STATE']);
   const [form, setForm] = useState<CreateHolidayRequest>(() => emptyHolidayForm(holiday, defaultDate));
   const [validationError, setValidationError] = useState('');
 
@@ -160,12 +162,8 @@ export function HolidayModal({
                 placeholder={t('calendar.statePlaceholder')}
               />
               <datalist id={stateListId}>
-                {[
-                  'Johor', 'Kedah', 'Kelantan', 'Melaka', 'Negeri Sembilan', 'Pahang',
-                  'Perak', 'Perlis', 'Pulau Pinang', 'Sabah', 'Sarawak', 'Selangor',
-                  'Terengganu', 'WP Kuala Lumpur', 'WP Labuan', 'WP Putrajaya',
-                ].map((state) => (
-                  <option key={state} value={state} />
+                {getGroup('MY_STATE').map((state) => (
+                  <option key={state.id} value={state.label} />
                 ))}
               </datalist>
             </>

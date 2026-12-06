@@ -20,8 +20,8 @@ use crate::models::user::{
 };
 use crate::models::user_company::{CompanySummary, SwitchCompanyRequest};
 use crate::services::{
-    auth_service, email_service, password_reset_service, session_service, totp_service,
-    user_service,
+    audit_service, auth_service, email_service, password_reset_service, session_service,
+    totp_service, user_service,
 };
 
 /// Verify step-up credentials (current password + optional TOTP/backup code
@@ -335,6 +335,7 @@ pub async fn list_sessions(
 pub async fn revoke_session(
     State(state): State<AppState>,
     auth: AuthUser,
+    audit_meta: AuditRequestMeta,
     Path(session_id): Path<uuid::Uuid>,
 ) -> AppResult<Json<serde_json::Value>> {
     if session_id == auth.0.sid {
@@ -345,15 +346,42 @@ pub async fn revoke_session(
     if !session_service::revoke_session(&state.pool, auth.0.sub, session_id).await? {
         return Err(AppError::NotFound("Session not found".into()));
     }
+    let _ = audit_service::log_action_with_metadata(
+        &state.pool,
+        auth.0.company_id,
+        Some(auth.0.sub),
+        "revoke_session",
+        "auth",
+        Some(session_id),
+        None,
+        Some(serde_json::json!({ "revoked_session_id": session_id })),
+        Some("User revoked active session"),
+        Some(&audit_meta),
+    )
+    .await;
     Ok(Json(serde_json::json!({ "ok": true })))
 }
 
 pub async fn revoke_other_sessions(
     State(state): State<AppState>,
     auth: AuthUser,
+    audit_meta: AuditRequestMeta,
 ) -> AppResult<Json<serde_json::Value>> {
     let revoked =
         session_service::revoke_other_sessions(&state.pool, auth.0.sub, auth.0.sid).await?;
+    let _ = audit_service::log_action_with_metadata(
+        &state.pool,
+        auth.0.company_id,
+        Some(auth.0.sub),
+        "revoke_other_sessions",
+        "auth",
+        Some(auth.0.sid),
+        None,
+        Some(serde_json::json!({ "revoked_count": revoked })),
+        Some("User revoked all other active sessions"),
+        Some(&audit_meta),
+    )
+    .await;
     Ok(Json(serde_json::json!({ "ok": true, "revoked": revoked })))
 }
 

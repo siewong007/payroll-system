@@ -47,6 +47,7 @@ export function AttendanceRecordsSection({
     open_only: boolean;
     outside_geofence_only: boolean;
     offsite_network_only: boolean;
+    has_photo?: boolean;
   };
   hasFilters: boolean;
   timeZone: string;
@@ -97,7 +98,9 @@ export function AttendanceRecordsSection({
                       ? t('attendance.page.emptyOffsite')
                       : filters.offsite_network_only
                         ? t('attendance.page.emptyOffnetwork')
-                        : t('attendance.page.empty')
+                        : filters.has_photo
+                          ? t('attendance.page.emptyWithPhotos')
+                          : t('attendance.page.empty')
                 }
                 action={
                   hasFilters ? (

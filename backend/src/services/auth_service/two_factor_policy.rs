@@ -50,6 +50,7 @@ pub(crate) const TWO_FACTOR_REQUIRED_GROUP_PERMS: &[&str] = &[
     "manage_calendar",
     "manage_work_schedules",
     "manage_geofence",
+    "manage_company_groups",
     "manage_merit",
     "view_user_directory",
     "view_audit_log",
@@ -176,6 +177,25 @@ pub(crate) async fn enforce_two_factor_policy_with(
             .await;
             return Ok(());
         }
+    }
+
+    if let Some(user_grace_until) = users::get_two_factor_grace_until(&mut *conn, user.id).await?
+        && time::OffsetDateTime::now_utc() <= user_grace_until
+    {
+        let _ = crate::services::audit_service::log_action_with_metadata(
+            &mut *conn,
+            user.company_id,
+            Some(user.id),
+            "two_factor_user_grace_login",
+            "auth",
+            Some(user.id),
+            None::<serde_json::Value>,
+            Some(serde_json::json!({ "grace_until": user_grace_until.to_string() })),
+            Some("Privileged account signed in using temporary 2FA enrollment grace window"),
+            None,
+        )
+        .await;
+        return Ok(());
     }
 
     Err(AppError::Validation(format!(

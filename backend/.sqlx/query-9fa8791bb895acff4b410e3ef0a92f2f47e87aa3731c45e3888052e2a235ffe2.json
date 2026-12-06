@@ -1,0 +1,27 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE employee_allowances\n           SET pay_component_id = $4,\n               category = $5,\n               name = $6,\n               description = $7,\n               amount = $8,\n               is_taxable = $9,\n               is_recurring = $10,\n               effective_from = $11,\n               effective_to = $12,\n               is_active = $13,\n               updated_by = $14,\n               updated_at = NOW()\n           WHERE id = $1 AND employee_id = $2 AND company_id = $3",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Varchar",
+        "Varchar",
+        "Varchar",
+        "Int8",
+        "Bool",
+        "Bool",
+        "Date",
+        "Date",
+        "Bool",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "9fa8791bb895acff4b410e3ef0a92f2f47e87aa3731c45e3888052e2a235ffe2"
+}

@@ -48,6 +48,7 @@ export interface UserWithCompanies {
   company_id: string | null;
   employee_id: string | null;
   is_active: boolean | null;
+  two_factor_enabled?: boolean;
   created_at: string;
   companies: CompanySummary[];
 }

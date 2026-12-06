@@ -1,6 +1,7 @@
 import { BulkShiftModal } from './BulkShiftModal';
 import { RosterImportModal } from './RosterImportModal';
 import { ShiftCellMenu } from './ShiftCellMenu';
+import { ShiftSwapsPanel } from './ShiftSwapsPanel';
 import {
   FIRST_ROSTER_DATE,
   LAST_ROSTER_DATE,
@@ -8,12 +9,14 @@ import {
   mondayOf,
   validRosterDate,
 } from './shiftDraft';
-import { useCallback, useId, useState } from 'react';
+import { useCallback, useEffect, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlertCircle,
+  AlertTriangle,
   CalendarClock,
+  Copy,
   Loader2,
   Moon,
   Pencil,
@@ -24,21 +27,26 @@ import {
   X,
 } from 'lucide-react';
 import {
+  copyPreviousWeek,
   createShiftTemplate,
   deleteEmployeeShiftVersion,
   deleteShiftTemplate,
   getEmployeeShifts,
   getShiftOverview,
+  getWeekRoster,
   hhmm,
   isOvernight,
   listShiftTemplates,
   saveEmployeeShifts,
   updateShiftTemplate,
+  type DailyCoverageSummary,
   type EmployeeShiftDetail,
   type EmployeeShiftOverview,
+  type ShiftComplianceWarning,
   type ShiftDayMode,
   type ShiftTemplate,
   type ScheduleVersion,
+  type WeekRosterEmployee,
 } from '@/api/shifts';
 import { Modal } from '@/components/ui/Modal';
 import { HelpArticleLink } from '@/pages/help/HelpArticleLink';
@@ -93,6 +101,7 @@ interface TemplateDraft {
   start_time: string;
   end_time: string;
   grace_minutes: number;
+  unpaid_break_minutes: number | null;
 }
 
 const EMPTY_TEMPLATE: TemplateDraft = {
@@ -101,6 +110,7 @@ const EMPTY_TEMPLATE: TemplateDraft = {
   start_time: '09:00',
   end_time: '18:00',
   grace_minutes: 15,
+  unpaid_break_minutes: null,
 };
 
 function TemplatesCard({
@@ -129,11 +139,13 @@ function TemplatesCard({
         start_time: d.start_time,
         end_time: d.end_time,
         grace_minutes: d.grace_minutes,
+        unpaid_break_minutes: d.is_open ? null : d.unpaid_break_minutes,
       };
       return d.id ? updateShiftTemplate(d.id, body) : createShiftTemplate(body);
     },
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['shift-templates'] });
+      void queryClient.invalidateQueries({ queryKey: ['shift-week-roster'] });
       setDraft(null);
       toast.success(t('attendance.shifts.templates.saved'));
     },
@@ -261,6 +273,30 @@ function TemplatesCard({
                       />
                     )}
                   </FormField>
+                  <FormField label={t('attendance.shifts.templates.unpaidBreak')}>
+                    {(aria) => (
+                      <input
+                        {...aria}
+                        type="number"
+                        inputMode="numeric"
+                        min={0}
+                        max={480}
+                        placeholder={t('attendance.shifts.templates.breakDefaultPlaceholder')}
+                        value={draft.unpaid_break_minutes ?? ''}
+                        onChange={(e) => {
+                          const raw = e.target.value.trim();
+                          setDraft({
+                            ...draft,
+                            unpaid_break_minutes:
+                              raw === ''
+                                ? null
+                                : Math.max(0, Math.min(480, parseInt(raw, 10) || 0)),
+                          });
+                        }}
+                        className="form-input"
+                      />
+                    )}
+                  </FormField>
                 </>
               )}
             </div>
@@ -329,6 +365,7 @@ function TemplatesCard({
                       start_time: hhmm(tpl.start_time),
                       end_time: hhmm(tpl.end_time),
                       grace_minutes: tpl.grace_minutes,
+                      unpaid_break_minutes: tpl.unpaid_break_minutes ?? null,
                     })
                   }
                   aria-label={t('attendance.shifts.templates.editNamed', { name: tpl.name })}
@@ -486,6 +523,7 @@ function ShiftEditorModal({
   const invalidate = () => {
     void queryClient.invalidateQueries({ queryKey: ['employee-shifts', employeeId] });
     void queryClient.invalidateQueries({ queryKey: ['shift-overview'] });
+    void queryClient.invalidateQueries({ queryKey: ['shift-week-roster'] });
   };
 
   const saveMut = useMutation({
@@ -1114,22 +1152,50 @@ function StaffShiftRow({ row, onEdit }: { row: EmployeeShiftOverview; onEdit: ()
 }
 
 type OpenShift = (employee: EmployeeShiftOverview, date: string) => void;
-type RosterDay = { date: string; employees: EmployeeShiftOverview[] };
+
+function formatScheduledHours(minutes: number): string {
+  const hours = minutes / 60;
+  return Number.isInteger(hours) ? `${hours}h` : `${hours.toFixed(1)}h`;
+}
+
+function warningLabel(w: ShiftComplianceWarning, t: ReturnType<typeof useTranslation>['t']): string {
+  switch (w.code) {
+    case 'weekly_hours_exceeded':
+      return t('attendance.shifts.warnings.weeklyHours', {
+        hours: ((w.details?.scheduled_minutes ?? 0) / 60).toFixed(1).replace(/\.0$/, ''),
+      });
+    case 'no_weekly_rest_day':
+      return t('attendance.shifts.warnings.noRestDay');
+    case 'short_turnaround':
+      return t('attendance.shifts.warnings.shortTurnaround', {
+        hours: ((w.details?.rest_minutes ?? 0) / 60).toFixed(1).replace(/\.0$/, ''),
+      });
+    case 'monthly_ot_limit_exceeded':
+      return t('attendance.shifts.warnings.monthlyOtExceeded', {
+        hours: ((w.details?.monthly_ot_minutes ?? 0) / 60).toFixed(1).replace(/\.0$/, ''),
+      });
+    case 'monthly_ot_limit_near':
+      return t('attendance.shifts.warnings.monthlyOtNear', {
+        hours: ((w.details?.monthly_ot_minutes ?? 0) / 60).toFixed(1).replace(/\.0$/, ''),
+      });
+    default:
+      return w.code;
+  }
+}
 
 function WeeklyRoster({
-  days,
-  staff,
+  dates,
+  employees,
+  dailyCoverage,
   open,
 }: {
-  days: RosterDay[];
-  staff: EmployeeShiftOverview[];
+  dates: string[];
+  employees: WeekRosterEmployee[];
+  dailyCoverage: DailyCoverageSummary[];
   open: OpenShift;
 }) {
   const { t } = useTranslation();
   const { timeRange, modeLabel } = useShiftLabels();
-  const daysByEmployee = days.map(
-    (day) => new Map(day.employees.map((row) => [row.employee_id, row])),
-  );
   return (
     <div className="overflow-x-auto">
       <table className="w-full min-w-[60rem] text-sm">
@@ -1139,49 +1205,120 @@ function WeeklyRoster({
             <th scope="col" className="sticky start-0 bg-[var(--card)] p-3 text-start">
               {t('attendance.shifts.employee')}
             </th>
-            {days.map(({ date }, index) => (
-              <th key={date} scope="col" className="p-2 text-start">
-                {weekdayName(WEEK_ORDER[index], 'short')}
-                <span className="block font-normal">{formatDateDayMonth(date)}</span>
-              </th>
-            ))}
+            {dates.map((date, index) => {
+              const cov = dailyCoverage[index];
+              const dow = WEEK_ORDER[index] ?? new Date(`${date}T00:00:00Z`).getUTCDay();
+              return (
+                <th key={date} scope="col" className="p-2 text-start">
+                  <div className="flex items-center gap-1.5">
+                    <span>{weekdayName(dow, 'short')}</span>
+                    {cov?.is_holiday && (
+                      <span
+                        title={cov.holiday_name ?? t('attendance.shifts.holiday')}
+                        className="rounded bg-amber-100 dark:bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 dark:text-amber-200"
+                      >
+                        PH
+                      </span>
+                    )}
+                  </div>
+                  <span className="block font-normal">{formatDateDayMonth(date)}</span>
+                </th>
+              );
+            })}
           </tr>
         </thead>
         <tbody className="divide-y divide-gray-100 dark:divide-slate-800">
-          {staff.map((employee) => (
+          {employees.map((employee) => (
             <tr key={employee.employee_id}>
-              <th scope="row" className="sticky start-0 bg-[var(--card)] p-3 text-start">
-                {employee.full_name}
+              <th scope="row" className="sticky start-0 bg-[var(--card)] p-3 text-start align-top">
+                <div className="font-medium text-gray-900 dark:text-slate-100">
+                  {employee.full_name}
+                </div>
                 <span className="block text-xs font-normal text-gray-500 dark:text-slate-400">
-                  {employee.department || employee.employee_number}
+                  {employee.department || employee.employee_number} ·{' '}
+                  <span className="tabular-nums font-medium">
+                    {formatScheduledHours(employee.weekly_scheduled_minutes)}
+                  </span>
                 </span>
+                {employee.warnings.length > 0 && (
+                  <div className="mt-1 flex flex-wrap gap-1">
+                    {employee.warnings.map((w, idx) => (
+                      <span
+                        key={`${w.code}-${idx}`}
+                        className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium ${
+                          w.severity === 'critical'
+                            ? 'bg-red-100 text-red-800 dark:bg-red-500/20 dark:text-red-200'
+                            : 'bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-200'
+                        }`}
+                      >
+                        <AlertTriangle className="w-2.5 h-2.5 shrink-0" aria-hidden="true" />
+                        {warningLabel(w, t)}
+                      </span>
+                    ))}
+                  </div>
+                )}
               </th>
-              {days.map(({ date }, index) => {
-                const row = daysByEmployee[index].get(employee.employee_id);
-                if (!row)
+              {dates.map((date) => {
+                const cell = employee.days.find((d) => d.date === date);
+                if (!cell) {
                   return (
                     <td key={date} className="p-2">
                       {t('attendance.shifts.unavailable')}
                     </td>
                   );
-                const label = row.template_name || modeLabel(row.mode);
-                const timing = row.off_once
+                }
+                const label = cell.template_name || modeLabel(cell.mode);
+                const timing = cell.off_once
                   ? t('attendance.shifts.cell.thisDate')
-                  : timeRange(row.start_time, row.end_time);
+                  : timeRange(cell.start_time, cell.end_time);
+                const overviewRow: EmployeeShiftOverview = {
+                  employee_id: employee.employee_id,
+                  full_name: employee.full_name,
+                  employee_number: employee.employee_number,
+                  department: employee.department,
+                  mode: cell.mode,
+                  start_time: cell.start_time,
+                  end_time: cell.end_time,
+                  grace_minutes: cell.grace_minutes,
+                  template_name: cell.template_name,
+                  has_own_schedule: employee.has_own_schedule,
+                  current_effective_from: employee.current_effective_from,
+                  next_effective_from: employee.next_effective_from,
+                  off_once: cell.off_once,
+                };
                 return (
                   <td key={date} className="p-1 align-top">
                     <button
                       type="button"
-                      aria-label={[row.full_name, formatDateWeekday(date), label, timing]
+                      aria-label={[employee.full_name, formatDateWeekday(date), label, timing]
                         .filter(Boolean)
                         .join(', ')}
-                      className={`w-full min-h-11 rounded-md px-2 py-1 text-start text-xs focus-visible:ring-2 ${row.off_once ? OFF_ONCE_BADGE : MODE_BADGE[row.mode]}`}
-                      onClick={() => open(row, date)}
+                      className={`w-full min-h-11 rounded-md px-2 py-1 text-start text-xs focus-visible:ring-2 ${
+                        cell.on_leave
+                          ? 'bg-sky-50 text-sky-900 border border-sky-200 dark:bg-sky-500/15 dark:text-sky-200 dark:border-sky-500/30'
+                          : cell.off_once
+                            ? OFF_ONCE_BADGE
+                            : MODE_BADGE[cell.mode]
+                      }`}
+                      onClick={() => open(overviewRow, date)}
                     >
-                      <span className="block font-medium">{label}</span>
+                      <span className="flex items-center justify-between gap-1 font-medium">
+                        <span className="truncate">{label}</span>
+                        {cell.has_date_override && !cell.off_once && (
+                          <span className="shrink-0 rounded bg-black/10 dark:bg-white/15 px-1 text-[9px] uppercase">
+                            {t('attendance.shifts.overrideBadge')}
+                          </span>
+                        )}
+                      </span>
                       {timing && <span className="block tabular-nums">{timing}</span>}
-                      {row.mode === 'default' && !timing && (
+                      {cell.mode === 'default' && !timing && (
                         <span>{t('attendance.shifts.noSchedule')}</span>
+                      )}
+                      {(cell.on_leave || cell.leave_status === 'pending') && cell.leave_type_name && (
+                        <span className="block text-[10px] font-medium mt-0.5">
+                          {cell.leave_type_name}
+                          {cell.leave_status === 'pending' ? ` (${t('enums.requestStatus.pending')})` : ''}
+                        </span>
                       )}
                     </button>
                   </td>
@@ -1190,6 +1327,34 @@ function WeeklyRoster({
             </tr>
           ))}
         </tbody>
+        {dailyCoverage.length > 0 && (
+          <tfoot className="border-t-2 border-gray-200 dark:border-slate-700 bg-gray-50/70 dark:bg-slate-900/50 text-xs">
+            <tr>
+              <th scope="row" className="sticky start-0 bg-gray-50 dark:bg-slate-900 p-3 text-start font-semibold text-gray-700 dark:text-slate-200">
+                {t('attendance.shifts.coverageTitle')}
+              </th>
+              {dailyCoverage.map((cov) => (
+                <td key={cov.date} className="p-2 align-top text-gray-600 dark:text-slate-300 space-y-0.5 tabular-nums">
+                  <div className="font-semibold text-gray-900 dark:text-slate-100">
+                    {t('attendance.shifts.coverageScheduled', { count: cov.scheduled_count })}
+                  </div>
+                  {(cov.off_count > 0 || cov.leave_count > 0) && (
+                    <div className="text-[11px] text-gray-500 dark:text-slate-400">
+                      {cov.off_count > 0 ? t('attendance.shifts.coverageOff', { count: cov.off_count }) : ''}
+                      {cov.off_count > 0 && cov.leave_count > 0 ? ' · ' : ''}
+                      {cov.leave_count > 0 ? t('attendance.shifts.coverageLeave', { count: cov.leave_count }) : ''}
+                    </div>
+                  )}
+                  {cov.by_template.slice(0, 3).map((item) => (
+                    <div key={`${item.template_id ?? 'default'}-${item.template_name}`} className="text-[11px] truncate">
+                      {item.template_name}: {item.count}
+                    </div>
+                  ))}
+                </td>
+              ))}
+            </tr>
+          </tfoot>
+        )}
       </table>
     </div>
   );
@@ -1197,6 +1362,9 @@ function WeeklyRoster({
 
 export function ShiftsTab() {
   const { t } = useTranslation();
+  const toast = useToast();
+  const confirmDialog = useConfirm();
+  const queryClient = useQueryClient();
   const desktop = useMediaQuery('(min-width: 768px)');
   const [weekSelected, setWeekSelected] = useState(true);
   const weekly = desktop && weekSelected;
@@ -1213,36 +1381,93 @@ export function ShiftsTab() {
     mode: ShiftDayMode;
     offOnce: boolean;
   } | null>(null);
-  const companyToday = useQuery({
-    queryKey: ['shift-overview', ''],
-    queryFn: () => getShiftOverview(),
+
+  const requestedWeekStart = date ? mondayOf(date) : undefined;
+  const weekRosterQuery = useQuery({
+    queryKey: ['shift-week-roster', requestedWeekStart ?? ''],
+    queryFn: () => getWeekRoster(requestedWeekStart),
+    enabled: weekly,
   });
-  const selectedDate = date || companyToday.data?.date || '';
-  const start = selectedDate && (weekly ? mondayOf(selectedDate) : selectedDate);
-  const dates = start
-    ? [...new Set(Array.from({ length: weekly ? 7 : 1 }, (_, index) => addDays(start, index)))]
-    : [];
-  const roster = useQueries({
-    queries: dates.map((day) => ({
-      queryKey: ['shift-overview', day],
-      queryFn: () => getShiftOverview(day),
-      initialData: () => (companyToday.data?.date === day ? companyToday.data : undefined),
-      initialDataUpdatedAt: companyToday.dataUpdatedAt,
-    })),
+
+  const agendaOverviewQuery = useQuery({
+    queryKey: ['shift-overview', date],
+    queryFn: () => getShiftOverview(date || undefined),
+    enabled: !weekly,
   });
+
   const templatesQuery = useQuery({ queryKey: ['shift-templates'], queryFn: listShiftTemplates });
   const templates = templatesQuery.data ?? [];
-  const days = roster.flatMap((query) => (query.data ? [query.data] : []));
-  const staff = [
-    ...new Map(
-      days.flatMap((day) => day.employees.map((row) => [row.employee_id, row] as const)),
-    ).values(),
-  ];
+
+  const [serverToday, setServerToday] = useState('');
+  const discoveredToday =
+    weekRosterQuery.data?.today || (!date ? agendaOverviewQuery.data?.date : '') || '';
+  useEffect(() => {
+    if (discoveredToday && discoveredToday !== serverToday) {
+      setServerToday(discoveredToday);
+    }
+  }, [discoveredToday, serverToday]);
+  const today = discoveredToday || serverToday;
+  const selectedDate = date || today;
+  const start = weekly ? (weekRosterQuery.data?.start_date ?? (selectedDate ? mondayOf(selectedDate) : '')) : selectedDate;
+  const weekDates =
+    weekly && start
+      ? Array.from({ length: 7 }, (_, i) => addDays(start, i))
+      : start
+        ? [start]
+        : [];
+
+  const copyWeekMut = useMutation({
+    mutationFn: ({ sourceStart, targetStart }: { sourceStart: string; targetStart: string }) =>
+      copyPreviousWeek({ source_start_date: sourceStart, target_start_date: targetStart }),
+    onSuccess: (res) => {
+      toast.success(
+        t('attendance.shifts.copyWeekSuccess', {
+          employees: res.updated_employees,
+          days: res.updated_days,
+        }),
+      );
+      void queryClient.invalidateQueries({ queryKey: ['shift-week-roster'] });
+      void queryClient.invalidateQueries({ queryKey: ['shift-overview'] });
+      void queryClient.invalidateQueries({ queryKey: ['employee-shifts'] });
+    },
+    onError: (e) => toast.error(getErrorMessage(e, t('attendance.shifts.copyWeekFailed'))),
+  });
+
+  const staffOverview: EmployeeShiftOverview[] = weekly
+    ? (weekRosterQuery.data?.employees ?? []).map((emp) => {
+        const firstDay = emp.days[0];
+        return {
+          employee_id: emp.employee_id,
+          full_name: emp.full_name,
+          employee_number: emp.employee_number,
+          department: emp.department,
+          mode: firstDay?.mode ?? 'default',
+          start_time: firstDay?.start_time ?? null,
+          end_time: firstDay?.end_time ?? null,
+          grace_minutes: firstDay?.grace_minutes ?? null,
+          template_name: firstDay?.template_name ?? null,
+          has_own_schedule: emp.has_own_schedule,
+          current_effective_from: emp.current_effective_from,
+          next_effective_from: emp.next_effective_from,
+          off_once: firstDay?.off_once ?? false,
+        };
+      })
+    : (agendaOverviewQuery.data?.employees ?? []);
+
   const departments = [
-    ...new Set(staff.flatMap((row) => (row.department ? [row.department] : []))),
+    ...new Set(staffOverview.flatMap((row) => (row.department ? [row.department] : []))),
   ].sort((a, b) => a.localeCompare(b));
   const q = search.trim().toLowerCase();
-  const rows = staff
+
+  const filteredWeekEmployees = (weekRosterQuery.data?.employees ?? []).filter(
+    (row) =>
+      (!department || row.department === department) &&
+      [row.full_name, row.employee_number, row.department].some((value) =>
+        value?.toLowerCase().includes(q),
+      ),
+  );
+
+  const rows = staffOverview
     .filter(
       (row) =>
         (!department || row.department === department) &&
@@ -1254,10 +1479,12 @@ export function ShiftsTab() {
       const timing = weekly ? 0 : (a.start_time ?? '99').localeCompare(b.start_time ?? '99');
       return timing || a.full_name.localeCompare(b.full_name);
     });
-  const failures = (selectedDate ? roster : [companyToday]).filter((query) => query.isError);
-  const failed = failures[0];
-  const loading = !failed && (!selectedDate || days.length < dates.length);
-  const today = companyToday.data?.date ?? '';
+
+  const activeQuery = weekly ? weekRosterQuery : agendaOverviewQuery;
+  const failed = activeQuery.isError ? activeQuery : undefined;
+  const loading = activeQuery.isLoading;
+  const canOpenBulk = staffOverview.length > 0 && Boolean(today);
+
   const open: OpenShift = (row, viewedDate) => {
     const target = {
       id: row.employee_id,
@@ -1281,16 +1508,43 @@ export function ShiftsTab() {
             <button
               type="button"
               className="btn-primary min-h-11"
-              disabled={!staff.length || !companyToday.data}
+              disabled={!canOpenBulk}
               onClick={() => setBulkOpen(true)}
             >
               {t('attendance.shifts.bulk.title')}
             </button>
             <div className="flex flex-wrap items-center gap-2">
+              {weekly && start && today && addDays(start, 6) >= today && (
+                <button
+                  type="button"
+                  disabled={copyWeekMut.isPending}
+                  onClick={async () => {
+                    const sourceStart = addDays(start, -7);
+                    const ok = await confirmDialog({
+                      description: t('attendance.shifts.copyWeekConfirm', {
+                        source: formatDateMedium(sourceStart),
+                        target: formatDateMedium(start),
+                      }),
+                      confirmLabel: t('attendance.shifts.copyWeek'),
+                    });
+                    if (ok) {
+                      copyWeekMut.mutate({ sourceStart, targetStart: start });
+                    }
+                  }}
+                  className="btn-secondary min-h-11"
+                >
+                  {copyWeekMut.isPending ? (
+                    <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <Copy className="w-4 h-4" aria-hidden="true" />
+                  )}
+                  {t('attendance.shifts.copyWeek')}
+                </button>
+              )}
               <button
                 type="button"
                 className="btn-secondary min-h-11"
-                disabled={!companyToday.data}
+                disabled={!today}
                 onClick={() => setImportOpen(true)}
               >
                 {t('attendance.shifts.rosterImport.title')}
@@ -1329,7 +1583,7 @@ export function ShiftsTab() {
             </button>
             <button
               type="button"
-              disabled={!companyToday.data}
+              disabled={!today}
               onClick={() => setDate('')}
               className="btn-secondary min-h-11 text-xs sm:text-sm px-2 sm:px-4 sm:order-3"
             >
@@ -1392,7 +1646,7 @@ export function ShiftsTab() {
           {start && (
             <h3 className="text-sm font-medium" aria-live="polite">
               {weekly
-                ? `${formatDateMedium(start)} – ${formatDateMedium(dates.at(-1) ?? start)}`
+                ? `${formatDateMedium(start)} – ${formatDateMedium(weekDates.at(-1) ?? start)}`
                 : formatDateWeekday(start)}
             </h3>
           )}
@@ -1409,28 +1663,31 @@ export function ShiftsTab() {
             </p>
             <button
               type="button"
-              onClick={() => {
-                failures.forEach((query) => void query.refetch());
-              }}
+              onClick={() => void activeQuery.refetch()}
               className="btn-secondary"
             >
               <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
               {t('common.retry')}
             </button>
           </div>
-        ) : rows.length === 0 ? (
+        ) : (weekly ? filteredWeekEmployees.length === 0 : rows.length === 0) ? (
           <p className="p-5 text-sm text-gray-500 dark:text-slate-400">
             {q || department ? t('attendance.shifts.noMatch') : t('attendance.shifts.empty')}
           </p>
         ) : weekly ? (
-          <WeeklyRoster days={days} staff={rows} open={open} />
+          <WeeklyRoster
+            dates={weekDates}
+            employees={filteredWeekEmployees}
+            dailyCoverage={weekRosterQuery.data?.daily_coverage ?? []}
+            open={open}
+          />
         ) : (
           <ul className="divide-y divide-gray-100 dark:divide-slate-800">
             {rows.map((row) => (
               <StaffShiftRow
                 key={row.employee_id}
                 row={row}
-                onEdit={() => open(row, days[0].date)}
+                onEdit={() => open(row, agendaOverviewQuery.data?.date ?? selectedDate)}
               />
             ))}
           </ul>
@@ -1444,19 +1701,21 @@ export function ShiftsTab() {
         retry={() => void templatesQuery.refetch()}
       />
 
-      {bulkOpen && companyToday.data && (
+      <ShiftSwapsPanel />
+
+      {bulkOpen && today && (
         <BulkShiftModal
-          staff={companyToday.data.employees}
+          staff={staffOverview}
           templates={templates}
-          today={companyToday.data.date}
+          today={today}
           date={selectedDate}
           onClose={() => setBulkOpen(false)}
           onPublished={setDate}
         />
       )}
-      {importOpen && companyToday.data && (
+      {importOpen && today && (
         <RosterImportModal
-          today={companyToday.data.date}
+          today={today}
           date={selectedDate}
           onClose={() => setImportOpen(false)}
           onPublished={setDate}

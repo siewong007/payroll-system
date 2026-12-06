@@ -28,9 +28,17 @@ const buildColumns = (groupName: (id: string) => string, t: TFunction): Column<P
     primary: true,
     sortValue: (run) => run.period_year * 100 + run.period_month,
     render: (run) => (
-      <span className="font-medium text-gray-900 dark:text-slate-100 whitespace-nowrap">
-        {formatPeriod(run.period_year, run.period_month)}
-      </span>
+      <div className="flex flex-wrap items-center gap-1.5">
+        <span className="font-medium text-gray-900 dark:text-slate-100 whitespace-nowrap">
+          {formatPeriod(run.period_year, run.period_month)}
+        </span>
+        {run.run_type && run.run_type !== 'regular' && (
+          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-indigo-50 text-indigo-700 border border-indigo-200 dark:bg-indigo-500/15 dark:text-indigo-300 dark:border-indigo-500/30 whitespace-nowrap">
+            {t(`payroll.runTypes.${run.run_type}`, { defaultValue: run.run_type })}
+            {(run.run_sequence ?? 1) > 1 ? ` #${run.run_sequence}` : ''}
+          </span>
+        )}
+      </div>
     ),
   },
   {

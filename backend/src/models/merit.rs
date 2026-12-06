@@ -96,13 +96,24 @@ pub struct MeritEntryView {
     pub employee_number: String,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 pub struct RecordMeritEntryRequest {
     pub employee_id: Uuid,
     pub item_id: Uuid,
     pub occurred_on: Date,
     pub quantity: Option<i32>,
     pub note: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct BulkRecordMeritEntriesRequest {
+    pub entries: Vec<RecordMeritEntryRequest>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct BulkRecordMeritEntriesResponse {
+    pub created: Vec<MeritEntryView>,
+    pub skipped_duplicates: usize,
 }
 
 #[derive(Debug, Clone, sqlx::FromRow)]

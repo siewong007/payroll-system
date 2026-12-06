@@ -14,7 +14,9 @@ pub async fn list_active(
     let types = sqlx::query_as!(
         LeaveType,
         r#"SELECT id, company_id, name, description, default_days, is_paid, is_active,
-            max_carry_forward, carry_forward_expiry_months, is_system, created_at, updated_at
+            max_carry_forward, carry_forward_expiry_months, is_system,
+            count_mode, prorate_mid_year, requires_attachment, tenure_tiers,
+            created_at, updated_at
         FROM leave_types WHERE company_id = $1 AND is_active = TRUE ORDER BY name"#,
         company_id,
     )
@@ -85,7 +87,9 @@ pub async fn list_all_for_company(
     let types = sqlx::query_as!(
         LeaveType,
         r#"SELECT id, company_id, name, description, default_days, is_paid, is_active,
-            max_carry_forward, carry_forward_expiry_months, is_system, created_at, updated_at
+            max_carry_forward, carry_forward_expiry_months, is_system,
+            count_mode, prorate_mid_year, requires_attachment, tenure_tiers,
+            created_at, updated_at
         FROM leave_types
         WHERE company_id = $1
         ORDER BY is_system DESC, is_active DESC, name ASC"#,
@@ -105,7 +109,9 @@ pub async fn find_by_id_in_company(
     let lt = sqlx::query_as!(
         LeaveType,
         r#"SELECT id, company_id, name, description, default_days, is_paid, is_active,
-            max_carry_forward, carry_forward_expiry_months, is_system, created_at, updated_at
+            max_carry_forward, carry_forward_expiry_months, is_system,
+            count_mode, prorate_mid_year, requires_attachment, tenure_tiers,
+            created_at, updated_at
         FROM leave_types
         WHERE id = $1 AND company_id = $2"#,
         id,
@@ -126,16 +132,24 @@ pub async fn insert(
     is_paid: bool,
     max_carry_forward: rust_decimal::Decimal,
     carry_forward_expiry_months: i32,
+    count_mode: &str,
+    prorate_mid_year: bool,
+    requires_attachment: bool,
+    tenure_tiers: Option<serde_json::Value>,
 ) -> AppResult<LeaveType> {
     let lt = sqlx::query_as!(
         LeaveType,
         r#"INSERT INTO leave_types (
             company_id, name, description, default_days, is_paid,
-            max_carry_forward, carry_forward_expiry_months, is_active, is_system
+            max_carry_forward, carry_forward_expiry_months,
+            count_mode, prorate_mid_year, requires_attachment, tenure_tiers,
+            is_active, is_system
         )
-        VALUES ($1, $2, $3, $4, $5, $6, $7, TRUE, FALSE)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, TRUE, FALSE)
         RETURNING id, company_id, name, description, default_days, is_paid, is_active,
-            max_carry_forward, carry_forward_expiry_months, is_system, created_at, updated_at"#,
+            max_carry_forward, carry_forward_expiry_months, is_system,
+            count_mode, prorate_mid_year, requires_attachment, tenure_tiers,
+            created_at, updated_at"#,
         company_id,
         name,
         description,
@@ -143,6 +157,10 @@ pub async fn insert(
         is_paid,
         max_carry_forward,
         carry_forward_expiry_months,
+        count_mode,
+        prorate_mid_year,
+        requires_attachment,
+        tenure_tiers,
     )
     .fetch_one(executor)
     .await?;
@@ -161,6 +179,10 @@ pub async fn update(
     is_active: bool,
     max_carry_forward: rust_decimal::Decimal,
     carry_forward_expiry_months: i32,
+    count_mode: &str,
+    prorate_mid_year: bool,
+    requires_attachment: bool,
+    tenure_tiers: Option<serde_json::Value>,
 ) -> AppResult<LeaveType> {
     let lt = sqlx::query_as!(
         LeaveType,
@@ -172,10 +194,16 @@ pub async fn update(
             is_active = $7,
             max_carry_forward = $8,
             carry_forward_expiry_months = $9,
+            count_mode = $10,
+            prorate_mid_year = $11,
+            requires_attachment = $12,
+            tenure_tiers = $13,
             updated_at = NOW()
         WHERE id = $1 AND company_id = $2
         RETURNING id, company_id, name, description, default_days, is_paid, is_active,
-            max_carry_forward, carry_forward_expiry_months, is_system, created_at, updated_at"#,
+            max_carry_forward, carry_forward_expiry_months, is_system,
+            count_mode, prorate_mid_year, requires_attachment, tenure_tiers,
+            created_at, updated_at"#,
         id,
         company_id,
         name,
@@ -185,6 +213,10 @@ pub async fn update(
         is_active,
         max_carry_forward,
         carry_forward_expiry_months,
+        count_mode,
+        prorate_mid_year,
+        requires_attachment,
+        tenure_tiers,
     )
     .fetch_one(executor)
     .await?;
@@ -241,7 +273,9 @@ pub async fn deactivate(
         SET is_active = FALSE, updated_at = NOW()
         WHERE id = $1 AND company_id = $2
         RETURNING id, company_id, name, description, default_days, is_paid, is_active,
-            max_carry_forward, carry_forward_expiry_months, is_system, created_at, updated_at"#,
+            max_carry_forward, carry_forward_expiry_months, is_system,
+            count_mode, prorate_mid_year, requires_attachment, tenure_tiers,
+            created_at, updated_at"#,
         id,
         company_id,
     )

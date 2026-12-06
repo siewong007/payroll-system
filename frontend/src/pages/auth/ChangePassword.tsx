@@ -12,12 +12,14 @@ import { toast } from '@/lib/toast';
 import { getErrorMessage } from '@/lib/utils';
 
 export function ChangePassword() {
-  const { logout, isAuthenticated, isLoading } = useAuth();
+  const { user, logout, isAuthenticated, isLoading } = useAuth();
   const { t } = useTranslation();
   const navigate = useNavigate();
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [totpCode, setTotpCode] = useState('');
+  const requiresTotp = Boolean(user?.two_factor_enabled);
   const [showCurrent, setShowCurrent] = useState(false);
   const [showNew, setShowNew] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
@@ -68,11 +70,17 @@ export function ChangePassword() {
       return;
     }
 
+    if (requiresTotp && !totpCode.trim()) {
+      setError(t('auth.change.totpRequired'));
+      return;
+    }
+
     setLoading(true);
     try {
       await api.put('/auth/change-password', {
         current_password: currentPassword,
         new_password: newPassword,
+        ...(requiresTotp && totpCode.trim() ? { totp_code: totpCode.trim() } : {}),
       });
 
       // Logout so user logs in with new password (token is already revoked server-side)
@@ -192,6 +200,24 @@ export function ChangePassword() {
               </button>
             </div>
           </div>
+          {requiresTotp && (
+            <div>
+              <label className="form-label" htmlFor="cpw-totp">
+                {t('auth.change.totpCode')}
+              </label>
+              <input
+                id="cpw-totp"
+                type="text"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                value={totpCode}
+                onChange={(e) => setTotpCode(e.target.value)}
+                required
+                placeholder={t('auth.change.totpPlaceholder')}
+                className="form-input tabular-nums"
+              />
+            </div>
+          )}
           <button
             type="submit"
             disabled={loading}

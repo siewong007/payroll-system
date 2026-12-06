@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO employee_tp1_claims (id, company_id, employee_id, tax_year, claim_month,\n               relief_code, amount_sen, description, source_reference, created_by, created_at)\n               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Int4",
+        "Int4",
+        "Varchar",
+        "Int8",
+        "Text",
+        "Text",
+        "Uuid",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "56cc4caa1f9f0b93122faa090a4b1fa1baed1cb934e5b8401f9c5c1b65fc28e9"
+}

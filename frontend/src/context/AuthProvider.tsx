@@ -1,7 +1,13 @@
 import { useState, useEffect, useCallback, useMemo, useRef, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import type { User, LoginResponse, MfaRequiredResponse } from '@/types';
-import api, { onAuthIdentityChanged, onAuthRefreshed, setAccessToken, setAuthIdentity } from '@/api/client';
+import api, {
+  onAuthIdentityChanged,
+  onAuthRefreshed,
+  runSerializedRefresh,
+  setAccessToken,
+  setAuthIdentity,
+} from '@/api/client';
 import { deletePushSubscription } from '@/api/notifications';
 import { verifyTwoFactorLogin } from '@/api/totp';
 import { getCurrentPushEndpoint, unsubscribeFromPush, updateAppBadge } from '@/lib/pwa';
@@ -22,15 +28,6 @@ function safeLocalStorageRemove(key: string): void {
   } catch {
     // Ignore storage restrictions
   }
-}
-
-async function runSerializedRefresh<T>(fn: () => Promise<T>): Promise<T> {
-  const locks = typeof navigator !== 'undefined' ? navigator.locks : undefined;
-  if (locks?.request) {
-    return locks.request('payrollmy-auth-refresh', fn);
-  }
-  await new Promise((resolve) => setTimeout(resolve, Math.floor(Math.random() * 60)));
-  return fn();
 }
 
 function shouldSkipSessionRestore(pathname: string): boolean {

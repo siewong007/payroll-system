@@ -31,7 +31,11 @@ pub async fn company(
                   attendance_device_mode AS "attendance_device_mode?",
                   attendance_device_auto_approve_first AS "attendance_device_auto_approve_first?",
                   attendance_photo_mode AS "attendance_photo_mode?",
-                  attendance_photo_retention_days AS "attendance_photo_retention_days?"
+                  attendance_photo_retention_days AS "attendance_photo_retention_days?",
+                  bank_originator_code AS "bank_originator_code?",
+                  payslip_mask_sensitive AS "payslip_mask_sensitive?",
+                  payslip_pdf_password_mode AS "payslip_pdf_password_mode?",
+                  allow_split_shifts AS "allow_split_shifts?"
            FROM companies WHERE id = $1"#,
         company_id,
     )
@@ -104,6 +108,16 @@ pub async fn employees(
                   bank_name, bank_account_number, bank_account_type,
                   tax_identification_number, epf_number, socso_number, eis_number,
                   working_spouse, num_children, epf_category,
+                  lindung_24h_opted_out AS "lindung_24h_opted_out?",
+                  socso_prior_contributor AS "socso_prior_contributor?",
+                  eis_prior_contributor AS "eis_prior_contributor?",
+                  is_tax_resident AS "is_tax_resident!",
+                  is_disabled AS "is_disabled?",
+                  spouse_disabled AS "spouse_disabled?",
+                  num_disabled_children AS "num_disabled_children?",
+                  num_children_18_plus_edu AS "num_children_18_plus_edu?",
+                  bik_monthly_sen AS "bik_monthly_sen?",
+                  vola_monthly_sen AS "vola_monthly_sen?",
                   is_muslim, zakat_eligible, zakat_monthly_amount, ptptn_monthly_amount, tabung_haji_amount,
                   hrdf_contribution, payroll_group_id, salary_group,
                   is_active, deleted_at, created_at, updated_at, archived_at
@@ -121,7 +135,7 @@ pub async fn employee_allowances(
 ) -> AppResult<Vec<EmployeeAllowanceExport>> {
     let rows = sqlx::query_as!(
         EmployeeAllowanceExport,
-        r#"SELECT ea.id, ea.employee_id, ea.category, ea.name, ea.description, ea.amount,
+        r#"SELECT ea.id, ea.employee_id, ea.pay_component_id, ea.category, ea.name, ea.description, ea.amount,
                   ea.is_taxable, ea.is_recurring, ea.effective_from, ea.effective_to,
                   ea.is_active, ea.created_at, ea.updated_at
            FROM employee_allowances ea
@@ -180,6 +194,7 @@ pub async fn leave_types(
         LeaveTypeExport,
         r#"SELECT id, company_id, name, description, default_days, is_paid, is_active,
                   max_carry_forward, carry_forward_expiry_months, is_system,
+                  count_mode, prorate_mid_year, requires_attachment, tenure_tiers,
                   created_at, updated_at
            FROM leave_types WHERE company_id = $1 ORDER BY id"#,
         company_id,
@@ -197,6 +212,7 @@ pub async fn leave_balances(
         LeaveBalanceExport,
         r#"SELECT lb.id, lb.employee_id, lb.leave_type_id, lb.year,
                   lb.entitled_days, lb.taken_days, lb.pending_days, lb.carried_forward,
+                  lb.carry_forward_expires_at,
                   lb.created_at, lb.updated_at
            FROM leave_balances lb
            JOIN employees e ON lb.employee_id = e.id
@@ -215,6 +231,7 @@ pub async fn leave_requests(
     let rows = sqlx::query_as!(
         LeaveRequestExport,
         r#"SELECT id, employee_id, company_id, leave_type_id, start_date, end_date, days,
+                  half_day_session, year_allocations,
                   reason, status, review_notes, attachment_url, attachment_name,
                   created_at, updated_at
            FROM leave_requests WHERE company_id = $1 ORDER BY id"#,
@@ -307,6 +324,7 @@ pub async fn payroll_items(
                   pi.ytd_socso_employee, pi.ytd_eis_employee, pi.ytd_lindung_24h_employee,
                   pi.ytd_zakat, pi.ytd_net,
                   pi.working_days, pi.days_worked, pi.is_prorated,
+                  pi.epf_wage, pi.socso_wage, pi.eis_wage, pi.hrdf_wage, pi.hrdf_levy AS "hrdf_levy?",
                   pi.bank_name, pi.bank_account_number, pi.bank_account_type,
                   pi.created_at, pi.updated_at
            FROM payroll_items pi
@@ -325,7 +343,7 @@ pub async fn payroll_item_details(
 ) -> AppResult<Vec<PayrollItemDetailExport>> {
     let rows = sqlx::query_as!(
         PayrollItemDetailExport,
-        r#"SELECT pid.id, pid.payroll_item_id, pid.category, pid.item_type,
+        r#"SELECT pid.id, pid.payroll_item_id, pid.pay_component_id, pid.category, pid.item_type,
                   pid.description, pid.amount, pid.is_taxable, pid.is_statutory, pid.created_at
            FROM payroll_item_details pid
            JOIN payroll_items pi ON pid.payroll_item_id = pi.id
@@ -344,7 +362,7 @@ pub async fn payroll_entries(
 ) -> AppResult<Vec<PayrollEntryExport>> {
     let rows = sqlx::query_as!(
         PayrollEntryExport,
-        r#"SELECT id, employee_id, company_id, period_year, period_month,
+        r#"SELECT id, employee_id, company_id, pay_component_id, period_year, period_month,
                   category, item_type, description AS "description?", amount, quantity, rate,
                   is_taxable, is_processed, payroll_run_id,
                   overtime_application_id, leave_request_id,
@@ -477,6 +495,283 @@ pub async fn company_settings(
         CompanySettingExport,
         r#"SELECT id, company_id, category, key, value, label, description, updated_at
            FROM company_settings WHERE company_id = $1 ORDER BY id"#,
+        company_id,
+    )
+    .fetch_all(executor)
+    .await?;
+    Ok(rows)
+}
+
+pub async fn code_items(
+    executor: impl Executor<'_, Database = Postgres>,
+    company_id: Uuid,
+) -> AppResult<Vec<CodeItemExport>> {
+    let rows = sqlx::query_as!(
+        CodeItemExport,
+        r#"SELECT id, company_id, group_code, code, label, labels_i18n, metadata,
+                  sort_order, is_system, is_active, effective_from, effective_to,
+                  created_at, updated_at
+           FROM code_items WHERE company_id = $1 ORDER BY id"#,
+        company_id,
+    )
+    .fetch_all(executor)
+    .await?;
+    Ok(rows)
+}
+
+pub async fn pay_components(
+    executor: impl Executor<'_, Database = Postgres>,
+    company_id: Uuid,
+) -> AppResult<Vec<PayComponentExport>> {
+    let rows = sqlx::query_as!(
+        PayComponentExport,
+        r#"SELECT id, company_id, code, name, description, category, item_type,
+                  subject_to_epf, subject_to_socso, subject_to_eis, subject_to_pcb, subject_to_hrdf,
+                  tax_exempt_cap_sen, proration_mode, ea_form_box, gl_account_code,
+                  sort_order, is_system, is_active, created_at, updated_at
+           FROM pay_components WHERE company_id = $1 ORDER BY id"#,
+        company_id,
+    )
+    .fetch_all(executor)
+    .await?;
+    Ok(rows)
+}
+
+pub async fn employee_tp1_claims(
+    executor: impl Executor<'_, Database = Postgres>,
+    company_id: Uuid,
+) -> AppResult<Vec<EmployeeTp1ClaimExport>> {
+    let rows = sqlx::query_as!(
+        EmployeeTp1ClaimExport,
+        r#"SELECT id, company_id, employee_id, tax_year, claim_month, relief_code,
+                  amount_sen, description, source_reference, created_by, created_at
+           FROM employee_tp1_claims WHERE company_id = $1 ORDER BY id"#,
+        company_id,
+    )
+    .fetch_all(executor)
+    .await?;
+    Ok(rows)
+}
+
+pub async fn employee_cp38_directives(
+    executor: impl Executor<'_, Database = Postgres>,
+    company_id: Uuid,
+) -> AppResult<Vec<EmployeeCp38DirectiveExport>> {
+    let rows = sqlx::query_as!(
+        EmployeeCp38DirectiveExport,
+        r#"SELECT id, company_id, employee_id, tax_year, directive_reference, monthly_amount,
+                  start_month, end_month, is_active, notes, created_by, created_at, updated_at
+           FROM employee_cp38_directives WHERE company_id = $1 ORDER BY id"#,
+        company_id,
+    )
+    .fetch_all(executor)
+    .await?;
+    Ok(rows)
+}
+
+pub async fn payroll_opening_balance_batches(
+    executor: impl Executor<'_, Database = Postgres>,
+    company_id: Uuid,
+) -> AppResult<Vec<OpeningBalanceBatchExport>> {
+    let rows = sqlx::query_as!(
+        OpeningBalanceBatchExport,
+        r#"SELECT id, company_id, tax_year, as_of_month, source_system, source_filename,
+                  source_sha256, status, employee_count, control_total_gross,
+                  control_total_taxable_gross, control_total_pcb,
+                  control_total_epf_employee, control_total_epf_employer,
+                  control_total_socso_employee, control_total_socso_employer,
+                  control_total_eis_employee, control_total_eis_employer,
+                  control_total_lindung_24h_employee, control_total_cp38,
+                  control_total_zakat, notes, imported_by, imported_at,
+                  reconciled_by, reconciled_at, reconciliation_notes,
+                  created_at, updated_at
+           FROM payroll_opening_balance_batches WHERE company_id = $1 ORDER BY id"#,
+        company_id,
+    )
+    .fetch_all(executor)
+    .await?;
+    Ok(rows)
+}
+
+pub async fn employee_opening_balances(
+    executor: impl Executor<'_, Database = Postgres>,
+    company_id: Uuid,
+) -> AppResult<Vec<EmployeeOpeningBalanceExport>> {
+    let rows = sqlx::query_as!(
+        EmployeeOpeningBalanceExport,
+        r#"SELECT id, batch_id, company_id, employee_id, tax_year, as_of_month, months_worked,
+                  basic_ytd, allowances_ytd, bonus_ytd, commission_ytd, overtime_ytd,
+                  unpaid_leave_ytd, non_taxable_ytd, gross_ytd, taxable_gross_ytd,
+                  epf_employee_ytd, epf_employer_ytd, socso_employee_ytd, socso_employer_ytd,
+                  eis_employee_ytd, eis_employer_ytd, lindung_24h_employee_ytd,
+                  pcb_ytd, cp38_ytd, zakat_ytd, net_ytd, tp1_relief_ytd,
+                  source_reference, raw_source_json, created_at, staged_side_effects
+           FROM employee_opening_balances WHERE company_id = $1 ORDER BY id"#,
+        company_id,
+    )
+    .fetch_all(executor)
+    .await?;
+    Ok(rows)
+}
+
+pub async fn shift_templates(
+    executor: impl Executor<'_, Database = Postgres>,
+    company_id: Uuid,
+) -> AppResult<Vec<ShiftTemplateExport>> {
+    let rows = sqlx::query_as!(
+        ShiftTemplateExport,
+        r#"SELECT id, company_id, name, start_time, end_time, grace_minutes,
+                  unpaid_break_minutes, is_open, created_at, updated_at
+           FROM shift_templates WHERE company_id = $1 ORDER BY id"#,
+        company_id,
+    )
+    .fetch_all(executor)
+    .await?;
+    Ok(rows)
+}
+
+pub async fn employee_work_schedules(
+    executor: impl Executor<'_, Database = Postgres>,
+    company_id: Uuid,
+) -> AppResult<Vec<EmployeeWorkScheduleExport>> {
+    let rows = sqlx::query_as!(
+        EmployeeWorkScheduleExport,
+        r#"SELECT id, employee_id, company_id, day_of_week, start_time, end_time,
+                  grace_minutes, is_active, effective_from, is_day_off,
+                  shift_template_id, created_by, is_open, created_at, updated_at
+           FROM employee_work_schedules WHERE company_id = $1 ORDER BY id"#,
+        company_id,
+    )
+    .fetch_all(executor)
+    .await?;
+    Ok(rows)
+}
+
+pub async fn employee_shift_off_days(
+    executor: impl Executor<'_, Database = Postgres>,
+    company_id: Uuid,
+) -> AppResult<Vec<EmployeeShiftOffDayExport>> {
+    let rows = sqlx::query_as!(
+        EmployeeShiftOffDayExport,
+        r#"SELECT id, company_id, employee_id, work_date, created_by, created_at
+           FROM employee_shift_off_days WHERE company_id = $1 ORDER BY id"#,
+        company_id,
+    )
+    .fetch_all(executor)
+    .await?;
+    Ok(rows)
+}
+
+pub async fn employee_dated_shifts(
+    executor: impl Executor<'_, Database = Postgres>,
+    company_id: Uuid,
+) -> AppResult<Vec<EmployeeDatedShiftExport>> {
+    let rows = sqlx::query_as!(
+        EmployeeDatedShiftExport,
+        r#"SELECT company_id, employee_id, work_date, is_active, is_open,
+                  start_time, end_time, grace_minutes, shift_template_id, created_by
+           FROM employee_dated_shifts WHERE company_id = $1
+           ORDER BY employee_id, work_date"#,
+        company_id,
+    )
+    .fetch_all(executor)
+    .await?;
+    Ok(rows)
+}
+
+pub async fn holiday_exceptions(
+    executor: impl Executor<'_, Database = Postgres>,
+    company_id: Uuid,
+) -> AppResult<Vec<HolidayExceptionExport>> {
+    let rows = sqlx::query_as!(
+        HolidayExceptionExport,
+        r#"SELECT id, company_id, holiday_id, occurrence_year, override_date,
+                  override_name, override_holiday_type, override_description,
+                  created_at, created_by
+           FROM holiday_exceptions WHERE company_id = $1 ORDER BY id"#,
+        company_id,
+    )
+    .fetch_all(executor)
+    .await?;
+    Ok(rows)
+}
+
+pub async fn merit_items(
+    executor: impl Executor<'_, Database = Postgres>,
+    company_id: Uuid,
+) -> AppResult<Vec<MeritItemExport>> {
+    let rows = sqlx::query_as!(
+        MeritItemExport,
+        r#"SELECT id, company_id, department, polarity, name, score_mode, points,
+                  guidance, template_key, sort_order, is_active, created_at, updated_at
+           FROM merit_items WHERE company_id = $1 ORDER BY id"#,
+        company_id,
+    )
+    .fetch_all(executor)
+    .await?;
+    Ok(rows)
+}
+
+pub async fn merit_entries(
+    executor: impl Executor<'_, Database = Postgres>,
+    company_id: Uuid,
+) -> AppResult<Vec<MeritEntryExport>> {
+    let rows = sqlx::query_as!(
+        MeritEntryExport,
+        r#"SELECT id, company_id, employee_id, item_id, occurred_on, quantity,
+                  points_applied, note, recorded_by, created_at
+           FROM merit_entries WHERE company_id = $1 ORDER BY id"#,
+        company_id,
+    )
+    .fetch_all(executor)
+    .await?;
+    Ok(rows)
+}
+
+pub async fn company_networks(
+    executor: impl Executor<'_, Database = Postgres>,
+    company_id: Uuid,
+) -> AppResult<Vec<CompanyNetworkExport>> {
+    let rows = sqlx::query_as!(
+        CompanyNetworkExport,
+        r#"SELECT id, company_id, label, network, prefix_len, is_active,
+                  approved_by, approved_at, learned_from_observation,
+                  created_at, updated_at
+           FROM company_networks WHERE company_id = $1 ORDER BY id"#,
+        company_id,
+    )
+    .fetch_all(executor)
+    .await?;
+    Ok(rows)
+}
+
+pub async fn user_groups(
+    executor: impl Executor<'_, Database = Postgres>,
+    company_id: Uuid,
+) -> AppResult<Vec<UserGroupExport>> {
+    let rows = sqlx::query_as!(
+        UserGroupExport,
+        r#"SELECT id, company_id, name, description, is_active,
+                  created_at, updated_at, created_by, updated_by
+           FROM user_groups WHERE company_id = $1 ORDER BY id"#,
+        company_id,
+    )
+    .fetch_all(executor)
+    .await?;
+    Ok(rows)
+}
+
+pub async fn user_group_permissions(
+    executor: impl Executor<'_, Database = Postgres>,
+    company_id: Uuid,
+) -> AppResult<Vec<UserGroupPermissionExport>> {
+    let rows = sqlx::query_as!(
+        UserGroupPermissionExport,
+        r#"SELECT ugp.group_id, ugp.permission, ugp.granted_at, ugp.granted_by
+           FROM user_group_permissions ugp
+           JOIN user_groups ug ON ug.id = ugp.group_id
+           WHERE ug.company_id = $1
+           ORDER BY ugp.group_id, ugp.permission"#,
         company_id,
     )
     .fetch_all(executor)

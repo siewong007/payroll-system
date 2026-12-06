@@ -76,10 +76,15 @@ pub async fn ready(
     let row = crate::repositories::reads::system::get_migration_status(&state.pool).await;
     let (status_code, detailed, public) = match row {
         Ok((Some(_latest), _count)) => {
-            let jobs = job_health_service::read_public_job_health(&state.pool)
-                .await
-                .ok();
-            let status = if jobs.as_ref().is_some_and(|j| j.any_unhealthy()) {
+            let (jobs, health_ok) =
+                match job_health_service::read_public_job_health(&state.pool).await {
+                    Ok(j) => (Some(j), true),
+                    Err(e) => {
+                        tracing::warn!(error = %e, "Failed to read background job health");
+                        (None, false)
+                    }
+                };
+            let status = if !health_ok || jobs.as_ref().is_some_and(|j| j.any_unhealthy()) {
                 "degraded"
             } else {
                 "ready"

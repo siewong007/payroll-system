@@ -214,6 +214,61 @@
       },
       {
         "ordinal": 19,
+        "name": "current_approval_level",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "overtime_applications",
+            "name": "current_approval_level"
+          }
+        }
+      },
+      {
+        "ordinal": 20,
+        "name": "required_approval_levels",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "overtime_applications",
+            "name": "required_approval_levels"
+          }
+        }
+      },
+      {
+        "ordinal": 21,
+        "name": "level1_reviewed_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "overtime_applications",
+            "name": "level1_reviewed_by"
+          }
+        }
+      },
+      {
+        "ordinal": 22,
+        "name": "level1_reviewed_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "overtime_applications",
+            "name": "level1_reviewed_at"
+          }
+        }
+      },
+      {
+        "ordinal": 23,
+        "name": "level1_review_notes",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "overtime_applications",
+            "name": "level1_review_notes"
+          }
+        }
+      },
+      {
+        "ordinal": 24,
         "name": "employee_name?",
         "type_info": "Varchar",
         "origin": {
@@ -224,7 +279,7 @@
         }
       },
       {
-        "ordinal": 20,
+        "ordinal": 25,
         "name": "employee_number?",
         "type_info": "Varchar",
         "origin": {
@@ -260,6 +315,11 @@
       true,
       true,
       false,
+      true,
+      false,
+      false,
+      true,
+      true,
       true,
       false,
       false

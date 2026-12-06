@@ -11,6 +11,7 @@ import {
   Loader2,
   LogOut,
   Timer,
+  UserX,
 } from 'lucide-react';
 import {
   downloadAttendanceCsv,
@@ -35,8 +36,9 @@ export function StatsBar({ today, onShowOpen }: { today: string; onShowOpen: () 
     queryFn: () => getAttendanceSummary({ date_from: today, date_to: today }),
   });
   const items = data ?? [];
-  const present = items.reduce((sum, i) => sum + i.present_days, 0);
+  const present = items.reduce((sum, i) => sum + i.present_days + i.late_days, 0);
   const late = items.reduce((sum, i) => sum + i.late_days, 0);
+  const absent = items.reduce((sum, i) => sum + i.absent_days, 0);
   const stillIn = items.reduce((sum, i) => sum + i.unchecked_out_days, 0);
 
   if (isLoading) {
@@ -45,9 +47,9 @@ export function StatsBar({ today, onShowOpen }: { today: string; onShowOpen: () 
         role="status"
         aria-busy="true"
         aria-label={t('common.loading')}
-        className="grid grid-cols-3 gap-2 sm:gap-4 mb-5 sm:mb-6"
+        className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-4 mb-5 sm:mb-6"
       >
-        {[0, 1, 2].map((i) => (
+        {[0, 1, 2, 3].map((i) => (
           <Skeleton key={i} className="h-20 w-full rounded-xl" />
         ))}
       </div>
@@ -82,6 +84,15 @@ export function StatsBar({ today, onShowOpen }: { today: string; onShowOpen: () 
       bg: 'bg-amber-50 dark:bg-amber-500/15',
       action: undefined,
     },
+    {
+      icon: UserX,
+      label: attStatusLabel('absent'),
+      short: attStatusLabel('absent'),
+      value: absent,
+      color: 'text-red-600 dark:text-red-400',
+      bg: 'bg-red-50 dark:bg-red-500/15',
+      action: undefined,
+    },
     // Actionable: these are the sessions someone has to chase or correct.
     {
       icon: LogOut,
@@ -95,7 +106,7 @@ export function StatsBar({ today, onShowOpen }: { today: string; onShowOpen: () 
   ];
 
   return (
-    <div className="grid grid-cols-3 gap-2 sm:gap-4 mb-5 sm:mb-6">
+    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-4 mb-5 sm:mb-6">
       {tiles.map((s) => {
         const body = (
           <>

@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AlertTriangle, Download, FileText, Loader2, X } from 'lucide-react';
-import { downloadCp8dExport } from '@/api/reports';
+import { downloadCp8dExport, downloadFormEPdf } from '@/api/reports';
 import { formatMYR, formatNumber } from '@/lib/format';
 import { getErrorMessage } from '@/lib/utils';
 import { useToast } from '@/lib/toast';
@@ -95,7 +95,9 @@ export function FormETab({
   const { t } = useTranslation();
   const toast = useToast();
   const [search, setSearch] = useState('');
+  const [cp8dFormat, setCp8dFormat] = useState<'epraisi' | 'csv'>('epraisi');
   const [downloadingCp8d, setDownloadingCp8d] = useState(false);
+  const [downloadingFormEPdf, setDownloadingFormEPdf] = useState(false);
 
   const filtered = useMemo(() => {
     const rows = data?.rows ?? [];
@@ -112,11 +114,22 @@ export function FormETab({
   const handleDownloadCp8d = async () => {
     setDownloadingCp8d(true);
     try {
-      await downloadCp8dExport(year);
+      await downloadCp8dExport(year, cp8dFormat);
     } catch (err) {
       toast.error(getErrorMessage(err, t('reports.downloadFailed')));
     } finally {
       setDownloadingCp8d(false);
+    }
+  };
+
+  const handleDownloadFormEPdf = async () => {
+    setDownloadingFormEPdf(true);
+    try {
+      await downloadFormEPdf(year);
+    } catch (err) {
+      toast.error(getErrorMessage(err, t('reports.downloadFailed')));
+    } finally {
+      setDownloadingFormEPdf(false);
     }
   };
 
@@ -195,6 +208,15 @@ export function FormETab({
               </button>
             )}
           </div>
+          <select
+            value={cp8dFormat}
+            onChange={(e) => setCp8dFormat(e.target.value as 'epraisi' | 'csv')}
+            aria-label={t('reports.cp8dFormatLabel')}
+            className="form-input !w-auto min-h-11 sm:min-h-10 !py-1.5 text-xs"
+          >
+            <option value="epraisi">{t('reports.exportFormats.epraisi')}</option>
+            <option value="csv">{t('reports.exportFormats.csv')}</option>
+          </select>
           <button
             type="button"
             disabled={downloadingCp8d}
@@ -207,6 +229,19 @@ export function FormETab({
               <Download className="w-3.5 h-3.5" aria-hidden="true" />
             )}
             {t('reports.downloadCp8d')}
+          </button>
+          <button
+            type="button"
+            disabled={downloadingFormEPdf}
+            onClick={() => void handleDownloadFormEPdf()}
+            className="btn-secondary min-h-11 sm:min-h-10 !py-1.5 !px-3.5 !text-xs disabled:opacity-50"
+          >
+            {downloadingFormEPdf ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+            ) : (
+              <Download className="w-3.5 h-3.5" aria-hidden="true" />
+            )}
+            {t('reports.downloadFormEPdf')}
           </button>
         </div>
       </div>

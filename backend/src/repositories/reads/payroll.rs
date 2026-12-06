@@ -12,7 +12,7 @@ use crate::core::error::AppResult;
 use crate::models::payroll::{
     EmployeeHours, EmployeeUnratedOvertime, LaterCommittedRun, OrphanedEntryEmployee, PayableClaim,
     PayableOvertime, PaymentFileRow, PayrollEntryWithEmployee, PayrollItemSummary, PayrollYtd,
-    PayslipSourceLine, RunJournalItemTotals, StagedEntryRow,
+    PayslipSourceLine, RunJournalItemTotals, StagedEntryRow, YtdComponentTotal,
 };
 use crate::models::report::DepartmentPayrollRow;
 
@@ -38,20 +38,32 @@ pub async fn recurring_allowance_lines(
 ) -> AppResult<Vec<PayslipSourceLine>> {
     let rows = sqlx::query_as!(
         PayslipSourceLine,
-        r#"SELECT NULL::uuid AS "id?", employee_id, category,
-                  -- `employee_allowances` has no item_type of its own; the two
-                  -- names below are what the payslip breakdown has always
-                  -- labelled these lines.
-                  CASE WHEN category = 'earning' THEN 'allowance'::text
-                       ELSE 'other_deduction'::text END AS "item_type!",
-                  name AS "description!", amount,
-                  COALESCE(is_taxable, TRUE) AS "is_taxable!",
-                  effective_from AS "effective_from?", effective_to AS "effective_to?"
-           FROM employee_allowances
-           WHERE employee_id = ANY($1) AND is_active = TRUE AND is_recurring = TRUE
-             AND effective_from <= $3
-             AND (effective_to IS NULL OR effective_to >= $2)
-           ORDER BY employee_id, category, name"#,
+        r#"SELECT NULL::uuid AS "id?",
+                  ea.pay_component_id AS "pay_component_id?",
+                  ea.employee_id,
+                  ea.category,
+                  COALESCE(
+                      pc.item_type,
+                      CASE WHEN ea.category = 'earning' THEN 'allowance'::text
+                           ELSE 'other_deduction'::text END
+                  ) AS "item_type!",
+                  ea.name AS "description!",
+                  ea.amount,
+                  COALESCE(ea.is_taxable, pc.subject_to_pcb, TRUE) AS "is_taxable!",
+                  COALESCE(pc.subject_to_epf, ea.category = 'earning') AS "subject_to_epf!",
+                  COALESCE(pc.subject_to_socso, ea.category = 'earning') AS "subject_to_socso!",
+                  COALESCE(pc.subject_to_eis, ea.category = 'earning') AS "subject_to_eis!",
+                  COALESCE(pc.subject_to_hrdf, ea.category = 'earning') AS "subject_to_hrdf!",
+                  pc.tax_exempt_cap_sen AS "tax_exempt_cap_sen?",
+                  COALESCE(pc.proration_mode, 'calendar_days'::text) AS "proration_mode!",
+                  ea.effective_from AS "effective_from?",
+                  ea.effective_to AS "effective_to?"
+           FROM employee_allowances ea
+           LEFT JOIN pay_components pc ON pc.id = ea.pay_component_id
+           WHERE ea.employee_id = ANY($1) AND ea.is_active = TRUE AND ea.is_recurring = TRUE
+             AND ea.effective_from <= $3
+             AND (ea.effective_to IS NULL OR ea.effective_to >= $2)
+           ORDER BY ea.employee_id, ea.category, ea.name"#,
         employee_ids,
         period_start,
         period_end,
@@ -78,17 +90,30 @@ pub async fn staged_entries_for_run(
     }
     let rows = sqlx::query_as!(
         StagedEntryRow,
-        r#"SELECT id, employee_id, category, item_type, description, amount,
-                  quantity, COALESCE(is_taxable, TRUE) AS "is_taxable!"
-           FROM payroll_entries
-           WHERE employee_id = ANY($1)
+        r#"SELECT pe.id,
+                  pe.pay_component_id AS "pay_component_id?",
+                  pe.employee_id,
+                  pe.category,
+                  pe.item_type,
+                  pe.description,
+                  pe.amount,
+                  pe.quantity,
+                  COALESCE(pe.is_taxable, TRUE) AS "is_taxable!",
+                  COALESCE(pc.subject_to_epf, pe.category = 'earning' AND pe.item_type <> 'leave_encashment') AS "subject_to_epf!",
+                  COALESCE(pc.subject_to_socso, pe.category = 'earning' AND pe.item_type <> 'leave_encashment') AS "subject_to_socso!",
+                  COALESCE(pc.subject_to_eis, pe.category = 'earning' AND pe.item_type <> 'leave_encashment') AS "subject_to_eis!",
+                  COALESCE(pc.subject_to_hrdf, pe.category = 'earning' AND pe.item_type <> 'leave_encashment') AS "subject_to_hrdf!",
+                  pc.tax_exempt_cap_sen AS "tax_exempt_cap_sen?"
+           FROM payroll_entries pe
+           LEFT JOIN pay_components pc ON pc.id = pe.pay_component_id
+           WHERE pe.employee_id = ANY($1)
              AND (
-                 (period_year = $2 AND period_month = $3)
-                 OR (item_type = 'unpaid_leave' AND (period_year < $2 OR (period_year = $2 AND period_month <= $3)))
+                 (pe.period_year = $2 AND pe.period_month = $3)
+                 OR (pe.item_type = 'unpaid_leave' AND (pe.period_year < $2 OR (pe.period_year = $2 AND pe.period_month <= $3)))
              )
-             AND is_processed = FALSE
-             AND item_type <> 'claim_reimbursement'
-           ORDER BY employee_id, category, created_at, id"#,
+             AND pe.is_processed = FALSE
+             AND pe.item_type <> 'claim_reimbursement'
+           ORDER BY pe.employee_id, pe.category, pe.created_at, pe.id"#,
         employee_ids,
         year,
         month,
@@ -112,7 +137,7 @@ pub async fn lock_and_load_staged_entries_for_run(
     let rows = sqlx::query_as!(
         StagedEntryRow,
         r#"WITH locked AS (
-               SELECT id, employee_id, category, item_type, description,
+               SELECT id, pay_component_id, employee_id, category, item_type, description,
                       amount, quantity, COALESCE(is_taxable, TRUE) AS is_taxable, created_at
                FROM payroll_entries
                WHERE employee_id = ANY($1)
@@ -124,9 +149,22 @@ pub async fn lock_and_load_staged_entries_for_run(
                ORDER BY id
                FOR UPDATE
            )
-           SELECT l.id, l.employee_id, l.category, l.item_type, l.description,
-                  l.amount, l.quantity, l.is_taxable AS "is_taxable!"
+           SELECT l.id,
+                  l.pay_component_id AS "pay_component_id?",
+                  l.employee_id,
+                  l.category,
+                  l.item_type,
+                  l.description,
+                  l.amount,
+                  l.quantity,
+                  l.is_taxable AS "is_taxable!",
+                  COALESCE(pc.subject_to_epf, l.category = 'earning' AND l.item_type <> 'leave_encashment') AS "subject_to_epf!",
+                  COALESCE(pc.subject_to_socso, l.category = 'earning' AND l.item_type <> 'leave_encashment') AS "subject_to_socso!",
+                  COALESCE(pc.subject_to_eis, l.category = 'earning' AND l.item_type <> 'leave_encashment') AS "subject_to_eis!",
+                  COALESCE(pc.subject_to_hrdf, l.category = 'earning' AND l.item_type <> 'leave_encashment') AS "subject_to_hrdf!",
+                  pc.tax_exempt_cap_sen AS "tax_exempt_cap_sen?"
            FROM locked l
+           LEFT JOIN pay_components pc ON pc.id = l.pay_component_id
            WHERE l.item_type <> 'claim_reimbursement'
            ORDER BY l.employee_id, l.category, l.created_at, l.id"#,
         employee_ids,
@@ -185,6 +223,8 @@ pub async fn attendance_ot_hours(
                                      AND h.h_month = EXTRACT(MONTH FROM ld.local_date)::int
                                      AND h.h_day = EXTRACT(DAY FROM ld.local_date)::int)
                             ) THEN 'public_holiday'
+                            WHEN ews.is_active IS TRUE THEN
+                              CASE WHEN ews.is_day_off IS TRUE THEN 'rest_day' ELSE 'normal' END
                             WHEN COALESCE(
                               cwd.is_working_day,
                               EXTRACT(DOW FROM ld.local_date)::int NOT IN (0, 6)
@@ -195,6 +235,7 @@ pub async fn attendance_ot_hours(
                    CROSS JOIN LATERAL (
                        SELECT (ar.check_in_at AT TIME ZONE $5)::date AS local_date
                    ) ld
+                   LEFT JOIN LATERAL effective_employee_shift(ar.employee_id, ld.local_date) ews ON TRUE
                    LEFT JOIN company_working_days cwd
                        ON cwd.day_of_week = EXTRACT(DOW FROM ld.local_date)::int
                    LEFT JOIN overtime_applications oa
@@ -461,6 +502,29 @@ pub async fn payroll_ytd(
     period_year: i32,
     period_month: i32,
 ) -> AppResult<Vec<PayrollYtd>> {
+    payroll_ytd_for_run(
+        executor,
+        company_id,
+        employee_ids,
+        tax_year,
+        period_year,
+        period_month,
+        false,
+    )
+    .await
+}
+
+/// Year-to-date statutory figures per employee from prior committed runs in the same tax year,
+/// optionally including earlier committed runs in the same `(period_year, period_month)`.
+pub async fn payroll_ytd_for_run(
+    executor: impl Executor<'_, Database = Postgres>,
+    company_id: Uuid,
+    employee_ids: &[Uuid],
+    tax_year: i32,
+    period_year: i32,
+    period_month: i32,
+    include_same_month: bool,
+) -> AppResult<Vec<PayrollYtd>> {
     if employee_ids.is_empty() {
         return Ok(Vec::new());
     }
@@ -483,9 +547,121 @@ pub async fn payroll_ytd(
         WHERE pr.company_id = $1
           AND pi.employee_id = ANY($2)
           AND pr.tax_year = $3
-          AND (pr.period_year < $4 OR (pr.period_year = $4 AND pr.period_month < $5))
+          AND (
+              pr.period_year < $4
+              OR (pr.period_year = $4 AND ($6::bool = FALSE AND pr.period_month < $5 OR $6::bool = TRUE AND pr.period_month <= $5))
+          )
           AND pr.status IN ('processed', 'pending_approval', 'approved', 'paid')
         GROUP BY pi.employee_id"#,
+        company_id,
+        employee_ids,
+        tax_year,
+        period_year,
+        period_month,
+        include_same_month,
+    )
+    .fetch_all(executor)
+    .await?;
+    Ok(rows)
+}
+
+#[derive(Debug)]
+pub struct SameMonthPriorRow {
+    pub employee_id: Uuid,
+    pub epf_wage: i64,
+    pub epf_employee: i64,
+    pub epf_employer: i64,
+    pub socso_wage: i64,
+    pub socso_employee: i64,
+    pub socso_employer: i64,
+    pub eis_wage: i64,
+    pub eis_employee: i64,
+    pub eis_employer: i64,
+    pub lindung_24h_employee: i64,
+    pub hrdf_wage: i64,
+    pub hrdf_levy: i64,
+}
+
+/// Statutory wage bases and remittances already recorded in committed runs of the
+/// SAME `(period_year, period_month)` so off-cycle/bonus runs enforce combined
+/// monthly statutory caps without double-deducting.
+pub async fn same_month_prior_statutory(
+    executor: impl Executor<'_, Database = Postgres>,
+    company_id: Uuid,
+    employee_ids: &[Uuid],
+    period_year: i32,
+    period_month: i32,
+    include_regular: bool,
+) -> AppResult<Vec<SameMonthPriorRow>> {
+    if employee_ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let rows = sqlx::query_as!(
+        SameMonthPriorRow,
+        r#"SELECT
+            pi.employee_id,
+            COALESCE(SUM(COALESCE(pi.epf_wage, pi.gross_salary)), 0)::BIGINT AS "epf_wage!",
+            COALESCE(SUM(pi.epf_employee), 0)::BIGINT AS "epf_employee!",
+            COALESCE(SUM(pi.epf_employer), 0)::BIGINT AS "epf_employer!",
+            COALESCE(SUM(COALESCE(pi.socso_wage, 0)), 0)::BIGINT AS "socso_wage!",
+            COALESCE(SUM(pi.socso_employee), 0)::BIGINT AS "socso_employee!",
+            COALESCE(SUM(pi.socso_employer), 0)::BIGINT AS "socso_employer!",
+            COALESCE(SUM(COALESCE(pi.eis_wage, 0)), 0)::BIGINT AS "eis_wage!",
+            COALESCE(SUM(pi.eis_employee), 0)::BIGINT AS "eis_employee!",
+            COALESCE(SUM(pi.eis_employer), 0)::BIGINT AS "eis_employer!",
+            COALESCE(SUM(pi.lindung_24h_employee), 0)::BIGINT AS "lindung_24h_employee!",
+            COALESCE(SUM(COALESCE(pi.hrdf_wage, 0)), 0)::BIGINT AS "hrdf_wage!",
+            COALESCE(SUM(pi.hrdf_levy), 0)::BIGINT AS "hrdf_levy!"
+        FROM payroll_items pi
+        JOIN payroll_runs pr ON pi.payroll_run_id = pr.id
+        WHERE pr.company_id = $1
+          AND pi.employee_id = ANY($2)
+          AND pr.period_year = $3
+          AND pr.period_month = $4
+          AND ($5::boolean OR pr.run_type <> 'regular')
+          AND pr.status IN ('processed', 'pending_approval', 'approved', 'paid')
+        GROUP BY pi.employee_id"#,
+        company_id,
+        employee_ids,
+        period_year,
+        period_month,
+        include_regular,
+    )
+    .fetch_all(executor)
+    .await?;
+    Ok(rows)
+}
+
+/// Prior committed YTD earning amounts grouped by `(employee_id, pay_component_id)`
+/// so annual per-component tax-exemption caps (e.g. travelling allowance RM6,000/yr)
+/// are enforced accurately across multiple months in the same tax year.
+pub async fn ytd_component_earnings(
+    executor: impl Executor<'_, Database = Postgres>,
+    company_id: Uuid,
+    employee_ids: &[Uuid],
+    tax_year: i32,
+    period_year: i32,
+    period_month: i32,
+) -> AppResult<Vec<YtdComponentTotal>> {
+    if employee_ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let rows = sqlx::query_as!(
+        YtdComponentTotal,
+        r#"SELECT pi.employee_id,
+                  pid.pay_component_id AS "pay_component_id!",
+                  COALESCE(SUM(pid.amount), 0)::bigint AS "total_amount!"
+           FROM payroll_item_details pid
+           JOIN payroll_items pi ON pi.id = pid.payroll_item_id
+           JOIN payroll_runs pr ON pr.id = pi.payroll_run_id
+           WHERE pr.company_id = $1
+             AND pi.employee_id = ANY($2)
+             AND pr.tax_year = $3
+             AND (pr.period_year < $4 OR (pr.period_year = $4 AND pr.period_month <= $5))
+             AND pr.status IN ('processed', 'pending_approval', 'approved', 'paid')
+             AND pid.pay_component_id IS NOT NULL
+             AND pid.category = 'earning'
+           GROUP BY pi.employee_id, pid.pay_component_id"#,
         company_id,
         employee_ids,
         tax_year,
@@ -512,11 +688,14 @@ pub async fn entries_with_employee(
         r#"SELECT pe.id, pe.employee_id, pe.company_id, pe.period_year, pe.period_month,
             pe.category, pe.item_type, pe.description, pe.amount, pe.quantity, pe.rate,
             pe.is_taxable, pe.is_processed, pe.payroll_run_id, pe.overtime_application_id,
-            pe.leave_request_id, pe.created_at, pe.updated_at,
+            pe.leave_request_id, pe.pay_component_id,
+            pc.code AS "pay_component_code?", pc.name AS "pay_component_name?",
+            pe.created_at, pe.updated_at,
             pe.created_by, pe.updated_by,
             e.full_name AS "employee_name?", e.employee_number AS "employee_number?"
         FROM payroll_entries pe
         JOIN employees e ON pe.employee_id = e.id
+        LEFT JOIN pay_components pc ON pc.id = pe.pay_component_id
         WHERE pe.company_id = $1
           AND ($2::int IS NULL OR pe.period_year = $2)
           AND ($3::int IS NULL OR pe.period_month = $3)
@@ -642,6 +821,7 @@ pub async fn employees_already_paid_in_period(
              AND pr.company_id = $2
              AND pr.period_year = $3
              AND pr.period_month = $4
+             AND pr.run_type = 'regular'
              AND pr.status <> 'cancelled'
              AND ($5::uuid IS NULL OR pr.id <> $5)
            GROUP BY e.id, e.employee_number, e.full_name, pr.period_year, pr.period_month
@@ -792,10 +972,23 @@ pub async fn payment_file_rows(
     let rows = sqlx::query_as!(
         PaymentFileRow,
         r#"SELECT e.employee_number, e.full_name AS employee_name,
-            pi.bank_name, pi.bank_account_number, pi.bank_account_type,
+            e.ic_number, e.passport_number, e.email,
+            pi.bank_name,
+            ci.metadata->>'swift_bic' AS bank_bic,
+            ci.metadata->>'ibg_code' AS bank_ibg_code,
+            pi.bank_account_number, pi.bank_account_type,
             pi.net_salary
         FROM payroll_items pi
         JOIN employees e ON pi.employee_id = e.id
+        LEFT JOIN code_items ci
+          ON ci.company_id IS NULL
+         AND ci.group_code = 'MY_BANK'
+         AND ci.is_active = TRUE
+         AND pi.bank_name IS NOT NULL
+         AND (
+             lower(ci.label) = lower(btrim(pi.bank_name))
+             OR lower(ci.code) = lower(btrim(pi.bank_name))
+         )
         WHERE pi.payroll_run_id = $1
         ORDER BY e.employee_number"#,
         run_id,
@@ -824,6 +1017,36 @@ pub async fn run_department_totals(
         WHERE pi.payroll_run_id = $1
         GROUP BY e.department
         ORDER BY COALESCE(SUM(pi.gross_salary), 0) DESC"#,
+        run_id,
+    )
+    .fetch_all(executor)
+    .await?;
+    Ok(rows)
+}
+
+/// Earning lines mapped to explicit pay component GL account codes, grouped by
+/// `(gl_account_code, component_name, department)` for journal preview & GL export.
+pub async fn run_component_gl_totals(
+    executor: impl Executor<'_, Database = Postgres>,
+    run_id: Uuid,
+) -> AppResult<Vec<crate::models::payroll::ComponentGlRow>> {
+    let rows = sqlx::query_as!(
+        crate::models::payroll::ComponentGlRow,
+        r#"SELECT btrim(pc.gl_account_code) AS "gl_account_code!",
+                  pc.name AS "component_name!",
+                  e.department,
+                  COALESCE(SUM(pid.amount), 0)::bigint AS "total_amount!"
+           FROM payroll_item_details pid
+           JOIN payroll_items pi ON pid.payroll_item_id = pi.id
+           JOIN employees e ON pi.employee_id = e.id
+           JOIN pay_components pc ON pid.pay_component_id = pc.id
+           WHERE pi.payroll_run_id = $1
+             AND pid.category = 'earning'
+             AND pid.item_type <> 'claim_reimbursement'
+             AND pc.gl_account_code IS NOT NULL
+             AND btrim(pc.gl_account_code) <> ''
+           GROUP BY btrim(pc.gl_account_code), pc.name, e.department
+           ORDER BY btrim(pc.gl_account_code), pc.name, e.department NULLS LAST"#,
         run_id,
     )
     .fetch_all(executor)

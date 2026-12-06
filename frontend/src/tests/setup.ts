@@ -5,9 +5,11 @@ import { afterEach, vi } from 'vitest';
 // module/component setup render localized copy immediately.
 import en from '@/i18n/locales/en';
 import i18n, { i18nReady } from '@/i18n';
+import { preloadServerErrorMap } from '@/lib/serverErrorTranslator';
 
 i18n.addResourceBundle('en', 'translation', en, true, true);
 await i18nReady;
+await preloadServerErrorMap();
 if (i18n.language !== 'en') {
   await i18n.changeLanguage('en');
 }

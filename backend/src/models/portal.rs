@@ -3,6 +3,13 @@ use time::{Date, OffsetDateTime};
 use uuid::Uuid;
 
 // Leave
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct LeaveTenureTier {
+    pub min_years: i32,
+    pub max_years: Option<i32>,
+    pub days: rust_decimal::Decimal,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
 pub struct LeaveType {
     pub id: Uuid,
@@ -15,6 +22,10 @@ pub struct LeaveType {
     pub max_carry_forward: rust_decimal::Decimal,
     pub carry_forward_expiry_months: i32,
     pub is_system: bool,
+    pub count_mode: String,
+    pub prorate_mid_year: bool,
+    pub requires_attachment: bool,
+    pub tenure_tiers: Option<serde_json::Value>,
     #[serde(with = "crate::core::datetime::serde_rfc3339")]
     pub created_at: OffsetDateTime,
     #[serde(with = "crate::core::datetime::serde_rfc3339")]
@@ -31,6 +42,7 @@ pub struct LeaveBalance {
     pub taken_days: rust_decimal::Decimal,
     pub pending_days: rust_decimal::Decimal,
     pub carried_forward: rust_decimal::Decimal,
+    pub carry_forward_expires_at: Option<Date>,
     #[serde(with = "crate::core::datetime::serde_rfc3339")]
     pub created_at: OffsetDateTime,
     #[serde(with = "crate::core::datetime::serde_rfc3339")]
@@ -48,6 +60,8 @@ pub struct LeaveBalanceWithType {
     pub taken_days: rust_decimal::Decimal,
     pub pending_days: rust_decimal::Decimal,
     pub carried_forward: rust_decimal::Decimal,
+    pub available_carried_forward: rust_decimal::Decimal,
+    pub carry_forward_expires_at: Option<Date>,
 }
 
 #[derive(Debug, Clone, Serialize, sqlx::FromRow)]
@@ -59,6 +73,8 @@ pub struct LeaveRequest {
     pub start_date: Date,
     pub end_date: Date,
     pub days: rust_decimal::Decimal,
+    pub half_day_session: Option<String>,
+    pub year_allocations: Option<serde_json::Value>,
     pub reason: Option<String>,
     pub status: String,
     pub reviewed_by: Option<Uuid>,
@@ -75,6 +91,12 @@ pub struct LeaveRequest {
     pub updated_by: Option<Uuid>,
     #[serde(skip_serializing)]
     pub editor_ids: Vec<Uuid>,
+    pub current_approval_level: i32,
+    pub required_approval_levels: i32,
+    pub level1_reviewed_by: Option<Uuid>,
+    #[serde(default, with = "crate::core::datetime::serde_rfc3339::option")]
+    pub level1_reviewed_at: Option<OffsetDateTime>,
+    pub level1_review_notes: Option<String>,
     // joined
     pub leave_type_name: Option<String>,
 }
@@ -85,6 +107,8 @@ pub struct CreateLeaveRequest {
     pub start_date: Date,
     pub end_date: Date,
     pub days: rust_decimal::Decimal,
+    #[serde(default)]
+    pub half_day_session: Option<String>,
     pub reason: Option<String>,
     pub attachment_url: Option<String>,
     pub attachment_name: Option<String>,
@@ -97,6 +121,8 @@ pub struct UpdateLeaveRequest {
     pub start_date: Option<Date>,
     pub end_date: Option<Date>,
     pub days: Option<rust_decimal::Decimal>,
+    #[serde(default)]
+    pub half_day_session: Option<String>,
     pub reason: Option<String>,
     pub attachment_url: Option<String>,
     pub attachment_name: Option<String>,
@@ -143,6 +169,12 @@ pub struct Claim {
     pub updated_by: Option<Uuid>,
     #[serde(skip_serializing)]
     pub editor_ids: Vec<Uuid>,
+    pub current_approval_level: i32,
+    pub required_approval_levels: i32,
+    pub level1_reviewed_by: Option<Uuid>,
+    #[serde(default, with = "crate::core::datetime::serde_rfc3339::option")]
+    pub level1_reviewed_at: Option<OffsetDateTime>,
+    pub level1_review_notes: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -201,6 +233,12 @@ pub struct OvertimeApplication {
     #[serde(skip_serializing)]
     pub editor_ids: Vec<Uuid>,
     pub payroll_run_id: Option<Uuid>,
+    pub current_approval_level: i32,
+    pub required_approval_levels: i32,
+    pub level1_reviewed_by: Option<Uuid>,
+    #[serde(default, with = "crate::core::datetime::serde_rfc3339::option")]
+    pub level1_reviewed_at: Option<OffsetDateTime>,
+    pub level1_review_notes: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -231,9 +269,12 @@ pub struct MyPayslip {
     pub payroll_run_id: Uuid,
     pub period_year: i32,
     pub period_month: i32,
+    pub tax_year: i32,
     pub period_start: Date,
     pub period_end: Date,
     pub pay_date: Date,
+    pub bank_name: Option<String>,
+    pub bank_account_number: Option<String>,
 
     pub basic_salary: i64,
     pub gross_salary: i64,
@@ -249,7 +290,9 @@ pub struct MyPayslip {
     pub socso_employer: i64,
     pub eis_employee: i64,
     pub eis_employer: i64,
+    pub lindung_24h_employee: i64,
     pub pcb_amount: i64,
+    pub cp38_amount: i64,
     pub zakat_amount: i64,
 
     pub ptptn_amount: i64,
@@ -265,8 +308,10 @@ pub struct MyPayslip {
     pub ytd_gross: i64,
     pub ytd_epf_employee: i64,
     pub ytd_pcb: i64,
+    pub ytd_cp38: i64,
     pub ytd_socso_employee: i64,
     pub ytd_eis_employee: i64,
+    pub ytd_lindung_24h_employee: i64,
     pub ytd_zakat: i64,
     pub ytd_net: i64,
 }
@@ -314,6 +359,14 @@ pub struct CreateLeaveTypeRequest {
         message = "Carry forward expiry must be between 0 and 24 months"
     ))]
     pub carry_forward_expiry_months: Option<i32>,
+    #[serde(default)]
+    pub count_mode: Option<String>,
+    #[serde(default)]
+    pub prorate_mid_year: Option<bool>,
+    #[serde(default)]
+    pub requires_attachment: Option<bool>,
+    #[serde(default)]
+    pub tenure_tiers: Option<Vec<LeaveTenureTier>>,
 }
 
 #[derive(Debug, Deserialize, validator::Validate)]
@@ -337,4 +390,24 @@ pub struct UpdateLeaveTypeRequest {
         message = "Carry forward expiry must be between 0 and 24 months"
     ))]
     pub carry_forward_expiry_months: Option<i32>,
+    #[serde(default)]
+    pub count_mode: Option<String>,
+    #[serde(default)]
+    pub prorate_mid_year: Option<bool>,
+    #[serde(default)]
+    pub requires_attachment: Option<bool>,
+    #[serde(default)]
+    pub tenure_tiers: Option<Vec<LeaveTenureTier>>,
+    #[serde(default)]
+    pub clear_tenure_tiers: Option<bool>,
+}
+
+/// Minimal PDPA-safe colleague directory item for Employee Self-Service
+/// (e.g. selecting a peer for a shift swap without exposing PII/salary fields).
+#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+pub struct PortalColleague {
+    pub id: Uuid,
+    pub employee_number: String,
+    pub full_name: String,
+    pub department: Option<String>,
 }

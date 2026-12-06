@@ -5,8 +5,8 @@ import { ArrowLeft, Paperclip, X, AlertTriangle, Loader2 } from 'lucide-react';
 import { getLeaveBalances, createLeaveRequest, uploadFile, getPortalHolidays, getPortalWorkingDays, getPortalWorkingDayConfig } from '@/api/portal';
 import { getErrorMessage } from '@/lib/utils';
 import { PageHeader } from '@/components/ui/PageHeader';
-import type { Employee, LeaveBalance, LeaveType } from '@/types';
-import { countWorkingDaysBetween, getLeaveEligibility, parseLocalDate, syncLeaveEndDate, workingDaysOfWeekFromConfig } from './leaveUtils';
+import type { Employee, HalfDaySession, LeaveBalance, LeaveType } from '@/types';
+import { countCalendarDaysBetween, countWorkingDaysBetween, getLeaveEligibility, parseLocalDate, syncLeaveEndDate, workingDaysOfWeekFromConfig } from './leaveUtils';
 
 export function ApplyLeaveForm({
   leaveTypes,
@@ -31,6 +31,7 @@ export function ApplyLeaveForm({
     attachment_name: '',
   });
   const [halfDay, setHalfDay] = useState(false);
+  const [halfDaySession, setHalfDaySession] = useState<HalfDaySession>('am');
   const [daysManuallyEdited, setDaysManuallyEdited] = useState(false);
   const [attachmentFile, setAttachmentFile] = useState<File | null>(null);
   const [attachmentPreview, setAttachmentPreview] = useState('');
@@ -68,9 +69,18 @@ export function ApplyLeaveForm({
     [workingDayConfig],
   );
 
+  const selectedType = useMemo(
+    () => leaveTypes.find((lt) => lt.id === form.leave_type_id),
+    [leaveTypes, form.leave_type_id],
+  );
+  const isCalendarDays = selectedType?.count_mode === 'calendar_days';
+
   const calculatedWorkingDays = useMemo(
-    () => countWorkingDaysBetween(form.start_date, form.end_date, holidayDates, workingDaysOfWeek),
-    [form.start_date, form.end_date, holidayDates, workingDaysOfWeek],
+    () =>
+      isCalendarDays
+        ? countCalendarDaysBetween(form.start_date, form.end_date)
+        : countWorkingDaysBetween(form.start_date, form.end_date, holidayDates, workingDaysOfWeek),
+    [isCalendarDays, form.start_date, form.end_date, holidayDates, workingDaysOfWeek],
   );
 
   const validDateRange = Boolean(
@@ -80,8 +90,8 @@ export function ApplyLeaveForm({
   );
 
   const { data: serverWorkingDays } = useQuery({
-    queryKey: ['portal-working-days', form.start_date, form.end_date],
-    queryFn: () => getPortalWorkingDays(form.start_date, form.end_date),
+    queryKey: ['portal-working-days', form.start_date, form.end_date, form.leave_type_id],
+    queryFn: () => getPortalWorkingDays(form.start_date, form.end_date, form.leave_type_id || undefined),
     enabled: validDateRange,
   });
 
@@ -126,16 +136,15 @@ export function ApplyLeaveForm({
     () => effectiveBalances.find((b) => b.leave_type_id === form.leave_type_id),
     [effectiveBalances, form.leave_type_id],
   );
-  const selectedType = useMemo(
-    () => leaveTypes.find((lt) => lt.id === form.leave_type_id),
-    [leaveTypes, form.leave_type_id],
-  );
   const eligibility = useMemo(
     () => (selectedType ? getLeaveEligibility(selectedType.name, profile) : { eligible: true }),
     [selectedType, profile],
   );
+  const effectiveCarryForward = selectedBalance
+    ? Number(selectedBalance.available_carried_forward ?? selectedBalance.carried_forward)
+    : 0;
   const availableDays = selectedBalance
-    ? Number(selectedBalance.entitled_days) + Number(selectedBalance.carried_forward) - Number(selectedBalance.taken_days) - Number(selectedBalance.pending_days)
+    ? Number(selectedBalance.entitled_days) + effectiveCarryForward - Number(selectedBalance.taken_days) - Number(selectedBalance.pending_days)
     : null;
 
   const mutation = useMutation({
@@ -157,6 +166,7 @@ export function ApplyLeaveForm({
         reason: data.reason || undefined,
         attachment_url: attachmentUrl,
         attachment_name: attachmentName,
+        ...(halfDay && data.days === 0.5 ? { half_day_session: halfDaySession } : {}),
       });
     },
     onSuccess: () => {
@@ -173,7 +183,9 @@ export function ApplyLeaveForm({
   const syncDatesAndDays = (start: string, end: string, changed: 'start' | 'end') => {
     setDaysManuallyEdited(false);
     const synced = syncLeaveEndDate(start, end, changed);
-    const working = countWorkingDaysBetween(synced.start, synced.end, holidayDates, workingDaysOfWeek);
+    const working = isCalendarDays
+      ? countCalendarDaysBetween(synced.start, synced.end)
+      : countWorkingDaysBetween(synced.start, synced.end, holidayDates, workingDaysOfWeek);
     if (working !== 1) {
       setHalfDay(false);
     }
@@ -203,6 +215,10 @@ export function ApplyLeaveForm({
     if (parseLocalDate(form.end_date) < parseLocalDate(form.start_date)) { setError(t('portal.leave.endAfterStart')); return; }
     if (effectiveWorkingDays === 0 && !daysManuallyEdited) { setError(t('portal.leave.noWorkingDays')); return; }
     if (form.days <= 0) { setError(t('portal.leave.daysPositive')); return; }
+    if (selectedType?.requires_attachment && !attachmentFile && !form.attachment_url) {
+      setError(t('portal.leave.attachmentRequired'));
+      return;
+    }
     mutation.mutate(form);
   };
 
@@ -252,7 +268,7 @@ export function ApplyLeaveForm({
                 {leaveTypes.map((lt) => {
                   const b = effectiveBalances.find((row) => row.leave_type_id === lt.id);
                   const rem = b
-                    ? Number(b.entitled_days) + Number(b.carried_forward) - Number(b.taken_days) - Number(b.pending_days)
+                    ? Number(b.entitled_days) + Number(b.available_carried_forward ?? b.carried_forward) - Number(b.taken_days) - Number(b.pending_days)
                     : null;
                   return (
                     <option key={lt.id} value={lt.id}>
@@ -326,21 +342,46 @@ export function ApplyLeaveForm({
             </div>
             {validDateRange && (
               <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-gray-500 dark:text-slate-400">
-                <span className="tabular-nums">{t('portal.leave.workingDaysHint', { count: effectiveWorkingDays })}</span>
-                {effectiveWorkingDays === 1 && (
-                  <label className="min-h-11 sm:min-h-9 inline-flex items-center gap-2 font-medium text-gray-700 dark:text-slate-200 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={halfDay}
-                      onChange={(e) => {
-                        const checked = e.target.checked;
-                        setHalfDay(checked);
-                        setForm((prev) => ({ ...prev, days: checked ? 0.5 : 1 }));
-                      }}
-                      className="h-4 w-4 rounded border-gray-300 dark:border-slate-600 accent-[var(--accent-1)] focus:ring-[var(--ring)]"
-                    />
-                    {t('portal.leave.halfDay')}
-                  </label>
+                <span className="tabular-nums">
+                  {t(isCalendarDays ? 'portal.leave.calendarDaysHint' : 'portal.leave.workingDaysHint', {
+                    count: effectiveWorkingDays,
+                  })}
+                </span>
+                {effectiveWorkingDays === 1 && !isCalendarDays && (
+                  <div className="flex flex-wrap items-center gap-3">
+                    <label className="min-h-11 sm:min-h-9 inline-flex items-center gap-2 font-medium text-gray-700 dark:text-slate-200 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={halfDay}
+                        onChange={(e) => {
+                          const checked = e.target.checked;
+                          setHalfDay(checked);
+                          setForm((prev) => ({ ...prev, days: checked ? 0.5 : 1 }));
+                        }}
+                        className="h-4 w-4 rounded border-gray-300 dark:border-slate-600 accent-[var(--accent-1)] focus:ring-[var(--ring)]"
+                      />
+                      {t('portal.leave.halfDay')}
+                    </label>
+                    {halfDay && (
+                      <div className="inline-flex rounded-lg border border-gray-200 dark:border-slate-700 overflow-hidden" role="group" aria-label={t('portal.leave.halfDaySession')}>
+                        {(['am', 'pm'] as const).map((sess) => (
+                          <button
+                            key={sess}
+                            type="button"
+                            aria-pressed={halfDaySession === sess}
+                            onClick={() => setHalfDaySession(sess)}
+                            className={`px-2.5 py-1 text-xs font-medium ${
+                              halfDaySession === sess
+                                ? 'bg-[var(--accent-1)] text-[var(--accent-fg)]'
+                                : 'bg-white dark:bg-slate-800 text-gray-600 dark:text-slate-300'
+                            }`}
+                          >
+                            {t(`portal.leave.session_${sess}`)}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 )}
               </div>
             )}
@@ -365,7 +406,10 @@ export function ApplyLeaveForm({
               />
             </div>
             <div>
-              <span className="form-label">{t('common.attachment')}</span>
+              <span className="form-label">
+                {t('common.attachment')}
+                {selectedType?.requires_attachment ? ' *' : ''}
+              </span>
               <div className="flex items-center gap-2 sm:gap-3 min-w-0">
                 <label className="min-h-11 sm:min-h-10 min-w-0 flex-1 flex items-center gap-2 px-3 sm:px-4 py-2.5 bg-gray-50 dark:bg-slate-800 border border-gray-200 dark:border-slate-700 rounded-lg text-sm text-gray-600 dark:text-slate-200 hover:bg-gray-100 dark:hover:bg-slate-700 cursor-pointer transition-all-fast focus-within:ring-2 focus-within:ring-[var(--ring)]">
                   <Paperclip className="w-4 h-4 shrink-0" aria-hidden="true" />

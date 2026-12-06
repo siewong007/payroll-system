@@ -60,15 +60,17 @@ async fn hotel_sheet_scores_a_month_from_one_hundred_and_reloads_in_place() {
                 note: None,
             },
             actor,
+            false,
             None,
         )
         .await
         .expect("record mark");
     }
 
-    let summary = merit_service::month_summary(&pool, company_id, "2026-11", Some("Housekeeping"))
-        .await
-        .expect("summarise");
+    let summary =
+        merit_service::month_summary(&pool, company_id, "2026-11", Some("Housekeeping"), false)
+            .await
+            .expect("summarise");
     let row = summary
         .rows
         .iter()
@@ -81,7 +83,7 @@ async fn hotel_sheet_scores_a_month_from_one_hundred_and_reloads_in_place() {
     assert_eq!(row.demerit_points, -7);
 
     let other_month =
-        merit_service::month_summary(&pool, company_id, "2026-10", Some("Housekeeping"))
+        merit_service::month_summary(&pool, company_id, "2026-10", Some("Housekeeping"), false)
             .await
             .expect("empty month");
     let october = other_month
@@ -129,6 +131,7 @@ async fn another_company_cannot_read_or_record_marks() {
             note: None,
         },
         outsider_actor,
+        false,
         None,
     )
     .await;
@@ -137,7 +140,7 @@ async fn another_company_cannot_read_or_record_marks() {
         "cross-company recording must fail, got {recorded:?}"
     );
 
-    let summary = merit_service::month_summary(&pool, company_id, "2026-11", None)
+    let summary = merit_service::month_summary(&pool, company_id, "2026-11", None, false)
         .await
         .expect("owner summary");
     let row = summary
@@ -183,6 +186,7 @@ async fn an_inactive_item_cannot_be_recorded() {
             note: Some("  ".into()),
         },
         actor,
+        false,
         None,
     )
     .await
@@ -205,6 +209,7 @@ async fn an_inactive_item_cannot_be_recorded() {
             note: None,
         },
         actor,
+        false,
         None,
     )
     .await;

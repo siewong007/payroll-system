@@ -262,3 +262,19 @@ pub async fn reset_failures(
     .await?;
     Ok(())
 }
+
+pub async fn enabled_user_ids(
+    executor: impl Executor<'_, Database = Postgres>,
+    user_ids: &[Uuid],
+) -> AppResult<std::collections::HashSet<Uuid>> {
+    if user_ids.is_empty() {
+        return Ok(std::collections::HashSet::new());
+    }
+    let ids = sqlx::query_scalar!(
+        r#"SELECT user_id FROM user_totp WHERE user_id = ANY($1) AND enabled = TRUE"#,
+        user_ids,
+    )
+    .fetch_all(executor)
+    .await?;
+    Ok(ids.into_iter().collect())
+}

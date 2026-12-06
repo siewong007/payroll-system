@@ -56,6 +56,8 @@ export const zhTWCommon: typeof enCommon = {
     retry: '重試',
     reload: '重新載入',
     loadFailed: '載入資料失敗',
+    collapse: '收合',
+    external: '外部',
     optional: '選填',
     required: '必填',
     selected: '已選 {{count}} 項',
@@ -144,6 +146,7 @@ export const zhTWCommon: typeof enCommon = {
     id: 'ID',
     action: '操作',
     generating: '產生中…',
+    generatingProgress: '產生中 {{done}}/{{total}}…',
     downloading: '下載中…',
     noData: '尚無資料',
     offlineBanner: '您目前處於離線狀態，恢復網路連線前變更可能無法儲存。',
@@ -191,6 +194,7 @@ export const zhTWCommon: typeof enCommon = {
     collapseSidebar: '收合側邊欄',
     expandSidebar: '展開側邊欄',
     quickSearch: '快速導覽',
+    navigationMenu: '導覽選單',
     companies: '公司',
     users: '使用者',
     roles: '角色',
@@ -214,6 +218,7 @@ export const zhTWCommon: typeof enCommon = {
       claims: '請款',
       overtime: '加班',
       teamCalendar: '團隊行事曆',
+      documents: '個人文件',
       notifications: '通知',
       more: '更多',
       profileShort: '資料',
@@ -391,6 +396,10 @@ export const zhTWCommon: typeof enCommon = {
       archived: '已封存',
       expiring: '即將到期（{{days}}天）',
     },
+    bankAccountType: {
+      savings: '儲蓄帳戶',
+      current: '活期帳戶',
+    },
     claimCategory: {
       Transport: '交通',
       Meals: '餐飲',
@@ -417,6 +426,18 @@ export const zhTWCommon: typeof enCommon = {
       light: '淺色',
       dark: '深色',
       system: '跟隨系統',
+    },
+    festive: {
+      label: '節日主題',
+      none: '預設',
+      auto: '自動',
+      christmas: '聖誕節',
+      newYear: '新年',
+      hariRaya: '開齋節',
+      deepavali: '屠妖節',
+      effectsLabel: '氛圍動效',
+      effectsOn: '開啟',
+      effectsOff: '關閉',
     },
     commandPalette: {
       placeholder: '跳轉至頁面、切換語言或執行操作…',
@@ -490,6 +511,7 @@ export const zhTWCommon: typeof enCommon = {
       compliance: {
         title: '人資合規提醒',
         subtitle: '未來 {{days}} 天內到期（含已逾期）',
+        subtitleWindows: '試用期 {{probationDays}} 天內 · 證件與檔案 {{expiryDays}} 天內',
         allClear: '一切正常',
         probationsTitle: '即將屆滿試用期（{{count}}）',
         documentsTitle: '即將到期證件與檔案（{{count}}）',
@@ -713,6 +735,7 @@ export const zhTWCommon: typeof enCommon = {
       testTitle: 'PayrollMY 測試通知',
       testBody: '此裝置上的通知功能運作正常。',
       testSentToast: '測試通知已傳送。',
+      testZeroSentToast: '沒有作用中的推播訂閱收到測試通知，請嘗試重新連線推播。',
       testFailedToast: '無法在此裝置上顯示通知。',
     },
     update: {
@@ -730,6 +753,48 @@ export const zhTWCommon: typeof enCommon = {
       upToDateToast: '目前已是最新版本（v{{version}}）。',
       checkFailedToast: '暫時無法檢查更新，請稍後再試。',
       currentVersion: '版本 {{version}}',
+    },
+  },
+  notifications: {
+    templates: {
+      payroll: {
+        payslip_ready: {
+          title: '薪資單已產生',
+          message: '您 {{month}}/{{year}} 的薪資單現已可用。',
+        },
+      },
+      shifts: {
+        schedule_updated: {
+          title: '班表已更新',
+          message: '{{summary}}',
+        },
+        swap_requested: {
+          title: '換班申請',
+          message: '{{requester}} 請求與您調換班次（{{requester_date}} ↔ {{target_date}}）。',
+        },
+        swap_peer_accepted: {
+          title: '同事已同意換班',
+          message: '{{colleague}} 已同意換班申請（{{requester_date}} ↔ {{target_date}}），等待主管核准。',
+        },
+        swap_pending_approval: {
+          title: '換班待核准',
+          message: '{{requester}} 與 {{target}} 已同意互換班次（{{requester_date}} ↔ {{target_date}}）。',
+        },
+        swap_approved: {
+          title: '換班已核准',
+          message: '您的換班申請（{{requester_date}} ↔ {{target_date}}）已獲核准。',
+        },
+        swap_rejected: {
+          title: '換班已拒絕',
+          message: '您的換班申請（{{requester_date}} ↔ {{target_date}}）已被拒絕。',
+        },
+      },
+      attendance: {
+        auto_absent: {
+          title: '考勤通知',
+          message: '系統偵測到 {{date}} 無打卡記錄，您已被標記為缺勤。',
+        },
+      },
     },
   },
 };

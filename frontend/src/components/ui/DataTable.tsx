@@ -4,6 +4,18 @@ import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight } from 'luci
 import { Modal } from './Modal';
 import { Skeleton } from './Skeleton';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
+import { intlLocale } from '@/i18n';
+
+const numericCollators = new Map<string, Intl.Collator>();
+
+function getNumericCollator(locale: string): Intl.Collator {
+  let collator = numericCollators.get(locale);
+  if (!collator) {
+    collator = new Intl.Collator(locale, { numeric: true, sensitivity: 'base' });
+    numericCollators.set(locale, collator);
+  }
+  return collator;
+}
 
 export interface Column<T> {
   key: string;
@@ -106,20 +118,23 @@ export function DataTable<T>({
     if (isServerSide || !sortState) return data;
     const col = columns.find((c) => c.key === sortState.key);
     if (!col?.sortValue) return data;
-    const copy = [...data];
-    copy.sort((a, b) => {
-      const av = col.sortValue!(a);
-      const bv = col.sortValue!(b);
+    const extractor = col.sortValue;
+    const dir = sortState.dir === 'asc' ? 1 : -1;
+    const collator = getNumericCollator(intlLocale());
+    const keyed = data.map((row) => ({ row, val: extractor(row) }));
+    keyed.sort((a, b) => {
+      const av = a.val;
+      const bv = b.val;
       if (av == null && bv == null) return 0;
       if (av == null) return 1;
       if (bv == null) return -1;
       const cmp =
         typeof av === 'number' && typeof bv === 'number'
           ? av - bv
-          : String(av).localeCompare(String(bv), undefined, { numeric: true, sensitivity: 'base' });
-      return sortState.dir === 'asc' ? cmp : -cmp;
+          : collator.compare(String(av), String(bv));
+      return dir * cmp;
     });
-    return copy;
+    return keyed.map((entry) => entry.row);
   }, [columns, data, isServerSide, sortState]);
 
   const totalItems = isServerSide ? (total ?? data.length) : sortedData.length;
@@ -215,7 +230,8 @@ export function DataTable<T>({
 
   const toggleDisplaySelection = () => {
     if (allDisplayRowsSelected) {
-      updateSelection(selectedRowKeys.filter((key) => !selectableDisplayKeys.includes(key)));
+      const displayKeySet = new Set(selectableDisplayKeys);
+      updateSelection(selectedRowKeys.filter((key) => !displayKeySet.has(key)));
       return;
     }
 

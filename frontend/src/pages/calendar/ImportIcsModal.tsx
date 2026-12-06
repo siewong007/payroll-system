@@ -55,6 +55,10 @@ export function ImportIcsModal({
       setError(t('calendar.invalidIcsFile'));
       return;
     }
+    if (picked.size > 2 * 1024 * 1024) {
+      setError(t('serverErrors.fileTooLargeMaximumSizeIsXMb', { arg0: 2 }));
+      return;
+    }
     setError('');
     setResult(null);
     setFile(picked);

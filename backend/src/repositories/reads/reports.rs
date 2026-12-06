@@ -31,7 +31,9 @@ pub async fn payroll_summary(
             COALESCE(SUM(total_socso_employer), 0)::bigint AS "total_socso_employer!",
             COALESCE(SUM(total_eis_employee), 0)::bigint AS "total_eis_employee!",
             COALESCE(SUM(total_eis_employer), 0)::bigint AS "total_eis_employer!",
+            COALESCE(SUM(total_lindung_24h_employee), 0)::bigint AS "total_lindung_24h_employee!",
             COALESCE(SUM(total_pcb), 0)::bigint AS "total_pcb!",
+            COALESCE(SUM(total_cp38), 0)::bigint AS "total_cp38!",
             COALESCE(SUM(total_zakat), 0)::bigint AS "total_zakat!",
             COALESCE(SUM(total_employer_cost), 0)::bigint AS "total_employer_cost!"
         FROM payroll_runs

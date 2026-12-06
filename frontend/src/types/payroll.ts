@@ -1,3 +1,10 @@
+export type PayrollRunType =
+  | 'regular'
+  | 'bonus'
+  | 'commission'
+  | 'off_cycle'
+  | 'final_settlement';
+
 export interface PayrollGroup {
   id: string;
   company_id: string;
@@ -20,6 +27,8 @@ export interface PayrollRun {
   period_start: string;
   period_end: string;
   pay_date: string;
+  run_type?: PayrollRunType;
+  run_sequence?: number;
   status: 'draft' | 'processing' | 'processed' | 'pending_approval' | 'approved' | 'paid' | 'cancelled';
   total_gross: number;
   total_net: number;
@@ -76,8 +85,16 @@ export interface PayrollItemSummary {
 /// Provenance recorded when a run was processed. Absent on runs processed
 /// before the backend began recording it.
 export interface PayrollCalculationSnapshot {
-  effective_date: string;
-  statutory_rule_sets: {
+  calculation_mode?: 'engine' | 'external_verified' | string;
+  effective_date?: string;
+  pay_date?: string;
+  tax_year?: number;
+  contribution_year?: number;
+  contribution_month?: number;
+  external_source_system?: string | null;
+  external_source_sha256?: string | null;
+  external_review_notes?: string | null;
+  statutory_rule_sets?: {
     rule_code: string;
     rule_set_id: string;
     dataset_key: string;
@@ -86,7 +103,7 @@ export interface PayrollCalculationSnapshot {
     effective_from: string;
     effective_to: string | null;
   }[];
-  overtime_settings: {
+  overtime_settings?: {
     effective_hours_per_day: string;
     working_days_per_month: string;
     multiplier_normal: string;
@@ -104,6 +121,7 @@ export interface PayrollSummary {
 export interface PayrollItemDetail {
   id: string;
   payroll_item_id: string;
+  pay_component_id?: string | null;
   category: 'earning' | 'deduction';
   item_type: string;
   description: string;
@@ -168,6 +186,8 @@ export interface PayrollPreview {
   period_start: string;
   period_end: string;
   pay_date: string;
+  run_type?: PayrollRunType;
+  run_sequence?: number;
   employee_count: number;
   payable_count: number;
   total_gross: number;
@@ -193,11 +213,85 @@ export interface ProcessPayrollRequest {
   payroll_group_id: string;
   period_year: number;
   period_month: number;
+  run_type?: PayrollRunType;
+  employee_ids?: string[];
   pay_date?: string;
   tax_year?: number;
   contribution_year?: number;
   contribution_month?: number;
   notes?: string;
+}
+
+export interface PayComponent {
+  id: string;
+  company_id: string;
+  code: string;
+  name: string;
+  description: string | null;
+  category: 'earning' | 'deduction';
+  item_type: string;
+  subject_to_epf: boolean;
+  subject_to_socso: boolean;
+  subject_to_eis: boolean;
+  subject_to_pcb: boolean;
+  subject_to_hrdf: boolean;
+  tax_exempt_cap_sen: number | null;
+  proration_mode: 'calendar_days' | 'none';
+  ea_form_box: string | null;
+  gl_account_code: string | null;
+  sort_order: number;
+  is_system: boolean;
+  is_active: boolean;
+  created_by: string | null;
+  updated_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CreatePayComponentRequest {
+  code: string;
+  name: string;
+  description?: string;
+  category: 'earning' | 'deduction';
+  item_type: string;
+  subject_to_epf?: boolean;
+  subject_to_socso?: boolean;
+  subject_to_eis?: boolean;
+  subject_to_pcb?: boolean;
+  subject_to_hrdf?: boolean;
+  tax_exempt_cap_sen?: number;
+  proration_mode?: 'calendar_days' | 'none';
+  ea_form_box?: string;
+  gl_account_code?: string;
+  sort_order?: number;
+}
+
+export interface UpdatePayComponentRequest {
+  code?: string;
+  name?: string;
+  description?: string;
+  clear_description?: boolean;
+  category?: 'earning' | 'deduction';
+  item_type?: string;
+  subject_to_epf?: boolean;
+  subject_to_socso?: boolean;
+  subject_to_eis?: boolean;
+  subject_to_pcb?: boolean;
+  subject_to_hrdf?: boolean;
+  tax_exempt_cap_sen?: number;
+  clear_tax_exempt_cap?: boolean;
+  proration_mode?: 'calendar_days' | 'none';
+  ea_form_box?: string;
+  clear_ea_form_box?: boolean;
+  gl_account_code?: string;
+  clear_gl_account_code?: boolean;
+  sort_order?: number;
+  is_active?: boolean;
+}
+
+export interface DeletePayComponentOutcome {
+  deleted: boolean;
+  deactivated: boolean;
 }
 
 export interface PayrollEntry {
@@ -217,11 +311,14 @@ export interface PayrollEntry {
   payroll_run_id: string | null;
   overtime_application_id?: string | null;
   leave_request_id?: string | null;
+  pay_component_id?: string | null;
   created_at: string;
   updated_at: string;
 }
 
 export interface PayrollEntryWithEmployee extends PayrollEntry {
+  pay_component_code?: string | null;
+  pay_component_name?: string | null;
   employee_name: string | null;
   employee_number: string | null;
 }
@@ -237,11 +334,13 @@ export interface CreatePayrollEntryRequest {
   quantity?: number;
   rate?: number;
   is_taxable?: boolean;
+  pay_component_id?: string;
 }
 
 export type UpdatePayrollEntryRequest = Partial<CreatePayrollEntryRequest> & {
   clear_quantity?: boolean;
   clear_rate?: boolean;
+  clear_pay_component?: boolean;
 };
 
 export interface UpdatePayrollPcbRequest {
@@ -253,6 +352,7 @@ export interface MyPayslip {
   payroll_run_id: string;
   period_year: number;
   period_month: number;
+  tax_year?: number;
   period_start: string;
   period_end: string;
   pay_date: string;
@@ -269,7 +369,9 @@ export interface MyPayslip {
   socso_employer: number;
   eis_employee: number;
   eis_employer: number;
+  lindung_24h_employee?: number;
   pcb_amount: number;
+  cp38_amount?: number;
   zakat_amount: number;
   ptptn_amount: number;
   tabung_haji_amount: number;
@@ -279,11 +381,15 @@ export interface MyPayslip {
   total_deductions: number;
   net_salary: number;
   employer_cost: number;
+  bank_name?: string | null;
+  bank_account_number?: string | null;
   ytd_gross: number;
   ytd_epf_employee: number;
   ytd_pcb: number;
+  ytd_cp38?: number;
   ytd_socso_employee: number;
   ytd_eis_employee: number;
+  ytd_lindung_24h_employee?: number;
   ytd_zakat: number;
   ytd_net: number;
 }
@@ -704,4 +810,60 @@ export interface FormESummary {
   total_cp38: number;
   total_zakat: number;
   rows: FormERow[];
+}
+
+export type PaymentFileFormat =
+  | 'csv'
+  | 'maybank_m2e'
+  | 'cimb_bizchannel'
+  | 'public_bank'
+  | 'rhb_reflex'
+  | 'duitnow_bulk';
+
+export type GlExportFormat = 'csv' | 'autocount' | 'sql_accounting' | 'xero';
+
+export interface Tp1CatalogItem {
+  code: string;
+  label: string;
+  annual_cap_sen: number | null;
+}
+
+export interface StatutoryPreflightIssue {
+  severity: 'error' | 'warning' | string;
+  agency: string;
+  code: string;
+  employee_id: string | null;
+  employee_number: string | null;
+  employee_name: string | null;
+  message: string;
+}
+
+export interface StatutoryPreflightReport {
+  year: number;
+  month: number;
+  employee_count: number;
+  ready: boolean;
+  error_count: number;
+  warning_count: number;
+  issues: StatutoryPreflightIssue[];
+}
+
+export interface Cp22QueueItem {
+  form_type: 'CP22' | 'CP22A' | string;
+  employee_id: string;
+  employee_number: string;
+  full_name: string;
+  ic_number: string | null;
+  tax_identification_number: string | null;
+  department: string | null;
+  event_date: string;
+  filing_deadline: string;
+  days_remaining: number;
+  overdue: boolean;
+}
+
+export interface PayslipEmailDispatchResponse {
+  queued: number;
+  skipped_no_email: number;
+  smtp_disabled: boolean;
 }

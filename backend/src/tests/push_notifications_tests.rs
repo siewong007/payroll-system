@@ -68,6 +68,7 @@ fn app_with_push(pool: sqlx::PgPool, push: SharedPushClient) -> axum::Router {
         webauthn,
         mailer: crate::services::email_service::SharedMailer::disabled(),
         push,
+        notification_hub: crate::core::notification_hub::NotificationHub::global(),
     };
     routes::create_router(state).layer(axum::Extension(crate::core::auth::JwtSecret(
         config.jwt_secret,

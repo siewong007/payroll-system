@@ -19,6 +19,7 @@ vi.mock('@/api/client', () => ({
   },
   setAccessToken: apiMocks.setAccessToken,
   setAuthIdentity: vi.fn(),
+  runSerializedRefresh: <T,>(fn: () => Promise<T>) => fn(),
   onAuthRefreshed: vi.fn(() => () => {}),
   onAuthIdentityChanged: vi.fn(() => () => {}),
 }));

@@ -15,6 +15,9 @@ fn request_touches_payroll_fields(req: &UpdateCompanyRequest) -> bool {
         || req.hrdf_enabled.is_some()
         || req.unpaid_leave_divisor.is_some()
         || req.clear_unpaid_leave_divisor == Some(true)
+        || req.bank_originator_code.is_some()
+        || req.payslip_mask_sensitive.is_some()
+        || req.payslip_pdf_password_mode.is_some()
 }
 
 fn redact_payroll_fields(company: &mut Company) {
@@ -25,6 +28,9 @@ fn redact_payroll_fields(company: &mut Company) {
     company.hrdf_number = None;
     company.hrdf_enabled = None;
     company.unpaid_leave_divisor = None;
+    company.bank_originator_code = None;
+    company.payslip_mask_sensitive = false;
+    company.payslip_pdf_password_mode = "none".into();
 }
 
 pub async fn get(State(state): State<AppState>, auth: AuthUser) -> AppResult<Json<Company>> {

@@ -24,6 +24,8 @@ const meritMocks = vi.hoisted(() => ({
 
 vi.mock('@/api/merit', () => meritMocks);
 
+import { AuthContext } from '@/context/AuthContext';
+import { userWithRoles } from './support/permissions';
 import { MeritPage } from '@/pages/merit/MeritPage';
 
 function item(partial: Partial<MeritItem> & Pick<MeritItem, 'id' | 'name' | 'points'>): MeritItem {
@@ -85,14 +87,29 @@ const summary: MeritMonth = {
 
 function renderPage() {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const user = userWithRoles(['admin']);
   return render(
-    <QueryClientProvider client={queryClient}>
-      <MemoryRouter>
-        <ConfirmProvider>
-          <MeritPage />
-        </ConfirmProvider>
-      </MemoryRouter>
-    </QueryClientProvider>,
+    <AuthContext.Provider
+      value={{
+        user,
+        token: 'token-1',
+        isAuthenticated: true,
+        isLoading: false,
+        login: vi.fn(),
+        completeTwoFactorLogin: vi.fn(),
+        logout: vi.fn(),
+        setSession: vi.fn(),
+        switchCompany: vi.fn(),
+      }}
+    >
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter>
+          <ConfirmProvider>
+            <MeritPage />
+          </ConfirmProvider>
+        </MemoryRouter>
+      </QueryClientProvider>
+    </AuthContext.Provider>,
   );
 }
 

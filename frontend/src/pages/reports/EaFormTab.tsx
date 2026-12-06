@@ -1,7 +1,8 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AlertTriangle, ChevronLeft, ChevronRight, Download, FileText, Loader2, X } from 'lucide-react';
 import { downloadBatchEaForms, downloadEaForm } from '@/api/reports';
+import { isPdfDownloadAborted } from '@/wasm/pdfClient';
 import { formatMYR, formatNumber } from '@/lib/format';
 import { getErrorMessage } from '@/lib/utils';
 import { useToast } from '@/lib/toast';
@@ -33,6 +34,12 @@ export function EaFormTab({
   const perPage = 15;
   const [downloadingIds, setDownloadingIds] = useState<Set<string>>(() => new Set());
   const [downloadingAll, setDownloadingAll] = useState(false);
+  const [batchProgress, setBatchProgress] = useState<{ done: number; total: number } | null>(null);
+  const batchAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => () => {
+    batchAbortRef.current?.abort();
+  }, []);
 
   const filtered = useMemo(() => {
     if (!data) return [];
@@ -73,13 +80,26 @@ export function EaFormTab({
   };
 
   const handleDownloadAll = async () => {
+    batchAbortRef.current?.abort();
+    const controller = new AbortController();
+    batchAbortRef.current = controller;
     setDownloadingAll(true);
+    setBatchProgress(null);
     try {
-      await downloadBatchEaForms(year);
+      await downloadBatchEaForms(year, {
+        signal: controller.signal,
+        onProgress: (done, total) => setBatchProgress({ done, total }),
+      });
     } catch (err) {
-      toast.error(getErrorMessage(err, t('reports.downloadFailed')));
+      if (!controller.signal.aborted && !isPdfDownloadAborted(err)) {
+        toast.error(getErrorMessage(err, t('reports.downloadFailed')));
+      }
     } finally {
+      if (batchAbortRef.current === controller) {
+        batchAbortRef.current = null;
+      }
       setDownloadingAll(false);
+      setBatchProgress(null);
     }
   };
 
@@ -158,8 +178,21 @@ export function EaFormTab({
               ) : (
                 <Download className="w-3.5 h-3.5" aria-hidden="true" />
               )}
-              {downloadingAll ? t('common.generating') : t('reports.downloadAllZip')}
+              {downloadingAll
+                ? batchProgress
+                  ? t('common.generatingProgress', batchProgress)
+                  : t('common.generating')
+                : t('reports.downloadAllZip')}
             </button>
+            {downloadingAll && (
+              <button
+                type="button"
+                onClick={() => batchAbortRef.current?.abort()}
+                className="btn-secondary shrink-0 min-h-11 sm:min-h-10 !py-1.5 !px-3 !text-xs"
+              >
+                {t('common.cancel')}
+              </button>
+            )}
           </div>
         )}
       </div>

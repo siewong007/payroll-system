@@ -27,10 +27,10 @@ pub use photo::purge_expired_attendance_photos;
 pub use qr_kiosk::{
     QR_EXPIRED_MSG, QR_INVALID_OR_USED_MSG, QR_REASON_NOT_ENABLED, claim_qr_token,
     claim_qr_token_at, classify_qr_checkin_reject_reason, create_kiosk_credential,
-    create_personal_qr_token, generate_qr_token, generate_qr_via_kiosk, kiosk_camera_check_in,
-    list_kiosk_credentials, log_qr_rejection, qr_token_prefix, qr_wrong_company_msg,
-    revoke_kiosk_credential, validate_qr_token, validate_qr_token_at,
-    validate_qr_token_for_employee,
+    create_kiosk_credential_with_pin, create_personal_qr_token, generate_qr_token,
+    generate_qr_via_kiosk, kiosk_camera_check_in, list_kiosk_credentials, log_qr_rejection,
+    qr_token_prefix, qr_wrong_company_msg, revoke_kiosk_credential, validate_qr_token,
+    validate_qr_token_at, validate_qr_token_for_employee, verify_kiosk_pin,
 };
 #[cfg(test)]
 pub(crate) use records::{MAX_EXPORT_RANGE_DAYS, export_attendance_csv_bounded};
@@ -38,11 +38,11 @@ pub use records::{
     export_attendance_csv, get_attendance_anomalies, get_attendance_summary, get_my_attendance,
     get_today_checkin, list_attendance, manual_attendance, update_attendance_record,
 };
-pub(crate) use settings::get_company_timezone;
 pub use settings::{
     EffectiveMethod, get_attendance_bootstrap, get_effective_method, get_platform_allow_override,
     get_platform_attendance_method, set_company_attendance_method, set_platform_attendance_method,
 };
+pub(crate) use settings::{company_today, get_company_timezone};
 
 // ─── QR Token TTLs & Photo Limits ───
 pub(super) const KIOSK_QR_TOKEN_TTL_SECONDS: i64 = 30;

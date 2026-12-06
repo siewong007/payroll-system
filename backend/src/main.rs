@@ -19,6 +19,7 @@ use payroll_system::core::app_state::AppState;
 use payroll_system::core::auth::JwtSecret;
 use payroll_system::core::config::{AppConfig, BUILD_REVISION, BUILD_VERSION};
 use payroll_system::core::db;
+use payroll_system::core::notification_hub::NotificationHub;
 use payroll_system::{routes, services, workers};
 
 /// Response for a caught handler panic.
@@ -138,6 +139,7 @@ async fn main() -> anyhow::Result<()> {
         webauthn: Arc::new(webauthn),
         mailer: mailer.clone(),
         push: push.clone(),
+        notification_hub: NotificationHub::global(),
     };
 
     // Build router

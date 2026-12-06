@@ -1,5 +1,6 @@
 import axios from 'axios';
 import type { User } from '@/types';
+import { isServerErrorMapLoaded, preloadServerErrorMap } from '@/lib/serverErrorTranslator';
 
 function resolveApiBaseUrl(rawBaseUrl?: string) {
   if (!rawBaseUrl) {
@@ -14,11 +15,20 @@ const API_BASE_URL = resolveApiBaseUrl(import.meta.env.VITE_API_URL);
 
 const api = axios.create({
   baseURL: API_BASE_URL,
+  timeout: 30_000,
   headers: {
     'Content-Type': 'application/json',
   },
   withCredentials: true,
 });
+
+export function runSerializedRefresh<T>(fn: () => Promise<T>): Promise<T> {
+  const locks = typeof navigator !== 'undefined' ? navigator.locks : undefined;
+  if (locks?.request) {
+    return locks.request('payrollmy-auth-refresh', fn);
+  }
+  return fn();
+}
 
 // Module-level token storage (in-memory only, not localStorage)
 let accessToken: string | null = null;
@@ -45,10 +55,17 @@ export function onAuthIdentityChanged(listener: AuthIdentityListener): () => voi
   };
 }
 
+function notifyAuthScopeChanged(): void {
+  if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
+    window.dispatchEvent(new CustomEvent('payrollmy:auth-scope-changed'));
+  }
+}
+
 export function setAuthIdentity(user: Pick<User, 'id' | 'company_id'> | null) {
   currentIdentity = user
     ? { userId: user.id, companyId: user.company_id }
     : { userId: null, companyId: null };
+  notifyAuthScopeChanged();
 }
 
 export function setAccessToken(token: string | null) {
@@ -56,6 +73,7 @@ export function setAccessToken(token: string | null) {
   if (token === null) {
     currentIdentity = { userId: null, companyId: null };
   }
+  notifyAuthScopeChanged();
 }
 
 export function getAccessToken(): string | null {
@@ -152,6 +170,14 @@ async function decodeBlobErrorData(error: { response?: { data?: unknown } }): Pr
   }
 }
 
+async function ensureErrorMapForResponse(error: { response?: { data?: unknown } }): Promise<void> {
+  if (isServerErrorMapLoaded()) return;
+  const data = error.response?.data as { error?: unknown } | undefined;
+  if (typeof data?.error === 'string' && data.error.length > 0) {
+    await preloadServerErrorMap();
+  }
+}
+
 // Handle 401 responses with refresh token retry (cookie-based)
 api.interceptors.response.use(
   (response) => response,
@@ -164,10 +190,12 @@ api.interceptors.response.use(
     // A 429 is never a session problem — reject immediately so callers can read
     // the server error message or localized Retry-After fallback via getErrorMessage().
     if (error.response?.status === 429) {
+      await ensureErrorMapForResponse(error);
       return Promise.reject(error);
     }
 
     if (error.response?.status !== 401) {
+      await ensureErrorMapForResponse(error);
       return Promise.reject(error);
     }
 
@@ -190,6 +218,7 @@ api.interceptors.response.use(
       isKioskEndpoint ||
       NO_REFRESH_401_ENDPOINTS.includes(requestPath)
     ) {
+      await ensureErrorMapForResponse(error);
       return Promise.reject(error);
     }
 
@@ -208,7 +237,9 @@ api.interceptors.response.use(
 
     try {
       // Refresh token is sent automatically via httpOnly cookie
-      const { data } = await axios.post(`${API_BASE_URL}/auth/refresh`, {}, { withCredentials: true });
+      const { data } = await runSerializedRefresh(() =>
+        axios.post(`${API_BASE_URL}/auth/refresh`, {}, { withCredentials: true, timeout: 30_000 }),
+      );
       const nextUser: User = data.user;
       const identityChanged =
         currentIdentity.userId !== null &&
@@ -224,6 +255,7 @@ api.interceptors.response.use(
       authRefreshedListeners.forEach((listener) => listener(data.token, nextUser));
 
       if (identityChanged) {
+        notifyAuthScopeChanged();
         authIdentityChangedListeners.forEach((listener) => listener(nextUser));
         const identityError = new Error('Session identity changed');
         processQueue(identityError, null);
@@ -237,6 +269,7 @@ api.interceptors.response.use(
       processQueue(refreshError, null);
       accessToken = null;
       currentIdentity = { userId: null, companyId: null };
+      notifyAuthScopeChanged();
       try {
         localStorage.removeItem('user');
       } catch {
@@ -247,7 +280,11 @@ api.interceptors.response.use(
       } catch {
         // Ignore storage restrictions
       }
-      window.location.href = '/login';
+      const nextPath = window.location.pathname + window.location.search;
+      window.location.href =
+        nextPath && nextPath !== '/login'
+          ? `/login?redirect=${encodeURIComponent(nextPath)}`
+          : '/login';
       return Promise.reject(refreshError);
     } finally {
       isRefreshing = false;

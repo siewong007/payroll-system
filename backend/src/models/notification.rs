@@ -17,6 +17,8 @@ pub struct Notification {
     pub read_at: Option<OffsetDateTime>,
     #[serde(with = "crate::core::datetime::serde_rfc3339")]
     pub created_at: OffsetDateTime,
+    pub template_key: Option<String>,
+    pub params_json: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Serialize)]
@@ -25,10 +27,12 @@ pub struct NotificationCount {
     pub total: i64,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Default, Deserialize)]
 pub struct NotificationQuery {
     pub unread_only: Option<bool>,
     pub limit: Option<i64>,
+    pub offset: Option<i64>,
+    pub category: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
@@ -109,6 +113,51 @@ pub struct TestPushResponse {
     pub gone: usize,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
+pub struct NotificationPreference {
+    pub id: Uuid,
+    pub user_id: Uuid,
+    pub company_id: Uuid,
+    pub category: String,
+    pub in_app_enabled: bool,
+    pub push_enabled: bool,
+    pub email_enabled: bool,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub updated_at: OffsetDateTime,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct NotificationPreferenceItem {
+    pub category: String,
+    pub in_app_enabled: bool,
+    pub push_enabled: bool,
+    pub email_enabled: bool,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct NotificationPreferenceUpdate {
+    pub category: String,
+    pub in_app_enabled: bool,
+    pub push_enabled: bool,
+    pub email_enabled: bool,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct UpdateNotificationPreferencesRequest {
+    pub preferences: Vec<NotificationPreferenceUpdate>,
+}
+
+#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+pub struct PushDeviceSummary {
+    pub id: Uuid,
+    pub user_agent: Option<String>,
+    pub failure_count: i32,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub last_seen_at: OffsetDateTime,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub created_at: OffsetDateTime,
+}
+
 /// Rows returned when the caller names no limit — what the frontend asks for.
 pub const DEFAULT_NOTIFICATION_LIMIT: i64 = 50;
 
@@ -132,6 +181,10 @@ impl NotificationQuery {
             .unwrap_or(DEFAULT_NOTIFICATION_LIMIT)
             .clamp(1, MAX_NOTIFICATION_LIMIT)
     }
+
+    pub fn effective_offset(&self) -> i64 {
+        self.offset.unwrap_or(0).clamp(0, 100_000)
+    }
 }
 
 #[cfg(test)]
@@ -142,6 +195,8 @@ mod tests {
         NotificationQuery {
             unread_only: None,
             limit,
+            offset: None,
+            category: None,
         }
     }
 

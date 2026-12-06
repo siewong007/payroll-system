@@ -1,4 +1,5 @@
-import type { UpdateEmployeeRequest } from '@/types';
+import { getEmployees } from '@/api/employees';
+import type { Employee, UpdateEmployeeRequest } from '@/types';
 
 /**
  * Fields the API classifies as payroll-sensitive — mirrors
@@ -34,6 +35,15 @@ export const PAYROLL_SENSITIVE_EMPLOYEE_FIELDS = [
   'epf_category',
   'clear_epf_category',
   'lindung_24h_opted_out',
+  'socso_prior_contributor',
+  'eis_prior_contributor',
+  'is_tax_resident',
+  'is_disabled',
+  'spouse_disabled',
+  'num_disabled_children',
+  'num_children_18_plus_edu',
+  'bik_monthly_sen',
+  'vola_monthly_sen',
   'is_muslim',
   'zakat_eligible',
   'zakat_monthly_amount',
@@ -72,4 +82,27 @@ export function stripPayrollFields<T extends Partial<UpdateEmployeeRequest>>(
 export function formatEmployeeLabel(name: string | null, number: string | null): string | undefined {
   if (!name) return undefined;
   return number ? `${name} (${number})` : name;
+}
+
+/**
+ * Fetch all matching employees across pages in parallel without silently
+ * truncating at the API's 100-row per-page cap.
+ */
+export async function fetchAllEmployees(options: {
+  is_active?: boolean;
+  maxPages?: number;
+} = {}): Promise<Employee[]> {
+  const { is_active, maxPages = 20 } = options;
+  const first = await getEmployees({ is_active, page: 1, per_page: 100 });
+  const totalPages = Math.min(
+    maxPages,
+    Math.max(1, Math.ceil((first.total ?? first.data.length) / 100)),
+  );
+  if (totalPages <= 1) return first.data;
+  const rest = await Promise.all(
+    Array.from({ length: totalPages - 1 }, (_, idx) =>
+      getEmployees({ is_active, page: idx + 2, per_page: 100 }),
+    ),
+  );
+  return [...first.data, ...rest.flatMap((page) => page.data)];
 }

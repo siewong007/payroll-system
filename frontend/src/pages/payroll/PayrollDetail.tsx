@@ -2,9 +2,9 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { useParams, useNavigate } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, Ban, CheckCircle, ChevronDown, Download, FileText, GitCompare, Loader2, Lock, RotateCcw, Send, Trash2 } from 'lucide-react';
-import { cancelPayrollRun, downloadPaymentFile, getJournalPreview, getPayrollRun, getPayrollRunAuditLogs, approvePayroll, lockPayroll, downloadRunPayslips, deletePayrollRun, returnPayrollForChanges, reversePayrollRun, submitPayrollForApproval, updatePayrollItemPcb } from '@/api/payroll';
-import { formatMYR, getErrorMessage } from '@/lib/utils';
+import { AlertTriangle, Ban, CheckCircle, ChevronDown, Download, FileText, GitCompare, Loader2, Lock, Mail, RotateCcw, Send, Trash2 } from 'lucide-react';
+import { cancelPayrollRun, downloadEmployeePayslipPdf, downloadGlExport, downloadPaymentFile, emailRunPayslips, getJournalPreview, getPayrollRun, getPayrollRunAuditLogs, approvePayroll, lockPayroll, downloadRunPayslips, deletePayrollRun, returnPayrollForChanges, reversePayrollRun, submitPayrollForApproval, updatePayrollItemPcb } from '@/api/payroll';
+import { formatMYR, getErrorMessage, parseRmToSen } from '@/lib/utils';
 import { formatDate, formatPeriod } from '@/lib/format';
 import { PAYROLL_STATUS_STYLES, payrollStatusLabel } from './statusMeta';
 import { useAuth } from '@/context/AuthContext';
@@ -18,13 +18,13 @@ import { useConfirm } from '@/lib/confirm';
 import { usePrompt } from '@/lib/prompt';
 import { useToast } from '@/lib/toast';
 import { PayrollLifecycleStepper } from './PayrollLifecycleStepper';
-import type { PayrollRun } from '@/types';
-import type { JournalPreview } from '@/types';
+import type { GlExportFormat, JournalPreview, PaymentFileFormat, PayrollRun } from '@/types';
 import { CalculationProvenance } from './CalculationProvenance';
 import { PayrollAuditTimeline } from './PayrollAuditTimeline';
 import { JournalPreviewModal } from './JournalPreviewModal';
 import { ParallelValidateModal } from './ParallelValidateModal';
 import { PayrollDetailsTable } from './PayrollDetailsTable';
+import { isPdfDownloadAborted } from '@/wasm/pdfClient';
 
 const PayslipBreakdownDrawer = lazy(() =>
   import('./PayslipBreakdownDrawer').then((m) => ({ default: m.PayslipBreakdownDrawer }))
@@ -56,7 +56,14 @@ export function PayrollDetail() {
   const [lifecycleError, setLifecycleError] = useState('');
   const [journal, setJournal] = useState<JournalPreview | null>(null);
   const [downloadingPayslips, setDownloadingPayslips] = useState(false);
+  const [payslipsProgress, setPayslipsProgress] = useState<{ done: number; total: number } | null>(null);
+  const payslipsAbortRef = useRef<AbortController | null>(null);
+  const [downloadingEmployeeId, setDownloadingEmployeeId] = useState<string | null>(null);
   const [downloadingPayment, setDownloadingPayment] = useState(false);
+  const [paymentFormat, setPaymentFormat] = useState<PaymentFileFormat>('csv');
+  const [paymentValueDate, setPaymentValueDate] = useState('');
+  const [emailingPayslips, setEmailingPayslips] = useState(false);
+  const [exportingGl, setExportingGl] = useState(false);
   const [showMoreActions, setShowMoreActions] = useState(false);
   const [showParallelValidate, setShowParallelValidate] = useState(false);
   const isDesktop = useMediaQuery('(min-width: 768px)', true);
@@ -67,6 +74,10 @@ export function PayrollDetail() {
       pcbInputRef.current?.focus();
     }
   }, [editingPcbEmployeeId]);
+
+  useEffect(() => () => {
+    payslipsAbortRef.current?.abort();
+  }, []);
 
   const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['payrollRun', id],
@@ -290,28 +301,94 @@ export function PayrollDetail() {
   const showCancel =
     (canManageDraft && canCancelAsPreparer(run.status)) ||
     (canApprove && canCancelAsApprover(run.status));
-  const canEditPcb = canManageDraft && run.status === 'processed';
+  const canEditPcb =
+    canManageDraft &&
+    run.status === 'processed' &&
+    run.calculation_mode !== 'external_verified';
   const periodLabel = formatPeriod(run.period_year, run.period_month);
 
   const handleDownloadPayslips = async () => {
+    payslipsAbortRef.current?.abort();
+    const controller = new AbortController();
+    payslipsAbortRef.current = controller;
     setDownloadingPayslips(true);
+    setPayslipsProgress(null);
     try {
-      await downloadRunPayslips(id!);
+      await downloadRunPayslips(id!, {
+        signal: controller.signal,
+        onProgress: (done, total) => setPayslipsProgress({ done, total }),
+      });
     } catch (err) {
-      toast.error(getErrorMessage(err, t('payroll.detail.downloadFailed')));
+      if (!controller.signal.aborted && !isPdfDownloadAborted(err)) {
+        toast.error(getErrorMessage(err, t('payroll.detail.downloadFailed')));
+      }
     } finally {
+      if (payslipsAbortRef.current === controller) {
+        payslipsAbortRef.current = null;
+      }
       setDownloadingPayslips(false);
+      setPayslipsProgress(null);
     }
   };
 
   const handleDownloadPaymentFile = async () => {
     setDownloadingPayment(true);
     try {
-      await downloadPaymentFile(id!);
+      await downloadPaymentFile(id!, paymentFormat, paymentValueDate || undefined);
     } catch (err) {
       toast.error(getErrorMessage(err, t('payroll.detail.downloadFailed')));
     } finally {
       setDownloadingPayment(false);
+    }
+  };
+
+  const handleDownloadEmployeePayslip = async (employeeId: string) => {
+    setDownloadingEmployeeId(employeeId);
+    try {
+      await downloadEmployeePayslipPdf(id!, employeeId);
+    } catch (err) {
+      toast.error(getErrorMessage(err, t('payroll.detail.downloadFailed')));
+    } finally {
+      setDownloadingEmployeeId(null);
+    }
+  };
+
+  const handleEmailPayslips = async () => {
+    const ok = await confirmDialog({
+      title: t('payroll.detail.emailPayslips'),
+      description: t('payroll.detail.emailPayslipsConfirm', { period: periodLabel }),
+      confirmLabel: t('payroll.detail.emailPayslips'),
+      variant: 'primary',
+    });
+    if (!ok) return;
+    setEmailingPayslips(true);
+    try {
+      const res = await emailRunPayslips(id!);
+      if (res.smtp_disabled) {
+        toast.warning(t('payroll.detail.emailPayslipsSmtpDisabled'));
+      } else {
+        toast.success(
+          t('payroll.detail.emailPayslipsQueued', {
+            queued: res.queued,
+            skipped: res.skipped_no_email,
+          }),
+        );
+      }
+    } catch (err) {
+      toast.error(getErrorMessage(err, t('payroll.detail.emailPayslipsFailed')));
+    } finally {
+      setEmailingPayslips(false);
+    }
+  };
+
+  const handleExportGl = async (format: GlExportFormat) => {
+    setExportingGl(true);
+    try {
+      await downloadGlExport(id!, format);
+    } catch (err) {
+      toast.error(getErrorMessage(err, t('payroll.detail.downloadFailed')));
+    } finally {
+      setExportingGl(false);
     }
   };
 
@@ -328,23 +405,29 @@ export function PayrollDetail() {
   };
 
   const savePcb = (employeeId: string) => {
-    if (!pcbInput.trim()) {
+    const sen = parseRmToSen(pcbInput);
+    if (sen === null) {
       setPcbError(t('payroll.detail.pcbInvalid'));
       return;
     }
-    const amount = Number(pcbInput);
-    if (!Number.isFinite(amount) || amount < 0) {
-      setPcbError(t('payroll.detail.pcbInvalid'));
-      return;
-    }
-    updatePcbMutation.mutate({ employeeId, pcbAmount: Math.round(amount * 100) });
+    updatePcbMutation.mutate({ employeeId, pcbAmount: sen });
   };
 
   return (
     <div>
       <PageHeader
         title={t('payroll.detail.title', { period: periodLabel })}
-        subtitle={t('payroll.detail.employeesProcessed', { count: run.employee_count })}
+        subtitle={
+          <span className="inline-flex flex-wrap items-center gap-2">
+            <span>{t('payroll.detail.employeesProcessed', { count: run.employee_count })}</span>
+            {run.run_type && run.run_type !== 'regular' && (
+              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-indigo-50 text-indigo-700 border border-indigo-200 dark:bg-indigo-500/15 dark:text-indigo-300 dark:border-indigo-500/30">
+                {t(`payroll.runTypes.${run.run_type}`, { defaultValue: run.run_type })}
+                {(run.run_sequence ?? 1) > 1 ? ` #${run.run_sequence}` : ''}
+              </span>
+            )}
+          </span>
+        }
         breadcrumbs={[
           { label: t('nav.payroll'), href: '/payroll' },
           { label: t('payroll.listTitle'), href: '/payroll/runs' },
@@ -362,19 +445,49 @@ export function PayrollDetail() {
               {t('payroll.parallelValidate.button')}
             </button>
             {canDownloadPayslips(run.status) && (
-              <button
-                type="button"
-                onClick={handleDownloadPayslips}
-                disabled={downloadingPayslips}
-                className="no-print btn-secondary min-h-11 disabled:opacity-50"
-              >
-                {downloadingPayslips ? (
-                  <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
-                ) : (
-                  <Download className="w-4 h-4" aria-hidden="true" />
+              <>
+                <button
+                  type="button"
+                  onClick={handleDownloadPayslips}
+                  disabled={downloadingPayslips}
+                  className="no-print btn-secondary min-h-11 disabled:opacity-50"
+                >
+                  {downloadingPayslips ? (
+                    <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <Download className="w-4 h-4" aria-hidden="true" />
+                  )}
+                  {downloadingPayslips
+                    ? payslipsProgress
+                      ? t('common.generatingProgress', payslipsProgress)
+                      : t('common.downloading')
+                    : t('payroll.detail.downloadPayslips')}
+                </button>
+                {downloadingPayslips && (
+                  <button
+                    type="button"
+                    onClick={() => payslipsAbortRef.current?.abort()}
+                    className="no-print btn-secondary min-h-11"
+                  >
+                    {t('common.cancel')}
+                  </button>
                 )}
-                {downloadingPayslips ? t('common.downloading') : t('payroll.detail.downloadPayslips')}
-              </button>
+                {canPay && (
+                  <button
+                    type="button"
+                    onClick={() => void handleEmailPayslips()}
+                    disabled={emailingPayslips}
+                    className="no-print btn-secondary min-h-11 disabled:opacity-50"
+                  >
+                    {emailingPayslips ? (
+                      <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                    ) : (
+                      <Mail className="w-4 h-4" aria-hidden="true" />
+                    )}
+                    {emailingPayslips ? t('payroll.detail.emailingPayslips') : t('payroll.detail.emailPayslips')}
+                  </button>
+                )}
+              </>
             )}
             {canManageDraft && canDeletePayrollRun(run) && (
               <button
@@ -497,19 +610,42 @@ export function PayrollDetail() {
             )}
             {canPay && canDownloadPayslips(run.status) && (
               <>
-                <button
-                  type="button"
-                  onClick={handleDownloadPaymentFile}
-                  disabled={downloadingPayment}
-                  className="no-print btn-secondary min-h-11 disabled:opacity-50"
-                >
-                  {downloadingPayment ? (
-                    <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
-                  ) : (
-                    <Download className="w-4 h-4" aria-hidden="true" />
-                  )}
-                  {downloadingPayment ? t('common.downloading') : t('payroll.detail.paymentFile')}
-                </button>
+                <div className="no-print inline-flex items-center gap-1.5">
+                  <select
+                    value={paymentFormat}
+                    onChange={(e) => setPaymentFormat(e.target.value as PaymentFileFormat)}
+                    aria-label={t('payroll.detail.paymentFormatLabel')}
+                    className="form-input !w-auto min-h-11 text-sm"
+                  >
+                    <option value="csv">{t('payroll.detail.paymentFormats.csv')}</option>
+                    <option value="maybank_m2e">{t('payroll.detail.paymentFormats.maybank_m2e')}</option>
+                    <option value="cimb_bizchannel">{t('payroll.detail.paymentFormats.cimb_bizchannel')}</option>
+                    <option value="public_bank">{t('payroll.detail.paymentFormats.public_bank')}</option>
+                    <option value="rhb_reflex">{t('payroll.detail.paymentFormats.rhb_reflex')}</option>
+                    <option value="duitnow_bulk">{t('payroll.detail.paymentFormats.duitnow_bulk')}</option>
+                  </select>
+                  <input
+                    type="date"
+                    value={paymentValueDate}
+                    onChange={(e) => setPaymentValueDate(e.target.value)}
+                    aria-label={t('payroll.detail.paymentValueDateLabel')}
+                    title={t('payroll.detail.paymentValueDateLabel')}
+                    className="form-input !w-auto min-h-11 text-sm"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleDownloadPaymentFile}
+                    disabled={downloadingPayment}
+                    className="btn-secondary min-h-11 disabled:opacity-50"
+                  >
+                    {downloadingPayment ? (
+                      <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                    ) : (
+                      <Download className="w-4 h-4" aria-hidden="true" />
+                    )}
+                    {downloadingPayment ? t('common.downloading') : t('payroll.detail.paymentFile')}
+                  </button>
+                </div>
                 <button
                   type="button"
                   onClick={() => journalMutation.mutate()}
@@ -671,27 +807,75 @@ export function PayrollDetail() {
                       {t('payroll.parallelValidate.button')}
                     </button>
                     {canDownloadPayslips(run.status) && (
-                      <button
-                        type="button"
-                        onClick={handleDownloadPayslips}
-                        disabled={downloadingPayslips}
-                        className="btn-secondary w-full justify-start min-h-11"
-                      >
-                        {downloadingPayslips ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" /> : <Download className="w-4 h-4" aria-hidden="true" />}
-                        {downloadingPayslips ? t('common.downloading') : t('payroll.detail.downloadPayslips')}
-                      </button>
-                    )}
-                    {canPay && canDownloadPayslips(run.status) && (
                       <>
                         <button
                           type="button"
-                          onClick={handleDownloadPaymentFile}
-                          disabled={downloadingPayment}
+                          onClick={handleDownloadPayslips}
+                          disabled={downloadingPayslips}
                           className="btn-secondary w-full justify-start min-h-11"
                         >
-                          {downloadingPayment ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" /> : <Download className="w-4 h-4" aria-hidden="true" />}
-                          {downloadingPayment ? t('common.downloading') : t('payroll.detail.paymentFile')}
+                          {downloadingPayslips ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" /> : <Download className="w-4 h-4" aria-hidden="true" />}
+                          {downloadingPayslips
+                            ? payslipsProgress
+                              ? t('common.generatingProgress', payslipsProgress)
+                              : t('common.downloading')
+                            : t('payroll.detail.downloadPayslips')}
                         </button>
+                        {downloadingPayslips && (
+                          <button
+                            type="button"
+                            onClick={() => payslipsAbortRef.current?.abort()}
+                            className="btn-secondary w-full justify-start min-h-11"
+                          >
+                            {t('common.cancel')}
+                          </button>
+                        )}
+                        {canPay && (
+                          <button
+                            type="button"
+                            onClick={() => void handleEmailPayslips()}
+                            disabled={emailingPayslips}
+                            className="btn-secondary w-full justify-start min-h-11"
+                          >
+                            {emailingPayslips ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" /> : <Mail className="w-4 h-4" aria-hidden="true" />}
+                            {emailingPayslips ? t('payroll.detail.emailingPayslips') : t('payroll.detail.emailPayslips')}
+                          </button>
+                        )}
+                      </>
+                    )}
+                    {canPay && canDownloadPayslips(run.status) && (
+                      <>
+                        <div className="space-y-2 rounded-lg border border-gray-100 dark:border-slate-800 p-2">
+                          <select
+                            value={paymentFormat}
+                            onChange={(e) => setPaymentFormat(e.target.value as PaymentFileFormat)}
+                            aria-label={t('payroll.detail.paymentFormatLabel')}
+                            className="form-input min-h-10 text-sm"
+                          >
+                            <option value="csv">{t('payroll.detail.paymentFormats.csv')}</option>
+                            <option value="maybank_m2e">{t('payroll.detail.paymentFormats.maybank_m2e')}</option>
+                            <option value="cimb_bizchannel">{t('payroll.detail.paymentFormats.cimb_bizchannel')}</option>
+                            <option value="public_bank">{t('payroll.detail.paymentFormats.public_bank')}</option>
+                            <option value="rhb_reflex">{t('payroll.detail.paymentFormats.rhb_reflex')}</option>
+                            <option value="duitnow_bulk">{t('payroll.detail.paymentFormats.duitnow_bulk')}</option>
+                          </select>
+                          <input
+                            type="date"
+                            value={paymentValueDate}
+                            onChange={(e) => setPaymentValueDate(e.target.value)}
+                            aria-label={t('payroll.detail.paymentValueDateLabel')}
+                            className="form-input min-h-10 text-sm"
+                          />
+                          <button
+                            type="button"
+                            onClick={handleDownloadPaymentFile}
+                            disabled={downloadingPayment}
+                            className="btn-secondary w-full justify-start min-h-11"
+                          >
+                            {downloadingPayment ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" /> : <Download className="w-4 h-4" aria-hidden="true" />}
+                            {downloadingPayment ? t('common.downloading') : t('payroll.detail.paymentFile')}
+                          </button>
+                        </div>
                         <button
                           type="button"
                           onClick={() => journalMutation.mutate()}
@@ -860,7 +1044,7 @@ export function PayrollDetail() {
       </div>
 
       {/* Statutory Summary */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
+      <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-5 gap-4 mb-6">
         <div className="card !p-4">
           <p className="text-xs text-gray-500 dark:text-slate-400">{t('payroll.preview.epfFull')}</p>
           <p className="text-sm font-bold mt-1 tabular-nums text-gray-900 dark:text-slate-100">
@@ -879,6 +1063,18 @@ export function PayrollDetail() {
             {formatMYR(run.total_eis_employee)} + {formatMYR(run.total_eis_employer)}
           </p>
         </div>
+        <div className="card !p-4">
+          <p className="text-xs text-gray-500 dark:text-slate-400">{t('payroll.fields.lindung24hShort')}</p>
+          <p className="text-sm font-bold mt-1 tabular-nums text-gray-900 dark:text-slate-100">
+            {formatMYR(run.total_lindung_24h_employee)}
+          </p>
+        </div>
+        <div className="card !p-4">
+          <p className="text-xs text-gray-500 dark:text-slate-400">CP38</p>
+          <p className="text-sm font-bold mt-1 tabular-nums text-gray-900 dark:text-slate-100">
+            {formatMYR(run.total_cp38)}
+          </p>
+        </div>
       </div>
 
       <PayrollDetailsTable
@@ -894,6 +1090,9 @@ export function PayrollDetail() {
         onStartEditPcb={startEditPcb}
         onSavePcb={savePcb}
         onCancelEditPcb={cancelEditPcb}
+        canDownloadPayslip={canDownloadPayslips(run.status)}
+        downloadingEmployeeId={downloadingEmployeeId}
+        onDownloadPayslip={(empId) => void handleDownloadEmployeePayslip(empId)}
       />
 
       <CalculationProvenance snapshot={data.calculation_snapshot} />
@@ -907,7 +1106,12 @@ export function PayrollDetail() {
           />
         </Suspense>
       )}
-      <JournalPreviewModal journal={journal} onClose={() => setJournal(null)} />
+      <JournalPreviewModal
+        journal={journal}
+        onClose={() => setJournal(null)}
+        onExportGl={handleExportGl}
+        exportingGl={exportingGl}
+      />
       <ParallelValidateModal
         runId={id!}
         open={showParallelValidate}

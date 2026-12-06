@@ -262,6 +262,43 @@ export function formatZonedClock(date: Date, timeZone: string): string {
   return `${pad(hour)}:${pad(minute)}:${pad(second)}`;
 }
 
+/** Format an instant as `YYYY-MM-DDTHH:mm` in `timeZone` for `<input type="datetime-local">`. */
+export function toZonedDateTimeLocalValue(dateOrIso: Date | string, timeZone: string): string {
+  const date = typeof dateOrIso === 'string' ? new Date(dateOrIso) : dateOrIso;
+  if (Number.isNaN(date.getTime())) return '';
+  const { hour, minute } = zonedParts(date, timeZone);
+  return `${zonedDateKey(date, timeZone)}T${pad(hour)}:${pad(minute)}`;
+}
+
+/**
+ * Interpret a `YYYY-MM-DDTHH:mm` wall-clock string in `timeZone` and return a UTC ISO string.
+ */
+export function zonedDateTimeLocalToIso(localValue: string, timeZone: string): string | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(localValue.trim());
+  if (!match) return null;
+  const [, yStr, mStr, dStr, hStr, minStr] = match;
+  const targetUtc = Date.UTC(
+    Number(yStr),
+    Number(mStr) - 1,
+    Number(dStr),
+    Number(hStr),
+    Number(minStr),
+    0,
+    0,
+  );
+  let guessMs = targetUtc;
+  for (let i = 0; i < 2; i += 1) {
+    const guessDate = new Date(guessMs);
+    const key = zonedDateKey(guessDate, timeZone);
+    const { hour, minute, second } = zonedParts(guessDate, timeZone);
+    const [gy, gm, gd] = key.split('-').map(Number);
+    const renderedUtc = Date.UTC(gy, gm - 1, gd, hour, minute, second, 0);
+    guessMs += targetUtc - renderedUtc;
+  }
+  const resolved = new Date(guessMs);
+  return Number.isNaN(resolved.getTime()) ? null : resolved.toISOString();
+}
+
 /** "9:41 AM" in the company's timezone — for recorded times. */
 export function formatZonedTime(iso: string | null | undefined, timeZone: string): string {
   if (!iso) return '—';

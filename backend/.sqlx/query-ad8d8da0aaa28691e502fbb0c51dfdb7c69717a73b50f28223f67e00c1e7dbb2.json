@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE employee_attendance_devices\n           SET status = 'revoked',\n               revoked_by = $3,\n               revoked_at = NOW(),\n               revoke_reason = $4\n           WHERE company_id = $1\n             AND employee_id = $2\n             AND status <> 'revoked'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Varchar"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ad8d8da0aaa28691e502fbb0c51dfdb7c69717a73b50f28223f67e00c1e7dbb2"
+}

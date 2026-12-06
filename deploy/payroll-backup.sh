@@ -110,3 +110,35 @@ for ((i = LOCAL_KEEP; i < ${#old[@]}; i++)); do
 done
 
 log "Backup complete: $(basename "$final")"
+
+readonly UPLOADS_DIR="$APP_DIR/data/uploads"
+if [[ -d "$UPLOADS_DIR" ]]; then
+  uploads_final="$BACKUP_DIR/uploads-$timestamp.tar.gz"
+  tmp_uploads=$(mktemp "$BACKUP_DIR/.uploads.XXXXXX")
+  tmp_uploads_enc=""
+  cleanup_uploads() { rm -f -- "$tmp_uploads" "${tmp_uploads_enc:-}"; }
+  trap cleanup_uploads EXIT
+  tar -C "$UPLOADS_DIR" -czf "$tmp_uploads" .
+  if [[ -n "$BACKUP_AGE_RECIPIENT" ]]; then
+    tmp_uploads_enc=$(mktemp "$BACKUP_DIR/.uploads.age.XXXXXX")
+    age -r "$BACKUP_AGE_RECIPIENT" -o "$tmp_uploads_enc" "$tmp_uploads"
+    chmod 0600 "$tmp_uploads_enc"
+    uploads_final="${uploads_final}.age"
+    mv -- "$tmp_uploads_enc" "$uploads_final"
+    rm -f -- "$tmp_uploads"
+    tmp_uploads_enc=""
+  else
+    chmod 0600 "$tmp_uploads"
+    mv -- "$tmp_uploads" "$uploads_final"
+  fi
+  trap - EXIT
+  log "Uploads backup complete: $(basename "$uploads_final")"
+
+  mapfile -t old_uploads < <(
+    find "$BACKUP_DIR" -maxdepth 1 -type f \( -name 'uploads-*.tar.gz' -o -name 'uploads-*.tar.gz.age' \) -printf '%T@ %p\n' \
+      | sort -nr | cut -d' ' -f2-
+  )
+  for ((i = LOCAL_KEEP; i < ${#old_uploads[@]}; i++)); do
+    rm -f -- "${old_uploads[$i]}"
+  done
+fi

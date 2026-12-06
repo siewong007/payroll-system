@@ -4,6 +4,7 @@ import { MutationCache, QueryClient, QueryClientProvider } from '@tanstack/react
 import { AuthProvider } from '@/context/AuthProvider';
 import { useAuth } from '@/context/AuthContext';
 import { ThemeProvider } from '@/context/ThemeProvider';
+import { useAppearance } from '@/context/ThemeContext';
 import { PwaProvider } from '@/context/PwaProvider';
 import { ErrorBoundary } from '@/components/ui/ErrorBoundary';
 import { ToastProvider } from '@/components/ui/Toast';
@@ -14,7 +15,6 @@ import { AppUpdatePrompt } from '@/components/pwa/AppUpdatePrompt';
 import { TopProgressBar } from '@/components/ui/TopProgressBar';
 import { subscribeCommandPalette } from '@/lib/commandPalette';
 import { toast } from '@/lib/toast';
-import { ForbiddenPage, NotFoundPage } from '@/pages/errors/ErrorPage';
 import { canUseAdminConsole, defaultAdminHome } from '@/lib/roles';
 import { ROUTES } from '@/lib/routes';
 import { getErrorMessage } from '@/lib/utils';
@@ -31,6 +31,13 @@ function lazyNamed<T extends ComponentType<Record<string, never>>>(
 const AppLayout = lazyNamed(() => import('@/components/layout/AppLayout'), 'AppLayout');
 const PortalLayout = lazyNamed(() => import('@/components/layout/PortalLayout'), 'PortalLayout');
 const CommandPalette = lazyNamed(() => import('@/components/ui/CommandPalette'), 'CommandPalette');
+const FestiveAmbientLayer = lazyNamed(() => import('@/components/ui/FestiveAmbientLayer'), 'FestiveAmbientLayer');
+const ForbiddenPage = lazy(() =>
+  import('@/pages/errors/ErrorPage').then((m) => ({ default: m.ForbiddenPage })),
+);
+const NotFoundPage = lazy(() =>
+  import('@/pages/errors/ErrorPage').then((m) => ({ default: m.NotFoundPage })),
+);
 const Login = lazyNamed(() => import('@/pages/auth/Login'), 'Login');
 const OAuth2Callback = lazyNamed(() => import('@/pages/auth/OAuth2Callback'), 'OAuth2Callback');
 const OAuth2Link = lazyNamed(() => import('@/pages/auth/OAuth2Link'), 'OAuth2Link');
@@ -82,6 +89,7 @@ const AttendanceKioskPublic = lazyNamed(
 const AttendanceScanPage = lazyNamed(() => import('@/pages/attendance/AttendanceScanPage'), 'AttendanceScanPage');
 const MyProfile = lazyNamed(() => import('@/pages/portal/MyProfile'), 'MyProfile');
 const MyPayslips = lazyNamed(() => import('@/pages/portal/MyPayslips'), 'MyPayslips');
+const MyDocuments = lazyNamed(() => import('@/pages/portal/MyDocuments'), 'MyDocuments');
 const Leave = lazyNamed(() => import('@/pages/portal/Leave'), 'Leave');
 const Claims = lazyNamed(() => import('@/pages/portal/Claims'), 'Claims');
 const Overtime = lazyNamed(() => import('@/pages/portal/Overtime'), 'Overtime');
@@ -208,6 +216,16 @@ function CommandPaletteHost() {
   );
 }
 
+function FestiveAmbientHost() {
+  const { resolvedFestive } = useAppearance();
+  if (resolvedFestive === 'none') return null;
+  return (
+    <Suspense fallback={null}>
+      <FestiveAmbientLayer />
+    </Suspense>
+  );
+}
+
 export default function App() {
   return (
     <ThemeProvider>
@@ -218,6 +236,7 @@ export default function App() {
               <PwaProvider>
                 <ConfirmProvider>
                   <PromptProvider>
+                    <FestiveAmbientHost />
                     <OfflineBanner />
                     <AppUpdatePrompt />
                     <TopProgressBar />
@@ -364,7 +383,7 @@ export default function App() {
                   <Route
                     path={ROUTES.MERIT}
                     element={(
-                      <PermissionGuard requires="manage_merit" requiresCompany>
+                      <PermissionGuard requires={['view_merit', 'manage_merit']} requiresCompany>
                         <MeritPage />
                       </PermissionGuard>
                     )}
@@ -396,7 +415,7 @@ export default function App() {
                   <Route
                     path={ROUTES.SETTINGS}
                     element={(
-                      <PermissionGuard requires="manage_company_settings" requiresCompany>
+                      <PermissionGuard requires={['manage_company_settings', 'manage_payroll_draft']} requiresCompany>
                         <SettingsPage />
                       </PermissionGuard>
                     )}
@@ -429,7 +448,7 @@ export default function App() {
                   <Route
                     path={ROUTES.USER_GROUPS}
                     element={(
-                      <PermissionGuard requires={['view_user_directory', 'manage_users']} requiresCompany>
+                      <PermissionGuard requires={['view_user_directory', 'manage_company_groups']} requiresCompany>
                         <UserGroups />
                       </PermissionGuard>
                     )}
@@ -491,6 +510,8 @@ export default function App() {
                   <Route path={ROUTES.PORTAL} element={<Navigate to={ROUTES.PORTAL_PROFILE} replace />} />
                   <Route path={ROUTES.PORTAL_PROFILE} element={<MyProfile />} />
                   <Route path={ROUTES.PORTAL_PAYSLIPS} element={<MyPayslips />} />
+                  <Route path={ROUTES.PORTAL_DOCUMENTS} element={<MyDocuments />} />
+                  <Route path={ROUTES.PORTAL_SHIFTS} element={<MyAttendance />} />
                   <Route path={ROUTES.PORTAL_LEAVE} element={<Leave />} />
                   <Route path={ROUTES.PORTAL_CLAIMS} element={<Claims />} />
                   <Route path={ROUTES.PORTAL_OVERTIME} element={<Overtime />} />

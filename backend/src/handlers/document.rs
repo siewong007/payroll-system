@@ -8,8 +8,9 @@ use crate::core::app_state::AppState;
 use crate::core::auth::{AuthUser, Permission};
 use crate::core::error::{AppError, AppResult};
 use crate::models::document::{
-    CreateDocumentCategoryRequest, CreateDocumentRequest, Document, DocumentCategory,
-    DocumentListQuery, ExpiringQuery, UpdateDocumentRequest,
+    CreateDocumentCategoryRequest, CreateDocumentRequest, DeleteDocumentCategoryResponse, Document,
+    DocumentCategory, DocumentCategoryListQuery, DocumentListQuery, ExpiringQuery,
+    UpdateDocumentCategoryRequest, UpdateDocumentRequest,
 };
 use crate::models::pagination::PaginatedResponse;
 use crate::services::audit_service::AuditRequestMeta;
@@ -102,6 +103,7 @@ pub async fn create(
         req,
         auth.0.sub,
         &access,
+        hide_archived(&auth),
         Some(&audit_meta),
     )
     .await?;
@@ -121,13 +123,14 @@ pub async fn update(
         .company_id
         .ok_or_else(|| AppError::Forbidden("No company assigned".into()))?;
 
+    let access = crate::services::upload_service::access_from_auth(&auth, company_id);
     let doc = document_service::update_document(
         &state.pool,
         id,
         company_id,
         req,
         auth.0.sub,
-        can_view_confidential(&auth),
+        &access,
         hide_archived(&auth),
         Some(&audit_meta),
     )
@@ -163,6 +166,7 @@ pub async fn delete(
 pub async fn list_categories(
     State(state): State<AppState>,
     auth: AuthUser,
+    Query(query): Query<DocumentCategoryListQuery>,
 ) -> AppResult<Json<Vec<DocumentCategory>>> {
     auth.require_permission(Permission::ViewDocuments)?;
     let company_id = auth
@@ -170,7 +174,12 @@ pub async fn list_categories(
         .company_id
         .ok_or_else(|| AppError::Forbidden("No company assigned".into()))?;
 
-    let categories = document_service::list_categories(&state.pool, company_id).await?;
+    let categories = document_service::list_categories(
+        &state.pool,
+        company_id,
+        query.include_inactive == Some(true),
+    )
+    .await?;
     Ok(Json(categories))
 }
 
@@ -197,6 +206,54 @@ pub async fn create_category(
     Ok(Json(cat))
 }
 
+pub async fn update_category(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    audit_meta: AuditRequestMeta,
+    Path(id): Path<Uuid>,
+    Json(req): Json<UpdateDocumentCategoryRequest>,
+) -> AppResult<Json<DocumentCategory>> {
+    auth.require_permission(Permission::ManageDocuments)?;
+    let company_id = auth
+        .0
+        .company_id
+        .ok_or_else(|| AppError::Forbidden("No company assigned".into()))?;
+
+    let cat = document_service::update_category(
+        &state.pool,
+        id,
+        company_id,
+        req,
+        auth.0.sub,
+        Some(&audit_meta),
+    )
+    .await?;
+    Ok(Json(cat))
+}
+
+pub async fn delete_category(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    audit_meta: AuditRequestMeta,
+    Path(id): Path<Uuid>,
+) -> AppResult<Json<DeleteDocumentCategoryResponse>> {
+    auth.require_permission(Permission::ManageDocuments)?;
+    let company_id = auth
+        .0
+        .company_id
+        .ok_or_else(|| AppError::Forbidden("No company assigned".into()))?;
+
+    let res = document_service::delete_category(
+        &state.pool,
+        id,
+        company_id,
+        auth.0.sub,
+        Some(&audit_meta),
+    )
+    .await?;
+    Ok(Json(res))
+}
+
 pub async fn expiring(
     State(state): State<AppState>,
     auth: AuthUser,
@@ -208,11 +265,11 @@ pub async fn expiring(
         .company_id
         .ok_or_else(|| AppError::Forbidden("No company assigned".into()))?;
 
-    let days = query.days.unwrap_or(30).clamp(1, 3650);
+    let days_override = query.days.map(|d| d.clamp(1, 3650));
     let docs = document_service::get_expiring_documents(
         &state.pool,
         company_id,
-        days,
+        days_override,
         can_view_confidential(&auth),
         hide_archived(&auth),
     )

@@ -1,6 +1,8 @@
 use uuid::Uuid;
 
-use crate::tests::support::{seed_company, seed_employee, seed_payroll_group, skip_if_no_db};
+use crate::tests::support::{
+    seed_company, seed_employee, seed_payroll_group, seed_user, skip_if_no_db,
+};
 
 fn constraint_name(error: &sqlx::Error) -> Option<&str> {
     error.as_database_error().and_then(|db| db.constraint())
@@ -621,5 +623,172 @@ async fn employees_table_enforces_numeric_and_date_check_constraints() {
     assert_eq!(
         constraint_name(&date_order_err),
         Some("employees_date_resigned_after_joined_check")
+    );
+}
+
+#[tokio::test]
+async fn migration_1053_and_1054_constraints_and_triggers_hold() {
+    let Some(pool) = skip_if_no_db().await else {
+        return;
+    };
+
+    let company_a = seed_company(&pool).await;
+    let company_b = seed_company(&pool).await;
+    let user_a = seed_user(&pool, company_a, "admin").await;
+    let group_a = seed_payroll_group(&pool, company_a).await;
+    let emp_a = seed_employee(&pool, company_a, Some(group_a), 300_000).await;
+
+    // 1. 1053 fixed `background_jobs_one_active_employee_import` (`status = 'pending'`)
+    let session_id = Uuid::new_v4();
+    let job_payload = serde_json::json!({ "session_id": session_id });
+    sqlx::query(
+        r#"INSERT INTO background_jobs (company_id, job_type, status, payload, created_by)
+           VALUES ($1, 'employee_import', 'pending', $2, $3)"#,
+    )
+    .bind(company_a)
+    .bind(&job_payload)
+    .bind(user_a)
+    .execute(&pool)
+    .await
+    .expect("first pending employee_import job succeeds");
+
+    let dup_job_err = sqlx::query(
+        r#"INSERT INTO background_jobs (company_id, job_type, status, payload, created_by)
+           VALUES ($1, 'employee_import', 'pending', $2, $3)"#,
+    )
+    .bind(company_a)
+    .bind(&job_payload)
+    .bind(user_a)
+    .execute(&pool)
+    .await
+    .unwrap_err();
+    assert_eq!(
+        constraint_name(&dup_job_err),
+        Some("background_jobs_one_active_employee_import")
+    );
+
+    // Clean up test background_jobs row so it stays tidy.
+    sqlx::query("UPDATE background_jobs SET status = 'failed' WHERE company_id = $1")
+        .bind(company_a)
+        .execute(&pool)
+        .await
+        .ok();
+
+    // 2. `code_items_scope_check` rejects NULL company on 'company' group & non-NULL on 'system' group
+    let company_group_null_err = sqlx::query(
+        r#"INSERT INTO code_items (company_id, group_code, code, label)
+           VALUES (NULL, 'DEPARTMENT', 'RND', 'R&D')"#,
+    )
+    .execute(&pool)
+    .await
+    .unwrap_err();
+    assert_eq!(
+        constraint_name(&company_group_null_err),
+        Some("code_items_scope_check")
+    );
+
+    let system_group_tenant_err = sqlx::query(
+        r#"INSERT INTO code_items (company_id, group_code, code, label)
+           VALUES ($1, 'MY_STATE', 'CUSTOM_ST', 'Custom State')"#,
+    )
+    .bind(company_a)
+    .execute(&pool)
+    .await
+    .unwrap_err();
+    assert_eq!(
+        constraint_name(&system_group_tenant_err),
+        Some("code_items_scope_check")
+    );
+
+    // 3. `enforce_immutable_company_id` rejects company_id mutation on `code_items`
+    let code_item_id: Uuid = sqlx::query_scalar(
+        r#"INSERT INTO code_items (company_id, group_code, code, label)
+           VALUES ($1, 'DEPARTMENT', $2, 'Quality')
+           RETURNING id"#,
+    )
+    .bind(company_a)
+    .bind(format!("QA_{}", &Uuid::new_v4().to_string()[..6]))
+    .fetch_one(&pool)
+    .await
+    .expect("seed company code_item");
+
+    let immutable_err = sqlx::query("UPDATE code_items SET company_id = $1 WHERE id = $2")
+        .bind(company_b)
+        .bind(code_item_id)
+        .execute(&pool)
+        .await
+        .unwrap_err();
+    assert!(
+        immutable_err
+            .to_string()
+            .contains("Tenant ownership cannot be changed"),
+        "expected immutable company_id error, got: {immutable_err}"
+    );
+
+    // 4. `pay_components_deduction_flags_chk` rejects deduction with subject_to_epf = TRUE
+    let ded_flag_err = sqlx::query(
+        r#"INSERT INTO pay_components
+           (company_id, code, name, category, item_type, subject_to_epf, subject_to_socso, subject_to_eis, subject_to_pcb, subject_to_hrdf)
+           VALUES ($1, 'BAD_DED', 'Bad Deduction', 'deduction', 'manual_deduction', TRUE, FALSE, FALSE, FALSE, FALSE)"#,
+    )
+    .bind(company_a)
+    .execute(&pool)
+    .await
+    .unwrap_err();
+    assert_eq!(
+        constraint_name(&ded_flag_err),
+        Some("pay_components_deduction_flags_chk")
+    );
+
+    // 5. `payroll_item_details_pay_component_same_company_check` rejects cross-company component
+    let comp_b_id: Uuid = sqlx::query_scalar(
+        r#"INSERT INTO pay_components
+           (company_id, code, name, category, item_type)
+           VALUES ($1, 'COMP_B', 'Company B Comp', 'earning', 'monthly_allowance')
+           RETURNING id"#,
+    )
+    .bind(company_b)
+    .fetch_one(&pool)
+    .await
+    .expect("seed company B pay_component");
+
+    let run_a_id: Uuid = sqlx::query_scalar(
+        r#"INSERT INTO payroll_runs
+           (company_id, payroll_group_id, period_year, period_month, period_start, period_end, pay_date)
+           VALUES ($1, $2, 2026, 7, '2026-07-01', '2026-07-31', '2026-07-31')
+           RETURNING id"#,
+    )
+    .bind(company_a)
+    .bind(group_a)
+    .fetch_one(&pool)
+    .await
+    .expect("seed payroll_run A");
+
+    let item_a_id: Uuid = sqlx::query_scalar(
+        r#"INSERT INTO payroll_items (payroll_run_id, employee_id, basic_salary, gross_salary, net_salary)
+           VALUES ($1, $2, 300000, 300000, 300000)
+           RETURNING id"#,
+    )
+    .bind(run_a_id)
+    .bind(emp_a)
+    .fetch_one(&pool)
+    .await
+    .expect("seed payroll_item A");
+
+    let cross_comp_err = sqlx::query(
+        r#"INSERT INTO payroll_item_details
+           (payroll_item_id, pay_component_id, category, item_type, description, amount)
+           VALUES ($1, $2, 'earning', 'monthly_allowance', 'Cross', 1000)"#,
+    )
+    .bind(item_a_id)
+    .bind(comp_b_id)
+    .execute(&pool)
+    .await
+    .unwrap_err();
+    assert!(
+        cross_comp_err
+            .to_string()
+            .contains("pay component must belong to the same company"),
+        "expected cross-company pay_component error, got: {cross_comp_err}"
     );
 }

@@ -12,6 +12,10 @@ pub(super) fn kiosk_routes() -> Router<AppState> {
     Router::new()
         .route("/attendance/kiosk/qr", post(attendance::kiosk_qr))
         .route(
+            "/attendance/kiosk/verify-pin",
+            post(attendance::kiosk_verify_pin),
+        )
+        .route(
             "/attendance/kiosk/check-in",
             post(attendance::kiosk_check_in)
                 .layer(DefaultBodyLimit::max(ATTENDANCE_PHOTO_REQUEST_MAX_BYTES)),
@@ -52,6 +56,8 @@ pub(super) fn session_ops_routes() -> Router<AppState> {
             post(attendance::check_out)
                 .layer(DefaultBodyLimit::max(ATTENDANCE_PHOTO_REQUEST_MAX_BYTES)),
         )
+        .route("/attendance/break/start", post(attendance::start_break))
+        .route("/attendance/break/end", post(attendance::end_break))
         .route(
             "/attendance/devices/challenge",
             post(attendance::create_device_challenge),
@@ -112,6 +118,10 @@ pub(super) fn routes() -> Router<AppState> {
         // Employee portal (check-in/out routes rate-limited above)
         .route("/attendance/my/today", get(attendance::my_today))
         .route("/attendance/my", get(attendance::my_attendance))
+        .route(
+            "/attendance/breaks/current",
+            get(attendance::current_breaks),
+        )
         .route("/attendance/devices/my", get(attendance::my_devices))
         // Bound devices & security settings (admin; mutations rate-limited above)
         .route("/attendance/devices", get(attendance::list_company_devices))
@@ -146,9 +156,21 @@ pub(super) fn routes() -> Router<AppState> {
             put(shift::update_template).delete(shift::delete_template),
         )
         .route("/employee-shifts", get(shift::overview))
+        .route("/employee-shifts/week", get(shift::week_roster))
+        .route("/employee-shifts/dated", put(shift::set_dated_shifts))
+        .route("/employee-shifts/copy-week", post(shift::copy_week))
         .route("/employee-shifts/off-days", put(shift::set_off_days))
         .route("/employee-shifts/bulk/preview", post(shift::preview_bulk))
         .route("/employee-shifts/bulk/publish", post(shift::publish_bulk))
+        .route("/employee-shifts/swaps", get(shift::list_shift_swaps))
+        .route(
+            "/employee-shifts/swaps/{id}/approve",
+            post(shift::approve_shift_swap),
+        )
+        .route(
+            "/employee-shifts/swaps/{id}/reject",
+            post(shift::reject_shift_swap),
+        )
         .route(
             "/employee-shifts/{employee_id}",
             get(shift::get_employee).put(shift::save_employee),
@@ -192,6 +214,14 @@ pub(super) fn routes() -> Router<AppState> {
             post(attendance_network::approve_candidate),
         )
         .route(
+            "/attendance/anomalies/dismissals",
+            get(attendance::list_anomaly_dismissals).post(attendance::create_anomaly_dismissal),
+        )
+        .route(
+            "/attendance/anomalies/dismissals/{id}",
+            delete(attendance::delete_anomaly_dismissal),
+        )
+        .route(
             "/attendance/networks/candidates/dismiss",
             post(attendance_network::dismiss_candidate),
         )
@@ -209,7 +239,7 @@ pub(super) fn import_routes() -> Router<AppState> {
         )
         .route(
             "/employee-shifts/import/preview",
-            post(shift::preview_roster_import),
+            post(shift::preview_roster_import).layer(DefaultBodyLimit::max(4 * 1024 * 1024)),
         )
         .route(
             "/employee-shifts/import/publish",

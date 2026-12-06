@@ -65,7 +65,7 @@ pub async fn create_holiday(
     Ok(holiday)
 }
 
-/// Update a holiday
+/// Update a holiday (all occurrences or a single year's recurring exception).
 #[allow(clippy::too_many_arguments)]
 pub async fn update_holiday(
     pool: &PgPool,
@@ -77,12 +77,88 @@ pub async fn update_holiday(
     description: Option<&str>,
     is_recurring: Option<bool>,
     state: Option<&str>,
+    scope: Option<&str>,
+    occurrence_year: Option<i32>,
     updated_by: Uuid,
     audit_meta: Option<&AuditRequestMeta>,
 ) -> AppResult<Holiday> {
     let existing = holiday_repo::get_by_id(pool, id, company_id)
         .await?
         .ok_or_else(|| AppError::NotFound("Holiday not found".into()))?;
+    let eff_scope = scope.unwrap_or("all").trim().to_ascii_lowercase();
+    if eff_scope == "this_year" {
+        if !existing.is_recurring {
+            return Err(AppError::BadRequest(
+                "Single-year exception scope is only supported for recurring holidays.".into(),
+            ));
+        }
+        let year = occurrence_year
+            .or_else(|| date.map(|d| d.year()))
+            .unwrap_or_else(|| existing.date.year());
+        if !(1900..=2100).contains(&year) {
+            return Err(AppError::BadRequest(
+                "occurrence_year must be between 1900 and 2100".into(),
+            ));
+        }
+        let default_date = crate::core::datetime::ymd(
+            year,
+            crate::core::datetime::month_num(existing.date),
+            u32::from(existing.date.day()),
+        )
+        .unwrap_or(existing.date);
+        let override_date = date.unwrap_or(default_date);
+        let exc = holiday_repo::upsert_exception(
+            pool,
+            company_id,
+            existing.id,
+            year,
+            Some(override_date),
+            name,
+            holiday_type,
+            description,
+            updated_by,
+        )
+        .await?;
+        let virtual_holiday = Holiday {
+            date: exc.override_date.unwrap_or(override_date),
+            name: exc
+                .override_name
+                .clone()
+                .unwrap_or_else(|| existing.name.clone()),
+            holiday_type: exc
+                .override_holiday_type
+                .clone()
+                .unwrap_or_else(|| existing.holiday_type.clone()),
+            description: exc
+                .override_description
+                .clone()
+                .or_else(|| existing.description.clone()),
+            ..existing.clone()
+        };
+        let _ = audit_service::log_action_with_metadata(
+            pool,
+            Some(company_id),
+            Some(updated_by),
+            "upsert_holiday_exception",
+            "holiday",
+            Some(existing.id),
+            Some(serde_json::to_value(&existing).unwrap_or_default()),
+            Some(serde_json::to_value(&exc).unwrap_or_default()),
+            Some(&format!(
+                "Updated {year} occurrence of recurring holiday '{}' to {}",
+                virtual_holiday.name, virtual_holiday.date
+            )),
+            audit_meta,
+        )
+        .await;
+        return Ok(virtual_holiday);
+    }
+    if eff_scope != "all" {
+        return Err(AppError::BadRequest(
+            "Invalid scope; expected 'all' or 'this_year'".into(),
+        ));
+    }
+
     let holiday = holiday_repo::update(
         pool,
         id,
@@ -116,17 +192,72 @@ pub async fn update_holiday(
     Ok(holiday)
 }
 
-/// Delete a holiday
+/// Delete a holiday (all occurrences or suppress a single year of a recurring holiday).
 pub async fn delete_holiday(
     pool: &PgPool,
     company_id: Uuid,
     id: Uuid,
+    scope: Option<&str>,
+    occurrence_year: Option<i32>,
     actor_id: Uuid,
     audit_meta: Option<&AuditRequestMeta>,
 ) -> AppResult<()> {
     let existing = holiday_repo::get_by_id(pool, id, company_id)
         .await?
         .ok_or_else(|| AppError::NotFound("Holiday not found".into()))?;
+    let eff_scope = scope.unwrap_or("all").trim().to_ascii_lowercase();
+    if eff_scope == "this_year" {
+        if !existing.is_recurring {
+            return Err(AppError::BadRequest(
+                "Single-year exception scope is only supported for recurring holidays.".into(),
+            ));
+        }
+        let year = occurrence_year.ok_or_else(|| {
+            AppError::BadRequest(
+                "occurrence_year is required when deleting a single occurrence.".into(),
+            )
+        })?;
+        if !(1900..=2100).contains(&year) {
+            return Err(AppError::BadRequest(
+                "occurrence_year must be between 1900 and 2100".into(),
+            ));
+        }
+        let exc = holiday_repo::upsert_exception(
+            pool,
+            company_id,
+            existing.id,
+            year,
+            None,
+            None,
+            None,
+            None,
+            actor_id,
+        )
+        .await?;
+        let _ = audit_service::log_action_with_metadata(
+            pool,
+            Some(company_id),
+            Some(actor_id),
+            "suppress_holiday_exception",
+            "holiday",
+            Some(id),
+            Some(serde_json::to_value(&existing).unwrap_or_default()),
+            Some(serde_json::to_value(&exc).unwrap_or_default()),
+            Some(&format!(
+                "Suppressed {year} occurrence of recurring holiday '{}'",
+                existing.name
+            )),
+            audit_meta,
+        )
+        .await;
+        return Ok(());
+    }
+    if eff_scope != "all" {
+        return Err(AppError::BadRequest(
+            "Invalid scope; expected 'all' or 'this_year'".into(),
+        ));
+    }
+
     let rows = holiday_repo::delete(pool, id, company_id).await?;
     if rows == 0 {
         return Err(AppError::NotFound("Holiday not found".into()));
@@ -216,12 +347,13 @@ pub async fn update_working_days_audited(
     Ok(updated)
 }
 
-/// Get calendar summary for a month (working days count, holidays, config)
+/// Get calendar summary for a month (working days count, holidays, config, approved leaves)
 pub async fn get_month_calendar(
     pool: &PgPool,
     company_id: Uuid,
     year: i32,
     month: u32,
+    hide_archived: bool,
 ) -> AppResult<MonthCalendar> {
     if !(1900..=2100).contains(&year) {
         return Err(AppError::BadRequest(
@@ -231,8 +363,26 @@ pub async fn get_month_calendar(
     if !(1..=12).contains(&month) {
         return Err(AppError::BadRequest("Invalid month".into()));
     }
-    let working_day_config = get_working_days(pool, company_id).await?;
-    let holidays = get_holidays(pool, company_id, year).await?;
+    let month_start = crate::core::datetime::ymd(year, month, 1)
+        .ok_or_else(|| AppError::BadRequest("Invalid month".into()))?;
+    let time_month = u8::try_from(month)
+        .ok()
+        .and_then(|m| time::Month::try_from(m).ok())
+        .ok_or_else(|| AppError::BadRequest("Invalid month".into()))?;
+    let month_end = crate::core::datetime::ymd(year, month, u32::from(time_month.length(year)))
+        .ok_or_else(|| AppError::BadRequest("Invalid month".into()))?;
+
+    let (working_day_config, holidays, leaves) = tokio::try_join!(
+        get_working_days(pool, company_id),
+        get_holidays(pool, company_id, year),
+        crate::repositories::leave_requests::list_approved_in_span(
+            pool,
+            company_id,
+            month_start,
+            month_end,
+            hide_archived,
+        ),
+    )?;
 
     // Filter holidays to this month
     let month_holidays: Vec<Holiday> = holidays
@@ -249,6 +399,7 @@ pub async fn get_month_calendar(
         working_days,
         holidays: month_holidays,
         working_day_config,
+        leaves,
     })
 }
 
@@ -353,6 +504,92 @@ pub async fn count_working_days_between(
         &config,
         &holiday_dates,
     ))
+}
+
+/// Count working days for a specific employee (respecting per-employee shift
+/// rest days over company working-day config, while still excluding public holidays).
+pub async fn count_working_days_for_employee(
+    pool: &PgPool,
+    company_id: Uuid,
+    employee_id: Uuid,
+    start_date: Date,
+    end_date: Date,
+) -> AppResult<i32> {
+    if end_date < start_date {
+        return Ok(0);
+    }
+    if (end_date - start_date).whole_days() > MAX_CALENDAR_SPAN_DAYS {
+        return Err(AppError::BadRequest(
+            "Date range is too large to evaluate".into(),
+        ));
+    }
+
+    let config = get_working_days(pool, company_id).await?;
+    let all_holidays = holiday_repo::list_for_range(pool, company_id, start_date, end_date).await?;
+    let holiday_dates: std::collections::HashSet<Date> =
+        all_holidays.iter().map(|h| h.date).collect();
+
+    let mut dates = Vec::new();
+    let mut cursor = start_date;
+    while cursor <= end_date {
+        dates.push(cursor);
+        match cursor.next_day() {
+            Some(next) => cursor = next,
+            None => break,
+        }
+    }
+
+    let shifts = crate::repositories::employee_work_schedules::find_effective_for_dates(
+        pool,
+        employee_id,
+        &dates,
+    )
+    .await?;
+    let shift_map: std::collections::HashMap<Date, bool> = shifts
+        .into_iter()
+        .filter(|s| s.is_active)
+        .map(|s| (s.date, !s.is_day_off))
+        .collect();
+
+    let week = working_week(&config);
+    let mut count = 0;
+    for d in dates {
+        if holiday_dates.contains(&d) {
+            continue;
+        }
+        let is_work = shift_map
+            .get(&d)
+            .copied()
+            .unwrap_or_else(|| week[d.weekday().number_days_from_sunday() as usize]);
+        if is_work {
+            count += 1;
+        }
+    }
+    Ok(count)
+}
+
+/// Count leave days for an employee under `count_mode` (`"calendar_days"` for
+/// consecutive statutory leaves like Maternity/Paternity, `"working_days"` otherwise).
+pub async fn count_leave_days_for_employee(
+    pool: &PgPool,
+    company_id: Uuid,
+    employee_id: Uuid,
+    count_mode: &str,
+    start_date: Date,
+    end_date: Date,
+) -> AppResult<i32> {
+    if end_date < start_date {
+        return Ok(0);
+    }
+    if (end_date - start_date).whole_days() > MAX_CALENDAR_SPAN_DAYS {
+        return Err(AppError::BadRequest(
+            "Date range is too large to evaluate".into(),
+        ));
+    }
+    if count_mode == "calendar_days" {
+        return Ok(((end_date - start_date).whole_days() + 1) as i32);
+    }
+    count_working_days_for_employee(pool, company_id, employee_id, start_date, end_date).await
 }
 
 /// Import holidays from a Google Calendar ICS URL

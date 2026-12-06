@@ -1,15 +1,17 @@
-import { useMemo, useState } from 'react';
+import { Suspense, lazy, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle,
+  Banknote,
   Bell,
   Calculator,
   CalendarCog,
   Check,
   Landmark,
   Layers,
+  ListChecks,
   Mail,
   MonitorSmartphone,
   ShieldCheck,
@@ -22,9 +24,6 @@ import type { CompanySetting, SettingUpdate } from '@/types';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { Skeleton } from '@/components/ui/Skeleton';
-import { SessionManagement } from '@/components/security/SessionManagement';
-import { AppInstallCard } from '@/components/pwa/AppInstallCard';
-import { NotificationActivationCard } from '@/components/pwa/NotificationActivationCard';
 import { useConfirm } from '@/lib/confirm';
 import { useToast } from '@/lib/toast';
 import { useUnsavedChanges } from '@/hooks/useUnsavedChanges';
@@ -32,9 +31,33 @@ import { usePermissions } from '@/hooks/usePermissions';
 import { getErrorMessage } from '@/lib/utils';
 import { SettingsNav, type SettingsNavItem } from './SettingsNav';
 import { CompanyCategorySection } from './CompanyCategorySection';
-import { LeaveTypesSection } from './LeaveTypesSection';
-import { PayrollGroupsSection } from './PayrollGroupsSection';
-import { SecuritySection } from './SecuritySection';
+
+const LeaveTypesSection = lazy(() =>
+  import('./LeaveTypesSection').then((m) => ({ default: m.LeaveTypesSection })),
+);
+const PayrollGroupsSection = lazy(() =>
+  import('./PayrollGroupsSection').then((m) => ({ default: m.PayrollGroupsSection })),
+);
+const CodeSetupSection = lazy(() =>
+  import('./CodeSetupSection').then((m) => ({ default: m.CodeSetupSection })),
+);
+const PayComponentsSection = lazy(() =>
+  import('./PayComponentsSection').then((m) => ({ default: m.PayComponentsSection })),
+);
+const SecuritySection = lazy(() =>
+  import('./SecuritySection').then((m) => ({ default: m.SecuritySection })),
+);
+const SessionManagement = lazy(() =>
+  import('@/components/security/SessionManagement').then((m) => ({ default: m.SessionManagement })),
+);
+const AppInstallCard = lazy(() =>
+  import('@/components/pwa/AppInstallCard').then((m) => ({ default: m.AppInstallCard })),
+);
+const NotificationActivationCard = lazy(() =>
+  import('@/components/pwa/NotificationActivationCard').then((m) => ({
+    default: m.NotificationActivationCard,
+  })),
+);
 
 const SECTION_ICONS: Record<string, LucideIcon> = {
   system: SlidersHorizontal,
@@ -44,6 +67,8 @@ const SECTION_ICONS: Record<string, LucideIcon> = {
   email: Mail,
   leave_types: CalendarCog,
   payroll_groups: Layers,
+  code_setup: ListChecks,
+  pay_components: Banknote,
   security: ShieldCheck,
   sessions: MonitorSmartphone,
   app: Smartphone,
@@ -76,6 +101,7 @@ export function SettingsPage() {
   } = useQuery({
     queryKey: ['settings'],
     queryFn: () => getSettings(),
+    enabled: canManageLeaveTypes,
   });
 
   const grouped = useMemo(() => {
@@ -118,6 +144,22 @@ export function SettingsPage() {
               id: 'payroll_groups',
               label: t('settings.sections.payroll_groups.label'),
               icon: SECTION_ICONS.payroll_groups,
+              group: 'Workspace' as const,
+            },
+            {
+              id: 'pay_components',
+              label: t('settings.sections.pay_components.label'),
+              icon: SECTION_ICONS.pay_components,
+              group: 'Workspace' as const,
+            },
+          ]
+        : []),
+      ...(canManageLeaveTypes
+        ? [
+            {
+              id: 'code_setup',
+              label: t('settings.sections.code_setup.label'),
+              icon: SECTION_ICONS.code_setup,
               group: 'Workspace' as const,
             },
           ]
@@ -186,7 +228,7 @@ export function SettingsPage() {
 
   const isWorkspace = workspaceCategories.includes(active);
 
-  if (isLoading) {
+  if (canManageLeaveTypes && isLoading) {
     return (
       <div className="space-y-6">
         <PageHeader title={t('settings.title')} subtitle={t('settings.subtitle')} />
@@ -221,7 +263,7 @@ export function SettingsPage() {
         }
       />
 
-      {isError && (
+      {canManageLeaveTypes && isError && (
         <div className="card">
           <EmptyState
             compact
@@ -256,25 +298,33 @@ export function SettingsPage() {
               onDiscard={handleDiscard}
               saving={mutation.isPending}
             />
-          ) : active === 'leave_types' ? (
-            <LeaveTypesSection />
-          ) : active === 'payroll_groups' ? (
-            <PayrollGroupsSection />
           ) : (
-            <>
-              <h2 className="section-title">{t(`settings.sections.${active}.label`)}</h2>
-              <p className="text-sm text-gray-600 dark:text-slate-300 mt-1 mb-4">{t(`settings.sections.${active}.description`)}</p>
-              {active === 'security' ? (
-                <SecuritySection />
-              ) : active === 'sessions' ? (
-                <SessionManagement />
+            <Suspense fallback={<Skeleton className="h-48 w-full rounded-xl" />}>
+              {active === 'leave_types' ? (
+                <LeaveTypesSection />
+              ) : active === 'payroll_groups' ? (
+                <PayrollGroupsSection />
+              ) : active === 'code_setup' ? (
+                <CodeSetupSection />
+              ) : active === 'pay_components' ? (
+                <PayComponentsSection />
               ) : (
-                <div className="space-y-6">
-                  <AppInstallCard />
-                  <NotificationActivationCard />
-                </div>
+                <>
+                  <h2 className="section-title">{t(`settings.sections.${active}.label`)}</h2>
+                  <p className="text-sm text-gray-600 dark:text-slate-300 mt-1 mb-4">{t(`settings.sections.${active}.description`)}</p>
+                  {active === 'security' ? (
+                    <SecuritySection />
+                  ) : active === 'sessions' ? (
+                    <SessionManagement />
+                  ) : (
+                    <div className="space-y-6">
+                      <AppInstallCard />
+                      <NotificationActivationCard />
+                    </div>
+                  )}
+                </>
               )}
-            </>
+            </Suspense>
           )}
         </div>
       </div>

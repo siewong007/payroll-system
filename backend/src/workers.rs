@@ -16,11 +16,12 @@ use crate::repositories::{
     password_reset_requests, push_outbox, push_subscriptions, refresh_tokens, user_sessions,
 };
 use crate::services::job_health_service::{
-    self, JOB_AUTO_ABSENT, JOB_EMAIL_OUTBOX, JOB_PUSH_OUTBOX, JOB_RETENTION_CLEANUP,
+    self, JOB_AUTO_ABSENT, JOB_COMPLIANCE_ALERTS, JOB_EMAIL_OUTBOX, JOB_ORPHAN_UPLOAD_SWEEP,
+    JOB_PUSH_OUTBOX, JOB_RETENTION_CLEANUP,
 };
 use crate::services::{
-    attendance_network_service, attendance_service, dashboard_service, email_service, push_service,
-    upload_service,
+    attendance_network_service, attendance_service, dashboard_service, email_service, job_service,
+    push_service, upload_service,
 };
 
 // Retention windows for the daily cleanup task. Audit rows default to the
@@ -48,18 +49,27 @@ pub struct BackgroundWorkers {
     compliance_alerts: JoinHandle<()>,
     outbox: JoinHandle<()>,
     push: JoinHandle<()>,
+    job_lease_reaper: JoinHandle<()>,
 }
 
 impl BackgroundWorkers {
     pub async fn shutdown(self) {
-        let _ = tokio::join!(
-            self.cleanup,
-            self.orphan_upload,
-            self.absent,
-            self.compliance_alerts,
-            self.outbox,
-            self.push,
-        );
+        if tokio::time::timeout(std::time::Duration::from_secs(20), async {
+            let _ = tokio::join!(
+                self.cleanup,
+                self.orphan_upload,
+                self.absent,
+                self.compliance_alerts,
+                self.outbox,
+                self.push,
+                self.job_lease_reaper,
+            );
+        })
+        .await
+        .is_err()
+        {
+            tracing::warn!("Background workers did not drain within 20s shutdown timeout");
+        }
     }
 }
 
@@ -76,6 +86,7 @@ pub fn spawn_all(
         outbox: spawn_email_outbox(pool.clone(), mailer.clone(), shutdown_rx.clone()),
         push: spawn_push_outbox(pool.clone(), push.clone(), shutdown_rx.clone()),
         orphan_upload: spawn_orphan_upload_sweep(pool.clone(), shutdown_rx.clone()),
+        job_lease_reaper: spawn_job_lease_reaper(pool.clone(), shutdown_rx.clone()),
     }
 }
 
@@ -403,10 +414,6 @@ fn spawn_auto_absent(
     mut absent_shutdown: watch::Receiver<bool>,
 ) -> JoinHandle<()> {
     tokio::spawn(async move {
-        use crate::core::schedule::next_daily_run_utc;
-
-        const RUN_HOUR_UTC: u32 = 4;
-        const RUN_MINUTE_UTC: u32 = 30;
         const AUTO_ABSENT_LOCK_KEY: i64 = 7_492_026_102;
 
         if let Some(lock_guard) = try_advisory_lock_guard(&absent_pool, AUTO_ABSENT_LOCK_KEY).await
@@ -458,15 +465,18 @@ fn spawn_auto_absent(
         }
 
         loop {
+            use crate::core::schedule::next_hourly_run_utc;
+
+            const HOURLY_MINUTE_UTC: u32 = 35;
             let now = time::OffsetDateTime::now_utc();
-            let next = next_daily_run_utc(now, RUN_HOUR_UTC, RUN_MINUTE_UTC);
+            let next = next_hourly_run_utc(now, HOURLY_MINUTE_UTC);
             let delay = std::time::Duration::try_from(next - now)
                 .unwrap_or(std::time::Duration::from_secs(60))
                 .max(std::time::Duration::from_secs(60));
             tracing::info!(
                 next_run_utc = %next,
                 sleep_secs = delay.as_secs(),
-                "auto-absent: scheduled next run"
+                "auto-absent: scheduled next hourly pass"
             );
             tokio::select! {
                 _ = absent_shutdown.changed() => break,
@@ -662,12 +672,30 @@ fn spawn_orphan_upload_sweep(
                 continue;
             };
             match upload_service::purge_unreferenced_uploads(&orphan_upload_pool, 24).await {
-                Ok(rows) if rows > 0 => {
-                    tracing::info!(rows, "periodic unreferenced-uploads purge: completed");
+                Ok(rows) => {
+                    if rows > 0 {
+                        tracing::info!(rows, "periodic unreferenced-uploads purge: completed");
+                    }
+                    job_health_service::record_job_run(
+                        &orphan_upload_pool,
+                        JOB_ORPHAN_UPLOAD_SWEEP,
+                        true,
+                        rows,
+                        None,
+                    )
+                    .await;
                 }
-                Ok(_) => {}
                 Err(e) => {
-                    tracing::error!("Periodic unreferenced upload purge failed: {}", e);
+                    let msg = e.to_string();
+                    tracing::error!("Periodic unreferenced upload purge failed: {}", msg);
+                    job_health_service::record_job_run(
+                        &orphan_upload_pool,
+                        JOB_ORPHAN_UPLOAD_SWEEP,
+                        false,
+                        0,
+                        Some(&msg),
+                    )
+                    .await;
                 }
             }
             lock_guard.release().await;
@@ -707,12 +735,64 @@ fn spawn_compliance_alerts(
                 continue;
             };
             match dashboard_service::dispatch_scheduled_compliance_alerts(&compliance_pool).await {
-                Ok(count) if count > 0 => {
-                    tracing::info!(dispatched = count, "compliance alerts: dispatched");
+                Ok(count) => {
+                    if count > 0 {
+                        tracing::info!(dispatched = count, "compliance alerts: dispatched");
+                    }
+                    job_health_service::record_job_run(
+                        &compliance_pool,
+                        JOB_COMPLIANCE_ALERTS,
+                        true,
+                        count,
+                        None,
+                    )
+                    .await;
                 }
-                Ok(_) => {}
                 Err(e) => {
-                    tracing::error!("Compliance alert dispatch failed: {}", e);
+                    let msg = e.to_string();
+                    tracing::error!("Compliance alert dispatch failed: {}", msg);
+                    job_health_service::record_job_run(
+                        &compliance_pool,
+                        JOB_COMPLIANCE_ALERTS,
+                        false,
+                        0,
+                        Some(&msg),
+                    )
+                    .await;
+                }
+            }
+            lock_guard.release().await;
+        }
+    })
+}
+
+fn spawn_job_lease_reaper(
+    reaper_pool: PgPool,
+    mut reaper_shutdown: watch::Receiver<bool>,
+) -> JoinHandle<()> {
+    tokio::spawn(async move {
+        const REAPER_LOCK_KEY: i64 = 7_492_026_105;
+        let mut interval = tokio::time::interval(std::time::Duration::from_secs(60));
+        interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        loop {
+            tokio::select! {
+                _ = reaper_shutdown.changed() => break,
+                _ = interval.tick() => {}
+            }
+            if *reaper_shutdown.borrow() {
+                break;
+            }
+            let Some(lock_guard) = try_advisory_lock_guard(&reaper_pool, REAPER_LOCK_KEY).await
+            else {
+                continue;
+            };
+            match job_service::reap_expired_leases(&reaper_pool).await {
+                Ok(0) => {}
+                Ok(reaped) => {
+                    tracing::warn!(reaped, "reaped background jobs with expired worker leases");
+                }
+                Err(e) => {
+                    tracing::error!(error = %e, "background job lease reaper failed");
                 }
             }
             lock_guard.release().await;

@@ -1,12 +1,14 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Ban, Download, FileSpreadsheet, Plus } from 'lucide-react';
+import { Ban, Download, FileSpreadsheet, Plus, Trash2 } from 'lucide-react';
 import {
   createCp38Directive,
   createTp1Claim,
   createTp3Record,
   deactivateCp38Directive,
+  deleteTp1Claim,
+  getTp1Catalog,
   listCp38Directives,
   listTp1Claims,
   listTp3Records,
@@ -38,9 +40,15 @@ export function EmployeeTaxRecordsSection({
   const queryClient = useQueryClient();
 
   const currentYear = new Date().getFullYear();
+  const resignedYear = dateResigned ? Number(dateResigned.slice(0, 4)) : NaN;
+  const defaultYear = Number.isFinite(resignedYear) && resignedYear > 2000 ? resignedYear : currentYear;
   const [tab, setTab] = useState<TaxTab>('tp1');
-  const [taxYear, setTaxYear] = useState(currentYear);
+  const [taxYear, setTaxYear] = useState(defaultYear);
   const [downloadingForm, setDownloadingForm] = useState<'cp22' | 'cp22a' | null>(null);
+
+  useEffect(() => {
+    setTaxYear(defaultYear);
+  }, [employeeId, defaultYear]);
 
   // TP1 modal
   const [showTp1Modal, setShowTp1Modal] = useState(false);
@@ -81,6 +89,21 @@ export function EmployeeTaxRecordsSection({
   const tp3Query = useQuery({
     queryKey: ['employeeTp3', employeeId],
     queryFn: () => listTp3Records(employeeId),
+  });
+
+  const tp1CatalogQuery = useQuery({
+    queryKey: ['tp1Catalog'],
+    queryFn: getTp1Catalog,
+    enabled: canEdit,
+  });
+
+  const deleteTp1Mutation = useMutation({
+    mutationFn: (claimId: string) => deleteTp1Claim(employeeId, claimId),
+    onSuccess: async () => {
+      toast.success(t('employees.taxRecords.tp1Deleted'));
+      await queryClient.invalidateQueries({ queryKey: ['employeeTp1', employeeId] });
+    },
+    onError: (err) => toast.error(getErrorMessage(err, t('employees.taxRecords.deleteFailed'))),
   });
 
   const createTp1Mutation = useMutation({
@@ -173,7 +196,9 @@ export function EmployeeTaxRecordsSection({
     onError: (err) => toast.error(getErrorMessage(err, t('employees.taxRecords.saveFailed'))),
   });
 
-  const yearChoices = [currentYear - 1, currentYear, currentYear + 1];
+  const yearChoices = Array.from(
+    new Set([currentYear - 1, currentYear, currentYear + 1, defaultYear]),
+  ).sort((a, b) => a - b);
 
   return (
     <section className="card space-y-4">
@@ -313,9 +338,33 @@ export function EmployeeTaxRecordsSection({
                       </div>
                     )}
                   </div>
-                  <span className="font-semibold tabular-nums whitespace-nowrap text-gray-900 dark:text-slate-100">
-                    {formatMYR(c.amount_sen)}
-                  </span>
+                  <div className="flex items-center gap-2">
+                    <span className="font-semibold tabular-nums whitespace-nowrap text-gray-900 dark:text-slate-100">
+                      {formatMYR(c.amount_sen)}
+                    </span>
+                    {canEdit && (
+                      <button
+                        type="button"
+                        disabled={deleteTp1Mutation.isPending}
+                        onClick={async () => {
+                          const ok = await confirm({
+                            title: t('employees.taxRecords.deleteTp1Title'),
+                            description: t('employees.taxRecords.deleteTp1Body', {
+                              code: c.relief_code,
+                              amount: formatMYR(c.amount_sen),
+                            }),
+                            confirmLabel: t('common.delete'),
+                            variant: 'danger',
+                          });
+                          if (ok) deleteTp1Mutation.mutate(c.id);
+                        }}
+                        aria-label={t('common.delete')}
+                        className="btn-secondary min-h-8 !py-1 !px-2 !text-xs text-red-600 dark:text-red-400"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                      </button>
+                    )}
+                  </div>
                 </div>
               ))}
             </div>
@@ -481,14 +530,21 @@ export function EmployeeTaxRecordsSection({
             </FormField>
             <FormField label={t('employees.taxRecords.reliefCode')} required>
               {(aria) => (
-                <input
+                <select
                   {...aria}
-                  type="text"
                   value={tp1Code}
                   onChange={(e) => setTp1Code(e.target.value)}
-                  placeholder="lifestyle" // i18n-ok: relief code identifier example
                   className="form-input"
-                />
+                >
+                  <option value="">{t('common.select')}</option>
+                  {(tp1CatalogQuery.data ?? []).map((item) => (
+                    <option key={item.code} value={item.code}>
+                      {item.label}
+                      {item.annual_cap_sen != null ? ` (${formatMYR(item.annual_cap_sen)})` : ''}
+                    </option>
+                  ))}
+                  <option value="OTHER_TP1">{t('employees.taxRecords.otherTp1')}</option>
+                </select>
               )}
             </FormField>
           </div>

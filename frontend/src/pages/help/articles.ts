@@ -104,6 +104,29 @@ export const articles: Record<HelpSlug, HelpArticle> = {
     requires: ['manage_merit'],
     action: { to: ROUTES.MERIT, labelKey: 'merit.title' },
   },
+  'off-cycle-payroll': {
+    audience: 'staff',
+    topic: 'payroll',
+    requires: ['manage_payroll_draft'],
+    action: { to: ROUTES.PAYROLL_PROCESS, labelKey: 'payroll.process.title' },
+  },
+  'multi-level-approvals': {
+    audience: 'staff',
+    topic: 'approvals',
+    requires: ['view_approvals'],
+    action: { to: ROUTES.APPROVALS, labelKey: 'approvals.title' },
+  },
+  'shift-swaps-and-breaks': {
+    audience: 'portal',
+    topic: 'attendance',
+    action: { to: ROUTES.PORTAL_ATTENDANCE, labelKey: 'portal.myAttendance.title' },
+  },
+  'company-user-groups': {
+    audience: 'staff',
+    topic: 'account',
+    requires: ['manage_company_groups'],
+    action: { to: ROUTES.USER_GROUPS, labelKey: 'nav.userGroups' },
+  },
 };
 
 export const articleSlugs = Object.keys(articles) as HelpSlug[];

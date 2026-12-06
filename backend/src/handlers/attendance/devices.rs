@@ -120,16 +120,17 @@ pub async fn revoke_device(
     auth: AuthUser,
     audit_meta: AuditRequestMeta,
     Path(id): Path<Uuid>,
-    Json(req): Json<RevokeDeviceRequest>,
+    body: Option<Json<RevokeDeviceRequest>>,
 ) -> AppResult<Json<EmployeeAttendanceDevice>> {
     let company_id = auth.company_id()?;
     auth.require_permission(Permission::ManageAttendance)?;
+    let reason = body.and_then(|Json(r)| r.reason);
     let device = attendance_device_service::revoke_device(
         &state.pool,
         company_id,
         id,
         auth.0.sub,
-        req.reason.as_deref(),
+        reason.as_deref(),
         Some(&audit_meta),
     )
     .await?;

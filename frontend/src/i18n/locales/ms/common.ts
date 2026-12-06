@@ -56,6 +56,8 @@ export const msCommon: typeof enCommon = {
     retry: 'Cuba Lagi',
     reload: 'Muat Semula',
     loadFailed: 'Gagal memuatkan data',
+    collapse: 'Runtuhkan',
+    external: 'Luaran',
     optional: 'pilihan',
     required: 'wajib',
     selected: '{{count}} dipilih',
@@ -144,6 +146,7 @@ export const msCommon: typeof enCommon = {
     id: 'ID',
     action: 'Tindakan',
     generating: 'Menjana…',
+    generatingProgress: 'Menjana {{done}}/{{total}}…',
     downloading: 'Memuat turun…',
     noData: 'Tiada data',
     offlineBanner: 'Anda kini di luar talian. Perubahan mungkin tidak disimpan sehingga sambungan dipulihkan.',
@@ -191,6 +194,7 @@ export const msCommon: typeof enCommon = {
     collapseSidebar: 'Kuncupkan bar sisi',
     expandSidebar: 'Kembangkan bar sisi',
     quickSearch: 'Navigasi pantas',
+    navigationMenu: 'Menu navigasi',
     companies: 'Syarikat',
     users: 'Pengguna',
     roles: 'Peranan',
@@ -214,6 +218,7 @@ export const msCommon: typeof enCommon = {
       claims: 'Tuntutan',
       overtime: 'Kerja Lebih Masa',
       teamCalendar: 'Kalendar Pasukan',
+      documents: 'Dokumen',
       notifications: 'Pemberitahuan',
       more: 'Lagi',
       profileShort: 'Profil',
@@ -391,6 +396,10 @@ export const msCommon: typeof enCommon = {
       archived: 'Diarkibkan',
       expiring: 'Hampir tamat ({{days}}h)',
     },
+    bankAccountType: {
+      savings: 'Simpanan',
+      current: 'Semasa',
+    },
     claimCategory: {
       Transport: 'Pengangkutan',
       Meals: 'Makanan',
@@ -417,6 +426,18 @@ export const msCommon: typeof enCommon = {
       light: 'Cerah',
       dark: 'Gelap',
       system: 'Sistem',
+    },
+    festive: {
+      label: 'Tema Perayaan',
+      none: 'Lalai',
+      auto: 'Automatik',
+      christmas: 'Krismas',
+      newYear: 'Tahun Baru',
+      hariRaya: 'Hari Raya Aidilfitri',
+      deepavali: 'Hari Deepavali',
+      effectsLabel: 'Kesan latar',
+      effectsOn: 'Hidup',
+      effectsOff: 'Tutup',
     },
     commandPalette: {
       placeholder: 'Pergi ke halaman, tukar bahasa, atau jalankan tindakan…',
@@ -490,6 +511,7 @@ export const msCommon: typeof enCommon = {
       compliance: {
         title: 'Makluman Pematuhan HR',
         subtitle: 'Dalam tempoh {{days}} hari (termasuk tertunggak)',
+        subtitleWindows: 'Percubaan dalam {{probationDays}}h · Dokumen dalam {{expiryDays}}h',
         allClear: 'Semua teratur',
         probationsTitle: 'Tamat Tempoh Percubaan ({{count}})',
         documentsTitle: 'Dokumen Hampir Luput ({{count}})',
@@ -716,6 +738,7 @@ export const msCommon: typeof enCommon = {
       testTitle: 'Pemberitahuan Ujian PayrollMY',
       testBody: 'Pemberitahuan berfungsi dengan baik pada peranti ini.',
       testSentToast: 'Pemberitahuan ujian telah dihantar.',
+      testZeroSentToast: 'Tiada langganan push aktif menerima pemberitahuan ujian. Cuba sambung semula push.',
       testFailedToast: 'Tidak dapat memaparkan pemberitahuan pada peranti ini.',
     },
     update: {
@@ -733,6 +756,48 @@ export const msCommon: typeof enCommon = {
       upToDateToast: 'Anda menggunakan versi terkini (v{{version}}).',
       checkFailedToast: 'Tidak dapat menyemak kemas kini buat masa ini. Sila cuba sebentar lagi.',
       currentVersion: 'Versi {{version}}',
+    },
+  },
+  notifications: {
+    templates: {
+      payroll: {
+        payslip_ready: {
+          title: 'Slip Gaji Sedia',
+          message: 'Slip gaji anda bagi {{month}}/{{year}} kini tersedia.',
+        },
+      },
+      shifts: {
+        schedule_updated: {
+          title: 'Jadual Syif Dikemas Kini',
+          message: '{{summary}}',
+        },
+        swap_requested: {
+          title: 'Permintaan Pertukaran Syif',
+          message: '{{requester}} memohon untuk bertukar syif dengan anda ({{requester_date}} ↔ {{target_date}}).',
+        },
+        swap_peer_accepted: {
+          title: 'Rakan Sekerja Menerima Pertukaran Syif',
+          message: '{{colleague}} bersetuju bertukar syif ({{requester_date}} ↔ {{target_date}}), menunggu kelulusan pengurus.',
+        },
+        swap_pending_approval: {
+          title: 'Pertukaran Syif Menunggu Kelulusan',
+          message: '{{requester}} dan {{target}} bersetuju bertukar syif ({{requester_date}} ↔ {{target_date}}).',
+        },
+        swap_approved: {
+          title: 'Pertukaran Syif Diluluskan',
+          message: 'Pertukaran syif anda ({{requester_date}} ↔ {{target_date}}) telah diluluskan.',
+        },
+        swap_rejected: {
+          title: 'Pertukaran Syif Ditolak',
+          message: 'Pertukaran syif anda ({{requester_date}} ↔ {{target_date}}) telah ditolak.',
+        },
+      },
+      attendance: {
+        auto_absent: {
+          title: 'Notis Kehadiran',
+          message: 'Anda ditandakan tidak hadir pada {{date}} kerana tiada daftar masuk direkodkan.',
+        },
+      },
     },
   },
 };

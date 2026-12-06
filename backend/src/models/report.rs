@@ -8,9 +8,33 @@ pub struct YearQuery {
 }
 
 #[derive(Debug, Deserialize)]
+pub struct YearMaxItemsQuery {
+    pub year: Option<i32>,
+    pub max_items: Option<usize>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct MaxItemsQuery {
+    pub max_items: Option<usize>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct YearFormatQuery {
+    pub year: Option<i32>,
+    pub format: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
 pub struct YearMonthQuery {
     pub year: Option<i32>,
     pub month: Option<i32>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ExportFormatQuery {
+    pub year: Option<i32>,
+    pub month: Option<i32>,
+    pub format: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -54,7 +78,9 @@ pub struct PayrollSummaryRow {
     pub total_socso_employer: i64,
     pub total_eis_employee: i64,
     pub total_eis_employer: i64,
+    pub total_lindung_24h_employee: i64,
     pub total_pcb: i64,
+    pub total_cp38: i64,
     pub total_zakat: i64,
     pub total_employer_cost: i64,
 }

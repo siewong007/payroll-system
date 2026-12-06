@@ -1,0 +1,601 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE payroll_runs SET\n            status = 'paid', locked_by = $3, locked_at = NOW(), updated_at = NOW()\n        WHERE id = $1 AND company_id = $2 AND status = 'approved'\n        RETURNING id, company_id, payroll_group_id, period_year, period_month, run_type, run_sequence, employee_ids, tax_year, contribution_year, contribution_month,\n            period_start, period_end, pay_date, status::text AS \"status!\",\n            total_gross, total_net, total_employer_cost,\n            total_epf_employee, total_epf_employer, total_socso_employee, total_socso_employer,\n            total_eis_employee, total_eis_employer, total_lindung_24h_employee, total_pcb, total_cp38, total_zakat,\n            employee_count, version, calculation_mode, external_source_system, external_source_sha256, external_review_notes, processed_by, processed_at, submitted_by, approved_by, approved_at,\n            locked_at, locked_by, cancelled_by, cancelled_at, cancel_reason, notes, created_at, updated_at, created_by, updated_by",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "payroll_runs",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "company_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "payroll_runs",
+            "name": "company_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "payroll_group_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "payroll_runs",
+            "name": "payroll_group_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "period_year",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "payroll_runs",
+            "name": "period_year"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "period_month",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "payroll_runs",
+            "name": "period_month"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "run_type",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "payroll_runs",
+            "name": "run_type"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "run_sequence",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "payroll_runs",
+            "name": "run_sequence"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "employee_ids",
+        "type_info": "UuidArray",
+        "origin": {
+          "Table": {
+            "table": "payroll_runs",
+            "name": "employee_ids"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "tax_year",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "payroll_runs",
+            "name": "tax_year"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "contribution_year",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "payroll_runs",
+            "name": "contribution_year"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "contribution_month",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "payroll_runs",
+            "name": "contribution_month"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "period_start",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "payroll_runs",
+            "name": "period_start"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "period_end",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "payroll_runs",
+            "name": "period_end"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "pay_date",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "payroll_runs",
+            "name": "pay_date"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "status!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 15,
+        "name": "total_gross",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "payroll_runs",
+            "name": "total_gross"
+          }
+        }
+      },
+      {
+        "ordinal": 16,
+        "name": "total_net",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "payroll_runs",
+            "name": "total_net"
+          }
+        }
+      },
+      {
+        "ordinal": 17,
+        "name": "total_employer_cost",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "payroll_runs",
+            "name": "total_employer_cost"
+          }
+        }
+      },
+      {
+        "ordinal": 18,
+        "name": "total_epf_employee",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "payroll_runs",
+            "name": "total_epf_employee"
+          }
+        }
+      },
+      {
+        "ordinal": 19,
+        "name": "total_epf_employer",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "payroll_runs",
+            "name": "total_epf_employer"
+          }
+        }
+      },
+      {
+        "ordinal": 20,
+        "name": "total_socso_employee",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "payroll_runs",
+            "name": "total_socso_employee"
+          }
+        }
+      },
+      {
+        "ordinal": 21,
+        "name": "total_socso_employer",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "payroll_runs",
+            "name": "total_socso_employer"
+          }
+        }
+      },
+      {
+        "ordinal": 22,
+        "name": "total_eis_employee",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "payroll_runs",
+            "name": "total_eis_employee"
+          }
+        }
+      },
+      {
+        "ordinal": 23,
+        "name": "total_eis_employer",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "payroll_runs",
+            "name": "total_eis_employer"
+          }
+        }
+      },
+      {
+        "ordinal": 24,
+        "name": "total_lindung_24h_employee",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "payroll_runs",
+            "name": "total_lindung_24h_employee"
+          }
+        }
+      },
+      {
+        "ordinal": 25,
+        "name": "total_pcb",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "payroll_runs",
+            "name": "total_pcb"
+          }
+        }
+      },
+      {
+        "ordinal": 26,
+        "name": "total_cp38",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "payroll_runs",
+            "name": "total_cp38"
+          }
+        }
+      },
+      {
+        "ordinal": 27,
+        "name": "total_zakat",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "payroll_runs",
+            "name": "total_zakat"
+          }
+        }
+      },
+      {
+        "ordinal": 28,
+        "name": "employee_count",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "payroll_runs",
+            "name": "employee_count"
+          }
+        }
+      },
+      {
+        "ordinal": 29,
+        "name": "version",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "payroll_runs",
+            "name": "version"
+          }
+        }
+      },
+      {
+        "ordinal": 30,
+        "name": "calculation_mode",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "payroll_runs",
+            "name": "calculation_mode"
+          }
+        }
+      },
+      {
+        "ordinal": 31,
+        "name": "external_source_system",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "payroll_runs",
+            "name": "external_source_system"
+          }
+        }
+      },
+      {
+        "ordinal": 32,
+        "name": "external_source_sha256",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "payroll_runs",
+            "name": "external_source_sha256"
+          }
+        }
+      },
+      {
+        "ordinal": 33,
+        "name": "external_review_notes",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "payroll_runs",
+            "name": "external_review_notes"
+          }
+        }
+      },
+      {
+        "ordinal": 34,
+        "name": "processed_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "payroll_runs",
+            "name": "processed_by"
+          }
+        }
+      },
+      {
+        "ordinal": 35,
+        "name": "processed_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "payroll_runs",
+            "name": "processed_at"
+          }
+        }
+      },
+      {
+        "ordinal": 36,
+        "name": "submitted_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "payroll_runs",
+            "name": "submitted_by"
+          }
+        }
+      },
+      {
+        "ordinal": 37,
+        "name": "approved_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "payroll_runs",
+            "name": "approved_by"
+          }
+        }
+      },
+      {
+        "ordinal": 38,
+        "name": "approved_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "payroll_runs",
+            "name": "approved_at"
+          }
+        }
+      },
+      {
+        "ordinal": 39,
+        "name": "locked_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "payroll_runs",
+            "name": "locked_at"
+          }
+        }
+      },
+      {
+        "ordinal": 40,
+        "name": "locked_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "payroll_runs",
+            "name": "locked_by"
+          }
+        }
+      },
+      {
+        "ordinal": 41,
+        "name": "cancelled_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "payroll_runs",
+            "name": "cancelled_by"
+          }
+        }
+      },
+      {
+        "ordinal": 42,
+        "name": "cancelled_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "payroll_runs",
+            "name": "cancelled_at"
+          }
+        }
+      },
+      {
+        "ordinal": 43,
+        "name": "cancel_reason",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "payroll_runs",
+            "name": "cancel_reason"
+          }
+        }
+      },
+      {
+        "ordinal": 44,
+        "name": "notes",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "payroll_runs",
+            "name": "notes"
+          }
+        }
+      },
+      {
+        "ordinal": 45,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "payroll_runs",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 46,
+        "name": "updated_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "payroll_runs",
+            "name": "updated_at"
+          }
+        }
+      },
+      {
+        "ordinal": 47,
+        "name": "created_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "payroll_runs",
+            "name": "created_by"
+          }
+        }
+      },
+      {
+        "ordinal": 48,
+        "name": "updated_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "payroll_runs",
+            "name": "updated_by"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      null,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      false,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "44865a70441713d5d0c03e4277b505dd6b061ed2598c6d56b0fb25c037b064fa"
+}

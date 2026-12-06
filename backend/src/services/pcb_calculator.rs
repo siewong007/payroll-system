@@ -8,21 +8,25 @@ use crate::models::statutory::PcbInput;
 use crate::services::statutory_rules;
 use crate::services::statutory_tables::StatutoryTables;
 
-/// Calculate the repository's legacy academic PCB approximation.
+/// RM10.00 minimum monthly resident MTD threshold per LHDN Jadual PCB rules (1,000 sen).
+const MTD_MIN_THRESHOLD_SEN: i64 = 1_000;
+
+/// Calculate Malaysian PCB (MTD) aligned with LHDN Computerised Calculation Method.
 ///
-/// This is intentionally gated by independently verified rule metadata. It is
-/// not an assertion of LHDN conformance; see `docs/database.md`.
-///
-/// 1. Annualise normal remuneration: Y = (monthly_normal_remuneration × remaining_months) + YTD_gross
-/// 2. Compute annual reliefs (individual RM9,000, EPF capped at the `epf_additional`
-///    relief, SOCSO RM350, etc.)
-/// 3. Chargeable income = Y - total_reliefs
-/// 4. Apply tax brackets to get annual tax
-/// 5. Apply rebate (RM400 if chargeable income ≤ RM35,000)
-/// 6. Deduct zakat (ringgit-for-ringgit)
-/// 7. Monthly PCB = (annual_tax_payable - YTD_pcb_paid) / remaining_months
-/// 8. Round up to nearest RM
-/// 9. Add the Schedule 2 differential for any additional remuneration
+/// Supports:
+/// - Non-resident employees (`!is_tax_resident`): flat 30% on total monthly taxable
+///   remuneration (normal + additional + BIK + VOLA) with zero reliefs/rebates.
+/// - Resident employees:
+///   1. Annualise normal remuneration (including monthly BIK + VOLA) + YTD gross
+///   2. Statutory reliefs: Individual, EPF capped, combined SOCSO+EIS capped (RM350),
+///      spouse (non-working), children (under 18, 18+ higher-ed, disabled),
+///      disabled self/spouse, and accumulated TP1 relief claims
+///   3. Chargeable income P -> tax brackets
+///   4. Individual RM400 + non-working spouse RM400 rebates if P <= RM35,000 (s.6A)
+///   5. Ringgit-for-ringgit zakat offset
+///   6. Divide by remaining_months and apply LHDN 5-sen ceiling
+///   7. Schedule 2 differential for additional remuneration including K_t EPF headroom
+///   8. Suppress resident MTD strictly below RM10.00 (`MTD_MIN_THRESHOLD_SEN`)
 pub async fn calculate_pcb(
     pool: &PgPool,
     input: &PcbInput,
@@ -34,29 +38,40 @@ pub async fn calculate_pcb(
 }
 
 /// Resolve PCB from an already-loaded schedule.
-///
-/// Pure, and the largest win of the run-scoped snapshot: a single PCB figure
-/// reads six reliefs, the bracket list and a rebate, so the previous
-/// database-backed form cost roughly a dozen round trips *per employee* for
-/// values that are identical across the whole run.
 pub(crate) fn calculate_pcb_with(tables: &StatutoryTables, input: &PcbInput) -> AppResult<i64> {
+    if !input.is_tax_resident {
+        let non_res_base = input
+            .monthly_normal_remuneration
+            .checked_add(input.bonus_amount)
+            .and_then(|v| v.checked_add(input.bik_monthly))
+            .and_then(|v| v.checked_add(input.vola_monthly))
+            .ok_or_else(|| AppError::BadRequest("Payroll calculation overflow".into()))?
+            .max(0);
+        if non_res_base == 0 {
+            return Ok(0);
+        }
+        let raw_tax = (Decimal::from(non_res_base) * Decimal::from(30) / Decimal::from(100))
+            .round_dp_with_strategy(0, rust_decimal::RoundingStrategy::MidpointAwayFromZero)
+            .to_i64()
+            .ok_or_else(|| AppError::BadRequest("Payroll calculation overflow".into()))?;
+        return Ok(round_up_to_5_sen(raw_tax));
+    }
+
     let tax_year = tables.tax_year;
     let current_month = input.months_worked;
     let remaining_months = 12 - current_month + 1; // including current month
 
-    // Step 1: Annualise income
-    // Total annual income = YTD gross + (this month's NORMAL remuneration ×
-    // remaining months). Additional remuneration is excluded here by contract —
-    // multiplying a one-off January bonus by the twelve remaining months
-    // inflated projected annual income, and with it every month's deduction.
-    // It comes back in at step 9 as the Schedule 2 differential.
     debug_assert!(
         input.bonus_amount >= 0,
         "additional remuneration is never negative"
     );
     let remaining_i64 = i64::from(remaining_months);
-    let projected_normal = input
+    let recurring_monthly = input
         .monthly_normal_remuneration
+        .checked_add(input.bik_monthly)
+        .and_then(|v| v.checked_add(input.vola_monthly))
+        .ok_or_else(|| AppError::BadRequest("Payroll calculation overflow".into()))?;
+    let projected_normal = recurring_monthly
         .checked_mul(remaining_i64)
         .ok_or_else(|| AppError::BadRequest("Payroll calculation overflow".into()))?;
     let annual_income = input
@@ -64,10 +79,11 @@ pub(crate) fn calculate_pcb_with(tables: &StatutoryTables, input: &PcbInput) -> 
         .checked_add(projected_normal)
         .ok_or_else(|| AppError::BadRequest("Payroll calculation overflow".into()))?;
 
-    // Step 2: Calculate annual reliefs
-    let reliefs = calculate_reliefs(tables, input, remaining_months, tax_year)?;
+    // Step 2: Calculate annual reliefs (before optional K_t additional-remuneration EPF)
+    let (reliefs, remaining_epf_headroom) =
+        calculate_reliefs_with_epf_headroom(tables, input, remaining_months, tax_year)?;
 
-    // Steps 3-6: chargeable income, brackets, rebate, zakat.
+    // Steps 3-6: chargeable income, brackets, rebates, zakat.
     let projected_zakat = input
         .zakat_monthly
         .checked_mul(remaining_i64)
@@ -76,7 +92,14 @@ pub(crate) fn calculate_pcb_with(tables: &StatutoryTables, input: &PcbInput) -> 
         .ytd_zakat
         .checked_add(projected_zakat)
         .ok_or_else(|| AppError::BadRequest("Payroll calculation overflow".into()))?;
-    let annual_tax = annual_tax_payable(tables, annual_income, reliefs, total_zakat)?;
+    let is_non_working_spouse = input.marital_status == "married" && !input.working_spouse;
+    let annual_tax = annual_tax_payable(
+        tables,
+        annual_income,
+        reliefs,
+        total_zakat,
+        is_non_working_spouse,
+    )?;
 
     // Step 7: Monthly PCB = (annual_tax - YTD_pcb) / remaining_months
     let monthly_pcb = if remaining_months > 0 {
@@ -88,27 +111,126 @@ pub(crate) fn calculate_pcb_with(tables: &StatutoryTables, input: &PcbInput) -> 
         0
     };
 
-    // Step 8: Round up to nearest RM (100 sen)
-    let pcb = round_up_to_ringgit(monthly_pcb.max(0));
+    // Step 8: Round up to nearest 5 sen (LHDN computerised MTD rule)
+    let normal_pcb = round_up_to_5_sen(monthly_pcb.max(0));
 
-    // Step 9: additional remuneration, by the Schedule 2 differential.
-    if input.bonus_amount > 0 {
+    // Step 9: additional remuneration via Schedule 2 differential (incorporating K_t EPF headroom)
+    let total_pcb = if input.bonus_amount > 0 {
+        let bonus_epf_relief = input
+            .epf_additional_monthly
+            .max(0)
+            .min(remaining_epf_headroom);
+        let reliefs_with_bonus = reliefs
+            .checked_add(bonus_epf_relief)
+            .ok_or_else(|| AppError::BadRequest("Payroll calculation overflow".into()))?;
         let bonus_pcb = calculate_bonus_pcb(
             tables,
             input.bonus_amount,
             annual_income,
-            reliefs,
+            reliefs_with_bonus,
             total_zakat,
             annual_tax,
+            is_non_working_spouse,
         )?;
-        pcb.checked_add(bonus_pcb)
-            .ok_or_else(|| AppError::BadRequest("Payroll calculation overflow".into()))
+        normal_pcb
+            .checked_add(bonus_pcb)
+            .ok_or_else(|| AppError::BadRequest("Payroll calculation overflow".into()))?
     } else {
-        Ok(pcb)
+        normal_pcb
+    };
+
+    if total_pcb < MTD_MIN_THRESHOLD_SEN {
+        Ok(0)
+    } else {
+        Ok(total_pcb)
     }
 }
 
-/// Chargeable income at or below which the individual rebate applies (RM35,000).
+/// Calculate ONLY the Schedule 2 incremental MTD on additional remuneration
+/// (e.g. bonus/commission/off-cycle run paid separately from monthly basic pay),
+/// projecting `projected_future_months` of regular remuneration alongside YTD.
+pub(crate) fn calculate_additional_only_pcb_with(
+    tables: &StatutoryTables,
+    input: &PcbInput,
+    projected_future_months: i32,
+) -> AppResult<i64> {
+    if !input.is_tax_resident {
+        let non_res_base = input.bonus_amount.max(0);
+        if non_res_base == 0 {
+            return Ok(0);
+        }
+        let raw_tax = (Decimal::from(non_res_base) * Decimal::from(30) / Decimal::from(100))
+            .round_dp_with_strategy(0, rust_decimal::RoundingStrategy::MidpointAwayFromZero)
+            .to_i64()
+            .ok_or_else(|| AppError::BadRequest("Payroll calculation overflow".into()))?;
+        return Ok(round_up_to_5_sen(raw_tax));
+    }
+
+    let additional = input.bonus_amount.max(0);
+    if additional == 0 {
+        return Ok(0);
+    }
+
+    let tax_year = tables.tax_year;
+    let remaining_months = projected_future_months.clamp(0, 12);
+    let remaining_i64 = i64::from(remaining_months);
+    let recurring_monthly = input
+        .monthly_normal_remuneration
+        .checked_add(input.bik_monthly)
+        .and_then(|v| v.checked_add(input.vola_monthly))
+        .ok_or_else(|| AppError::BadRequest("Payroll calculation overflow".into()))?;
+    let projected_normal = recurring_monthly
+        .checked_mul(remaining_i64)
+        .ok_or_else(|| AppError::BadRequest("Payroll calculation overflow".into()))?;
+    let annual_income = input
+        .ytd_gross
+        .checked_add(projected_normal)
+        .ok_or_else(|| AppError::BadRequest("Payroll calculation overflow".into()))?;
+
+    let (reliefs, remaining_epf_headroom) =
+        calculate_reliefs_with_epf_headroom(tables, input, remaining_months, tax_year)?;
+    let projected_zakat = input
+        .zakat_monthly
+        .checked_mul(remaining_i64)
+        .ok_or_else(|| AppError::BadRequest("Payroll calculation overflow".into()))?;
+    let total_zakat = input
+        .ytd_zakat
+        .checked_add(projected_zakat)
+        .ok_or_else(|| AppError::BadRequest("Payroll calculation overflow".into()))?;
+    let is_non_working_spouse = input.marital_status == "married" && !input.working_spouse;
+    let base_annual_tax = annual_tax_payable(
+        tables,
+        annual_income,
+        reliefs,
+        total_zakat,
+        is_non_working_spouse,
+    )?;
+
+    let bonus_epf_relief = input
+        .epf_additional_monthly
+        .max(0)
+        .min(remaining_epf_headroom);
+    let reliefs_with_bonus = reliefs
+        .checked_add(bonus_epf_relief)
+        .ok_or_else(|| AppError::BadRequest("Payroll calculation overflow".into()))?;
+    let bonus_pcb = calculate_bonus_pcb(
+        tables,
+        additional,
+        annual_income,
+        reliefs_with_bonus,
+        total_zakat,
+        base_annual_tax,
+        is_non_working_spouse,
+    )?;
+
+    if bonus_pcb < MTD_MIN_THRESHOLD_SEN {
+        Ok(0)
+    } else {
+        Ok(bonus_pcb)
+    }
+}
+
+/// Chargeable income at or below which the individual/spouse rebates apply (RM35,000).
 const REBATE_CHARGEABLE_CEILING_SEN: i64 = 3_500_000;
 
 /// Relief type carrying the EPF contribution cap, and the key an already-installed
@@ -116,35 +238,27 @@ const REBATE_CHARGEABLE_CEILING_SEN: i64 = 3_500_000;
 pub(crate) const EPF_RELIEF_TYPE: &str = "epf_additional";
 pub(crate) const EPF_RELIEF_TYPE_LEGACY: &str = "life_insurance";
 
-/// The tax actually payable on an annualised income: brackets, then the
-/// individual rebate, then zakat. Neither offset can drive the figure negative.
-///
-/// Both the normal-remuneration leg and the Schedule 2 differential resolve
-/// through here, and they have to. The differential is *the increase in the
-/// year's tax* caused by the additional remuneration; taking one side after the
-/// rebate and the other straight off the brackets does not measure that. It went
-/// wrong in both directions. An employee whose entire annual tax sits inside the
-/// RM400 rebate owes nothing, yet a RM1,000 bonus still attracted a raw-bracket
-/// differential — a deduction from someone with no liability at all. At the
-/// other edge, where the additional remuneration is itself what pushes
-/// chargeable income past the rebate ceiling, the rebate was granted to the
-/// normal leg anyway and the year under-collected by RM400.
-///
-/// Differencing two figures computed the same way makes the year's total MTD —
-/// the remaining months' deductions plus the differential — come to the year's
-/// tax.
 fn annual_tax_payable(
     tables: &StatutoryTables,
     annual_income: i64,
     reliefs: i64,
     total_zakat: i64,
+    is_non_working_spouse: bool,
 ) -> AppResult<i64> {
     let tax_year = tables.tax_year;
     let chargeable_income = (annual_income - reliefs).max(0);
     let tax = calculate_tax_from_brackets(tables, chargeable_income, tax_year)?;
 
     let rebate = if chargeable_income <= REBATE_CHARGEABLE_CEILING_SEN {
-        get_rebate(tables, tax_year)?
+        let individual_rebate = get_rebate(tables, tax_year)?;
+        let spouse_rebate = if is_non_working_spouse {
+            tables.pcb_relief("tax_rebate_spouse").unwrap_or(40_000)
+        } else {
+            0
+        };
+        individual_rebate
+            .checked_add(spouse_rebate)
+            .ok_or_else(|| AppError::BadRequest("Payroll calculation overflow".into()))?
     } else {
         0
     };
@@ -153,23 +267,15 @@ fn annual_tax_payable(
     Ok(((tax - rebate).max(0) - total_zakat).max(0))
 }
 
-/// Calculate annual reliefs
-fn calculate_reliefs(
+/// Calculate annual reliefs plus remaining EPF annual cap headroom (`K_t` ceiling for Schedule 2 bonus).
+fn calculate_reliefs_with_epf_headroom(
     tables: &StatutoryTables,
     input: &PcbInput,
     remaining_months: i32,
     tax_year: i32,
-) -> AppResult<i64> {
-    // Individual relief
+) -> AppResult<(i64, i64)> {
     let individual_relief = get_relief_amount(tables, "individual", tax_year)?;
 
-    // EPF relief, capped. Read under its OWN relief type: the cap used to be
-    // taken from `life_insurance`, which is a different, optional relief — so a
-    // rule set keyed the way LHDN actually splits them (EPF under
-    // `epf_additional`, `life_insurance` omitted because nobody claimed it)
-    // aborted every employee in the run with a message naming the wrong relief.
-    // `life_insurance` stays as a compatibility fallback for one release, for a
-    // schedule already installed the old way.
     let epf_cap = tables
         .pcb_relief(EPF_RELIEF_TYPE)
         .or_else(|| tables.pcb_relief(EPF_RELIEF_TYPE_LEGACY))
@@ -189,30 +295,29 @@ fn calculate_reliefs(
         .checked_add(projected_epf)
         .ok_or_else(|| AppError::BadRequest("Payroll calculation overflow".into()))?;
     let epf_relief = annual_epf.min(epf_cap);
+    let remaining_epf_headroom = (epf_cap - epf_relief).max(0);
 
-    // SOCSO relief
-    let socso_cap = get_relief_amount(tables, "socso_relief", tax_year)?;
-    let projected_socso = input
+    // Combined SOCSO + EIS relief per ITA 1967 s.46(1)(n) (RM350 annual cap combined).
+    let combined_socso_eis_cap = tables
+        .pcb_relief("socso_eis_combined_relief")
+        .or_else(|| tables.pcb_relief("socso_relief"))
+        .ok_or_else(|| {
+            AppError::Validation(format!(
+                "Verified PCB rules are missing relief 'socso_relief' for year {}",
+                tax_year
+            ))
+        })?;
+    let projected_socso_eis = input
         .socso_employee_monthly
-        .checked_mul(remaining_i64)
+        .checked_add(input.eis_employee_monthly)
+        .and_then(|v| v.checked_mul(remaining_i64))
         .ok_or_else(|| AppError::BadRequest("Payroll calculation overflow".into()))?;
-    let annual_socso = input
+    let annual_socso_eis = input
         .ytd_socso
-        .checked_add(projected_socso)
+        .checked_add(input.ytd_eis)
+        .and_then(|v| v.checked_add(projected_socso_eis))
         .ok_or_else(|| AppError::BadRequest("Payroll calculation overflow".into()))?;
-    let socso_relief = annual_socso.min(socso_cap);
-
-    // EIS relief
-    let eis_cap = get_relief_amount(tables, "eis_relief", tax_year)?;
-    let projected_eis = input
-        .eis_employee_monthly
-        .checked_mul(remaining_i64)
-        .ok_or_else(|| AppError::BadRequest("Payroll calculation overflow".into()))?;
-    let annual_eis = input
-        .ytd_eis
-        .checked_add(projected_eis)
-        .ok_or_else(|| AppError::BadRequest("Payroll calculation overflow".into()))?;
-    let eis_relief = annual_eis.min(eis_cap);
+    let socso_eis_relief = annual_socso_eis.min(combined_socso_eis_cap);
 
     // Spouse relief (non-working spouse only)
     let spouse_relief = if input.marital_status == "married" && !input.working_spouse {
@@ -221,10 +326,38 @@ fn calculate_reliefs(
         0
     };
 
-    // Child relief
+    // Disability reliefs (self & non-working/married spouse)
+    let disabled_self_relief = if input.is_disabled {
+        tables.pcb_relief("disabled_individual").unwrap_or(700_000)
+    } else {
+        0
+    };
+    let disabled_spouse_relief = if input.marital_status == "married" && input.spouse_disabled {
+        tables.pcb_relief("disabled_spouse").unwrap_or(600_000)
+    } else {
+        0
+    };
+
+    // Child reliefs (under 18, 18+ higher education, disabled child)
     let child_relief = get_relief_amount(tables, "child_under_18", tax_year)?;
     let total_child_relief = child_relief
-        .checked_mul(i64::from(input.num_children))
+        .checked_mul(i64::from(input.num_children.max(0)))
+        .ok_or_else(|| AppError::BadRequest("Payroll calculation overflow".into()))?;
+
+    let child_18_plus_rate = tables
+        .pcb_relief("child_18_plus_education")
+        .or_else(|| tables.pcb_relief("child_18_plus_edu"))
+        .unwrap_or(800_000);
+    let total_child_18_plus_relief = child_18_plus_rate
+        .checked_mul(i64::from(input.num_children_18_plus_edu.max(0)))
+        .ok_or_else(|| AppError::BadRequest("Payroll calculation overflow".into()))?;
+
+    let child_disabled_rate = tables
+        .pcb_relief("disabled_child")
+        .or_else(|| tables.pcb_relief("child_disabled"))
+        .unwrap_or(800_000);
+    let total_child_disabled_relief = child_disabled_rate
+        .checked_mul(i64::from(input.num_disabled_children.max(0)))
         .ok_or_else(|| AppError::BadRequest("Payroll calculation overflow".into()))?;
 
     let tp1_relief = input.tp1_relief_ytd.max(0);
@@ -232,10 +365,13 @@ fn calculate_reliefs(
     let mut total_reliefs = individual_relief;
     for r in [
         epf_relief,
-        socso_relief,
-        eis_relief,
+        socso_eis_relief,
         spouse_relief,
+        disabled_self_relief,
+        disabled_spouse_relief,
         total_child_relief,
+        total_child_18_plus_relief,
+        total_child_disabled_relief,
         tp1_relief,
     ] {
         total_reliefs = total_reliefs
@@ -243,7 +379,7 @@ fn calculate_reliefs(
             .ok_or_else(|| AppError::BadRequest("Payroll calculation overflow".into()))?;
     }
 
-    Ok(total_reliefs)
+    Ok((total_reliefs, remaining_epf_headroom))
 }
 
 /// Look up tax from brackets.
@@ -336,20 +472,27 @@ fn calculate_bonus_pcb(
     tables: &StatutoryTables,
     bonus_amount: i64,
     annual_income_without_bonus: i64,
-    reliefs: i64,
+    reliefs_with_bonus: i64,
     total_zakat: i64,
     tax_without_bonus: i64,
+    is_non_working_spouse: bool,
 ) -> AppResult<i64> {
     let annual_with_bonus = annual_income_without_bonus
         .checked_add(bonus_amount)
         .ok_or_else(|| AppError::BadRequest("Payroll calculation overflow".into()))?;
-    let tax_with_bonus = annual_tax_payable(tables, annual_with_bonus, reliefs, total_zakat)?;
+    let tax_with_bonus = annual_tax_payable(
+        tables,
+        annual_with_bonus,
+        reliefs_with_bonus,
+        total_zakat,
+        is_non_working_spouse,
+    )?;
 
     let bonus_tax = tax_with_bonus
         .checked_sub(tax_without_bonus)
         .ok_or_else(|| AppError::BadRequest("Payroll calculation overflow".into()))?
         .max(0);
-    Ok(round_up_to_ringgit(bonus_tax))
+    Ok(round_up_to_5_sen(bonus_tax))
 }
 
 fn get_relief_amount(tables: &StatutoryTables, relief_type: &str, tax_year: i32) -> AppResult<i64> {
@@ -365,7 +508,21 @@ fn get_rebate(tables: &StatutoryTables, tax_year: i32) -> AppResult<i64> {
     get_relief_amount(tables, "tax_rebate_individual", tax_year)
 }
 
+/// Round positive sen values up to the nearest 5 sen (LHDN Jadual PCB rounding rule).
+pub(crate) fn round_up_to_5_sen(amount_sen: i64) -> i64 {
+    if amount_sen <= 0 {
+        return 0;
+    }
+    let remainder = amount_sen % 5;
+    if remainder > 0 {
+        amount_sen + (5 - remainder)
+    } else {
+        amount_sen
+    }
+}
+
 /// Round up to nearest RM (100 sen)
+#[allow(dead_code)]
 pub(crate) fn round_up_to_ringgit(amount_sen: i64) -> i64 {
     if amount_sen <= 0 {
         return 0;

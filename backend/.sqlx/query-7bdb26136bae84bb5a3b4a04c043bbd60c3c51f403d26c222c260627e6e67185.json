@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE code_items\n           SET is_active = FALSE, updated_by = $3, updated_at = NOW()\n           WHERE id = $1 AND company_id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7bdb26136bae84bb5a3b4a04c043bbd60c3c51f403d26c222c260627e6e67185"
+}
