@@ -15,11 +15,13 @@ on:
     paths:
       - 'ops/host/**'
       - '.github/workflows/host-ops.yml'
+      - '.github/actions/setup-vps-ssh/**'
   push:
     branches: [master]
     paths:
       - 'ops/host/**'
       - '.github/workflows/host-ops.yml'
+      - '.github/actions/setup-vps-ssh/**'
   workflow_dispatch:
     inputs:
       mode:
@@ -58,12 +60,6 @@ on:
 
 permissions:
   contents: read
-
-env:
-  VPS_HOST: 162.19.81.122
-  VPS_PORT: '20049'
-  VPS_USER: root
-  VPS_HOST_KEY: '[162.19.81.122]:20049 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIxenH95jfg3hxfkumJpZJyV7phwCNDrXrAL0wUXnta9'
 
 jobs:
   validate:
@@ -192,25 +188,23 @@ jobs:
           rm -rf "$b"
 
       - name: Configure pinned SSH access
-        shell: bash
-        env:
-          VPS_SSH_PRIVATE_KEY: ${{ secrets.VPS_SSH_PRIVATE_KEY }}
-        run: |
-          set -euo pipefail
-          test -n "$VPS_SSH_PRIVATE_KEY"
-          install -m 0600 /dev/null "$RUNNER_TEMP/vps-key"
-          printf '%s\n' "$VPS_SSH_PRIVATE_KEY" > "$RUNNER_TEMP/vps-key"
-          install -m 0600 /dev/null "$RUNNER_TEMP/vps-known-hosts"
-          printf '%s\n' "$VPS_HOST_KEY" > "$RUNNER_TEMP/vps-known-hosts"
-          ssh-keygen -lf "$RUNNER_TEMP/vps-known-hosts" \
-            | grep -Fq 'SHA256:HV6OszvuYmwmWRLEY7z7jm8GojWZJppJlDBHIhJVUxw'
+        id: ssh
+        uses: ./.github/actions/setup-vps-ssh
+        with:
+          ssh-private-key: ${{ secrets.VPS_SSH_PRIVATE_KEY }}
 
       - name: Upload and apply
         shell: bash
+        env:
+          VPS_HOST: ${{ steps.ssh.outputs.host }}
+          VPS_PORT: ${{ steps.ssh.outputs.port }}
+          VPS_USER: ${{ steps.ssh.outputs.user }}
+          VPS_KEY_PATH: ${{ steps.ssh.outputs.key-path }}
+          VPS_KNOWN_HOSTS_PATH: ${{ steps.ssh.outputs.known-hosts-path }}
         run: |
           set -euo pipefail
-          ssh_opts=(-i "$RUNNER_TEMP/vps-key" -o BatchMode=yes -o ConnectTimeout=15 -o IdentitiesOnly=yes
-                    -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$RUNNER_TEMP/vps-known-hosts")
+          ssh_opts=(-i "$VPS_KEY_PATH" -o BatchMode=yes -o ConnectTimeout=15 -o IdentitiesOnly=yes
+                    -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$VPS_KNOWN_HOSTS_PATH")
           remote="/opt/host-ops/.incoming/$RUN_ID"
           printf '%s\n' \
             'set -euo pipefail' \
@@ -238,13 +232,19 @@ jobs:
       - name: Cleanup remote staging directory
         if: always()
         shell: bash
+        env:
+          VPS_HOST: ${{ steps.ssh.outputs.host }}
+          VPS_PORT: ${{ steps.ssh.outputs.port }}
+          VPS_USER: ${{ steps.ssh.outputs.user }}
+          VPS_KEY_PATH: ${{ steps.ssh.outputs.key-path }}
+          VPS_KNOWN_HOSTS_PATH: ${{ steps.ssh.outputs.known-hosts-path }}
         run: |
           set -euo pipefail
-          [[ -f "$RUNNER_TEMP/vps-key" && -f "$RUNNER_TEMP/vps-known-hosts" ]] || exit 0
+          [[ -n "${VPS_KEY_PATH:-}" && -f "$VPS_KEY_PATH" && -f "${VPS_KNOWN_HOSTS_PATH:-}" ]] || exit 0
           [[ "$RUN_ID" =~ ^[0-9]+-[0-9]+$ ]] || exit 0
           remote="/opt/host-ops/.incoming/$RUN_ID"
-          ssh_opts=(-i "$RUNNER_TEMP/vps-key" -o BatchMode=yes -o ConnectTimeout=10 -o IdentitiesOnly=yes
-                    -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$RUNNER_TEMP/vps-known-hosts")
+          ssh_opts=(-i "$VPS_KEY_PATH" -o BatchMode=yes -o ConnectTimeout=10 -o IdentitiesOnly=yes
+                    -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$VPS_KNOWN_HOSTS_PATH")
           printf '%s\n' \
             'remote=$1' \
             '[[ "$remote" =~ ^/opt/host-ops/\.incoming/[0-9]+-[0-9]+$ ]] && rm -rf -- "$remote"' \

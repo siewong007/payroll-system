@@ -1,0 +1,42 @@
+name: Install sqlx-cli
+description: Restore or build cached sqlx-cli binaries without duplicating full target caches
+
+inputs:
+  version:
+    description: sqlx-cli version to install
+    required: false
+    default: '0.9.1'
+
+runs:
+  using: composite
+  steps:
+    - name: Ensure cargo bin directory is on PATH
+      shell: bash
+      run: |
+        set -euo pipefail
+        mkdir -p "$HOME/.cargo/bin"
+        printf '%s\n' "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+    - name: Cache sqlx-cli binaries
+      id: sqlx-cache
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ~/.cargo/bin/sqlx
+          ~/.cargo/bin/cargo-sqlx
+        key: sqlx-cli-${{ runner.os }}-${{ runner.arch }}-${{ inputs.version }}-rustls-postgres
+
+    - name: Set up Rust toolchain for sqlx-cli build
+      if: steps.sqlx-cache.outputs.cache-hit != 'true'
+      uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master (2026-07)
+      with:
+        toolchain: stable
+
+    - name: Install sqlx-cli on cache miss
+      if: steps.sqlx-cache.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        SQLX_CLI_VERSION: ${{ inputs.version }}
+      run: |
+        set -euo pipefail
+        cargo install sqlx-cli --version "$SQLX_CLI_VERSION" --no-default-features --features rustls,postgres --locked

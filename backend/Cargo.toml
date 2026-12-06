@@ -88,7 +88,7 @@ lopdf = { version = "0.47.0", default-features = false }
 
 # Excel
 calamine = "0.39"
-rust_xlsxwriter = "0.104"
+rust_xlsxwriter = "0.105"
 zip = { version = "9", default-features = false, features = ["deflate"] }
 
 # CSV

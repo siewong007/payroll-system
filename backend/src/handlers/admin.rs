@@ -441,7 +441,7 @@ pub async fn get_platform_health(
 
     Ok(Json(serde_json::json!({
         "version": BUILD_VERSION,
-        "revision": BUILD_REVISION,
+        "revision": BUILD_REVISION.as_str(),
         "latest_migration_version": latest_migration_version,
         "migration_count": migration_count,
         "jobs": jobs,

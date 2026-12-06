@@ -19,6 +19,7 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: '0'
   RUST_BACKTRACE: 1
   # Compile-time-checked sqlx queries (query!/query_as!) are verified against the
   # committed `.sqlx/` offline cache instead of a live database. Regenerate with
@@ -26,9 +27,143 @@ env:
   SQLX_OFFLINE: 'true'
 
 jobs:
+  changes:
+    name: Detect Changed Paths
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      backend: ${{ steps.schedule_flags.outputs.backend || steps.diff_flags.outputs.backend }}
+      docker: ${{ steps.schedule_flags.outputs.docker || steps.diff_flags.outputs.docker }}
+      migrations: ${{ steps.schedule_flags.outputs.migrations || steps.diff_flags.outputs.migrations }}
+      backend_audit: ${{ steps.schedule_flags.outputs.backend_audit || steps.diff_flags.outputs.backend_audit }}
+      frontend: ${{ steps.schedule_flags.outputs.frontend || steps.diff_flags.outputs.frontend }}
+      frontend_audit: ${{ steps.schedule_flags.outputs.frontend_audit || steps.diff_flags.outputs.frontend_audit }}
+      repo_checks: ${{ steps.schedule_flags.outputs.repo_checks || steps.diff_flags.outputs.repo_checks }}
+      wasm: ${{ steps.schedule_flags.outputs.wasm || steps.diff_flags.outputs.wasm }}
+      e2e: ${{ steps.schedule_flags.outputs.e2e || steps.diff_flags.outputs.e2e }}
+    steps:
+      - name: Set schedule flags
+        id: schedule_flags
+        if: github.event_name == 'schedule'
+        shell: bash
+        run: |
+          set -euo pipefail
+          {
+            echo "backend=false"
+            echo "docker=false"
+            echo "migrations=false"
+            echo "backend_audit=true"
+            echo "frontend=false"
+            echo "frontend_audit=true"
+            echo "repo_checks=false"
+            echo "wasm=false"
+            echo "e2e=false"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Checkout repository for diff detection
+        if: github.event_name != 'schedule'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Compute path filters
+        id: diff_flags
+        if: github.event_name != 'schedule'
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          BASE_REF: ${{ github.base_ref }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          changed=""
+          fail_open=false
+
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            target_branch="${BASE_REF:-$REF_NAME}"
+            git fetch origin "$target_branch" 2>/dev/null || git fetch origin master 2>/dev/null || git fetch origin main 2>/dev/null || true
+            base="origin/$target_branch"
+            if ! git rev-parse --verify "$base" >/dev/null 2>&1; then
+              if git rev-parse --verify origin/master >/dev/null 2>&1; then
+                base="origin/master"
+              elif git rev-parse --verify origin/main >/dev/null 2>&1; then
+                base="origin/main"
+              else
+                base=""
+              fi
+            fi
+            if [ -n "$base" ]; then
+              changed=$(git diff --name-only --no-renames "$base"...HEAD)
+            else
+              echo "::warning::Could not resolve PR base branch; running all CI jobs."
+              fail_open=true
+            fi
+          elif [ "$EVENT_NAME" = "push" ]; then
+            if [ -n "$PUSH_BEFORE" ] && \
+               [ "$PUSH_BEFORE" != "0000000000000000000000000000000000000000" ] && \
+               git cat-file -e "${PUSH_BEFORE}^{commit}" 2>/dev/null; then
+              changed=$(git diff --name-only --no-renames "$PUSH_BEFORE" HEAD)
+            else
+              echo "::warning::No valid pre-push commit ($PUSH_BEFORE); running all CI jobs."
+              fail_open=true
+            fi
+          else
+            fail_open=true
+          fi
+
+          matches() {
+            local pattern=$1
+            printf '%s\n' "$changed" | grep -Eq "$pattern"
+          }
+
+          all_ci=false
+          if [ "$fail_open" = "true" ] || matches '^(\.github/workflows/ci\.yml|\.github/actions/|rust-toolchain\.toml)'; then
+            all_ci=true
+          fi
+
+          emit() {
+            local key=$1 pattern=$2 val=false
+            if [ "$all_ci" = "true" ] || matches "$pattern"; then
+              val=true
+            fi
+            echo "$key=$val" >> "$GITHUB_OUTPUT"
+            echo "filter $key=$val"
+          }
+
+          emit backend '^backend/'
+          emit docker '^(backend/|infra/|\.dockerignore$)'
+          emit migrations '^(backend/migrations/|scripts/verify-backup-restore\.sh$)'
+          emit backend_audit '^(backend/Cargo\.(toml|lock)$|backend/deny\.toml$|\.github/audit-ignores\.json$|scripts/check-audit-ignores\.mjs$)'
+          emit frontend '^(frontend/|scripts/i18n-scan\.mjs$)'
+          emit frontend_audit '^(frontend/(package\.json|bun\.lock)$|package\.json$|bun\.lock$|\.github/audit-ignores\.json$|scripts/check-audit-ignores\.mjs$)'
+          emit repo_checks '^([^/]+\.(json|md|yml|yaml)$|docs/.*\.md$|backend/Cargo\.toml$|backend/src/|frontend/|scripts/(i18n-scan|version)\.mjs$|\.prettierrc\.json$|\.prettierignore$)'
+          emit wasm '^(backend/|frontend/|scripts/(build-wasm\.sh|run-e2e\.sh|i18n-scan\.mjs)$|package\.json$)'
+          emit e2e '^(backend/|frontend/|scripts/(build-wasm\.sh|run-e2e\.sh)$|package\.json$)'
+
+  repo-checks:
+    name: Repo Formatting, i18n & Version Gates
+    needs: changes
+    if: needs.changes.outputs.repo_checks == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+      - run: node scripts/i18n-scan.mjs --ci
+      - run: node scripts/version.mjs check
+      - run: bun ci --ignore-scripts
+      - run: bunx prettier --check "*.{json,md,yml,yaml}" "docs/**/*.md"
+
   backend-lint:
     name: Backend Lint & Format
-    if: github.event_name != 'schedule'
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     defaults:
@@ -45,12 +180,14 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: backend
+          cache-bin: false
       - run: cargo fmt --all --check
       - run: cargo clippy --all-targets --all-features -- -D warnings
 
   backend-test:
     name: Backend Tests
-    if: github.event_name != 'schedule'
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     defaults:
@@ -84,12 +221,9 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: backend
+          cache-bin: false
       - name: Install sqlx-cli
-        # `cargo sqlx` is not a built-in subcommand; without this the check step
-        # below dies with "no such command: sqlx". Version tracks the `sqlx`
-        # dependency in backend/Cargo.toml. rust-cache restores this binary on
-        # later runs, so the build cost is paid once.
-        run: cargo install sqlx-cli --version 0.9.1 --no-default-features --features rustls,postgres --locked
+        uses: ./.github/actions/install-sqlx-cli
       - name: Apply migrations
         # `prepare --check` expands every query!/query_as! macro against a live
         # schema, so the service container must be migrated first — otherwise it
@@ -106,7 +240,8 @@ jobs:
 
   backend-docker:
     name: Backend Docker Build
-    if: github.event_name != 'schedule'
+    needs: changes
+    if: needs.changes.outputs.docker == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -120,9 +255,8 @@ jobs:
           context: .
           file: infra/Dockerfile
           platforms: linux/amd64
-          load: true
+          load: false
           push: false
-          tags: payroll-backend:ci
           build-args: |
             GIT_SHA=${{ github.sha }}
           cache-from: type=gha,scope=backend-docker
@@ -130,32 +264,28 @@ jobs:
 
   backend-audit:
     name: Backend Security Audit
+    needs: changes
+    if: needs.changes.outputs.backend_audit == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    permissions:
-      contents: read
-      checks: write
-    defaults:
-      run:
-        working-directory: backend
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Enforce audit ignore expiry
-        working-directory: ${{ github.workspace }}
         run: node scripts/check-audit-ignores.mjs
-      - uses: rustsec/audit-check@69366f33c96575abad1ee0dba8212993eecbe998 # v2.0.0
+      - name: Install prebuilt cargo-audit
+        uses: taiki-e/install-action@b5eb9569a29786d1a546d194cfecdb4cb75a3814 # v2.90.14
         with:
-          token: ${{ secrets.GITHUB_TOKEN }}
-          working-directory: backend
-          # Both RUSTSEC-2023-0071 (rsa >=0.10.0) and RUSTSEC-2026-0459
-          # (libsqlite3-sys >=0.39.0) are resolved in Cargo.lock. Keep ignores empty;
-          # monitor `advisory_reviews` (chrono/chrono-tz) before 2026-12-28 / 2026-12-31.
+          tool: cargo-audit
+      - name: Run cargo-audit
+        # Keep informational warnings non-fatal until transitive chrono/yanked crates are replaced.
+        run: cargo-audit audit --file backend/Cargo.lock
 
   wasm-check:
     name: WASM Lint, Test & Build
-    if: github.event_name != 'schedule'
+    needs: changes
+    if: needs.changes.outputs.wasm == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -218,8 +348,8 @@ jobs:
 
   frontend-lint:
     name: Frontend Lint & Type Check
-    if: github.event_name != 'schedule'
-    needs: wasm-check
+    needs: [changes, wasm-check]
+    if: needs.changes.outputs.frontend == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     defaults:
@@ -240,20 +370,11 @@ jobs:
       - run: bun run lint
       - run: bun run test
       - run: bun run typecheck
-      # Hardcoded-string + server-error-map + formatting gates; run from the repo root.
-      - run: node scripts/i18n-scan.mjs --ci
-        working-directory: ${{ github.workspace }}
-      - run: node scripts/version.mjs check
-        working-directory: ${{ github.workspace }}
-      - run: bun ci --ignore-scripts
-        working-directory: ${{ github.workspace }}
-      - run: bunx prettier --check "*.{json,md,yml,yaml}" "docs/**/*.md"
-        working-directory: ${{ github.workspace }}
 
   frontend-build:
     name: Frontend Build
-    if: github.event_name != 'schedule'
-    needs: wasm-check
+    needs: [changes, wasm-check]
+    if: needs.changes.outputs.frontend == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     defaults:
@@ -278,6 +399,8 @@ jobs:
 
   frontend-audit:
     name: Frontend Security Audit
+    needs: changes
+    if: needs.changes.outputs.frontend_audit == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     defaults:
@@ -303,7 +426,8 @@ jobs:
 
   backend-migrations:
     name: Backend Migrations Forward+Immutable
-    if: github.event_name != 'schedule'
+    needs: changes
+    if: needs.changes.outputs.migrations == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -355,7 +479,9 @@ jobs:
 
       - name: Start PostgreSQL 19 Beta 2
         run: |
-          docker run --rm -d --name pg-migrate             -e POSTGRES_USER=payroll -e POSTGRES_PASSWORD=ci -e POSTGRES_DB=payroll_db             -p 5432:5432 postgres:19beta2-alpine@sha256:d37ce87b33b80bd76fb8d9bc9ff6ad2caaf6c4a50caf9ae25e393f247fc01d6e
+          docker run --rm -d --name pg-migrate \
+            -e POSTGRES_USER=payroll -e POSTGRES_PASSWORD=ci -e POSTGRES_DB=payroll_db \
+            -p 5432:5432 postgres:19beta2-alpine@sha256:d37ce87b33b80bd76fb8d9bc9ff6ad2caaf6c4a50caf9ae25e393f247fc01d6e
           ready=0
           for i in $(seq 1 30); do
             if docker exec pg-migrate pg_isready -h 127.0.0.1 -U payroll -d payroll_db >/dev/null 2>&1; then
@@ -369,35 +495,30 @@ jobs:
             exit 1
           fi
 
-      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master (2026-07)
-        with:
-          toolchain: stable
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          workspaces: backend
-
       - name: Install sqlx-cli
-        run: cargo install sqlx-cli --version 0.9.1 --no-default-features --features rustls,postgres --locked
+        uses: ./.github/actions/install-sqlx-cli
 
       - name: Apply full chain from empty, then prove re-run is a no-op
         working-directory: backend
         env:
           DATABASE_URL: postgres://payroll:ci@localhost:5432/payroll_db
         run: |
-          cargo sqlx migrate run
+          sqlx migrate run
           # Seed data AFTER the baseline so the chain is exercised against a
           # database that already contains tenant rows, then apply again —
           # this is exactly what next month's release will do to production.
-          docker exec pg-migrate psql -U payroll -d payroll_db -c             "INSERT INTO companies (name) VALUES ('CI forward-migration tenant')"
+          docker exec pg-migrate psql -U payroll -d payroll_db -c \
+            "INSERT INTO companies (name) VALUES ('CI forward-migration tenant')"
           # sqlx-cli prints nothing at all when there is nothing to apply, so
           # assert on the absence of "Applied" lines rather than a summary line.
-          second=$(cargo sqlx migrate run 2>&1) || { echo "$second"; echo "migrate re-run failed"; exit 1; }
+          second=$(sqlx migrate run 2>&1) || { echo "$second"; echo "migrate re-run failed"; exit 1; }
           echo "$second"
           if echo "$second" | grep -q "Applied"; then echo "re-run was not a no-op"; exit 1; fi
 
   backend-dr-drill:
     name: Backend Encrypted Backup & pg_restore Drill
-    if: github.event_name != 'schedule'
+    needs: changes
+    if: needs.changes.outputs.migrations == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -406,14 +527,8 @@ jobs:
           persist-credentials: false
       - name: Install age encryption tool
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends age
-      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master (2026-07)
-        with:
-          toolchain: stable
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          workspaces: backend
       - name: Install sqlx-cli
-        run: cargo install sqlx-cli --version 0.9.1 --no-default-features --features rustls,postgres --locked
+        uses: ./.github/actions/install-sqlx-cli
       - name: Start PostgreSQL 19 Beta 2
         run: |
           docker run --rm -d --name pg-dr-drill \
@@ -445,8 +560,8 @@ jobs:
 
   e2e:
     name: Playwright E2E
-    if: github.event_name != 'schedule'
-    needs: wasm-check
+    needs: [changes, wasm-check]
+    if: needs.changes.outputs.e2e == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     services:
@@ -477,6 +592,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: backend
+          cache-bin: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: frontend/package.json
@@ -499,3 +615,51 @@ jobs:
             frontend/playwright-report
             frontend/test-results
           retention-days: 7
+
+  ci-gate:
+    name: CI Gate
+    needs:
+      - changes
+      - repo-checks
+      - backend-lint
+      - backend-test
+      - backend-docker
+      - backend-audit
+      - backend-migrations
+      - backend-dr-drill
+      - wasm-check
+      - frontend-lint
+      - frontend-build
+      - frontend-audit
+      - e2e
+    if: always() && github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify all required CI jobs passed or skipped
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import sys
+
+          needs = json.loads(os.environ["NEEDS_JSON"])
+          if needs.get("changes", {}).get("result") != "success":
+              print("CI Gate failed: changes job did not succeed:")
+              print(json.dumps(needs, indent=2))
+              sys.exit(1)
+
+          bad = {
+              name: info.get("result")
+              for name, info in needs.items()
+              if info.get("result") not in ("success", "skipped")
+          }
+          if bad:
+              print("CI Gate failed: unexpected job results:")
+              print(json.dumps(bad, indent=2))
+              sys.exit(1)
+
+          print("CI Gate passed:", json.dumps({k: v.get("result") for k, v in needs.items()}))
+          PY

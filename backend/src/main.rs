@@ -101,7 +101,7 @@ async fn main() -> anyhow::Result<()> {
 
     tracing::info!(
         version = BUILD_VERSION,
-        revision = BUILD_REVISION,
+        revision = BUILD_REVISION.as_str(),
         "Database connected; schema and reference data applied"
     );
 

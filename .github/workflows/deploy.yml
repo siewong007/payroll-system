@@ -21,10 +21,6 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  VPS_HOST: 162.19.81.122
-  VPS_PORT: '20049'
-  VPS_USER: root
-  VPS_HOST_KEY: '[162.19.81.122]:20049 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIxenH95jfg3hxfkumJpZJyV7phwCNDrXrAL0wUXnta9'
   VITE_API_URL: https://api.payrollmy.com/api
   PUBLIC_DNS_CUTOVER: 'true'
   SITE_DIR: /opt/payrollmy-site
@@ -43,7 +39,14 @@ jobs:
       sha: ${{ steps.select.outputs.sha }}
 
     steps:
-      - name: Reject superseded CI runs
+      - name: Check out candidate commit history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Reject superseded or non-frontend commits
         id: select
         shell: bash
         env:
@@ -55,12 +58,35 @@ jobs:
           latest_sha=$(git ls-remote --exit-code \
             "https://github.com/$GITHUB_REPOSITORY.git" "refs/heads/$HEAD_BRANCH" | awk '{print $1}')
           printf 'sha=%s\n' "$CANDIDATE_SHA" >> "$GITHUB_OUTPUT"
-          if [[ "$CANDIDATE_SHA" == "$latest_sha" ]]; then
-            printf 'deploy=true\n' >> "$GITHUB_OUTPUT"
-          else
+          if [[ "$CANDIDATE_SHA" != "$latest_sha" ]]; then
             printf 'deploy=false\n' >> "$GITHUB_OUTPUT"
             echo "Skipping superseded commit $CANDIDATE_SHA; $HEAD_BRANCH is $latest_sha."
+            exit 0
           fi
+
+          live_sha=""
+          if version_json=$(curl --fail --silent --max-time 15 \
+            "https://payrollmy.com/version.json?_=$(date +%s)"); then
+            live_sha=$(python3 -c 'import json, sys; print(json.loads(sys.argv[1]).get("revision", ""))' "$version_json" 2>/dev/null || true)
+          else
+            echo "Could not fetch https://payrollmy.com/version.json; proceeding with deploy (fail-open)."
+          fi
+
+          if [[ "$live_sha" =~ ^[0-9a-f]{40}$ ]] && git cat-file -e "${live_sha}^{commit}" 2>/dev/null; then
+            changed=$(git diff --name-only --no-renames "$live_sha" "$CANDIDATE_SHA" -- \
+              frontend/ backend/crates/ backend/Cargo.toml backend/Cargo.lock scripts/build-wasm.sh rust-toolchain.toml .github/workflows/deploy.yml .github/actions/setup-vps-ssh/ || true)
+            if [[ -z "$changed" ]]; then
+              printf 'deploy=false\n' >> "$GITHUB_OUTPUT"
+              echo "No frontend files changed since live revision $live_sha; skipping deploy."
+              exit 0
+            fi
+            echo "Frontend-relevant changes detected since $live_sha:"
+            printf '%s\n' "$changed"
+          else
+            echo "Live revision ($live_sha) unavailable or not in history; proceeding with deploy (fail-open)."
+          fi
+
+          printf 'deploy=true\n' >> "$GITHUB_OUTPUT"
 
   build-frontend:
     name: Build SPA bundle
@@ -166,58 +192,70 @@ jobs:
           test -f "$bundle"
           printf '%s  %s\n' "$TARBALL_SHA256" "$bundle" | sha256sum --check --status -
 
+      - name: Check out local actions
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.DEPLOY_SHA }}
+          persist-credentials: false
+          sparse-checkout: .github/actions
+          sparse-checkout-cone-mode: false
+
       - name: Configure pinned SSH access
-        shell: bash
-        env:
-          VPS_SSH_PRIVATE_KEY: ${{ secrets.VPS_SSH_PRIVATE_KEY }}
-        run: |
-          set -euo pipefail
-          test -n "$VPS_SSH_PRIVATE_KEY"
-          install -m 0600 /dev/null "$RUNNER_TEMP/vps-key"
-          printf '%s\n' "$VPS_SSH_PRIVATE_KEY" > "$RUNNER_TEMP/vps-key"
-          install -m 0600 /dev/null "$RUNNER_TEMP/vps-known-hosts"
-          printf '%s\n' "$VPS_HOST_KEY" > "$RUNNER_TEMP/vps-known-hosts"
-          ssh-keygen -lf "$RUNNER_TEMP/vps-known-hosts" \
-            | grep -Fq 'SHA256:HV6OszvuYmwmWRLEY7z7jm8GojWZJppJlDBHIhJVUxw'
+        id: ssh
+        uses: ./.github/actions/setup-vps-ssh
+        with:
+          ssh-private-key: ${{ secrets.VPS_SSH_PRIVATE_KEY }}
 
       - name: Upload SPA to private VPS staging directory
         shell: bash
+        env:
+          VPS_HOST: ${{ steps.ssh.outputs.host }}
+          VPS_PORT: ${{ steps.ssh.outputs.port }}
+          VPS_USER: ${{ steps.ssh.outputs.user }}
+          VPS_KEY_PATH: ${{ steps.ssh.outputs.key-path }}
+          VPS_KNOWN_HOSTS_PATH: ${{ steps.ssh.outputs.known-hosts-path }}
         run: |
           set -euo pipefail
           bundle="$RUNNER_TEMP/bundle/payroll-frontend-$DEPLOY_SHA.tar.gz"
           ssh \
-            -i "$RUNNER_TEMP/vps-key" \
+            -i "$VPS_KEY_PATH" \
             -p "$VPS_PORT" \
             -o BatchMode=yes \
             -o ConnectTimeout=15 \
             -o IdentitiesOnly=yes \
             -o StrictHostKeyChecking=yes \
-            -o "UserKnownHostsFile=$RUNNER_TEMP/vps-known-hosts" \
+            -o "UserKnownHostsFile=$VPS_KNOWN_HOSTS_PATH" \
             "$VPS_USER@$VPS_HOST" \
             "install -d -m 0700 -o root -g root /opt/payroll /opt/payroll/.incoming"
           scp \
-            -i "$RUNNER_TEMP/vps-key" \
+            -i "$VPS_KEY_PATH" \
             -P "$VPS_PORT" \
             -o BatchMode=yes \
             -o ConnectTimeout=15 \
             -o IdentitiesOnly=yes \
             -o StrictHostKeyChecking=yes \
-            -o "UserKnownHostsFile=$RUNNER_TEMP/vps-known-hosts" \
+            -o "UserKnownHostsFile=$VPS_KNOWN_HOSTS_PATH" \
             "$bundle" \
             "$VPS_USER@$VPS_HOST:/opt/payroll/.incoming/payroll-frontend-$DEPLOY_SHA.tar.gz.part"
 
       - name: Verify archive and activate the new site tree
         shell: bash
+        env:
+          VPS_HOST: ${{ steps.ssh.outputs.host }}
+          VPS_PORT: ${{ steps.ssh.outputs.port }}
+          VPS_USER: ${{ steps.ssh.outputs.user }}
+          VPS_KEY_PATH: ${{ steps.ssh.outputs.key-path }}
+          VPS_KNOWN_HOSTS_PATH: ${{ steps.ssh.outputs.known-hosts-path }}
         run: |
           set -euo pipefail
           ssh \
-            -i "$RUNNER_TEMP/vps-key" \
+            -i "$VPS_KEY_PATH" \
             -p "$VPS_PORT" \
             -o BatchMode=yes \
             -o ConnectTimeout=15 \
             -o IdentitiesOnly=yes \
             -o StrictHostKeyChecking=yes \
-            -o "UserKnownHostsFile=$RUNNER_TEMP/vps-known-hosts" \
+            -o "UserKnownHostsFile=$VPS_KNOWN_HOSTS_PATH" \
             "$VPS_USER@$VPS_HOST" \
             "set -euo pipefail
              incoming=''
@@ -283,16 +321,22 @@ jobs:
       - name: Remove remote staging files
         if: always()
         shell: bash
+        env:
+          VPS_HOST: ${{ steps.ssh.outputs.host }}
+          VPS_PORT: ${{ steps.ssh.outputs.port }}
+          VPS_USER: ${{ steps.ssh.outputs.user }}
+          VPS_KEY_PATH: ${{ steps.ssh.outputs.key-path }}
+          VPS_KNOWN_HOSTS_PATH: ${{ steps.ssh.outputs.known-hosts-path }}
         run: |
-          if [[ -s "$RUNNER_TEMP/vps-key" && -s "$RUNNER_TEMP/vps-known-hosts" ]]; then
+          if [[ -n "${VPS_KEY_PATH:-}" && -s "$VPS_KEY_PATH" && -s "${VPS_KNOWN_HOSTS_PATH:-}" ]]; then
             ssh \
-              -i "$RUNNER_TEMP/vps-key" \
+              -i "$VPS_KEY_PATH" \
               -p "$VPS_PORT" \
               -o BatchMode=yes \
               -o ConnectTimeout=15 \
               -o IdentitiesOnly=yes \
               -o StrictHostKeyChecking=yes \
-              -o "UserKnownHostsFile=$RUNNER_TEMP/vps-known-hosts" \
+              -o "UserKnownHostsFile=$VPS_KNOWN_HOSTS_PATH" \
               "$VPS_USER@$VPS_HOST" \
               "rm -f -- /opt/payroll/.incoming/payroll-frontend-$DEPLOY_SHA.tar.gz.part /opt/payroll/.incoming/payroll-frontend-$DEPLOY_SHA.tar.gz" \
               || true

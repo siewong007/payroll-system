@@ -27,8 +27,6 @@ COPY backend/src ./src
 COPY backend/assets ./assets
 COPY backend/migrations ./migrations
 COPY backend/.sqlx ./.sqlx
-ARG GIT_SHA=dev
-ENV APP_BUILD_SHA=${GIT_SHA}
 RUN cargo build --release --bin payroll-system
 
 # ─── Stage 3: Runtime ───
@@ -52,6 +50,9 @@ RUN useradd --system --uid 10001 --home-dir /app --no-create-home --shell /usr/s
     && chown 10001:10001 /app/uploads \
     && chmod 0750 /app/uploads
 USER 10001
+
+ARG GIT_SHA=dev
+ENV APP_BUILD_SHA=${GIT_SHA}
 
 EXPOSE 8080
 
