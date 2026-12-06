@@ -67,7 +67,8 @@ test.describe('Employee Portal Self-Service & Manager Approvals Flow', () => {
       // 5. Submit Claim with real PNG receipt upload (full-page view swap inside /portal/claims)
       await page.goto('/portal/claims');
       await page.getByRole('button', { name: /Add Expense/i }).first().click();
-      await expect(page.locator('#claim-title')).toBeVisible({ timeout: 10_000 });
+      const claimTitleInput = page.getByLabel(/^Title/i);
+      await expect(claimTitleInput).toBeVisible({ timeout: 10_000 });
 
       await page.locator('#receipt-upload').setInputFiles({
         name: 'receipt.png',
@@ -75,9 +76,9 @@ test.describe('Employee Portal Self-Service & Manager Approvals Flow', () => {
         buffer: VALID_PNG_BUFFER,
       });
       await expect(page.getByText('Uploaded successfully')).toBeVisible({ timeout: 10_000 });
-      await page.locator('#claim-title').fill(claimTitle);
-      await page.locator('#claim-amount').fill('45.50');
-      await page.locator('#claim-date').fill('2026-12-03');
+      await claimTitleInput.fill(claimTitle);
+      await page.getByLabel(/^Amount \(RM\)/i).fill('45.50');
+      await page.getByLabel(/^Expense Date/i).fill('2026-12-03');
       await page.getByRole('button', { name: /Create & Submit/i }).click();
       await expect(page.getByText(claimTitle).first()).toBeVisible({ timeout: 10_000 });
 

@@ -25,7 +25,7 @@ test.describe('Hotel Merit & Demerit Subsystem', () => {
     // Switch to Catalog tab and create custom +4 merit item
     await page.getByRole('tab', { name: /^Catalog$/i }).click();
     await page.getByRole('button', { name: /Add item/i }).click();
-    await page.getByRole('combobox', { name: /Department/i }).last().fill('Housekeeping');
+    await page.getByRole('combobox', { name: 'Department (required)' }).fill('Housekeeping');
     await page.getByRole('textbox', { name: /^Item/i }).fill(customItemName);
     await page.getByRole('textbox', { name: 'Points (required)' }).fill('4');
     await page.getByRole('button', { name: /^Save$/i }).click();

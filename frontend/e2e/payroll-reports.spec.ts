@@ -145,8 +145,10 @@ test.describe('Payroll Processing, Four-Eyes Approval, Journal & Reports', () =>
       await approveDialog.getByRole('button', { name: /Approve/i }).last().click();
       await expect(approveDialog).toBeHidden({ timeout: 10_000 });
 
-      // Journal Preview is enabled once run is approved & caller has mark_payroll_paid
-      const journalBtn = page.getByRole('button', { name: /Journal Preview/i });
+      // Journal Preview lives inside the Actions menu once run is approved & caller has mark_payroll_paid
+      await expect(approveBtn).toBeHidden({ timeout: 10_000 });
+      await page.getByRole('button', { name: /^Actions$/i }).click();
+      const journalBtn = page.getByRole('menuitem', { name: /Journal Preview/i });
       await expect(journalBtn).toBeVisible({ timeout: 10_000 });
       await journalBtn.click();
       const journalModal = page.getByRole('dialog');
