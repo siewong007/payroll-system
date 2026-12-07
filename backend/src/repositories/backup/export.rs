@@ -35,7 +35,9 @@ pub async fn company(
                   bank_originator_code AS "bank_originator_code?",
                   payslip_mask_sensitive AS "payslip_mask_sensitive?",
                   payslip_pdf_password_mode AS "payslip_pdf_password_mode?",
-                  allow_split_shifts AS "allow_split_shifts?"
+                  allow_split_shifts AS "allow_split_shifts?",
+                  festive_theme AS "festive_theme?",
+                  festive_motion_enabled AS "festive_motion_enabled?"
            FROM companies WHERE id = $1"#,
         company_id,
     )

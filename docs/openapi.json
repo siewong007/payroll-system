@@ -415,6 +415,46 @@
         ]
       }
     },
+    "/api/admin/platform/theme": {
+      "get": {
+        "tags": [
+          "Admin"
+        ],
+        "operationId": "get_admin_platform_theme",
+        "summary": "GET /api/admin/platform/theme",
+        "description": "Handler: `admin::get_platform_theme` (admin.rs)",
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Admin"
+        ],
+        "operationId": "put_admin_platform_theme",
+        "summary": "PUT /api/admin/platform/theme",
+        "description": "Handler: `admin::update_platform_theme` (admin.rs)",
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        }
+      }
+    },
     "/api/admin/users": {
       "get": {
         "tags": [
@@ -3811,6 +3851,46 @@
         "operationId": "get_company_stats",
         "summary": "GET /api/company/stats",
         "description": "Handler: `company::stats` (admin.rs)",
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        }
+      }
+    },
+    "/api/company/theme": {
+      "get": {
+        "tags": [
+          "Company"
+        ],
+        "operationId": "get_company_theme",
+        "summary": "GET /api/company/theme",
+        "description": "Handler: `company::get_theme` (admin.rs)",
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Company"
+        ],
+        "operationId": "put_company_theme",
+        "summary": "PUT /api/company/theme",
+        "description": "Handler: `company::update_theme` (admin.rs)",
         "responses": {
           "200": {
             "description": "Success"
@@ -8679,6 +8759,27 @@
         "operationId": "get_portal_working_days",
         "summary": "GET /api/portal/working-days",
         "description": "Handler: `portal::portal_working_days` (portal.rs)",
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        }
+      }
+    },
+    "/api/public/theme": {
+      "get": {
+        "tags": [
+          "Public"
+        ],
+        "operationId": "get_public_theme",
+        "summary": "GET /api/public/theme",
+        "description": "Handler: `get_public_theme` (mod.rs)",
         "responses": {
           "200": {
             "description": "Success"

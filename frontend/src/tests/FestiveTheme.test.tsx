@@ -1,9 +1,12 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ThemeProvider } from '@/context/ThemeProvider';
+import { ServerThemeSync } from '@/context/ServerThemeSync';
 import { FestiveAmbientLayer } from '@/components/ui/FestiveAmbientLayer';
 import { FestiveThemeSwitcher } from '@/components/ui/FestiveThemeSwitcher';
 import { AuthLayout } from '@/components/layout/AuthLayout';
@@ -28,6 +31,18 @@ const kioskMocks = vi.hoisted(() => ({
   verifyKioskPin: vi.fn(),
 }));
 
+const themeApiMocks = vi.hoisted(() => ({
+  getCompanyTheme: vi.fn(),
+  updateCompanyTheme: vi.fn(),
+  getPublicTheme: vi.fn(),
+}));
+
+const toastMocks = vi.hoisted(() => ({
+  success: vi.fn(),
+  error: vi.fn(),
+  info: vi.fn(),
+}));
+
 vi.mock('@/context/AuthContext', () => ({
   useAuth: authMocks.useAuth,
 }));
@@ -36,6 +51,19 @@ vi.mock('@/api/kiosk', () => ({
   fetchKioskQr: kioskMocks.fetchKioskQr,
   submitKioskCheckIn: kioskMocks.submitKioskCheckIn,
   verifyKioskPin: kioskMocks.verifyKioskPin,
+}));
+
+vi.mock('@/api/company', () => ({
+  getCompanyTheme: themeApiMocks.getCompanyTheme,
+  updateCompanyTheme: themeApiMocks.updateCompanyTheme,
+}));
+
+vi.mock('@/api/platform', () => ({
+  getPublicTheme: themeApiMocks.getPublicTheme,
+}));
+
+vi.mock('@/lib/toast', () => ({
+  useToast: () => toastMocks,
 }));
 
 vi.mock('qrcode', () => ({
@@ -101,6 +129,18 @@ describe('FestiveTheme system', () => {
     document.documentElement.classList.remove('dark', 'theme-switching');
     document.documentElement.removeAttribute('data-festive-theme');
     window.matchMedia = createMockMatchMedia(false, false);
+    themeApiMocks.getPublicTheme.mockResolvedValue({
+      festive_theme: 'none',
+      festive_motion_enabled: true,
+    });
+    themeApiMocks.getCompanyTheme.mockResolvedValue({
+      festive_theme: 'none',
+      festive_motion_enabled: true,
+    });
+    themeApiMocks.updateCompanyTheme.mockImplementation(async (req) => ({
+      festive_theme: req.festive_theme ?? 'none',
+      festive_motion_enabled: req.festive_motion_enabled ?? true,
+    }));
     authMocks.useAuth.mockReturnValue({
       user: null,
       isAuthenticated: false,
@@ -133,7 +173,7 @@ describe('FestiveTheme system', () => {
     expect(resolveAutoFestiveTheme(new Date(2026, 5, 15))).toBe('none');
   });
 
-  it('defaults to none, switches across all 4 festivals, updates theme-color, and clears theme-switching', async () => {
+  it('allows admin switching across all 4 festivals without writing localStorage and clears theme-switching', async () => {
     const user = userEvent.setup();
     const themeMeta = document.createElement('meta');
     themeMeta.name = 'theme-color';
@@ -142,7 +182,7 @@ describe('FestiveTheme system', () => {
 
     try {
       render(
-        <ThemeProvider>
+        <ThemeProvider initialCanManageFestive>
           <FestiveAmbientLayer />
           <FestiveThemeSwitcher variant="panel" />
         </ThemeProvider>,
@@ -162,7 +202,7 @@ describe('FestiveTheme system', () => {
       for (const item of targets) {
         await user.click(screen.getByRole('radio', { name: item.label }));
         expect(document.documentElement.getAttribute('data-festive-theme')).toBe(item.attr);
-        expect(localStorage.getItem(FESTIVE_STORAGE_KEY)).toBe(item.attr);
+        expect(localStorage.getItem(FESTIVE_STORAGE_KEY)).toBeNull();
         expect(themeMeta.getAttribute('content')).toBe(item.color);
         expect(document.querySelector('[data-festive-layer]')).not.toBeNull();
       }
@@ -176,12 +216,27 @@ describe('FestiveTheme system', () => {
     }
   });
 
+  it('hides FestiveThemeSwitcher and ignores stale localStorage festive keys for non-admins', () => {
+    localStorage.setItem(FESTIVE_STORAGE_KEY, 'christmas');
+    localStorage.setItem(FESTIVE_MOTION_STORAGE_KEY, 'false');
+
+    const { container } = render(
+      <ThemeProvider>
+        <FestiveAmbientLayer />
+        <FestiveThemeSwitcher variant="panel" />
+      </ThemeProvider>,
+    );
+
+    expect(container.querySelector('[role="radiogroup"]')).toBeNull();
+    expect(document.documentElement.hasAttribute('data-festive-theme')).toBe(false);
+    expect(document.querySelector('[data-festive-layer]')).toBeNull();
+  });
+
   it('removes transient theme-switching class after 180ms', async () => {
     vi.useFakeTimers();
-    localStorage.setItem(FESTIVE_STORAGE_KEY, 'none');
 
     render(
-      <ThemeProvider>
+      <ThemeProvider initialFestiveMode="none" initialCanManageFestive>
         <FestiveThemeSwitcher variant="panel" />
       </ThemeProvider>,
     );
@@ -203,10 +258,9 @@ describe('FestiveTheme system', () => {
     const ctxMock = createCanvasCtxMock();
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(ctxMock);
     Object.defineProperty(window, 'devicePixelRatio', { value: 2, configurable: true });
-    localStorage.setItem(FESTIVE_STORAGE_KEY, 'christmas');
 
     render(
-      <ThemeProvider>
+      <ThemeProvider initialFestiveMode="christmas" initialCanManageFestive>
         <FestiveAmbientLayer />
         <FestiveThemeSwitcher variant="panel" />
       </ThemeProvider>,
@@ -222,7 +276,7 @@ describe('FestiveTheme system', () => {
     expect(toggleBtn).toHaveAttribute('aria-pressed', 'true');
 
     await user.click(toggleBtn);
-    expect(localStorage.getItem(FESTIVE_MOTION_STORAGE_KEY)).toBe('false');
+    expect(localStorage.getItem(FESTIVE_MOTION_STORAGE_KEY)).toBeNull();
     expect(document.querySelector('[data-festive-layer="true"]')).toBeNull();
     expect(document.querySelector('[data-festive-accent-bar="true"]')).not.toBeNull();
   });
@@ -232,10 +286,9 @@ describe('FestiveTheme system', () => {
     const ctxMock = createCanvasCtxMock();
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(ctxMock);
     const rafSpy = vi.spyOn(window, 'requestAnimationFrame');
-    localStorage.setItem(FESTIVE_STORAGE_KEY, 'christmas');
 
     render(
-      <ThemeProvider>
+      <ThemeProvider initialFestiveMode="christmas">
         <FestiveAmbientLayer />
       </ThemeProvider>,
     );
@@ -244,8 +297,7 @@ describe('FestiveTheme system', () => {
     expect(rafSpy).not.toHaveBeenCalled();
   });
 
-  it('exposes popover festive switcher without combobox elements on AuthLayout, LegalPage, and public HelpCentre', async () => {
-    const user = userEvent.setup();
+  it('hides Seasonal Theme on AuthLayout, LegalPage, and public HelpCentre while preserving Light/Dark toggle', () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 
     const { unmount } = render(
@@ -262,9 +314,8 @@ describe('FestiveTheme system', () => {
 
     // LanguageSwitcher is the only combobox so E2E selectors keep targeting it.
     expect(screen.getAllByRole('combobox')).toHaveLength(1);
-    await user.click(screen.getByRole('button', { name: 'Seasonal Theme' }));
-    await user.click(screen.getByRole('radio', { name: 'Hari Raya' }));
-    expect(document.documentElement.getAttribute('data-festive-theme')).toBe('hari_raya');
+    expect(screen.queryByRole('button', { name: 'Seasonal Theme' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Toggle light or dark mode' })).toBeInTheDocument();
     unmount();
 
     const legal = render(
@@ -276,7 +327,8 @@ describe('FestiveTheme system', () => {
         </MemoryRouter>
       </ThemeProvider>,
     );
-    expect(screen.getByRole('button', { name: 'Seasonal Theme' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Seasonal Theme' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Toggle light or dark mode' })).toBeInTheDocument();
     legal.unmount();
 
     render(
@@ -288,23 +340,26 @@ describe('FestiveTheme system', () => {
         </MemoryRouter>
       </ThemeProvider>,
     );
-    expect(screen.getByRole('button', { name: 'Seasonal Theme' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Seasonal Theme' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Toggle light or dark mode' })).toBeInTheDocument();
   });
 
-  it('keeps AttendanceKioskPublic BrandLogo locked to lockup-dark even in light appearance', async () => {
+  it('keeps AttendanceKioskPublic BrandLogo locked to lockup-dark and applies company festive_theme from kiosk QR', async () => {
     localStorage.setItem('payroll-appearance', 'light');
     kioskMocks.fetchKioskQr.mockResolvedValue({
       token: 'tok-festive',
       scan_url: 'https://payroll.example/attendance/scan?token=tok-festive',
       expires_at: new Date().toISOString(),
       ttl_seconds: 30,
+      festive_theme: 'hari_raya',
+      festive_motion_enabled: true,
     });
 
     render(
       <ThemeProvider>
-        <MemoryRouter initialEntries={['/kiosk#secret-1']}>
+        <MemoryRouter initialEntries={['/kiosk/secret-1']}>
           <Routes>
-            <Route path="/kiosk" element={<AttendanceKioskPublic />} />
+            <Route path="/kiosk/:kioskKey" element={<AttendanceKioskPublic />} />
           </Routes>
         </MemoryRouter>
       </ThemeProvider>,
@@ -315,12 +370,75 @@ describe('FestiveTheme system', () => {
         'src',
         '/branding/payrollmy-lockup-dark.svg',
       );
+      expect(document.documentElement.getAttribute('data-festive-theme')).toBe('hari_raya');
     });
   });
 
-  it('exposes seasonal theme choices in CommandPalette and applies selection', async () => {
-    const user = userEvent.setup();
+  it('exposes seasonal theme choices in CommandPalette for admins and hides them for employees and managers', async () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+
+    // Non-admin employee: Light/Dark remains available, Seasonal Theme commands hidden.
+    authMocks.useAuth.mockReturnValue({
+      user: {
+        id: 'u-emp',
+        email: 'emp@example.com',
+        full_name: 'Employee User',
+        role: 'employee',
+        roles: ['employee'],
+        permissions: [],
+        company_id: 'c-1',
+      },
+      isAuthenticated: true,
+      isLoading: false,
+      switchCompany: vi.fn(),
+    });
+
+    const empRender = render(
+      <QueryClientProvider client={client}>
+        <ThemeProvider initialFestiveMode="none" initialCanManageFestive={false}>
+          <MemoryRouter initialEntries={['/portal']}>
+            <CommandPalette defaultOpen />
+          </MemoryRouter>
+        </ThemeProvider>
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByRole('button', { name: 'Switch to Dark Mode' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Seasonal Theme:/i })).toBeNull();
+    empRender.unmount();
+
+    // Manager: still cannot see Seasonal Theme commands.
+    authMocks.useAuth.mockReturnValue({
+      user: {
+        id: 'u-mgr',
+        email: 'mgr@example.com',
+        full_name: 'Manager User',
+        role: 'manager',
+        roles: ['manager'],
+        permissions: ['manage_company_settings'],
+        company_id: 'c-1',
+      },
+      isAuthenticated: true,
+      isLoading: false,
+      switchCompany: vi.fn(),
+    });
+
+    const mgrRender = render(
+      <QueryClientProvider client={client}>
+        <ThemeProvider initialFestiveMode="none" initialCanManageFestive={false}>
+          <MemoryRouter initialEntries={['/dashboard']}>
+            <CommandPalette defaultOpen />
+          </MemoryRouter>
+        </ThemeProvider>
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByRole('button', { name: 'Switch to Dark Mode' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Seasonal Theme:/i })).toBeNull();
+    mgrRender.unmount();
+
+    // Admin: sees and applies Seasonal Theme choices.
+    const user = userEvent.setup();
     authMocks.useAuth.mockReturnValue({
       user: {
         id: 'u-1',
@@ -338,7 +456,7 @@ describe('FestiveTheme system', () => {
 
     render(
       <QueryClientProvider client={client}>
-        <ThemeProvider>
+        <ThemeProvider initialCanManageFestive>
           <MemoryRouter initialEntries={['/dashboard']}>
             <CommandPalette defaultOpen />
           </MemoryRouter>
@@ -349,5 +467,154 @@ describe('FestiveTheme system', () => {
     const deepavaliBtn = await screen.findByRole('button', { name: 'Seasonal Theme: Deepavali' });
     await user.click(deepavaliBtn);
     expect(document.documentElement.getAttribute('data-festive-theme')).toBe('deepavali');
+  });
+
+  it('syncs public and company themes via ServerThemeSync and restricts writes to admin roles', async () => {
+    const user = userEvent.setup();
+
+    // 1. Unauthenticated -> reads /public/theme and hides switcher.
+    themeApiMocks.getPublicTheme.mockResolvedValue({
+      festive_theme: 'hari_raya',
+      festive_motion_enabled: false,
+    });
+    const publicClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const pubView = render(
+      <QueryClientProvider client={publicClient}>
+        <ThemeProvider>
+          <MemoryRouter initialEntries={['/login']}>
+            <ServerThemeSync />
+            <FestiveThemeSwitcher variant="panel" />
+          </MemoryRouter>
+        </ThemeProvider>
+      </QueryClientProvider>,
+    );
+    await waitFor(() => {
+      expect(document.documentElement.getAttribute('data-festive-theme')).toBe('hari_raya');
+    });
+    expect(screen.queryByRole('radiogroup')).toBeNull();
+    pubView.unmount();
+
+    // 2. Employee -> reads /company/theme and hides switcher.
+    themeApiMocks.getCompanyTheme.mockResolvedValue({
+      festive_theme: 'christmas',
+      festive_motion_enabled: true,
+    });
+    authMocks.useAuth.mockReturnValue({
+      user: {
+        id: 'u-emp',
+        email: 'emp@example.com',
+        full_name: 'Employee',
+        roles: ['employee'],
+        permissions: [],
+        company_id: 'c-1',
+      },
+      isAuthenticated: true,
+      isLoading: false,
+      switchCompany: vi.fn(),
+    });
+    const empClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const empView = render(
+      <QueryClientProvider client={empClient}>
+        <ThemeProvider>
+          <MemoryRouter initialEntries={['/portal']}>
+            <ServerThemeSync />
+            <FestiveThemeSwitcher variant="panel" />
+          </MemoryRouter>
+        </ThemeProvider>
+      </QueryClientProvider>,
+    );
+    await waitFor(() => {
+      expect(document.documentElement.getAttribute('data-festive-theme')).toBe('christmas');
+    });
+    expect(screen.queryByRole('radiogroup')).toBeNull();
+    empView.unmount();
+
+    // 3. Manager -> sees company theme, still cannot manage it.
+    authMocks.useAuth.mockReturnValue({
+      user: {
+        id: 'u-mgr',
+        email: 'mgr@example.com',
+        full_name: 'Manager',
+        roles: ['manager'],
+        permissions: ['manage_company_settings'],
+        company_id: 'c-1',
+      },
+      isAuthenticated: true,
+      isLoading: false,
+      switchCompany: vi.fn(),
+    });
+    const mgrClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const mgrView = render(
+      <QueryClientProvider client={mgrClient}>
+        <ThemeProvider>
+          <MemoryRouter initialEntries={['/dashboard']}>
+            <ServerThemeSync />
+            <FestiveThemeSwitcher variant="panel" />
+          </MemoryRouter>
+        </ThemeProvider>
+      </QueryClientProvider>,
+    );
+    await waitFor(() => {
+      expect(document.documentElement.getAttribute('data-festive-theme')).toBe('christmas');
+    });
+    expect(screen.queryByRole('radiogroup')).toBeNull();
+    mgrView.unmount();
+
+    // 4. Company Admin -> switcher shown and updates PUT /api/company/theme on click.
+    authMocks.useAuth.mockReturnValue({
+      user: {
+        id: 'u-adm',
+        email: 'admin@example.com',
+        full_name: 'Company Admin',
+        roles: ['admin'],
+        permissions: ['manage_company_settings'],
+        company_id: 'c-1',
+      },
+      isAuthenticated: true,
+      isLoading: false,
+      switchCompany: vi.fn(),
+    });
+    const adminClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={adminClient}>
+        <ThemeProvider>
+          <MemoryRouter initialEntries={['/settings']}>
+            <ServerThemeSync />
+            <FestiveThemeSwitcher variant="panel" />
+          </MemoryRouter>
+        </ThemeProvider>
+      </QueryClientProvider>,
+    );
+
+    const deepavaliRadio = await screen.findByRole('radio', { name: 'Deepavali' });
+    await user.click(deepavaliRadio);
+    await waitFor(() => {
+      expect(themeApiMocks.updateCompanyTheme).toHaveBeenCalledWith({
+        festive_theme: 'deepavali',
+        festive_motion_enabled: true,
+      });
+      expect(document.documentElement.getAttribute('data-festive-theme')).toBe('deepavali');
+    });
+  });
+
+  it('keeps ambient theme strictly behind main text (z-0) while making cards translucent and dialogs solid', () => {
+    render(
+      <ThemeProvider initialFestiveMode="christmas">
+        <FestiveAmbientLayer />
+        <main className="relative z-[1]">
+          <div className="card">Main card text</div>
+        </main>
+      </ThemeProvider>,
+    );
+
+    const layer = document.querySelector('[data-festive-layer="true"]') as HTMLElement;
+    expect(layer).not.toBeNull();
+    expect(layer).toHaveClass('fixed', 'inset-0', 'z-0', 'pointer-events-none');
+    expect(layer).toHaveAttribute('aria-hidden', 'true');
+
+    const indexCss = readFileSync(resolve(process.cwd(), 'src/index.css'), 'utf8');
+    expect(indexCss).toContain('--festive-card-surface: color-mix(in srgb, var(--card) 68%, transparent);');
+    expect(indexCss).toContain(':is(.card, .kpi-card, .surface-panel, .filter-bar, .festive-surface)');
+    expect(indexCss).toContain(':is([role=\'dialog\'], [role=\'menu\'])');
   });
 });

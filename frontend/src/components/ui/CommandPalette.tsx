@@ -66,7 +66,7 @@ interface PaletteItem {
 export function CommandPalette({ defaultOpen = false }: { defaultOpen?: boolean }) {
   const { t, i18n } = useTranslation();
   const { user, isAuthenticated, switchCompany } = useAuth();
-  const { resolvedTheme, toggleTheme, festiveMode, setFestiveMode } = useAppearance();
+  const { resolvedTheme, toggleTheme, festiveMode, canManageFestiveTheme, setFestiveMode } = useAppearance();
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -367,21 +367,23 @@ export function CommandPalette({ defaultOpen = false }: { defaultOpen?: boolean 
       },
     });
 
-    FESTIVE_THEME_MODES.forEach((fMode) => {
-      if (festiveMode !== fMode) {
-        list.push({
-          id: `pref-festive-${fMode}`,
-          group: 'preferences',
-          label: `${t('ux.festive.label')}: ${t(FESTIVE_MODE_LABEL_KEYS[fMode])}`,
-          icon: Sparkles,
-          keywords: `theme festive seasonal christmas new year hari raya deepavali auto ${fMode}`,
-          onSelect: () => {
-            setFestiveMode(fMode);
-            close();
-          },
-        });
-      }
-    });
+    if (canManageFestiveTheme) {
+      FESTIVE_THEME_MODES.forEach((fMode) => {
+        if (festiveMode !== fMode) {
+          list.push({
+            id: `pref-festive-${fMode}`,
+            group: 'preferences',
+            label: `${t('ux.festive.label')}: ${t(FESTIVE_MODE_LABEL_KEYS[fMode])}`,
+            icon: Sparkles,
+            keywords: `theme festive seasonal christmas new year hari raya deepavali auto ${fMode}`,
+            onSelect: () => {
+              setFestiveMode(fMode);
+              close();
+            },
+          });
+        }
+      });
+    }
 
     (['en', 'ms', 'zh-CN', 'zh-TW'] as const).forEach((lng) => {
       if (i18n.language !== lng) {
@@ -400,7 +402,7 @@ export function CommandPalette({ defaultOpen = false }: { defaultOpen?: boolean 
     });
 
     return list;
-  }, [close, festiveMode, i18n, navigate, resolvedTheme, setFestiveMode, t, toggleTheme, user]);
+  }, [canManageFestiveTheme, close, festiveMode, i18n, navigate, resolvedTheme, setFestiveMode, t, toggleTheme, user]);
 
   const companyItems = useMemo<PaletteItem[]>(() => {
     if (!switchCompany || companies.length <= 1) return [];

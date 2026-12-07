@@ -12,7 +12,7 @@ use tower_http::set_header::SetResponseHeaderLayer;
 
 use crate::core::app_state::AppState;
 use crate::core::rate_limit_key::{ClientIpKeyExtractor, SessionOrIpKeyExtractor};
-use crate::handlers::health;
+use crate::handlers::{admin::get_public_theme, health};
 
 mod admin;
 mod approvals;
@@ -267,6 +267,7 @@ pub fn create_router(state: AppState) -> Router {
     let rate_limited_health = with_default_no_store_headers(
         Router::new()
             .route("/health/ready", get(health::ready))
+            .route("/public/theme", get(get_public_theme))
             .layer(GovernorLayer::new(health_rate_limit)),
     );
 

@@ -115,7 +115,7 @@ function buildScene(
         swayAmp: 6 + layer * 5 + rand() * 6,
         swayFreq: 0.4 + rand() * 0.5,
         phase: rand() * Math.PI * 2,
-        alpha: layer === 0 ? 0.34 + rand() * 0.16 : layer === 1 ? 0.46 + rand() * 0.18 : 0.56 + rand() * 0.16,
+        alpha: layer === 0 ? 0.42 + rand() * 0.16 : layer === 1 ? 0.54 + rand() * 0.18 : 0.64 + rand() * 0.16,
         layer,
       };
     });
@@ -154,7 +154,7 @@ function buildScene(
         speedX: (rand() - 0.5) * 6,
         angle: rand() * Math.PI,
         spin: (rand() > 0.5 ? 1 : -1) * (0.04 + rand() * 0.08),
-        alpha: kind === 'mote' ? 0.34 + rand() * 0.28 : 0.18 + rand() * 0.14,
+        alpha: kind === 'mote' ? 0.44 + rand() * 0.28 : 0.26 + rand() * 0.18,
         phase: rand() * Math.PI * 2,
         kind,
       };
@@ -169,11 +169,11 @@ function buildScene(
     speed: minSpeed + rand() * (maxSpeed - minSpeed),
     sway: 5 + rand() * 9,
     phase: rand() * Math.PI * 2,
-    alpha: 0.28 + rand() * 0.3,
+    alpha: 0.38 + rand() * 0.3,
   }));
   const lotuses: KolamLotus[] = [
-    { xFrac: 0.11, yFrac: 0.24, radius: Math.min(width, height) * 0.09, angle: 0.2, spin: 0.025, alpha: 0.11 },
-    { xFrac: 0.89, yFrac: 0.76, radius: Math.min(width, height) * 0.11, angle: 1.1, spin: -0.02, alpha: 0.1 },
+    { xFrac: 0.11, yFrac: 0.24, radius: Math.min(width, height) * 0.09, angle: 0.2, spin: 0.025, alpha: 0.16 },
+    { xFrac: 0.89, yFrac: 0.76, radius: Math.min(width, height) * 0.11, angle: 1.1, spin: -0.02, alpha: 0.15 },
   ];
   return { kind: 'deepavali', orbs, lotuses };
 }
@@ -350,9 +350,9 @@ function buildSpriteBank(
           grad.addColorStop(0.55, '#dbeafe');
           grad.addColorStop(1, 'rgba(147, 197, 253, 0)');
         } else {
-          grad.addColorStop(0, '#ffffff');
-          grad.addColorStop(0.62, '#bfd3e6');
-          grad.addColorStop(1, 'rgba(100, 130, 165, 0.08)');
+          grad.addColorStop(0, '#f0f7ff');
+          grad.addColorStop(0.58, '#9cc0e4');
+          grad.addColorStop(1, 'rgba(71, 118, 170, 0.16)');
         }
         octx.fillStyle = grad;
         octx.beginPath();
@@ -490,9 +490,9 @@ function renderScene(
           grad.addColorStop(0.55, '#dbeafe');
           grad.addColorStop(1, 'rgba(147, 197, 253, 0)');
         } else {
-          grad.addColorStop(0, '#ffffff');
-          grad.addColorStop(0.62, '#bfd3e6');
-          grad.addColorStop(1, 'rgba(100, 130, 165, 0.08)');
+          grad.addColorStop(0, '#f0f7ff');
+          grad.addColorStop(0.58, '#9cc0e4');
+          grad.addColorStop(1, 'rgba(71, 118, 170, 0.16)');
         }
         ctx.fillStyle = grad;
         ctx.beginPath();
@@ -516,7 +516,7 @@ function renderScene(
       }
       const progress = ring.age / ring.duration;
       const radius = 8 + progress * ring.maxRadius;
-      const alpha = (1 - progress) * (isDark ? 0.2 : 0.14);
+      const alpha = (1 - progress) * (isDark ? 0.28 : 0.22);
       ctx.save();
       ctx.globalAlpha = alpha;
       ctx.strokeStyle = goldColor;
@@ -538,7 +538,7 @@ function renderScene(
         if (s.x > width + 10) s.x = -10;
       }
       const pulse = 0.55 + 0.45 * Math.sin(elapsedSec * s.twinkle + s.phase);
-      const alpha = (isDark ? 0.55 : 0.42) * pulse;
+      const alpha = (isDark ? 0.68 : 0.56) * pulse;
       if (atlas) {
         const sprite = s.isStar
           ? s.gold

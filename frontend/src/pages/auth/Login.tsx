@@ -194,7 +194,7 @@ export function Login() {
 
   return (
     <AuthLayout variant="subtle">
-      <div className="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 sm:p-7 text-[var(--foreground)] shadow-sm">
+      <div className="bg-[var(--card)] festive-surface border border-[var(--border)] rounded-xl p-4 sm:p-7 text-[var(--foreground)] shadow-sm">
         {/* Logo */}
         <div className="text-center mb-6">
           <BrandLogo variant="lockup-auto" priority className="h-10 w-auto mx-auto mb-3 rounded-lg" />

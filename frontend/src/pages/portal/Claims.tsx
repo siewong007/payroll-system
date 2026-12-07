@@ -270,7 +270,7 @@ export function Claims() {
       </div>
 
       {selectedClaimIds.length > 0 && (
-        <div className="rounded-xl border border-gray-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+        <div className="rounded-xl border border-gray-200 dark:border-slate-800 bg-white dark:bg-slate-900 festive-surface">
           <div className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
             <span className="text-sm font-medium text-gray-700 dark:text-slate-200 tabular-nums">{t('common.selected', { count: selectedClaimIds.length })}</span>
             <div className="flex flex-wrap gap-2">

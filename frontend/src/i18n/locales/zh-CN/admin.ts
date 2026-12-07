@@ -190,6 +190,13 @@ export const zhCNAdmin: typeof enAdmin = {
       saveFailed: '更新平台双重验证策略失败',
       loadFailed: '无法加载平台双重验证策略',
     },
+    theme: {
+      title: '登录页与平台默认主题',
+      description: '设置登录页、公开页面以及未选择公司时显示的节日主题。各公司管理员可在“设置”中为本公司单独覆盖。',
+      saved: '平台默认主题已更新',
+      saveFailed: '更新平台默认主题失败',
+      loadFailed: '无法加载平台主题',
+    },
     health: {
       title: '运行健康状态',
       loadFailed: '无法加载平台健康状态',
@@ -453,6 +460,10 @@ export const zhCNAdmin: typeof enAdmin = {
     subtitle: '管理工作区和账户偏好',
     navLabel: '设置分区',
     saveChanges: '保存更改',
+    theme: {
+      title: '公司节日主题',
+      description: '配置本公司所有成员看到的节日主题与氛围动效。浅色/深色外观仍由每位用户自行设置。',
+    },
     unsavedChanges_one: '{{count}} 项未保存的更改',
     unsavedChanges_other: '{{count}} 项未保存的更改',
     groups: {

@@ -178,7 +178,7 @@ export function AppLayout() {
 
       <div className="flex-1 flex flex-col min-w-0">
         {/* Clean flat top bar */}
-        <header className="safe-area-top sticky top-0 z-30 shrink-0 bg-[var(--card)] border-b border-[var(--border)]">
+        <header className="safe-area-top sticky top-0 z-30 shrink-0 bg-[var(--card)] festive-chrome border-b border-[var(--border)]">
           <div className="flex items-center gap-2 sm:gap-3 h-12 px-4 md:px-6">
             <button
               type="button"

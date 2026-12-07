@@ -36,6 +36,8 @@ export interface Company {
   bank_originator_code: string | null;
   payslip_mask_sensitive: boolean;
   payslip_pdf_password_mode: 'none' | 'ic_last6' | string;
+  festive_theme: string;
+  festive_motion_enabled: boolean;
   is_active: boolean | null;
   created_at: string;
   updated_at: string;
@@ -64,6 +66,18 @@ export interface UpdateCompanyRequest {
   bank_originator_code?: string;
   payslip_mask_sensitive?: boolean;
   payslip_pdf_password_mode?: 'none' | 'ic_last6';
+  festive_theme?: string;
+  festive_motion_enabled?: boolean;
+}
+
+export interface ThemeConfigResponse {
+  festive_theme: string;
+  festive_motion_enabled: boolean;
+}
+
+export interface UpdateThemeConfigRequest {
+  festive_theme?: string;
+  festive_motion_enabled?: boolean;
 }
 
 export interface CompanyStats {

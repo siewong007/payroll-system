@@ -1,0 +1,43 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE companies SET\n            festive_theme = COALESCE($2, festive_theme),\n            festive_motion_enabled = COALESCE($3, festive_motion_enabled),\n            updated_by = $4,\n            updated_at = NOW()\n        WHERE id = $1\n        RETURNING festive_theme, festive_motion_enabled",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "festive_theme",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "companies",
+            "name": "festive_theme"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "festive_motion_enabled",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "companies",
+            "name": "festive_motion_enabled"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Varchar",
+        "Bool",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "db692c009418f20f7209249ad2931765ec00635054eb3a449b2866ec811b49d6"
+}

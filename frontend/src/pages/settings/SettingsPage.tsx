@@ -27,6 +27,8 @@ import { useConfirm } from '@/lib/confirm';
 import { useToast } from '@/lib/toast';
 import { useUnsavedChanges } from '@/hooks/useUnsavedChanges';
 import { usePermissions } from '@/hooks/usePermissions';
+import { useAppearance } from '@/context/ThemeContext';
+import { FestiveThemeSwitcher } from '@/components/ui/FestiveThemeSwitcher';
 import { getErrorMessage } from '@/lib/utils';
 import { SettingsNav, type SettingsNavItem } from './SettingsNav';
 import { CompanyCategorySection } from './CompanyCategorySection';
@@ -79,6 +81,7 @@ const ACCOUNT_SECTIONS = ['security', 'sessions', 'app'];
 export function SettingsPage() {
   const { t } = useTranslation();
   const { can } = usePermissions();
+  const { canManageFestiveTheme } = useAppearance();
   const queryClient = useQueryClient();
   const toast = useToast();
   const confirm = useConfirm();
@@ -277,16 +280,31 @@ export function SettingsPage() {
 
         <div className="mt-4 lg:mt-0 min-w-0">
           {isWorkspace ? (
-            <CompanyCategorySection
-              title={t(`settings.sections.${active}.label`, { defaultValue: active })}
-              description={t(`settings.sections.${active}.description`, { defaultValue: '' })}
-              settings={grouped[active] ?? []}
-              edits={edits}
-              onEdit={(s, v) => setEdits((prev) => ({ ...prev, [`${s.category}/${s.key}`]: v }))}
-              onSave={handleSave}
-              onDiscard={handleDiscard}
-              saving={mutation.isPending}
-            />
+            <div className="space-y-6">
+              {active === 'system' && canManageFestiveTheme && (
+                <section className="card space-y-4">
+                  <div>
+                    <h2 className="section-title">{t('settings.theme.title')}</h2>
+                    <p className="text-sm text-[var(--muted-foreground)] mt-1">
+                      {t('settings.theme.description')}
+                    </p>
+                  </div>
+                  <div className="max-w-md">
+                    <FestiveThemeSwitcher variant="panel" showHint={false} />
+                  </div>
+                </section>
+              )}
+              <CompanyCategorySection
+                title={t(`settings.sections.${active}.label`, { defaultValue: active })}
+                description={t(`settings.sections.${active}.description`, { defaultValue: '' })}
+                settings={grouped[active] ?? []}
+                edits={edits}
+                onEdit={(s, v) => setEdits((prev) => ({ ...prev, [`${s.category}/${s.key}`]: v }))}
+                onSave={handleSave}
+                onDiscard={handleDiscard}
+                saving={mutation.isPending}
+              />
+            </div>
           ) : (
             <Suspense
               fallback={

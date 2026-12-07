@@ -438,6 +438,9 @@ export const zhTWCommon: typeof enCommon = {
       effectsLabel: '氛圍動效',
       effectsOn: '開啟',
       effectsOff: '關閉',
+      companyHint: '套用至本公司所有成員',
+      saved: '節日主題已更新',
+      saveFailed: '更新節日主題失敗',
     },
     commandPalette: {
       placeholder: '跳轉至頁面、切換語言或執行操作…',

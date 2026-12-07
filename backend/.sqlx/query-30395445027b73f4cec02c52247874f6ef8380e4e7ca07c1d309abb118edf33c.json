@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, name, registration_number, tax_number, epf_number, socso_code, eis_code, hrdf_number, address_line1, address_line2, city, state, postcode, country, phone, email, logo_url, hrdf_enabled, unpaid_leave_divisor, bank_originator_code, payslip_mask_sensitive, payslip_pdf_password_mode, is_active, created_at, updated_at, created_by, updated_by FROM companies WHERE id = $1",
+  "query": "UPDATE companies SET\n            name = COALESCE($2, name),\n            registration_number = CASE WHEN $3::text IS NULL THEN registration_number ELSE NULLIF(BTRIM($3), '') END,\n            tax_number = CASE WHEN $4::text IS NULL THEN tax_number ELSE NULLIF(BTRIM($4), '') END,\n            epf_number = CASE WHEN $5::text IS NULL THEN epf_number ELSE NULLIF(BTRIM($5), '') END,\n            socso_code = CASE WHEN $6::text IS NULL THEN socso_code ELSE NULLIF(BTRIM($6), '') END,\n            eis_code = CASE WHEN $7::text IS NULL THEN eis_code ELSE NULLIF(BTRIM($7), '') END,\n            hrdf_number = CASE WHEN $8::text IS NULL THEN hrdf_number ELSE NULLIF(BTRIM($8), '') END,\n            address_line1 = CASE WHEN $9::text IS NULL THEN address_line1 ELSE NULLIF(BTRIM($9), '') END,\n            address_line2 = CASE WHEN $10::text IS NULL THEN address_line2 ELSE NULLIF(BTRIM($10), '') END,\n            city = CASE WHEN $11::text IS NULL THEN city ELSE NULLIF(BTRIM($11), '') END,\n            state = CASE WHEN $12::text IS NULL THEN state ELSE NULLIF(BTRIM($12), '') END,\n            postcode = CASE WHEN $13::text IS NULL THEN postcode ELSE NULLIF(BTRIM($13), '') END,\n            country = CASE WHEN $14::text IS NULL THEN country ELSE NULLIF(BTRIM($14), '') END,\n            phone = CASE WHEN $15::text IS NULL THEN phone ELSE NULLIF(BTRIM($15), '') END,\n            email = CASE WHEN $16::text IS NULL THEN email ELSE NULLIF(BTRIM($16), '') END,\n            logo_url = CASE WHEN $17::text IS NULL THEN logo_url ELSE NULLIF(BTRIM($17), '') END,\n            hrdf_enabled = COALESCE($18, hrdf_enabled),\n            unpaid_leave_divisor = CASE WHEN COALESCE($21, FALSE) THEN NULL ELSE COALESCE($19, unpaid_leave_divisor) END,\n            bank_originator_code = CASE WHEN $22::text IS NULL THEN bank_originator_code ELSE NULLIF(BTRIM($22), '') END,\n            payslip_mask_sensitive = COALESCE($23, payslip_mask_sensitive),\n            payslip_pdf_password_mode = COALESCE($24, payslip_pdf_password_mode),\n            festive_theme = COALESCE($25, festive_theme),\n            festive_motion_enabled = COALESCE($26, festive_motion_enabled),\n            updated_by = $20,\n            updated_at = NOW()\n        WHERE id = $1\n        RETURNING id, name, registration_number, tax_number, epf_number, socso_code, eis_code, hrdf_number, address_line1, address_line2, city, state, postcode, country, phone, email, logo_url, hrdf_enabled, unpaid_leave_divisor, bank_originator_code, payslip_mask_sensitive, payslip_pdf_password_mode, festive_theme, festive_motion_enabled, is_active, created_at, updated_at, created_by, updated_by",
   "describe": {
     "columns": [
       {
@@ -247,6 +247,28 @@
       },
       {
         "ordinal": 22,
+        "name": "festive_theme",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "companies",
+            "name": "festive_theme"
+          }
+        }
+      },
+      {
+        "ordinal": 23,
+        "name": "festive_motion_enabled",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "companies",
+            "name": "festive_motion_enabled"
+          }
+        }
+      },
+      {
+        "ordinal": 24,
         "name": "is_active",
         "type_info": "Bool",
         "origin": {
@@ -257,7 +279,7 @@
         }
       },
       {
-        "ordinal": 23,
+        "ordinal": 25,
         "name": "created_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -268,7 +290,7 @@
         }
       },
       {
-        "ordinal": 24,
+        "ordinal": 26,
         "name": "updated_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -279,7 +301,7 @@
         }
       },
       {
-        "ordinal": 25,
+        "ordinal": 27,
         "name": "created_by",
         "type_info": "Uuid",
         "origin": {
@@ -290,7 +312,7 @@
         }
       },
       {
-        "ordinal": 26,
+        "ordinal": 28,
         "name": "updated_by",
         "type_info": "Uuid",
         "origin": {
@@ -303,7 +325,32 @@
     ],
     "parameters": {
       "Left": [
-        "Uuid"
+        "Uuid",
+        "Varchar",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Bool",
+        "Int4",
+        "Uuid",
+        "Bool",
+        "Text",
+        "Bool",
+        "Varchar",
+        "Varchar",
+        "Bool"
       ]
     },
     "nullable": [
@@ -332,9 +379,11 @@
       false,
       false,
       false,
+      false,
+      false,
       true,
       true
     ]
   },
-  "hash": "37d590a7b6e7ffe25591a583253b7319e4a7a80500851311dbfe59ce69350bd9"
+  "hash": "30395445027b73f4cec02c52247874f6ef8380e4e7ca07c1d309abb118edf33c"
 }

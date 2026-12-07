@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, name, registration_number, tax_number, epf_number, socso_code, eis_code,\n                  hrdf_number, address_line1, address_line2, city, state, postcode, country,\n                  phone, email, logo_url, hrdf_enabled, unpaid_leave_divisor, is_active,\n                  created_at, updated_at,\n                  attendance_method, timezone AS \"timezone?\", geofence_mode AS \"geofence_mode?\",\n                  attendance_network_mode AS \"attendance_network_mode?\",\n                  auto_absent_last_run_date,\n                  attendance_device_mode AS \"attendance_device_mode?\",\n                  attendance_device_auto_approve_first AS \"attendance_device_auto_approve_first?\",\n                  attendance_photo_mode AS \"attendance_photo_mode?\",\n                  attendance_photo_retention_days AS \"attendance_photo_retention_days?\",\n                  bank_originator_code AS \"bank_originator_code?\",\n                  payslip_mask_sensitive AS \"payslip_mask_sensitive?\",\n                  payslip_pdf_password_mode AS \"payslip_pdf_password_mode?\",\n                  allow_split_shifts AS \"allow_split_shifts?\"\n           FROM companies WHERE id = $1",
+  "query": "SELECT id, name, registration_number, tax_number, epf_number, socso_code, eis_code, hrdf_number, address_line1, address_line2, city, state, postcode, country, phone, email, logo_url, hrdf_enabled, unpaid_leave_divisor, bank_originator_code, payslip_mask_sensitive, payslip_pdf_password_mode, festive_theme, festive_motion_enabled, is_active, created_at, updated_at, created_by, updated_by FROM companies WHERE id = $1",
   "describe": {
     "columns": [
       {
@@ -214,6 +214,61 @@
       },
       {
         "ordinal": 19,
+        "name": "bank_originator_code",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "companies",
+            "name": "bank_originator_code"
+          }
+        }
+      },
+      {
+        "ordinal": 20,
+        "name": "payslip_mask_sensitive",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "companies",
+            "name": "payslip_mask_sensitive"
+          }
+        }
+      },
+      {
+        "ordinal": 21,
+        "name": "payslip_pdf_password_mode",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "companies",
+            "name": "payslip_pdf_password_mode"
+          }
+        }
+      },
+      {
+        "ordinal": 22,
+        "name": "festive_theme",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "companies",
+            "name": "festive_theme"
+          }
+        }
+      },
+      {
+        "ordinal": 23,
+        "name": "festive_motion_enabled",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "companies",
+            "name": "festive_motion_enabled"
+          }
+        }
+      },
+      {
+        "ordinal": 24,
         "name": "is_active",
         "type_info": "Bool",
         "origin": {
@@ -224,7 +279,7 @@
         }
       },
       {
-        "ordinal": 20,
+        "ordinal": 25,
         "name": "created_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -235,7 +290,7 @@
         }
       },
       {
-        "ordinal": 21,
+        "ordinal": 26,
         "name": "updated_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -246,145 +301,24 @@
         }
       },
       {
-        "ordinal": 22,
-        "name": "attendance_method",
-        "type_info": "Varchar",
-        "origin": {
-          "Table": {
-            "table": "companies",
-            "name": "attendance_method"
-          }
-        }
-      },
-      {
-        "ordinal": 23,
-        "name": "timezone?",
-        "type_info": "Varchar",
-        "origin": {
-          "Table": {
-            "table": "companies",
-            "name": "timezone"
-          }
-        }
-      },
-      {
-        "ordinal": 24,
-        "name": "geofence_mode?",
-        "type_info": "Varchar",
-        "origin": {
-          "Table": {
-            "table": "companies",
-            "name": "geofence_mode"
-          }
-        }
-      },
-      {
-        "ordinal": 25,
-        "name": "attendance_network_mode?",
-        "type_info": "Varchar",
-        "origin": {
-          "Table": {
-            "table": "companies",
-            "name": "attendance_network_mode"
-          }
-        }
-      },
-      {
-        "ordinal": 26,
-        "name": "auto_absent_last_run_date",
-        "type_info": "Date",
-        "origin": {
-          "Table": {
-            "table": "companies",
-            "name": "auto_absent_last_run_date"
-          }
-        }
-      },
-      {
         "ordinal": 27,
-        "name": "attendance_device_mode?",
-        "type_info": "Varchar",
+        "name": "created_by",
+        "type_info": "Uuid",
         "origin": {
           "Table": {
             "table": "companies",
-            "name": "attendance_device_mode"
+            "name": "created_by"
           }
         }
       },
       {
         "ordinal": 28,
-        "name": "attendance_device_auto_approve_first?",
-        "type_info": "Bool",
+        "name": "updated_by",
+        "type_info": "Uuid",
         "origin": {
           "Table": {
             "table": "companies",
-            "name": "attendance_device_auto_approve_first"
-          }
-        }
-      },
-      {
-        "ordinal": 29,
-        "name": "attendance_photo_mode?",
-        "type_info": "Varchar",
-        "origin": {
-          "Table": {
-            "table": "companies",
-            "name": "attendance_photo_mode"
-          }
-        }
-      },
-      {
-        "ordinal": 30,
-        "name": "attendance_photo_retention_days?",
-        "type_info": "Int4",
-        "origin": {
-          "Table": {
-            "table": "companies",
-            "name": "attendance_photo_retention_days"
-          }
-        }
-      },
-      {
-        "ordinal": 31,
-        "name": "bank_originator_code?",
-        "type_info": "Varchar",
-        "origin": {
-          "Table": {
-            "table": "companies",
-            "name": "bank_originator_code"
-          }
-        }
-      },
-      {
-        "ordinal": 32,
-        "name": "payslip_mask_sensitive?",
-        "type_info": "Bool",
-        "origin": {
-          "Table": {
-            "table": "companies",
-            "name": "payslip_mask_sensitive"
-          }
-        }
-      },
-      {
-        "ordinal": 33,
-        "name": "payslip_pdf_password_mode?",
-        "type_info": "Varchar",
-        "origin": {
-          "Table": {
-            "table": "companies",
-            "name": "payslip_pdf_password_mode"
-          }
-        }
-      },
-      {
-        "ordinal": 34,
-        "name": "allow_split_shifts?",
-        "type_info": "Bool",
-        "origin": {
-          "Table": {
-            "table": "companies",
-            "name": "allow_split_shifts"
+            "name": "updated_by"
           }
         }
       }
@@ -414,23 +348,17 @@
       true,
       true,
       true,
-      false,
-      false,
-      false,
-      true,
-      false,
-      false,
-      false,
       true,
       false,
       false,
       false,
       false,
+      false,
+      false,
+      false,
       true,
-      false,
-      false,
-      false
+      true
     ]
   },
-  "hash": "2f139e89257dffd8366022a511b81a549627f36f1928162a2b371e5b510f4ac4"
+  "hash": "9c75dc9e183b249b7ac8ca11f56f171333f0b020f418c8e9fe2e2ecd0371230c"
 }

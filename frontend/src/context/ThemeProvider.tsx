@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ThemeContext, type AppearanceMode, type ThemeContextValue } from './ThemeContext';
 import {
-  FESTIVE_MOTION_STORAGE_KEY,
-  FESTIVE_STORAGE_KEY,
+  ThemeContext,
+  type AppearanceMode,
+  type FestiveThemeController,
+  type ThemeContextValue,
+} from './ThemeContext';
+import {
   getMetaThemeColor,
-  isFestiveThemeMode,
   resolveFestiveTheme,
   type FestiveThemeMode,
 } from '@/lib/festiveThemes';
@@ -23,26 +25,6 @@ function readStoredMode(): AppearanceMode {
   return 'system';
 }
 
-function readStoredFestiveMode(): FestiveThemeMode {
-  try {
-    const raw = localStorage.getItem(FESTIVE_STORAGE_KEY);
-    if (isFestiveThemeMode(raw)) {
-      return raw;
-    }
-  } catch {
-    // Ignore storage access errors in restricted/test environments.
-  }
-  return 'none';
-}
-
-function readStoredFestiveMotion(): boolean {
-  try {
-    return localStorage.getItem(FESTIVE_MOTION_STORAGE_KEY) !== 'false';
-  } catch {
-    return true;
-  }
-}
-
 function detectSystemDark(): boolean {
   if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
     return false;
@@ -50,12 +32,40 @@ function detectSystemDark(): boolean {
   return window.matchMedia('(prefers-color-scheme: dark)').matches;
 }
 
-export function ThemeProvider({ children }: { children: ReactNode }) {
+export interface ThemeProviderProps {
+  children: ReactNode;
+  initialFestiveMode?: FestiveThemeMode;
+  initialFestiveMotion?: boolean;
+  initialCanManageFestive?: boolean;
+}
+
+export function ThemeProvider({
+  children,
+  initialFestiveMode = 'none',
+  initialFestiveMotion = true,
+  initialCanManageFestive = false,
+}: ThemeProviderProps) {
   const [mode, setModeState] = useState<AppearanceMode>(() => readStoredMode());
   const [systemDark, setSystemDark] = useState<boolean>(() => detectSystemDark());
-  const [festiveMode, setFestiveModeState] = useState<FestiveThemeMode>(() => readStoredFestiveMode());
-  const [festiveMotion, setFestiveMotionState] = useState<boolean>(() => readStoredFestiveMotion());
+  const [festiveMode, setFestiveModeState] = useState<FestiveThemeMode>(initialFestiveMode);
+  const [festiveMotion, setFestiveMotionState] = useState<boolean>(initialFestiveMotion);
+  const [controller, setControllerState] = useState<FestiveThemeController | null>(null);
+  const festiveModeRef = useRef<FestiveThemeMode>(festiveMode);
+  const festiveMotionRef = useRef<boolean>(festiveMotion);
+  const controllerRef = useRef<FestiveThemeController | null>(null);
   const switchTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    festiveModeRef.current = festiveMode;
+  }, [festiveMode]);
+
+  useEffect(() => {
+    festiveMotionRef.current = festiveMotion;
+  }, [festiveMotion]);
+
+  useEffect(() => {
+    controllerRef.current = controller;
+  }, [controller]);
 
   useEffect(() => {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
@@ -134,26 +144,54 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     setMode(resolvedTheme === 'dark' ? 'light' : 'dark');
   }, [resolvedTheme, setMode]);
 
+  const canManageFestiveTheme = controller ? controller.canManage : initialCanManageFestive;
+  const festiveSaving = controller?.saving ?? false;
+
   const setFestiveMode = useCallback(
     (next: FestiveThemeMode) => {
+      const ctrl = controllerRef.current;
+      const canManage = ctrl ? ctrl.canManage : initialCanManageFestive;
+      if (!canManage || ctrl?.saving) return;
       triggerThemeTransition();
       setFestiveModeState(next);
-      try {
-        localStorage.setItem(FESTIVE_STORAGE_KEY, next);
-      } catch {
-        // Ignore storage access errors.
+      festiveModeRef.current = next;
+      if (ctrl) {
+        void ctrl.update(next, festiveMotionRef.current);
       }
+    },
+    [initialCanManageFestive, triggerThemeTransition],
+  );
+
+  const setFestiveMotion = useCallback(
+    (enabled: boolean) => {
+      const ctrl = controllerRef.current;
+      const canManage = ctrl ? ctrl.canManage : initialCanManageFestive;
+      if (!canManage || ctrl?.saving) return;
+      setFestiveMotionState(enabled);
+      festiveMotionRef.current = enabled;
+      if (ctrl) {
+        void ctrl.update(festiveModeRef.current, enabled);
+      }
+    },
+    [initialCanManageFestive],
+  );
+
+  const syncServerFestiveTheme = useCallback(
+    (nextMode: FestiveThemeMode, nextMotion: boolean) => {
+      if (festiveModeRef.current !== nextMode) {
+        triggerThemeTransition();
+      }
+      festiveModeRef.current = nextMode;
+      festiveMotionRef.current = nextMotion;
+      setFestiveModeState(nextMode);
+      setFestiveMotionState(nextMotion);
     },
     [triggerThemeTransition],
   );
 
-  const setFestiveMotion = useCallback((enabled: boolean) => {
-    setFestiveMotionState(enabled);
-    try {
-      localStorage.setItem(FESTIVE_MOTION_STORAGE_KEY, String(enabled));
-    } catch {
-      // Ignore storage access errors.
-    }
+  const setFestiveController = useCallback((next: FestiveThemeController | null) => {
+    controllerRef.current = next;
+    setControllerState(next);
   }, []);
 
   const value = useMemo<ThemeContextValue>(
@@ -165,18 +203,26 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       festiveMode,
       resolvedFestive,
       festiveMotion,
+      canManageFestiveTheme,
+      festiveSaving,
       setFestiveMode,
       setFestiveMotion,
+      syncServerFestiveTheme,
+      setFestiveController,
     }),
     [
+      canManageFestiveTheme,
       festiveMode,
       festiveMotion,
+      festiveSaving,
       mode,
       resolvedFestive,
       resolvedTheme,
+      setFestiveController,
       setFestiveMode,
       setFestiveMotion,
       setMode,
+      syncServerFestiveTheme,
       toggleTheme,
     ],
   );

@@ -134,7 +134,7 @@ function SidebarContent({
   return (
     <div className="relative flex h-full">
     <aside
-      className={`relative flex flex-col h-full overflow-hidden bg-[var(--sidebar)] text-[var(--foreground)] border-r border-[var(--border)] transition-[width] duration-150 ${
+      className={`relative flex flex-col h-full overflow-hidden bg-[var(--sidebar)] ${!onClose ? 'festive-sidebar' : ''} text-[var(--foreground)] border-r border-[var(--border)] transition-[width] duration-150 ${
         collapsed ? 'w-16' : 'w-56'
       }`}
     >

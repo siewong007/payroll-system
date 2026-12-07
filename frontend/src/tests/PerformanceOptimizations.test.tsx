@@ -14,7 +14,6 @@ import {
 import api, { ensureErrorMapForResponse, setAccessToken } from '@/api/client';
 import i18n from '@/i18n';
 import { extractBackupMetadataPreview } from '@/pages/backup/backupPreview';
-import { FESTIVE_STORAGE_KEY } from '@/lib/festiveThemes';
 import {
   isServerErrorMapLoaded,
   preloadServerErrorMap,
@@ -51,7 +50,6 @@ function createCanvasMock() {
 describe('Performance optimizations', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    localStorage.removeItem(FESTIVE_STORAGE_KEY);
     localStorage.removeItem('payroll-appearance');
     document.documentElement.classList.remove('dark', 'theme-switching');
     document.documentElement.removeAttribute('data-festive-theme');
@@ -100,9 +98,8 @@ describe('Performance optimizations', () => {
       return el;
     });
 
-    localStorage.setItem(FESTIVE_STORAGE_KEY, 'christmas');
     render(
-      <ThemeProvider>
+      <ThemeProvider initialFestiveMode="christmas">
         <FestiveAmbientLayer />
       </ThemeProvider>,
     );
@@ -451,9 +448,8 @@ describe('Performance optimizations', () => {
     });
 
     Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: 4 });
-    localStorage.setItem(FESTIVE_STORAGE_KEY, 'christmas');
     const { unmount } = render(
-      <ThemeProvider>
+      <ThemeProvider initialFestiveMode="christmas">
         <FestiveAmbientLayer />
       </ThemeProvider>,
     );

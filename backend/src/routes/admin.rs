@@ -110,6 +110,10 @@ pub(super) fn routes() -> Router<AppState> {
     Router::new()
         .route("/admin/platform/health", get(admin::get_platform_health))
         .route(
+            "/admin/platform/theme",
+            get(admin::get_platform_theme).put(admin::update_platform_theme),
+        )
+        .route(
             "/leave-types",
             get(leave_type::list).post(leave_type::create),
         )
@@ -124,6 +128,10 @@ pub(super) fn routes() -> Router<AppState> {
         )
         .route("/company", get(company::get).put(company::update))
         .route("/company/stats", get(company::stats))
+        .route(
+            "/company/theme",
+            get(company::get_theme).put(company::update_theme),
+        )
         .route(
             "/email/templates",
             get(email::list_templates).post(email::create_template),

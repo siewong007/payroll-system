@@ -1,4 +1,5 @@
 import api from './client';
+import type { ThemeConfigResponse, UpdateThemeConfigRequest } from '@/types';
 
 export interface TwoFactorPolicyResponse {
   enforce: boolean;
@@ -190,5 +191,22 @@ export async function setPcbCalculatorGate(
     '/admin/platform/pcb-gate',
     req,
   );
+  return data;
+}
+
+export async function getPublicTheme(): Promise<ThemeConfigResponse> {
+  const { data } = await api.get<ThemeConfigResponse>('/public/theme');
+  return data;
+}
+
+export async function getPlatformTheme(): Promise<ThemeConfigResponse> {
+  const { data } = await api.get<ThemeConfigResponse>('/admin/platform/theme');
+  return data;
+}
+
+export async function updatePlatformTheme(
+  req: UpdateThemeConfigRequest,
+): Promise<ThemeConfigResponse> {
+  const { data } = await api.put<ThemeConfigResponse>('/admin/platform/theme', req);
   return data;
 }

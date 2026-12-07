@@ -1,10 +1,19 @@
-use axum::{Json, extract::State};
+use std::time::Duration;
+
+use axum::{Json, extract::State, http::HeaderMap, response::Response};
 
 use crate::core::app_state::AppState;
 use crate::core::auth::{AuthUser, Permission};
+use crate::core::cache::cached_json_response;
 use crate::core::error::{AppError, AppResult};
-use crate::models::company::{Company, CompanyStats, UpdateCompanyRequest};
+use crate::models::company::{
+    Company, CompanyStats, ThemeConfigResponse, UpdateCompanyRequest, UpdateThemeConfigRequest,
+};
 use crate::services::{audit_service::AuditRequestMeta, company_service};
+
+fn request_touches_theme_fields(req: &UpdateCompanyRequest) -> bool {
+    req.festive_theme.is_some() || req.festive_motion_enabled.is_some()
+}
 
 fn request_touches_payroll_fields(req: &UpdateCompanyRequest) -> bool {
     req.tax_number.is_some()
@@ -53,6 +62,11 @@ pub async fn update(
     Json(req): Json<UpdateCompanyRequest>,
 ) -> AppResult<Json<Company>> {
     auth.require_permission(Permission::ManageCompanySettings)?;
+    if request_touches_theme_fields(&req) && !auth.has_any_role(&["super_admin", "admin"]) {
+        return Err(AppError::Forbidden(
+            "Only administrators can change the company theme".into(),
+        ));
+    }
     if request_touches_payroll_fields(&req) && !auth.is_payroll_privileged() {
         return Err(AppError::Forbidden(
             "Payroll settings not available for this role".into(),
@@ -90,4 +104,59 @@ pub async fn stats(State(state): State<AppState>, auth: AuthUser) -> AppResult<J
 
     let stats = company_service::get_company_stats(&state.pool, company_id).await?;
     Ok(Json(stats))
+}
+
+pub async fn get_theme(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    headers: HeaderMap,
+) -> AppResult<Response> {
+    let company_id = auth
+        .0
+        .company_id
+        .ok_or_else(|| AppError::Forbidden("No company assigned".into()))?;
+    let key = format!("company_theme:{company_id}");
+    let entry = match state.cache.get(&key) {
+        Some(cached) => cached,
+        None => {
+            let theme = company_service::get_company_theme(&state.pool, company_id).await?;
+            state.cache.put_json(
+                key,
+                Some(company_id),
+                "company_theme",
+                &theme,
+                Duration::from_secs(300),
+            )?
+        }
+    };
+    Ok(cached_json_response(&headers, &entry, "private, no-cache"))
+}
+
+pub async fn update_theme(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    audit_meta: AuditRequestMeta,
+    Json(req): Json<UpdateThemeConfigRequest>,
+) -> AppResult<Json<ThemeConfigResponse>> {
+    auth.require_permission(Permission::ManageCompanySettings)?;
+    if !auth.has_any_role(&["super_admin", "admin"]) {
+        return Err(AppError::Forbidden(
+            "Only administrators can change the company theme".into(),
+        ));
+    }
+    let company_id = auth
+        .0
+        .company_id
+        .ok_or_else(|| AppError::Forbidden("No company assigned".into()))?;
+
+    let theme = company_service::update_company_theme(
+        &state.pool,
+        company_id,
+        req,
+        auth.0.sub,
+        Some(&audit_meta),
+    )
+    .await?;
+    state.cache.invalidate_company(company_id);
+    Ok(Json(theme))
 }

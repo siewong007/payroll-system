@@ -108,7 +108,7 @@ export function OAuth2Link() {
   if (pendingLink) {
     return (
       <AuthLayout>
-        <div className="bg-[var(--card)] border border-[var(--border)] rounded-xl shadow-sm p-4 sm:p-7 space-y-5">
+        <div className="bg-[var(--card)] festive-surface border border-[var(--border)] rounded-xl shadow-sm p-4 sm:p-7 space-y-5">
           <div className="text-center space-y-2">
             <BrandLogo variant="lockup-auto" className="h-10 w-auto mx-auto rounded-lg" />
             <h1 className="text-lg font-semibold text-[var(--foreground)]">
@@ -210,7 +210,7 @@ export function OAuth2Link() {
   if (error) {
     return (
       <AuthLayout>
-        <div role="alert" className="bg-[var(--card)] border border-[var(--border)] rounded-xl shadow-sm p-4 sm:p-7 text-center space-y-4">
+        <div role="alert" className="bg-[var(--card)] festive-surface border border-[var(--border)] rounded-xl shadow-sm p-4 sm:p-7 text-center space-y-4">
           <div className="w-12 h-12 bg-red-50 dark:bg-red-500/15 border border-red-200 dark:border-red-500/30 rounded-lg flex items-center justify-center mx-auto">
             <X className="w-6 h-6 text-red-600 dark:text-red-400" aria-hidden="true" />
           </div>
@@ -234,7 +234,7 @@ export function OAuth2Link() {
     <AuthLayout>
       <div
         role="status"
-        className="bg-[var(--card)] border border-[var(--border)] rounded-xl shadow-sm p-4 sm:p-7 text-center space-y-4"
+        className="bg-[var(--card)] festive-surface border border-[var(--border)] rounded-xl shadow-sm p-4 sm:p-7 text-center space-y-4"
       >
         <BrandLogo variant="lockup-auto" className="h-10 w-auto mx-auto rounded-lg" />
         <div className="py-2 flex justify-center">

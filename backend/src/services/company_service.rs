@@ -2,9 +2,35 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::core::error::{AppError, AppResult};
-use crate::models::company::{Company, CompanyStats, CreateCompanyRequest, UpdateCompanyRequest};
-use crate::repositories::{companies, documents, employees, payroll_groups};
+use crate::models::company::{
+    Company, CompanyStats, CreateCompanyRequest, ThemeConfigResponse, UpdateCompanyRequest,
+    UpdateThemeConfigRequest,
+};
+use crate::repositories::{companies, documents, employees, payroll_groups, platform_settings};
 use crate::services::audit_service::{self, AuditRequestMeta};
+
+pub const VALID_FESTIVE_THEMES: &[&str] = &[
+    "none",
+    "auto",
+    "christmas",
+    "new_year",
+    "hari_raya",
+    "deepavali",
+];
+
+pub const PLATFORM_FESTIVE_THEME_KEY: &str = "festive_theme";
+pub const PLATFORM_FESTIVE_MOTION_KEY: &str = "festive_motion_enabled";
+
+pub fn validate_festive_theme(theme: &str) -> AppResult<()> {
+    if VALID_FESTIVE_THEMES.contains(&theme) {
+        Ok(())
+    } else {
+        Err(AppError::Validation(
+            "Festive theme must be one of: none, auto, christmas, new_year, hari_raya, deepavali"
+                .into(),
+        ))
+    }
+}
 
 pub async fn get_company(pool: &PgPool, company_id: Uuid) -> AppResult<Company> {
     companies::get(pool, company_id)
@@ -82,6 +108,9 @@ pub async fn update_company(
         return Err(AppError::Validation(
             "Payslip PDF password mode must be 'none' or 'ic_last6'".into(),
         ));
+    }
+    if let Some(theme) = req.festive_theme.as_deref() {
+        validate_festive_theme(theme)?;
     }
 
     let logo_url = req.logo_url.as_deref().filter(|s| !s.trim().is_empty());
@@ -181,4 +210,166 @@ pub async fn delete_company(
     }
 
     Ok(())
+}
+
+pub async fn get_company_theme(pool: &PgPool, company_id: Uuid) -> AppResult<ThemeConfigResponse> {
+    let (festive_theme, festive_motion_enabled) = companies::get_theme(pool, company_id)
+        .await?
+        .ok_or_else(|| AppError::NotFound("Company not found".into()))?;
+    Ok(ThemeConfigResponse {
+        festive_theme,
+        festive_motion_enabled,
+    })
+}
+
+pub async fn update_company_theme(
+    pool: &PgPool,
+    company_id: Uuid,
+    req: UpdateThemeConfigRequest,
+    updated_by: Uuid,
+    audit_meta: Option<&AuditRequestMeta>,
+) -> AppResult<ThemeConfigResponse> {
+    let theme = req.festive_theme.as_deref().map(str::trim);
+    if let Some(value) = theme {
+        validate_festive_theme(value)?;
+    }
+
+    let before = companies::get_theme(pool, company_id)
+        .await?
+        .ok_or_else(|| AppError::NotFound("Company not found".into()))?;
+
+    let (festive_theme, festive_motion_enabled) = companies::set_theme(
+        pool,
+        company_id,
+        theme,
+        req.festive_motion_enabled,
+        updated_by,
+    )
+    .await?
+    .ok_or_else(|| AppError::NotFound("Company not found".into()))?;
+
+    let after = ThemeConfigResponse {
+        festive_theme,
+        festive_motion_enabled,
+    };
+
+    let _ = audit_service::log_action_with_metadata(
+        pool,
+        Some(company_id),
+        Some(updated_by),
+        "update_theme",
+        "company",
+        Some(company_id),
+        Some(serde_json::json!({
+            "festive_theme": before.0,
+            "festive_motion_enabled": before.1,
+        })),
+        Some(serde_json::to_value(&after).unwrap_or_default()),
+        Some(&format!(
+            "Updated company seasonal theme to '{}' (motion: {})",
+            after.festive_theme, after.festive_motion_enabled
+        )),
+        audit_meta,
+    )
+    .await;
+
+    Ok(after)
+}
+
+fn parse_platform_theme_rows(rows: Vec<(String, String)>) -> ThemeConfigResponse {
+    let mut festive_theme = "none".to_string();
+    let mut festive_motion_enabled = true;
+    for (k, v) in rows {
+        match k.as_str() {
+            PLATFORM_FESTIVE_THEME_KEY => {
+                let trimmed = v.trim();
+                if VALID_FESTIVE_THEMES.contains(&trimmed) {
+                    festive_theme = trimmed.to_string();
+                }
+            }
+            PLATFORM_FESTIVE_MOTION_KEY => {
+                festive_motion_enabled =
+                    !matches!(v.trim().to_ascii_lowercase().as_str(), "false" | "0" | "no");
+            }
+            _ => {}
+        }
+    }
+    ThemeConfigResponse {
+        festive_theme,
+        festive_motion_enabled,
+    }
+}
+
+pub async fn get_platform_theme(pool: &PgPool) -> AppResult<ThemeConfigResponse> {
+    let rows = platform_settings::get_values_for_keys(
+        pool,
+        &[PLATFORM_FESTIVE_THEME_KEY, PLATFORM_FESTIVE_MOTION_KEY],
+    )
+    .await?;
+    Ok(parse_platform_theme_rows(rows))
+}
+
+pub async fn update_platform_theme(
+    pool: &PgPool,
+    req: UpdateThemeConfigRequest,
+    updated_by: Uuid,
+    audit_meta: Option<&AuditRequestMeta>,
+) -> AppResult<ThemeConfigResponse> {
+    let theme = req.festive_theme.as_deref().map(str::trim);
+    if let Some(value) = theme {
+        validate_festive_theme(value)?;
+    }
+
+    let mut tx = pool.begin().await?;
+    let existing_rows = platform_settings::get_values_for_keys(
+        &mut *tx,
+        &[PLATFORM_FESTIVE_THEME_KEY, PLATFORM_FESTIVE_MOTION_KEY],
+    )
+    .await?;
+    let before = parse_platform_theme_rows(existing_rows);
+
+    let next_theme = theme.unwrap_or(&before.festive_theme).to_string();
+    let next_motion = req
+        .festive_motion_enabled
+        .unwrap_or(before.festive_motion_enabled);
+
+    platform_settings::set_value(
+        &mut *tx,
+        PLATFORM_FESTIVE_THEME_KEY,
+        &next_theme,
+        Some(updated_by),
+    )
+    .await?;
+    platform_settings::set_value(
+        &mut *tx,
+        PLATFORM_FESTIVE_MOTION_KEY,
+        if next_motion { "true" } else { "false" },
+        Some(updated_by),
+    )
+    .await?;
+
+    let after = ThemeConfigResponse {
+        festive_theme: next_theme,
+        festive_motion_enabled: next_motion,
+    };
+
+    audit_service::log_action_with_metadata(
+        &mut *tx,
+        None,
+        Some(updated_by),
+        "update_platform_theme",
+        "platform_setting",
+        None,
+        Some(serde_json::to_value(&before).unwrap_or_default()),
+        Some(serde_json::to_value(&after).unwrap_or_default()),
+        Some(&format!(
+            "Updated platform default theme to '{}' (motion: {})",
+            after.festive_theme, after.festive_motion_enabled
+        )),
+        audit_meta,
+    )
+    .await?;
+
+    tx.commit().await?;
+    Ok(after)
 }

@@ -1,0 +1,50 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO companies (id, name, registration_number, tax_number, epf_number, socso_code,\n               eis_code, hrdf_number, address_line1, address_line2, city, state, postcode, country,\n               phone, email, logo_url, hrdf_enabled, unpaid_leave_divisor, is_active, created_at, updated_at,\n               attendance_method, timezone, geofence_mode, attendance_network_mode, auto_absent_last_run_date,\n               attendance_device_mode, attendance_device_auto_approve_first,\n               attendance_photo_mode, attendance_photo_retention_days,\n               bank_originator_code, payslip_mask_sensitive, payslip_pdf_password_mode,\n               allow_split_shifts, festive_theme, festive_motion_enabled)\n               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,COALESCE($20, TRUE),$21,$22,\n                       $23, COALESCE($24::varchar, 'Asia/Kuala_Lumpur'), COALESCE($25::varchar, 'none'),\n                       COALESCE($26::varchar, 'none'), $27,\n                       COALESCE($28::varchar, 'none'), COALESCE($29::boolean, TRUE),\n                       COALESCE($30::varchar, 'none'), COALESCE($31::integer, 30),\n                       $32, COALESCE($33::boolean, FALSE), COALESCE($34::varchar, 'none'),\n                       COALESCE($35::boolean, FALSE),\n                       COALESCE($36::varchar, 'none'), COALESCE($37::boolean, TRUE))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Varchar",
+        "Varchar",
+        "Varchar",
+        "Varchar",
+        "Varchar",
+        "Varchar",
+        "Varchar",
+        "Varchar",
+        "Varchar",
+        "Varchar",
+        "Varchar",
+        "Varchar",
+        "Varchar",
+        "Varchar",
+        "Varchar",
+        "Varchar",
+        "Bool",
+        "Int4",
+        "Bool",
+        "Timestamptz",
+        "Timestamptz",
+        "Varchar",
+        "Varchar",
+        "Varchar",
+        "Varchar",
+        "Date",
+        "Varchar",
+        "Bool",
+        "Varchar",
+        "Int4",
+        "Varchar",
+        "Bool",
+        "Varchar",
+        "Bool",
+        "Varchar",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "8e671d3c0d2e24f9bd9ebaa10f1f6d7f7866d550b4fbe8e2a42a1c8e5e15df7c"
+}

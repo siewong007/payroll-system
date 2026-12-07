@@ -109,7 +109,9 @@ pub async fn update_company(
                bank_originator_code=COALESCE($30, bank_originator_code),
                payslip_mask_sensitive=COALESCE($31, payslip_mask_sensitive),
                payslip_pdf_password_mode=COALESCE($32, payslip_pdf_password_mode),
-               allow_split_shifts=COALESCE($33, allow_split_shifts)
+               allow_split_shifts=COALESCE($33, allow_split_shifts),
+               festive_theme=COALESCE($34, festive_theme),
+               festive_motion_enabled=COALESCE($35, festive_motion_enabled)
                WHERE id = $1"#,
         id,
         c.registration_number,
@@ -144,6 +146,8 @@ pub async fn update_company(
         c.payslip_mask_sensitive,
         c.payslip_pdf_password_mode,
         c.allow_split_shifts,
+        c.festive_theme,
+        c.festive_motion_enabled,
     )
     .execute(executor)
     .await?;
@@ -164,14 +168,15 @@ pub async fn insert_company(
                attendance_device_mode, attendance_device_auto_approve_first,
                attendance_photo_mode, attendance_photo_retention_days,
                bank_originator_code, payslip_mask_sensitive, payslip_pdf_password_mode,
-               allow_split_shifts)
+               allow_split_shifts, festive_theme, festive_motion_enabled)
                VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,COALESCE($20, TRUE),$21,$22,
                        $23, COALESCE($24::varchar, 'Asia/Kuala_Lumpur'), COALESCE($25::varchar, 'none'),
                        COALESCE($26::varchar, 'none'), $27,
                        COALESCE($28::varchar, 'none'), COALESCE($29::boolean, TRUE),
                        COALESCE($30::varchar, 'none'), COALESCE($31::integer, 30),
                        $32, COALESCE($33::boolean, FALSE), COALESCE($34::varchar, 'none'),
-                       COALESCE($35::boolean, FALSE))"#,
+                       COALESCE($35::boolean, FALSE),
+                       COALESCE($36::varchar, 'none'), COALESCE($37::boolean, TRUE))"#,
         id,
         c.name,
         c.registration_number,
@@ -207,6 +212,8 @@ pub async fn insert_company(
         c.payslip_mask_sensitive,
         c.payslip_pdf_password_mode,
         c.allow_split_shifts,
+        c.festive_theme,
+        c.festive_motion_enabled,
     )
     .execute(executor)
     .await?;

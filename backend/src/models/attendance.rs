@@ -334,6 +334,10 @@ pub struct QrTokenResponse {
     pub timezone: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pin_locked: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub festive_theme: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub festive_motion_enabled: Option<bool>,
 }
 
 // ─── Summary ───

@@ -190,6 +190,13 @@ export const msAdmin: typeof enAdmin = {
       saveFailed: 'Gagal mengemas kini dasar 2FA platform',
       loadFailed: 'Tidak dapat memuatkan dasar 2FA platform',
     },
+    theme: {
+      title: 'Tema Lalai Log Masuk & Platform',
+      description: 'Menetapkan tema perayaan yang dipaparkan pada skrin log masuk, halaman awam, dan sesi tanpa syarikat aktif. Admin syarikat boleh menetapkan tema berbeza bagi setiap syarikat dalam Tetapan.',
+      saved: 'Tema lalai platform dikemas kini',
+      saveFailed: 'Gagal mengemas kini tema lalai platform',
+      loadFailed: 'Tidak dapat memuatkan tema platform',
+    },
     health: {
       title: 'Kesihatan Operasi',
       loadFailed: 'Tidak dapat memuatkan kesihatan platform',
@@ -453,6 +460,10 @@ export const msAdmin: typeof enAdmin = {
     subtitle: 'Urus keutamaan ruang kerja dan akaun',
     navLabel: 'Bahagian tetapan',
     saveChanges: 'Simpan perubahan',
+    theme: {
+      title: 'Tema Perayaan Syarikat',
+      description: 'Konfigurasikan tema perayaan dan kesan latar yang dipaparkan kepada semua orang dalam syarikat ini. Mod Cerah/Gelap kekal boleh dilaras oleh setiap pengguna.',
+    },
     unsavedChanges_one: '{{count}} perubahan belum disimpan',
     unsavedChanges_other: '{{count}} perubahan belum disimpan',
     groups: {

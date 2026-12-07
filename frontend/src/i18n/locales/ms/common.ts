@@ -438,6 +438,9 @@ export const msCommon: typeof enCommon = {
       effectsLabel: 'Kesan latar',
       effectsOn: 'Hidup',
       effectsOff: 'Tutup',
+      companyHint: 'Terpakai kepada semua orang dalam syarikat ini',
+      saved: 'Tema perayaan dikemas kini',
+      saveFailed: 'Gagal mengemas kini tema perayaan',
     },
     commandPalette: {
       placeholder: 'Pergi ke halaman, tukar bahasa, atau jalankan tindakan…',

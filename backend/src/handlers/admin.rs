@@ -1,16 +1,24 @@
+use std::time::Duration;
+
 use axum::{
     Json,
     extract::{Path, Query, State},
+    http::HeaderMap,
+    response::Response,
 };
 use uuid::Uuid;
 
 use crate::core::app_state::AppState;
 use crate::core::auth::{AuthUser, Permission};
+use crate::core::cache::cached_json_response;
 use crate::core::config::{BUILD_REVISION, BUILD_VERSION};
 use crate::core::error::{AppError, AppResult};
 use crate::core::extract::ValidatedJson;
 use crate::models::audit::AuditRequestMeta;
-use crate::models::company::{Company, CreateCompanyRequest, UpdateCompanyRequest};
+use crate::models::company::{
+    Company, CreateCompanyRequest, ThemeConfigResponse, UpdateCompanyRequest,
+    UpdateThemeConfigRequest,
+};
 use crate::models::pagination::PaginatedResponse;
 use crate::models::statutory::{
     CloneStatutoryRuleSetRequest, RetireStatutoryRuleSetRequest, SetPcbGateRequest,
@@ -576,4 +584,52 @@ pub async fn set_pcb_calculator_gate(
     Ok(Json(serde_json::json!({
         "pcb_calculator_status": status,
     })))
+}
+
+// ─── Platform & public seasonal theme default ───
+
+pub async fn get_public_theme(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> AppResult<Response> {
+    let key = "public:theme".to_string();
+    let entry = match state.cache.get(&key) {
+        Some(cached) => cached,
+        None => {
+            let theme = company_service::get_platform_theme(&state.pool).await?;
+            state.cache.put_json(
+                key,
+                None,
+                "platform_theme",
+                &theme,
+                Duration::from_secs(300),
+            )?
+        }
+    };
+    Ok(cached_json_response(&headers, &entry, "public, max-age=60"))
+}
+
+pub async fn get_platform_theme(
+    State(state): State<AppState>,
+    auth: AuthUser,
+) -> AppResult<Json<ThemeConfigResponse>> {
+    auth.require_permission(Permission::ManagePlatformSettings)?;
+    require_super_admin(&auth)?;
+    let theme = company_service::get_platform_theme(&state.pool).await?;
+    Ok(Json(theme))
+}
+
+pub async fn update_platform_theme(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    audit_meta: AuditRequestMeta,
+    Json(req): Json<UpdateThemeConfigRequest>,
+) -> AppResult<Json<ThemeConfigResponse>> {
+    auth.require_permission(Permission::ManagePlatformSettings)?;
+    require_super_admin(&auth)?;
+    let theme =
+        company_service::update_platform_theme(&state.pool, req, auth.0.sub, Some(&audit_meta))
+            .await?;
+    state.cache.invalidate_namespace(None, "platform_theme");
+    Ok(Json(theme))
 }

@@ -188,6 +188,13 @@ export const enAdmin = {
       saveFailed: 'Failed to update platform 2FA policy',
       loadFailed: 'Could not load platform 2FA policy',
     },
+    theme: {
+      title: 'Login & Platform Default Theme',
+      description: 'Sets the seasonal theme shown on the sign-in screen, public pages, and sessions without an active company. Company admins can override this per company in Settings.',
+      saved: 'Platform default theme updated',
+      saveFailed: 'Failed to update platform default theme',
+      loadFailed: 'Could not load platform theme',
+    },
     health: {
       title: 'Operational Health',
       loadFailed: 'Could not load platform health',
@@ -451,6 +458,10 @@ export const enAdmin = {
     subtitle: 'Manage workspace and account preferences',
     navLabel: 'Settings sections',
     saveChanges: 'Save changes',
+    theme: {
+      title: 'Company Seasonal Theme',
+      description: 'Configure the seasonal theme and ambient motion shown to everyone in this company. Personal Light/Dark mode remains configurable per user.',
+    },
     unsavedChanges_one: '{{count}} unsaved change',
     unsavedChanges_other: '{{count}} unsaved changes',
     groups: {

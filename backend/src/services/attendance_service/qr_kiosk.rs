@@ -85,6 +85,8 @@ async fn mint_qr_token_on(
         company_name: None,
         timezone: None,
         pin_locked: None,
+        festive_theme: None,
+        festive_motion_enabled: None,
     })
 }
 
@@ -630,11 +632,13 @@ pub async fn generate_qr_via_kiosk(
     let mut resp = mint_qr_token_on(&mut tx, cred.company_id, frontend_url, Some(cred.id)).await?;
     tx.commit().await?;
 
-    let company_name = companies::get(pool, cred.company_id).await?.map(|c| c.name);
+    let company = companies::get(pool, cred.company_id).await?;
     let timezone = get_company_timezone(pool, cred.company_id).await;
-    resp.company_name = company_name;
+    resp.company_name = company.as_ref().map(|c| c.name.clone());
     resp.timezone = Some(timezone);
     resp.pin_locked = Some(cred.has_pin);
+    resp.festive_theme = company.as_ref().map(|c| c.festive_theme.clone());
+    resp.festive_motion_enabled = company.as_ref().map(|c| c.festive_motion_enabled);
 
     // Best-effort heartbeat; failure to record this should not block the kiosk.
     if let Err(e) = attendance_kiosk_credentials::mark_used(pool, cred.id, client_ip).await {

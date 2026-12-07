@@ -5,6 +5,8 @@ import { RefreshCw, Wifi, Clock, ShieldAlert, QrCode, Camera, CheckCircle2, XCir
 import QRCode from 'qrcode';
 import { fetchKioskQr, submitKioskCheckIn, verifyKioskPin, type KioskCheckInResponse } from '@/api/kiosk';
 import { BrandLogo } from '@/components/ui/BrandLogo';
+import { useAppearance } from '@/context/ThemeContext';
+import { isFestiveThemeMode } from '@/lib/festiveThemes';
 import { useQrCameraScanner } from '@/hooks/useQrCameraScanner';
 import { parsePersonalQrToken } from '@/lib/attendance';
 import { formatTimeSeconds, formatDateLong } from '@/lib/format';
@@ -36,6 +38,7 @@ const MIN_MINT_INTERVAL_MS = 5_000;
 
 export function AttendanceKioskPublic() {
   const { t } = useTranslation();
+  const { syncServerFestiveTheme } = useAppearance();
   const { kioskKey: paramKey = '' } = useParams<{ kioskKey: string }>();
   const [rememberDevice, setRememberDevice] = useState<boolean>(() => {
     try {
@@ -217,6 +220,12 @@ export function AttendanceKioskPublic() {
         timezone: data.timezone,
         pinLocked: Boolean(data.pin_locked),
       });
+      if (isFestiveThemeMode(data.festive_theme)) {
+        syncServerFestiveTheme(
+          data.festive_theme,
+          data.festive_motion_enabled ?? true,
+        );
+      }
       const ttl = data.ttl_seconds > 0 ? data.ttl_seconds : FALLBACK_TTL;
       setStatus({
         kind: 'ok',
@@ -252,7 +261,7 @@ export function AttendanceKioskPublic() {
       setStatus({ kind: 'transient', message: note });
       scheduleMint(wait);
     }
-  }, [kioskKey, scheduleMint, t]); // eslint-disable-line react-hooks/exhaustive-deps -- Babel cannot identify setStatus as a stable React setter.
+  }, [kioskKey, scheduleMint, syncServerFestiveTheme, t]); // eslint-disable-line react-hooks/exhaustive-deps -- Babel cannot identify setStatus as a stable React setter.
 
   useEffect(() => {
     fetchTokenRef.current = fetchToken;

@@ -26,6 +26,8 @@ pub struct Company {
     pub bank_originator_code: Option<String>,
     pub payslip_mask_sensitive: bool,
     pub payslip_pdf_password_mode: String,
+    pub festive_theme: String,
+    pub festive_motion_enabled: bool,
     pub is_active: Option<bool>,
     #[serde(with = "crate::core::datetime::serde_rfc3339")]
     pub created_at: OffsetDateTime,
@@ -68,6 +70,20 @@ pub struct UpdateCompanyRequest {
     pub bank_originator_code: Option<String>,
     pub payslip_mask_sensitive: Option<bool>,
     pub payslip_pdf_password_mode: Option<String>,
+    pub festive_theme: Option<String>,
+    pub festive_motion_enabled: Option<bool>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ThemeConfigResponse {
+    pub festive_theme: String,
+    pub festive_motion_enabled: bool,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct UpdateThemeConfigRequest {
+    pub festive_theme: Option<String>,
+    pub festive_motion_enabled: Option<bool>,
 }
 
 #[derive(Debug, Serialize)]

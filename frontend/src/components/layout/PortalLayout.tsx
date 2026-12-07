@@ -181,7 +181,7 @@ export function PortalLayout() {
       </a>
 
       {/* Top Navigation Bar */}
-      <header className="safe-area-top sticky top-0 z-50 bg-[var(--card)] border-b border-[var(--border)]">
+      <header className="safe-area-top sticky top-0 z-50 bg-[var(--card)] festive-chrome border-b border-[var(--border)]">
         <div className="max-w-[1360px] mx-auto flex items-center justify-between gap-2 h-13 px-4 md:px-6">
           {/* Left: Logo + nav */}
           <div className="flex items-center gap-3 lg:gap-5 min-w-0">
@@ -450,7 +450,7 @@ export function PortalLayout() {
       {/* Mobile Bottom Tab Bar */}
       <nav
         aria-label={t('nav.portalBadge')}
-        className="md:hidden fixed bottom-0 left-0 right-0 z-50 safe-area-bottom bg-[var(--card)] border-t border-[var(--border)]"
+        className="md:hidden fixed bottom-0 left-0 right-0 z-50 safe-area-bottom bg-[var(--card)] festive-chrome border-t border-[var(--border)]"
       >
         <div className="flex items-stretch">
           {mobileTabNav.map((item) => {

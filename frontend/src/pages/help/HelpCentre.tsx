@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { BrandLogo } from '@/components/ui/BrandLogo';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { LanguageSwitcher } from '@/components/ui/LanguageSwitcher';
-import { FestiveThemeSwitcher } from '@/components/ui/FestiveThemeSwitcher';
+import { ThemeModeToggle } from '@/components/ui/AppearanceSwitcher';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { useAuth } from '@/context/AuthContext';
 import type { PermissionKey } from '@/api/permissions';
@@ -74,7 +74,7 @@ export function HelpCentre({ audience }: { audience: HelpAudience }) {
             </Link>
           </div>
           <div className="flex items-center gap-2 shrink-0">
-            <FestiveThemeSwitcher variant="popover" showAppearanceToggle />
+            <ThemeModeToggle />
             <LanguageSwitcher />
           </div>
         </header>

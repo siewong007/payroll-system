@@ -190,6 +190,13 @@ export const zhTWAdmin: typeof enAdmin = {
       saveFailed: '更新平台雙重驗證原則失敗',
       loadFailed: '無法載入平台雙重驗證原則',
     },
+    theme: {
+      title: '登入頁與平台預設主題',
+      description: '設定登入頁、公開頁面以及未選擇公司時顯示的節日主題。各公司管理員可在「設定」中為本公司單獨覆寫。',
+      saved: '平台預設主題已更新',
+      saveFailed: '更新平台預設主題失敗',
+      loadFailed: '無法載入平台主題',
+    },
     health: {
       title: '營運健康狀態',
       loadFailed: '無法載入平台健康狀態',
@@ -453,6 +460,10 @@ export const zhTWAdmin: typeof enAdmin = {
     subtitle: '管理工作區和帳戶偏好',
     navLabel: '設定區段',
     saveChanges: '儲存變更',
+    theme: {
+      title: '公司節日主題',
+      description: '設定本公司所有成員看到的節日主題與氛圍動效。淺色／深色外觀仍由每位使用者自行設定。',
+    },
     unsavedChanges_one: '{{count}} 項未儲存的變更',
     unsavedChanges_other: '{{count}} 項未儲存的變更',
     groups: {

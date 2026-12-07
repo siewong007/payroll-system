@@ -27,7 +27,7 @@ pub async fn get(
 ) -> AppResult<Option<Company>> {
     let company = sqlx::query_as!(
         Company,
-        "SELECT id, name, registration_number, tax_number, epf_number, socso_code, eis_code, hrdf_number, address_line1, address_line2, city, state, postcode, country, phone, email, logo_url, hrdf_enabled, unpaid_leave_divisor, bank_originator_code, payslip_mask_sensitive, payslip_pdf_password_mode, is_active, created_at, updated_at, created_by, updated_by FROM companies WHERE id = $1",
+        "SELECT id, name, registration_number, tax_number, epf_number, socso_code, eis_code, hrdf_number, address_line1, address_line2, city, state, postcode, country, phone, email, logo_url, hrdf_enabled, unpaid_leave_divisor, bank_originator_code, payslip_mask_sensitive, payslip_pdf_password_mode, festive_theme, festive_motion_enabled, is_active, created_at, updated_at, created_by, updated_by FROM companies WHERE id = $1",
         company_id,
     )
     .fetch_optional(executor)
@@ -38,7 +38,7 @@ pub async fn get(
 pub async fn list(executor: impl Executor<'_, Database = Postgres>) -> AppResult<Vec<Company>> {
     let companies = sqlx::query_as!(
         Company,
-        "SELECT id, name, registration_number, tax_number, epf_number, socso_code, eis_code, hrdf_number, address_line1, address_line2, city, state, postcode, country, phone, email, logo_url, hrdf_enabled, unpaid_leave_divisor, bank_originator_code, payslip_mask_sensitive, payslip_pdf_password_mode, is_active, created_at, updated_at, created_by, updated_by FROM companies ORDER BY name ASC"
+        "SELECT id, name, registration_number, tax_number, epf_number, socso_code, eis_code, hrdf_number, address_line1, address_line2, city, state, postcode, country, phone, email, logo_url, hrdf_enabled, unpaid_leave_divisor, bank_originator_code, payslip_mask_sensitive, payslip_pdf_password_mode, festive_theme, festive_motion_enabled, is_active, created_at, updated_at, created_by, updated_by FROM companies ORDER BY name ASC"
     )
     .fetch_all(executor)
     .await?;
@@ -54,7 +54,7 @@ pub async fn insert(
         Company,
         r#"INSERT INTO companies (name, registration_number, tax_number, email, phone, created_by, updated_by)
         VALUES ($1, $2, $3, $4, $5, $6, $6)
-        RETURNING id, name, registration_number, tax_number, epf_number, socso_code, eis_code, hrdf_number, address_line1, address_line2, city, state, postcode, country, phone, email, logo_url, hrdf_enabled, unpaid_leave_divisor, bank_originator_code, payslip_mask_sensitive, payslip_pdf_password_mode, is_active, created_at, updated_at, created_by, updated_by"#,
+        RETURNING id, name, registration_number, tax_number, epf_number, socso_code, eis_code, hrdf_number, address_line1, address_line2, city, state, postcode, country, phone, email, logo_url, hrdf_enabled, unpaid_leave_divisor, bank_originator_code, payslip_mask_sensitive, payslip_pdf_password_mode, festive_theme, festive_motion_enabled, is_active, created_at, updated_at, created_by, updated_by"#,
         req.name,
         req.registration_number,
         req.tax_number,
@@ -97,10 +97,12 @@ pub async fn update(
             bank_originator_code = CASE WHEN $22::text IS NULL THEN bank_originator_code ELSE NULLIF(BTRIM($22), '') END,
             payslip_mask_sensitive = COALESCE($23, payslip_mask_sensitive),
             payslip_pdf_password_mode = COALESCE($24, payslip_pdf_password_mode),
+            festive_theme = COALESCE($25, festive_theme),
+            festive_motion_enabled = COALESCE($26, festive_motion_enabled),
             updated_by = $20,
             updated_at = NOW()
         WHERE id = $1
-        RETURNING id, name, registration_number, tax_number, epf_number, socso_code, eis_code, hrdf_number, address_line1, address_line2, city, state, postcode, country, phone, email, logo_url, hrdf_enabled, unpaid_leave_divisor, bank_originator_code, payslip_mask_sensitive, payslip_pdf_password_mode, is_active, created_at, updated_at, created_by, updated_by"#,
+        RETURNING id, name, registration_number, tax_number, epf_number, socso_code, eis_code, hrdf_number, address_line1, address_line2, city, state, postcode, country, phone, email, logo_url, hrdf_enabled, unpaid_leave_divisor, bank_originator_code, payslip_mask_sensitive, payslip_pdf_password_mode, festive_theme, festive_motion_enabled, is_active, created_at, updated_at, created_by, updated_by"#,
         company_id,
         req.name,
         req.registration_number,
@@ -125,6 +127,8 @@ pub async fn update(
         req.bank_originator_code,
         req.payslip_mask_sensitive,
         req.payslip_pdf_password_mode,
+        req.festive_theme,
+        req.festive_motion_enabled,
     )
     .fetch_optional(executor)
     .await?;
@@ -209,6 +213,45 @@ pub async fn set_geofence_mode(
     .execute(executor)
     .await?;
     Ok(())
+}
+
+/// Company-scoped seasonal theme & ambient motion flag.
+pub async fn get_theme(
+    executor: impl Executor<'_, Database = Postgres>,
+    company_id: Uuid,
+) -> AppResult<Option<(String, bool)>> {
+    let row = sqlx::query!(
+        "SELECT festive_theme, festive_motion_enabled FROM companies WHERE id = $1",
+        company_id,
+    )
+    .fetch_optional(executor)
+    .await?;
+    Ok(row.map(|r| (r.festive_theme, r.festive_motion_enabled)))
+}
+
+pub async fn set_theme(
+    executor: impl Executor<'_, Database = Postgres>,
+    company_id: Uuid,
+    festive_theme: Option<&str>,
+    festive_motion_enabled: Option<bool>,
+    updated_by: Uuid,
+) -> AppResult<Option<(String, bool)>> {
+    let row = sqlx::query!(
+        r#"UPDATE companies SET
+            festive_theme = COALESCE($2, festive_theme),
+            festive_motion_enabled = COALESCE($3, festive_motion_enabled),
+            updated_by = $4,
+            updated_at = NOW()
+        WHERE id = $1
+        RETURNING festive_theme, festive_motion_enabled"#,
+        company_id,
+        festive_theme,
+        festive_motion_enabled,
+        updated_by,
+    )
+    .fetch_optional(executor)
+    .await?;
+    Ok(row.map(|r| (r.festive_theme, r.festive_motion_enabled)))
 }
 
 /// The company's attendance network mode (`none`/`learn`/`warn`/`enforce`);

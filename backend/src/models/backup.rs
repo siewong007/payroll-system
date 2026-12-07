@@ -174,6 +174,10 @@ pub struct CompanyExport {
     pub payslip_pdf_password_mode: Option<String>,
     #[serde(default)]
     pub allow_split_shifts: Option<bool>,
+    #[serde(default)]
+    pub festive_theme: Option<String>,
+    #[serde(default)]
+    pub festive_motion_enabled: Option<bool>,
 }
 
 fn default_unpaid_break_minutes() -> i32 {

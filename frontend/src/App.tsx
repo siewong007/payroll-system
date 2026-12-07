@@ -4,6 +4,7 @@ import { MutationCache, QueryClient, QueryClientProvider } from '@tanstack/react
 import { AuthProvider } from '@/context/AuthProvider';
 import { useAuth } from '@/context/AuthContext';
 import { ThemeProvider } from '@/context/ThemeProvider';
+import { ServerThemeSync } from '@/context/ServerThemeSync';
 import { useAppearance } from '@/context/ThemeContext';
 import { PwaProvider } from '@/context/PwaProvider';
 import { ErrorBoundary } from '@/components/ui/ErrorBoundary';
@@ -233,6 +234,7 @@ export default function App() {
         <BrowserRouter>
           <AuthProvider>
             <ToastProvider>
+              <ServerThemeSync />
               <PwaProvider>
                 <ConfirmProvider>
                   <PromptProvider>

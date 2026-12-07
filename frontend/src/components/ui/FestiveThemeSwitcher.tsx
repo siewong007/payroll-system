@@ -15,6 +15,7 @@ import {
   FESTIVE_THEME_MODES,
   FESTIVE_THEME_SPECS,
   type FestiveThemeMode,
+  type ResolvedFestiveTheme,
 } from '@/lib/festiveThemes';
 
 const MODE_ICONS: Record<FestiveThemeMode, typeof Sparkles> = {
@@ -26,29 +27,44 @@ const MODE_ICONS: Record<FestiveThemeMode, typeof Sparkles> = {
   deepavali: Flame,
 };
 
-function FestivePanelContent() {
+export interface FestiveThemeControlsProps {
+  festiveMode: FestiveThemeMode;
+  resolvedFestive: ResolvedFestiveTheme;
+  festiveMotion: boolean;
+  disabled?: boolean;
+  label?: string;
+  description?: string;
+  onSelectMode: (mode: FestiveThemeMode) => void;
+  onToggleMotion: (enabled: boolean) => void;
+}
+
+export function FestiveThemeControls({
+  festiveMode,
+  resolvedFestive,
+  festiveMotion,
+  disabled = false,
+  label,
+  description,
+  onSelectMode,
+  onToggleMotion,
+}: FestiveThemeControlsProps) {
   const { t } = useTranslation();
-  const {
-    festiveMode,
-    resolvedFestive,
-    festiveMotion,
-    resolvedTheme,
-    setFestiveMode,
-    setFestiveMotion,
-  } = useAppearance();
+  const { resolvedTheme } = useAppearance();
+  const groupLabel = label ?? t('ux.festive.label');
 
   return (
     <div className="space-y-2">
       <div className="flex items-center justify-between gap-2">
         <span className="text-xs font-medium text-[var(--muted-foreground)]">
-          {t('ux.festive.label')}
+          {groupLabel}
         </span>
         {resolvedFestive !== 'none' && (
           <button
             type="button"
+            disabled={disabled}
             aria-pressed={festiveMotion}
-            onClick={() => setFestiveMotion(!festiveMotion)}
-            className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] ${
+            onClick={() => onToggleMotion(!festiveMotion)}
+            className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium border transition-colors disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] ${
               festiveMotion
                 ? 'border-[var(--accent-1)]/30 bg-[var(--accent-soft)] text-[var(--accent-1)]'
                 : 'border-[var(--border)] bg-[var(--surface-subtle)] text-[var(--muted-foreground)]'
@@ -62,9 +78,15 @@ function FestivePanelContent() {
         )}
       </div>
 
+      {description && (
+        <p className="text-[11px] text-[var(--subtle-foreground)] leading-snug">
+          {description}
+        </p>
+      )}
+
       <div
         role="radiogroup"
-        aria-label={t('ux.festive.label')}
+        aria-label={groupLabel}
         className="grid grid-cols-2 gap-1"
       >
         {FESTIVE_THEME_MODES.map((itemMode) => {
@@ -82,8 +104,9 @@ function FestivePanelContent() {
               type="button"
               role="radio"
               aria-checked={active}
-              onClick={() => setFestiveMode(itemMode)}
-              className={`flex min-h-10 sm:min-h-8 items-center gap-1.5 rounded-md border px-2 py-1 text-left text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] ${
+              disabled={disabled}
+              onClick={() => onSelectMode(itemMode)}
+              className={`flex min-h-10 sm:min-h-8 items-center gap-1.5 rounded-md border px-2 py-1 text-left text-xs font-medium transition-colors disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] ${
                 active
                   ? 'border-[var(--accent-1)]/40 bg-[var(--accent-soft)] text-[var(--foreground)]'
                   : 'border-[var(--border)] bg-[var(--card)] text-[var(--muted-foreground)] hover:bg-[var(--surface-subtle)] hover:text-[var(--foreground)]'
@@ -103,22 +126,48 @@ function FestivePanelContent() {
   );
 }
 
+function FestivePanelContent({ showHint }: { showHint: boolean }) {
+  const { t } = useTranslation();
+  const {
+    festiveMode,
+    resolvedFestive,
+    festiveMotion,
+    festiveSaving,
+    setFestiveMode,
+    setFestiveMotion,
+  } = useAppearance();
+
+  return (
+    <FestiveThemeControls
+      festiveMode={festiveMode}
+      resolvedFestive={resolvedFestive}
+      festiveMotion={festiveMotion}
+      disabled={festiveSaving}
+      description={showHint ? t('ux.festive.companyHint') : undefined}
+      onSelectMode={setFestiveMode}
+      onToggleMotion={setFestiveMotion}
+    />
+  );
+}
+
 export function FestiveThemeSwitcher({
   variant = 'panel',
   align = 'right',
   showAppearanceToggle = false,
+  showHint = true,
 }: {
   variant?: 'panel' | 'popover';
   align?: 'left' | 'right';
   showAppearanceToggle?: boolean;
+  showHint?: boolean;
 }) {
   const { t } = useTranslation();
-  const { resolvedFestive } = useAppearance();
+  const { resolvedFestive, canManageFestiveTheme } = useAppearance();
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (variant !== 'popover' || !open) return;
+    if (!canManageFestiveTheme || variant !== 'popover' || !open) return;
     const onMouseDown = (e: MouseEvent) => {
       if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
         setOpen(false);
@@ -135,10 +184,14 @@ export function FestiveThemeSwitcher({
       document.removeEventListener('mousedown', onMouseDown);
       document.removeEventListener('keydown', onKeyDown);
     };
-  }, [open, variant]);
+  }, [canManageFestiveTheme, open, variant]);
+
+  if (!canManageFestiveTheme) {
+    return null;
+  }
 
   if (variant === 'panel') {
-    return <FestivePanelContent />;
+    return <FestivePanelContent showHint={showHint} />;
   }
 
   return (
@@ -176,7 +229,7 @@ export function FestiveThemeSwitcher({
               <AppearanceSwitcher />
             </div>
           )}
-          <FestivePanelContent />
+          <FestivePanelContent showHint={showHint} />
         </div>
       )}
     </div>

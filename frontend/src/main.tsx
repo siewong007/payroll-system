@@ -8,12 +8,7 @@ import { initPwaListeners } from '@/lib/pwa'
 import { primeSessionRestore } from '@/api/client'
 import { prefetchInitialRoute } from '@/lib/routePrefetch'
 import { preloadServerErrorMap } from '@/lib/serverErrorTranslator'
-import {
-  FESTIVE_STORAGE_KEY,
-  getMetaThemeColor,
-  isFestiveThemeMode,
-  resolveFestiveTheme,
-} from '@/lib/festiveThemes'
+import { getMetaThemeColor } from '@/lib/festiveThemes'
 
 // Apply stored theme before first paint (CSP forbids inline scripts in index.html).
 try {
@@ -26,16 +21,9 @@ try {
   if (isDark) {
     document.documentElement.classList.add('dark')
   }
-  const storedFestive = localStorage.getItem(FESTIVE_STORAGE_KEY)
-  const resolvedFestive = isFestiveThemeMode(storedFestive)
-    ? resolveFestiveTheme(storedFestive)
-    : 'none'
-  if (resolvedFestive !== 'none') {
-    document.documentElement.setAttribute('data-festive-theme', resolvedFestive)
-  }
   document
     .querySelector('meta[name="theme-color"]')
-    ?.setAttribute('content', getMetaThemeColor(isDark ? 'dark' : 'light', resolvedFestive))
+    ?.setAttribute('content', getMetaThemeColor(isDark ? 'dark' : 'light', 'none'))
 } catch {
   // Ignore storage access errors.
 }

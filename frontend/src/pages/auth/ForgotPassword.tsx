@@ -48,7 +48,7 @@ export function ForgotPassword() {
 
   return (
     <AuthLayout>
-      <div className="bg-[var(--card)] border border-[var(--border)] rounded-xl shadow-sm p-4 sm:p-7">
+      <div className="bg-[var(--card)] festive-surface border border-[var(--border)] rounded-xl shadow-sm p-4 sm:p-7">
         <div className="text-center mb-6">
           <BrandLogo variant="lockup-auto" priority className="h-10 w-auto mx-auto mb-3 rounded-lg" />
           <h1 className="text-xl font-semibold text-[var(--foreground)]">{t('auth.forgot.title')}</h1>

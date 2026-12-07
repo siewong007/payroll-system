@@ -316,9 +316,47 @@ html.dark[data-festive-theme='deepavali'] .theme-portal {
   --festive-hairline-end: #fbbf24;
 }
 
-/* Expose body background cleanly behind non-blocking ambient layer while cards/headers stay crisp */
+/* Expose body background cleanly behind non-blocking ambient layer while cards/surfaces allow subtle theme translucency and dialogs/menus/inputs stay crisp */
+html[data-festive-theme]:not([data-festive-theme='none']) {
+  --festive-card-surface: color-mix(in srgb, var(--card) 68%, transparent);
+  --festive-subtle-surface: color-mix(in srgb, var(--surface-subtle) 70%, transparent);
+  --festive-chrome-surface: color-mix(in srgb, var(--card) 82%, transparent);
+  --festive-sidebar-surface: color-mix(in srgb, var(--sidebar) 76%, transparent);
+}
+
+html.dark[data-festive-theme]:not([data-festive-theme='none']) {
+  --festive-card-surface: color-mix(in srgb, var(--card) 64%, transparent);
+  --festive-subtle-surface: color-mix(in srgb, var(--surface-subtle) 66%, transparent);
+  --festive-chrome-surface: color-mix(in srgb, var(--card) 80%, transparent);
+  --festive-sidebar-surface: color-mix(in srgb, var(--sidebar) 74%, transparent);
+}
+
 html[data-festive-theme]:not([data-festive-theme='none']) .festive-shell {
   background-color: transparent;
+}
+
+html[data-festive-theme]:not([data-festive-theme='none'])
+  :is(.card, .kpi-card, .surface-panel, .filter-bar, .festive-surface) {
+  background-color: var(--festive-card-surface);
+}
+
+html[data-festive-theme]:not([data-festive-theme='none']) .data-table thead {
+  background-color: var(--festive-subtle-surface);
+}
+
+html[data-festive-theme]:not([data-festive-theme='none']) .festive-sidebar {
+  background-color: var(--festive-sidebar-surface);
+}
+
+html[data-festive-theme]:not([data-festive-theme='none']) .festive-chrome {
+  background-color: var(--festive-chrome-surface);
+  backdrop-filter: blur(8px);
+}
+
+html[data-festive-theme]:not([data-festive-theme='none'])
+  :is([role='dialog'], [role='menu'])
+  :is(.card, .kpi-card, .surface-panel, .filter-bar, .festive-surface) {
+  background-color: var(--card);
 }
 
 .festive-accent-bar {
@@ -345,6 +383,7 @@ html.theme-switching aside,
 html.theme-switching .card,
 html.theme-switching .kpi-card,
 html.theme-switching .surface-panel,
+html.theme-switching .festive-surface,
 html.theme-switching .btn-primary,
 html.theme-switching .btn-secondary {
   transition: background-color 180ms ease, border-color 180ms ease, color 180ms ease;

@@ -15,6 +15,14 @@ const platformMocks = vi.hoisted(() => ({
   getTwoFactorPolicy: vi.fn(),
   setTwoFactorPolicy: vi.fn(),
   getPlatformHealth: vi.fn(),
+  getPlatformTheme: vi.fn().mockResolvedValue({
+    festive_theme: 'none',
+    festive_motion_enabled: true,
+  }),
+  updatePlatformTheme: vi.fn().mockResolvedValue({
+    festive_theme: 'none',
+    festive_motion_enabled: true,
+  }),
   getStatutoryGovernance: vi.fn(),
   cloneStatutoryRuleSet: vi.fn(),
   verifyStatutoryRuleSet: vi.fn(),

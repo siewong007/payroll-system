@@ -2079,3 +2079,256 @@ async fn session_invalid_emits_structured_error_code() {
     assert_eq!(forbidden_body["code"], "forbidden");
     assert_eq!(forbidden_body["status"], 403);
 }
+
+#[tokio::test]
+async fn festive_theme_is_admin_only_per_company_and_super_admin_for_platform() {
+    let Some(pool) = skip_if_no_db().await else {
+        return;
+    };
+    let company_a = seed_company(&pool).await;
+    let company_b = seed_company(&pool).await;
+
+    let super_tok = token_for(&pool, company_a, "super_admin").await;
+    let admin_a_tok = token_for(&pool, company_a, "admin").await;
+    let admin_b_tok = token_for(&pool, company_b, "admin").await;
+    let manager_tok = token_for(&pool, company_a, "manager").await;
+    let hr_tok = token_for(&pool, company_a, "hr_manager").await;
+    let payroll_tok = token_for(&pool, company_a, "payroll_admin").await;
+    let finance_tok = token_for(&pool, company_a, "finance").await;
+    let exec_tok = token_for(&pool, company_a, "exec").await;
+    let emp_tok = token_for(&pool, company_a, "employee").await;
+
+    let app = app_for(pool.clone()).await;
+
+    // 1. Public login/help theme endpoint works without authentication.
+    let public_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("GET")
+                .uri("/api/public/theme")
+                .header("x-forwarded-for", "203.0.113.10")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .expect("public theme");
+    assert_eq!(public_res.status(), StatusCode::OK);
+    let public_json: serde_json::Value = serde_json::from_slice(
+        &axum::body::to_bytes(public_res.into_body(), 1024 * 16)
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    assert!(public_json["festive_theme"].is_string());
+    assert!(public_json["festive_motion_enabled"].is_boolean());
+
+    // 2. Non-super_admin roles cannot read or write /api/admin/platform/theme.
+    for (role, tok) in [
+        ("admin", &admin_a_tok),
+        ("manager", &manager_tok),
+        ("employee", &emp_tok),
+    ] {
+        let get_res = app
+            .clone()
+            .oneshot(request("GET", "/api/admin/platform/theme", tok, ""))
+            .await
+            .unwrap();
+        assert_eq!(
+            get_res.status(),
+            StatusCode::FORBIDDEN,
+            "{role} must not read platform theme admin endpoint"
+        );
+        let put_res = app
+            .clone()
+            .oneshot(request(
+                "PUT",
+                "/api/admin/platform/theme",
+                tok,
+                r#"{"festive_theme":"christmas","festive_motion_enabled":false}"#,
+            ))
+            .await
+            .unwrap();
+        assert_eq!(
+            put_res.status(),
+            StatusCode::FORBIDDEN,
+            "{role} must not update platform theme"
+        );
+    }
+
+    // super_admin updates platform theme -> visible on GET /api/public/theme; restore afterwards.
+    let orig_platform = serde_json::json!({
+        "festive_theme": public_json["festive_theme"],
+        "festive_motion_enabled": public_json["festive_motion_enabled"],
+    })
+    .to_string();
+    let sa_put = app
+        .clone()
+        .oneshot(request(
+            "PUT",
+            "/api/admin/platform/theme",
+            &super_tok,
+            r#"{"festive_theme":"hari_raya","festive_motion_enabled":false}"#,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(sa_put.status(), StatusCode::OK);
+    let sa_json: serde_json::Value = serde_json::from_slice(
+        &axum::body::to_bytes(sa_put.into_body(), 1024 * 16)
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(sa_json["festive_theme"], "hari_raya");
+    assert_eq!(sa_json["festive_motion_enabled"], false);
+
+    let public_after = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("GET")
+                .uri("/api/public/theme")
+                .header("x-forwarded-for", "203.0.113.10")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(public_after.status(), StatusCode::OK);
+    let public_after_json: serde_json::Value = serde_json::from_slice(
+        &axum::body::to_bytes(public_after.into_body(), 1024 * 16)
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(public_after_json["festive_theme"], "hari_raya");
+    assert_eq!(public_after_json["festive_motion_enabled"], false);
+
+    let restore_res = app
+        .clone()
+        .oneshot(request(
+            "PUT",
+            "/api/admin/platform/theme",
+            &super_tok,
+            &orig_platform,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(restore_res.status(), StatusCode::OK);
+
+    // 3. Company admin updates company A's theme; company B remains isolated at 'none'.
+    let invalid_res = app
+        .clone()
+        .oneshot(request(
+            "PUT",
+            "/api/company/theme",
+            &admin_a_tok,
+            r#"{"festive_theme":"invalid_theme"}"#,
+        ))
+        .await
+        .unwrap();
+    assert!(
+        invalid_res.status() == StatusCode::BAD_REQUEST
+            || invalid_res.status() == StatusCode::UNPROCESSABLE_ENTITY,
+        "invalid festive_theme must be rejected, got {}",
+        invalid_res.status()
+    );
+
+    let admin_put = app
+        .clone()
+        .oneshot(request(
+            "PUT",
+            "/api/company/theme",
+            &admin_a_tok,
+            r#"{"festive_theme":"deepavali","festive_motion_enabled":false}"#,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(admin_put.status(), StatusCode::OK);
+
+    // Employee in company A sees Deepavali; admin in company B still sees 'none'.
+    let emp_get = app
+        .clone()
+        .oneshot(request("GET", "/api/company/theme", &emp_tok, ""))
+        .await
+        .unwrap();
+    assert_eq!(emp_get.status(), StatusCode::OK);
+    let emp_theme: serde_json::Value = serde_json::from_slice(
+        &axum::body::to_bytes(emp_get.into_body(), 1024 * 16)
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(emp_theme["festive_theme"], "deepavali");
+    assert_eq!(emp_theme["festive_motion_enabled"], false);
+
+    let b_get = app
+        .clone()
+        .oneshot(request("GET", "/api/company/theme", &admin_b_tok, ""))
+        .await
+        .unwrap();
+    assert_eq!(b_get.status(), StatusCode::OK);
+    let b_theme: serde_json::Value = serde_json::from_slice(
+        &axum::body::to_bytes(b_get.into_body(), 1024 * 16)
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(b_theme["festive_theme"], "none");
+    assert_eq!(b_theme["festive_motion_enabled"], true);
+
+    // 4. All non-admin roles (including manager who holds ManageCompanySettings) get 403
+    //    on both PUT /api/company/theme and theme fields on PUT /api/company.
+    for (role, tok) in [
+        ("manager", &manager_tok),
+        ("hr_manager", &hr_tok),
+        ("payroll_admin", &payroll_tok),
+        ("finance", &finance_tok),
+        ("exec", &exec_tok),
+        ("employee", &emp_tok),
+    ] {
+        let put_theme = app
+            .clone()
+            .oneshot(request(
+                "PUT",
+                "/api/company/theme",
+                tok,
+                r#"{"festive_theme":"christmas"}"#,
+            ))
+            .await
+            .unwrap();
+        assert_eq!(
+            put_theme.status(),
+            StatusCode::FORBIDDEN,
+            "{role} must be denied PUT /api/company/theme"
+        );
+
+        let put_company_theme = app
+            .clone()
+            .oneshot(request(
+                "PUT",
+                "/api/company",
+                tok,
+                r#"{"festive_theme":"christmas","festive_motion_enabled":true}"#,
+            ))
+            .await
+            .unwrap();
+        assert_eq!(
+            put_company_theme.status(),
+            StatusCode::FORBIDDEN,
+            "{role} must be denied changing festive_theme via PUT /api/company"
+        );
+    }
+
+    // Manager can still update non-theme company profile fields via PUT /api/company.
+    let mgr_phone = app
+        .oneshot(request(
+            "PUT",
+            "/api/company",
+            &manager_tok,
+            r#"{"phone":"03-12345678"}"#,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(mgr_phone.status(), StatusCode::OK);
+}

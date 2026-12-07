@@ -45,6 +45,8 @@ export interface QrTokenResponse {
   company_name?: string;
   timezone?: string;
   pin_locked?: boolean;
+  festive_theme?: string;
+  festive_motion_enabled?: boolean;
 }
 
 export interface DeviceProofRequest {

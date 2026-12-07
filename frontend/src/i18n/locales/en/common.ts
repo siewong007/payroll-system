@@ -436,6 +436,9 @@ export const enCommon = {
       effectsLabel: 'Ambient effects',
       effectsOn: 'On',
       effectsOff: 'Off',
+      companyHint: 'Applies to everyone in this company',
+      saved: 'Seasonal theme updated',
+      saveFailed: 'Failed to update seasonal theme',
     },
     commandPalette: {
       placeholder: 'Jump to a page, switch language, or run an action…',

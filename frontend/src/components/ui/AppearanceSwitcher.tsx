@@ -8,6 +8,27 @@ const OPTIONS: { mode: AppearanceMode; icon: typeof Sun; labelKey: string }[] = 
   { mode: 'system', icon: Monitor, labelKey: 'ux.appearance.system' },
 ];
 
+export function ThemeModeToggle() {
+  const { t } = useTranslation();
+  const { resolvedTheme, toggleTheme } = useAppearance();
+
+  return (
+    <button
+      type="button"
+      onClick={toggleTheme}
+      aria-label={t('ux.auth.toggleTheme')}
+      title={t('ux.auth.toggleTheme')}
+      className="inline-flex min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-md border border-[var(--border-strong)] bg-[var(--card)] text-[var(--muted-foreground)] transition-colors hover:border-[var(--muted-foreground)] hover:text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+    >
+      {resolvedTheme === 'dark' ? (
+        <Sun className="h-4 w-4" aria-hidden="true" />
+      ) : (
+        <Moon className="h-4 w-4" aria-hidden="true" />
+      )}
+    </button>
+  );
+}
+
 export function AppearanceSwitcher({ darkRail = false }: { darkRail?: boolean }) {
   const { t } = useTranslation();
   const { mode, setMode } = useAppearance();

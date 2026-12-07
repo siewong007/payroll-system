@@ -105,7 +105,7 @@ export function ResetPassword() {
       <AuthLayout>
         <div
           role="status"
-          className="bg-[var(--card)] border border-[var(--border)] rounded-xl shadow-sm p-4 sm:p-7 text-center space-y-5"
+          className="bg-[var(--card)] festive-surface border border-[var(--border)] rounded-xl shadow-sm p-4 sm:p-7 text-center space-y-5"
         >
           <BrandLogo variant="lockup-auto" priority className="h-10 w-auto mx-auto rounded-lg" />
           <div className="space-y-3 py-2">
@@ -121,7 +121,7 @@ export function ResetPassword() {
 
   return (
     <AuthLayout>
-      <div className="bg-[var(--card)] border border-[var(--border)] rounded-xl shadow-sm p-4 sm:p-7">
+      <div className="bg-[var(--card)] festive-surface border border-[var(--border)] rounded-xl shadow-sm p-4 sm:p-7">
         <div className="text-center mb-6">
           <BrandLogo variant="lockup-auto" priority className="h-10 w-auto mx-auto mb-3 rounded-lg" />
           <h1 className="text-xl font-semibold text-[var(--foreground)]">{t('auth.reset.title')}</h1>

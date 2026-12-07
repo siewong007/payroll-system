@@ -35,6 +35,9 @@ const PUBLIC_ROUTES: &[(&str, &str)] = &[
     ("GET", "/api/health"),
     ("GET", "/api/health/live"),
     ("GET", "/api/health/ready"),
+    // Intentional public read-only platform seasonal theme default for the
+    // unauthenticated sign-in / help / legal pages (exposes zero tenant data).
+    ("GET", "/api/public/theme"),
     ("GET", "/api/auth/oauth2/providers"),
     // Passkey ceremony starts: they mint WebAuthn challenges and reveal
     // nothing — the pre-auth half of passkey login, like /auth/login itself.

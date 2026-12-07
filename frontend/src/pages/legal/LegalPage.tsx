@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { useAuth } from '@/context/AuthContext';
 import { hasOnlyEmployeeRole } from '@/lib/roles';
 import { BrandLogo } from '@/components/ui/BrandLogo';
-import { FestiveThemeSwitcher } from '@/components/ui/FestiveThemeSwitcher';
+import { ThemeModeToggle } from '@/components/ui/AppearanceSwitcher';
 import { LanguageSwitcher } from '@/components/ui/LanguageSwitcher';
 
 type LegalTab = 'terms' | 'privacy' | 'compliance';
@@ -79,7 +79,7 @@ export function LegalPage() {
 
   return (
     <div className="festive-shell relative z-[1] min-h-[100dvh] bg-[var(--background)] text-[var(--foreground)]">
-      <header className="sticky top-0 z-30 border-b border-[var(--border)] bg-[var(--card)] pt-[env(safe-area-inset-top)]">
+      <header className="sticky top-0 z-30 border-b border-[var(--border)] bg-[var(--card)] festive-chrome pt-[env(safe-area-inset-top)]">
         <div className="max-w-4xl mx-auto px-4 sm:px-6 min-h-14 py-2 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-3 min-w-0">
             <Link
@@ -94,7 +94,7 @@ export function LegalPage() {
           </div>
 
           <div className="flex items-center justify-end gap-2 shrink-0">
-            <FestiveThemeSwitcher variant="popover" showAppearanceToggle />
+            <ThemeModeToggle />
             <LanguageSwitcher />
           </div>
         </div>
