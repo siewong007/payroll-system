@@ -24,6 +24,13 @@ prometheus.scrape "docker" {
   scrape_interval = "60s"
 }
 
+prometheus.scrape "caddy" {
+  targets         = [{ "__address__" = "127.0.0.1:2019", "job" = "caddy" }]
+  metrics_path    = "/metrics"
+  forward_to      = [prometheus.relabel.instance.receiver]
+  scrape_interval = "60s"
+}
+
 prometheus.relabel "instance" {
   forward_to = [prometheus.remote_write.grafana_cloud.receiver]
   rule {

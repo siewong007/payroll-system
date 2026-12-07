@@ -254,9 +254,12 @@ load_release_images() {
 }
 
 compose() {
+  local -a extra=()
+  [[ -f /opt/vps-infra/overrides/payroll.resource.yml ]] && extra+=(--file /opt/vps-infra/overrides/payroll.resource.yml)
   "${COMPOSE_COMMAND[@]}" \
     --project-name payroll \
     --file "$COMPOSE_FILE" \
+    "${extra[@]}" \
     "$@"
 }
 
