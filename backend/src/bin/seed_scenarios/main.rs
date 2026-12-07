@@ -3098,7 +3098,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             Some(3.1579),
             Some(101.7120),
             Some("On-site QR check-in"),
-            Some(qr_kiosk_live),
+            Some(det_id("qr:expired")),
             None,
             Some(dec!(8.0)),
             Some(dec!(0.0)),
