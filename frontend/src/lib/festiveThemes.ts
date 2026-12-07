@@ -3,8 +3,11 @@ export type FestiveThemeMode =
   | 'auto'
   | 'christmas'
   | 'new_year'
+  | 'chinese_new_year'
   | 'hari_raya'
   | 'deepavali';
+
+export type CompanyFestiveThemeMode = 'inherit' | FestiveThemeMode;
 
 export type ResolvedFestiveTheme = Exclude<FestiveThemeMode, 'auto'>;
 
@@ -13,6 +16,7 @@ export type ActiveFestiveTheme = Exclude<ResolvedFestiveTheme, 'none'>;
 export type FestiveEffectKind =
   | 'snowballs'
   | 'champagne_sparks'
+  | 'cny_lanterns'
   | 'raya_geometry'
   | 'diya_glow';
 
@@ -51,17 +55,36 @@ export const FESTIVE_THEME_MODES: readonly FestiveThemeMode[] = [
   'auto',
   'christmas',
   'new_year',
+  'chinese_new_year',
   'hari_raya',
   'deepavali',
 ] as const;
 
-export const FESTIVE_MODE_LABEL_KEYS: Record<FestiveThemeMode, string> = {
+export const COMPANY_FESTIVE_THEME_MODES: readonly CompanyFestiveThemeMode[] = [
+  'inherit',
+  ...FESTIVE_THEME_MODES,
+] as const;
+
+export const FESTIVE_MODE_LABEL_KEYS: Record<CompanyFestiveThemeMode, string> = {
+  inherit: 'ux.festive.inherit',
   none: 'ux.festive.none',
   auto: 'ux.festive.auto',
   christmas: 'ux.festive.christmas',
   new_year: 'ux.festive.newYear',
+  chinese_new_year: 'ux.festive.chineseNewYear',
   hari_raya: 'ux.festive.hariRaya',
   deepavali: 'ux.festive.deepavali',
+};
+
+export const FESTIVE_MODE_DESC_KEYS: Record<CompanyFestiveThemeMode, string> = {
+  inherit: 'ux.festive.descInherit',
+  none: 'ux.festive.descNone',
+  auto: 'ux.festive.descAuto',
+  christmas: 'ux.festive.descChristmas',
+  new_year: 'ux.festive.descNewYear',
+  chinese_new_year: 'ux.festive.descChineseNewYear',
+  hari_raya: 'ux.festive.descHariRaya',
+  deepavali: 'ux.festive.descDeepavali',
 };
 
 export const FESTIVE_THEME_SPECS: Record<ActiveFestiveTheme, FestiveThemeSpec> = {
@@ -93,7 +116,7 @@ export const FESTIVE_THEME_SPECS: Record<ActiveFestiveTheme, FestiveThemeSpec> =
     id: 'new_year',
     labelKey: 'ux.festive.newYear',
     shortLabelKey: 'ux.festive.newYear',
-    descriptionKey: 'ux.festive.label',
+    descriptionKey: 'ux.festive.descNewYear',
     themeColorLight: '#1e293b',
     themeColorDark: '#08090f',
     swatchLight: '#312e81',
@@ -108,9 +131,33 @@ export const FESTIVE_THEME_SPECS: Record<ActiveFestiveTheme, FestiveThemeSpec> =
       particlePrimaryHex: '#e6c675',
       particleSecondaryHex: '#818cf8',
       effectKind: 'champagne_sparks',
+      densityPerMegapixel: 22,
+      maxParticles: 36,
+      speedRangePxPerSec: [14, 34],
+    },
+  },
+  chinese_new_year: {
+    id: 'chinese_new_year',
+    labelKey: 'ux.festive.chineseNewYear',
+    shortLabelKey: 'ux.festive.chineseNewYear',
+    descriptionKey: 'ux.festive.descChineseNewYear',
+    themeColorLight: '#991b1b',
+    themeColorDark: '#110708',
+    swatchLight: '#b91c1c',
+    swatchDark: '#fbbf24',
+    nativePalette: {
+      lightBackgroundHex: '#fdf8f4',
+      lightSurfaceHex: '#ffffff',
+      lightAccentHex: '#991b1b',
+      darkBackgroundHex: '#110708',
+      darkSurfaceHex: '#1b0d0e',
+      darkAccentHex: '#fbbf24',
+      particlePrimaryHex: '#fbbf24',
+      particleSecondaryHex: '#ef4444',
+      effectKind: 'cny_lanterns',
       densityPerMegapixel: 20,
       maxParticles: 34,
-      speedRangePxPerSec: [14, 34],
+      speedRangePxPerSec: [12, 30],
     },
   },
   hari_raya: {
@@ -168,6 +215,15 @@ interface DateWindow {
   end: string;
 }
 
+const CHINESE_NEW_YEAR_WINDOWS: readonly DateWindow[] = [
+  { start: '2025-01-25', end: '2025-02-07' },
+  { start: '2026-02-13', end: '2026-02-26' },
+  { start: '2027-02-02', end: '2027-02-15' },
+  { start: '2028-01-22', end: '2028-02-04' },
+  { start: '2029-02-09', end: '2029-02-22' },
+  { start: '2030-01-30', end: '2030-02-12' },
+];
+
 const HARI_RAYA_WINDOWS: readonly DateWindow[] = [
   { start: '2025-03-26', end: '2025-04-07' },
   { start: '2026-03-15', end: '2026-03-27' },
@@ -203,9 +259,14 @@ export function isFestiveThemeMode(value: unknown): value is FestiveThemeMode {
     value === 'auto' ||
     value === 'christmas' ||
     value === 'new_year' ||
+    value === 'chinese_new_year' ||
     value === 'hari_raya' ||
     value === 'deepavali'
   );
+}
+
+export function isCompanyFestiveThemeMode(value: unknown): value is CompanyFestiveThemeMode {
+  return value === 'inherit' || isFestiveThemeMode(value);
 }
 
 export function resolveAutoFestiveTheme(date: Date = new Date()): ResolvedFestiveTheme {
@@ -223,6 +284,10 @@ export function resolveAutoFestiveTheme(date: Date = new Date()): ResolvedFestiv
   const iso = formatLocalIsoDate(date);
   if (inDateWindows(iso, HARI_RAYA_WINDOWS)) {
     return 'hari_raya';
+  }
+
+  if (inDateWindows(iso, CHINESE_NEW_YEAR_WINDOWS)) {
+    return 'chinese_new_year';
   }
 
   if (inDateWindows(iso, DEEPAVALI_WINDOWS)) {

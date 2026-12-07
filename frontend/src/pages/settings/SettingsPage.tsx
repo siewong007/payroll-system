@@ -289,9 +289,7 @@ export function SettingsPage() {
                       {t('settings.theme.description')}
                     </p>
                   </div>
-                  <div className="max-w-md">
-                    <FestiveThemeSwitcher variant="panel" showHint={false} />
-                  </div>
+                  <FestiveThemeSwitcher variant="panel" layout="gallery" showHint={false} />
                 </section>
               )}
               <CompanyCategorySection

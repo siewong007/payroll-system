@@ -2156,7 +2156,25 @@ async fn festive_theme_is_admin_only_per_company_and_super_admin_for_platform() 
         );
     }
 
-    // super_admin updates platform theme -> visible on GET /api/public/theme; restore afterwards.
+    // Platform endpoint rejects 'inherit' and accepts concrete + new themes like 'chinese_new_year'.
+    let sa_inherit_reject = app
+        .clone()
+        .oneshot(request(
+            "PUT",
+            "/api/admin/platform/theme",
+            &super_tok,
+            r#"{"festive_theme":"inherit"}"#,
+        ))
+        .await
+        .unwrap();
+    assert!(
+        sa_inherit_reject.status() == StatusCode::BAD_REQUEST
+            || sa_inherit_reject.status() == StatusCode::UNPROCESSABLE_ENTITY,
+        "platform theme must reject 'inherit', got {}",
+        sa_inherit_reject.status()
+    );
+
+    // super_admin updates platform theme -> visible on GET /api/public/theme and inherited by untouched companies; restore afterwards.
     let orig_platform = serde_json::json!({
         "festive_theme": public_json["festive_theme"],
         "festive_motion_enabled": public_json["festive_motion_enabled"],
@@ -2168,7 +2186,7 @@ async fn festive_theme_is_admin_only_per_company_and_super_admin_for_platform() 
             "PUT",
             "/api/admin/platform/theme",
             &super_tok,
-            r#"{"festive_theme":"hari_raya","festive_motion_enabled":false}"#,
+            r#"{"festive_theme":"chinese_new_year","festive_motion_enabled":false}"#,
         ))
         .await
         .unwrap();
@@ -2179,8 +2197,10 @@ async fn festive_theme_is_admin_only_per_company_and_super_admin_for_platform() 
             .unwrap(),
     )
     .unwrap();
-    assert_eq!(sa_json["festive_theme"], "hari_raya");
+    assert_eq!(sa_json["festive_theme"], "chinese_new_year");
+    assert_eq!(sa_json["effective_festive_theme"], "chinese_new_year");
     assert_eq!(sa_json["festive_motion_enabled"], false);
+    assert_eq!(sa_json["inherits_platform"], false);
 
     let public_after = app
         .clone()
@@ -2201,22 +2221,35 @@ async fn festive_theme_is_admin_only_per_company_and_super_admin_for_platform() 
             .unwrap(),
     )
     .unwrap();
-    assert_eq!(public_after_json["festive_theme"], "hari_raya");
+    assert_eq!(public_after_json["festive_theme"], "chinese_new_year");
+    assert_eq!(
+        public_after_json["effective_festive_theme"],
+        "chinese_new_year"
+    );
     assert_eq!(public_after_json["festive_motion_enabled"], false);
 
-    let restore_res = app
+    // Company B defaults to 'inherit' and resolves the platform theme automatically.
+    let b_inherited = app
         .clone()
-        .oneshot(request(
-            "PUT",
-            "/api/admin/platform/theme",
-            &super_tok,
-            &orig_platform,
-        ))
+        .oneshot(request("GET", "/api/company/theme", &admin_b_tok, ""))
         .await
         .unwrap();
-    assert_eq!(restore_res.status(), StatusCode::OK);
+    assert_eq!(b_inherited.status(), StatusCode::OK);
+    let b_inherited_json: serde_json::Value = serde_json::from_slice(
+        &axum::body::to_bytes(b_inherited.into_body(), 1024 * 16)
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(b_inherited_json["festive_theme"], "inherit");
+    assert_eq!(
+        b_inherited_json["effective_festive_theme"],
+        "chinese_new_year"
+    );
+    assert_eq!(b_inherited_json["effective_festive_motion_enabled"], false);
+    assert_eq!(b_inherited_json["inherits_platform"], true);
 
-    // 3. Company admin updates company A's theme; company B remains isolated at 'none'.
+    // 3. Company admin updates company A's theme; company B remains isolated & inherited.
     let invalid_res = app
         .clone()
         .oneshot(request(
@@ -2246,7 +2279,7 @@ async fn festive_theme_is_admin_only_per_company_and_super_admin_for_platform() 
         .unwrap();
     assert_eq!(admin_put.status(), StatusCode::OK);
 
-    // Employee in company A sees Deepavali; admin in company B still sees 'none'.
+    // Employee in company A sees Deepavali override; company B stays inherited at 'chinese_new_year'.
     let emp_get = app
         .clone()
         .oneshot(request("GET", "/api/company/theme", &emp_tok, ""))
@@ -2260,7 +2293,47 @@ async fn festive_theme_is_admin_only_per_company_and_super_admin_for_platform() 
     )
     .unwrap();
     assert_eq!(emp_theme["festive_theme"], "deepavali");
+    assert_eq!(emp_theme["effective_festive_theme"], "deepavali");
     assert_eq!(emp_theme["festive_motion_enabled"], false);
+    assert_eq!(emp_theme["inherits_platform"], false);
+
+    // Switch company A back to 'inherit' and confirm it follows the platform theme again.
+    let admin_reinherit = app
+        .clone()
+        .oneshot(request(
+            "PUT",
+            "/api/company/theme",
+            &admin_a_tok,
+            r#"{"festive_theme":"inherit"}"#,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(admin_reinherit.status(), StatusCode::OK);
+    let admin_reinherit_json: serde_json::Value = serde_json::from_slice(
+        &axum::body::to_bytes(admin_reinherit.into_body(), 1024 * 16)
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(admin_reinherit_json["festive_theme"], "inherit");
+    assert_eq!(
+        admin_reinherit_json["effective_festive_theme"],
+        "chinese_new_year"
+    );
+    assert_eq!(admin_reinherit_json["inherits_platform"], true);
+
+    // Restoring platform theme invalidates all cached company_theme entries for inheriting companies.
+    let restore_res = app
+        .clone()
+        .oneshot(request(
+            "PUT",
+            "/api/admin/platform/theme",
+            &super_tok,
+            &orig_platform,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(restore_res.status(), StatusCode::OK);
 
     let b_get = app
         .clone()
@@ -2274,8 +2347,16 @@ async fn festive_theme_is_admin_only_per_company_and_super_admin_for_platform() 
             .unwrap(),
     )
     .unwrap();
-    assert_eq!(b_theme["festive_theme"], "none");
-    assert_eq!(b_theme["festive_motion_enabled"], true);
+    assert_eq!(b_theme["festive_theme"], "inherit");
+    assert_eq!(
+        b_theme["effective_festive_theme"],
+        public_json["festive_theme"]
+    );
+    assert_eq!(
+        b_theme["effective_festive_motion_enabled"],
+        public_json["festive_motion_enabled"]
+    );
+    assert_eq!(b_theme["inherits_platform"], true);
 
     // 4. All non-admin roles (including manager who holds ManageCompanySettings) get 403
     //    on both PUT /api/company/theme and theme fields on PUT /api/company.

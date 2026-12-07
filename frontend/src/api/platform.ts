@@ -194,9 +194,31 @@ export async function setPcbCalculatorGate(
   return data;
 }
 
+let primedPublicThemePromise: Promise<ThemeConfigResponse> | null = null;
+
 export async function getPublicTheme(): Promise<ThemeConfigResponse> {
   const { data } = await api.get<ThemeConfigResponse>('/public/theme');
   return data;
+}
+
+/** Starts loading the platform default theme before React mounts to eliminate initial flash. */
+export function primePublicTheme(): void {
+  if (typeof window === 'undefined') return;
+  if (!primedPublicThemePromise) {
+    const p = getPublicTheme();
+    p.catch(() => {});
+    primedPublicThemePromise = p;
+  }
+}
+
+export function consumePrimedPublicTheme(): Promise<ThemeConfigResponse> | null {
+  const pending = primedPublicThemePromise;
+  primedPublicThemePromise = null;
+  return pending;
+}
+
+export function resetPrimedPublicThemeForTest(): void {
+  primedPublicThemePromise = null;
 }
 
 export async function getPlatformTheme(): Promise<ThemeConfigResponse> {

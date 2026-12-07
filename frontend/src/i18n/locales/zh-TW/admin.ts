@@ -192,7 +192,7 @@ export const zhTWAdmin: typeof enAdmin = {
     },
     theme: {
       title: '登入頁與平台預設主題',
-      description: '設定登入頁、公開頁面以及未選擇公司時顯示的節日主題。各公司管理員可在「設定」中為本公司單獨覆寫。',
+      description: '設定登入頁、考勤機端、公開頁面以及所有跟隨平台預設的公司所顯示的節日主題。',
       saved: '平台預設主題已更新',
       saveFailed: '更新平台預設主題失敗',
       loadFailed: '無法載入平台主題',

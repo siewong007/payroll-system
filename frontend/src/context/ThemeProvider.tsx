@@ -8,6 +8,7 @@ import {
 import {
   getMetaThemeColor,
   resolveFestiveTheme,
+  type CompanyFestiveThemeMode,
   type FestiveThemeMode,
 } from '@/lib/festiveThemes';
 
@@ -34,7 +35,8 @@ function detectSystemDark(): boolean {
 
 export interface ThemeProviderProps {
   children: ReactNode;
-  initialFestiveMode?: FestiveThemeMode;
+  initialFestiveMode?: CompanyFestiveThemeMode;
+  initialEffectiveFestiveMode?: FestiveThemeMode;
   initialFestiveMotion?: boolean;
   initialCanManageFestive?: boolean;
 }
@@ -42,15 +44,22 @@ export interface ThemeProviderProps {
 export function ThemeProvider({
   children,
   initialFestiveMode = 'none',
+  initialEffectiveFestiveMode,
   initialFestiveMotion = true,
   initialCanManageFestive = false,
 }: ThemeProviderProps) {
   const [mode, setModeState] = useState<AppearanceMode>(() => readStoredMode());
   const [systemDark, setSystemDark] = useState<boolean>(() => detectSystemDark());
-  const [festiveMode, setFestiveModeState] = useState<FestiveThemeMode>(initialFestiveMode);
+  const [festiveMode, setFestiveModeState] = useState<CompanyFestiveThemeMode>(initialFestiveMode);
+  const [effectiveFestiveMode, setEffectiveFestiveModeState] = useState<FestiveThemeMode>(
+    () =>
+      initialEffectiveFestiveMode ??
+      (initialFestiveMode === 'inherit' ? 'none' : initialFestiveMode),
+  );
   const [festiveMotion, setFestiveMotionState] = useState<boolean>(initialFestiveMotion);
   const [controller, setControllerState] = useState<FestiveThemeController | null>(null);
-  const festiveModeRef = useRef<FestiveThemeMode>(festiveMode);
+  const festiveModeRef = useRef<CompanyFestiveThemeMode>(festiveMode);
+  const effectiveFestiveModeRef = useRef<FestiveThemeMode>(effectiveFestiveMode);
   const festiveMotionRef = useRef<boolean>(festiveMotion);
   const controllerRef = useRef<FestiveThemeController | null>(null);
   const switchTimerRef = useRef<number | null>(null);
@@ -58,6 +67,10 @@ export function ThemeProvider({
   useEffect(() => {
     festiveModeRef.current = festiveMode;
   }, [festiveMode]);
+
+  useEffect(() => {
+    effectiveFestiveModeRef.current = effectiveFestiveMode;
+  }, [effectiveFestiveMode]);
 
   useEffect(() => {
     festiveMotionRef.current = festiveMotion;
@@ -102,7 +115,10 @@ export function ThemeProvider({
   const resolvedTheme: 'light' | 'dark' =
     mode === 'system' ? (systemDark ? 'dark' : 'light') : mode;
 
-  const resolvedFestive = useMemo(() => resolveFestiveTheme(festiveMode), [festiveMode]);
+  const resolvedFestive = useMemo(
+    () => resolveFestiveTheme(effectiveFestiveMode),
+    [effectiveFestiveMode],
+  );
 
   useEffect(() => {
     const root = document.documentElement;
@@ -146,15 +162,23 @@ export function ThemeProvider({
 
   const canManageFestiveTheme = controller ? controller.canManage : initialCanManageFestive;
   const festiveSaving = controller?.saving ?? false;
+  const inheritsPlatformTheme = festiveMode === 'inherit';
 
   const setFestiveMode = useCallback(
-    (next: FestiveThemeMode) => {
+    (next: CompanyFestiveThemeMode) => {
       const ctrl = controllerRef.current;
       const canManage = ctrl ? ctrl.canManage : initialCanManageFestive;
       if (!canManage || ctrl?.saving) return;
       triggerThemeTransition();
       setFestiveModeState(next);
       festiveModeRef.current = next;
+      if (next !== 'inherit') {
+        setEffectiveFestiveModeState(next);
+        effectiveFestiveModeRef.current = next;
+      } else if (!ctrl) {
+        setEffectiveFestiveModeState('none');
+        effectiveFestiveModeRef.current = 'none';
+      }
       if (ctrl) {
         void ctrl.update(next, festiveMotionRef.current);
       }
@@ -177,14 +201,24 @@ export function ThemeProvider({
   );
 
   const syncServerFestiveTheme = useCallback(
-    (nextMode: FestiveThemeMode, nextMotion: boolean) => {
-      if (festiveModeRef.current !== nextMode) {
+    (
+      nextMode: CompanyFestiveThemeMode,
+      nextMotion: boolean,
+      nextEffectiveMode?: FestiveThemeMode,
+      nextEffectiveMotion?: boolean,
+    ) => {
+      const resolvedNextEffective =
+        nextEffectiveMode ?? (nextMode === 'inherit' ? 'none' : nextMode);
+      const resolvedNextMotion = nextEffectiveMotion ?? nextMotion;
+      if (effectiveFestiveModeRef.current !== resolvedNextEffective) {
         triggerThemeTransition();
       }
       festiveModeRef.current = nextMode;
-      festiveMotionRef.current = nextMotion;
+      effectiveFestiveModeRef.current = resolvedNextEffective;
+      festiveMotionRef.current = resolvedNextMotion;
       setFestiveModeState(nextMode);
-      setFestiveMotionState(nextMotion);
+      setEffectiveFestiveModeState(resolvedNextEffective);
+      setFestiveMotionState(resolvedNextMotion);
     },
     [triggerThemeTransition],
   );
@@ -201,8 +235,10 @@ export function ThemeProvider({
       setMode,
       toggleTheme,
       festiveMode,
+      effectiveFestiveMode,
       resolvedFestive,
       festiveMotion,
+      inheritsPlatformTheme,
       canManageFestiveTheme,
       festiveSaving,
       setFestiveMode,
@@ -212,9 +248,11 @@ export function ThemeProvider({
     }),
     [
       canManageFestiveTheme,
+      effectiveFestiveMode,
       festiveMode,
       festiveMotion,
       festiveSaving,
+      inheritsPlatformTheme,
       mode,
       resolvedFestive,
       resolvedTheme,

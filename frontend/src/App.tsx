@@ -102,7 +102,7 @@ const LegalPage = lazyNamed(() => import('@/pages/legal/LegalPage'), 'LegalPage'
 
 function RouteFallback() {
   return (
-    <div className="flex min-h-40 items-center justify-center">
+    <div className="relative z-[1] flex min-h-40 items-center justify-center">
       <div className="spinner" />
     </div>
   );

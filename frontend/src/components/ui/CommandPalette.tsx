@@ -43,7 +43,7 @@ import * as adminApi from '@/api/admin';
 import { getEmployees } from '@/api/employees';
 import { useAuth } from '@/context/AuthContext';
 import { useAppearance } from '@/context/ThemeContext';
-import { FESTIVE_MODE_LABEL_KEYS, FESTIVE_THEME_MODES } from '@/lib/festiveThemes';
+import { COMPANY_FESTIVE_THEME_MODES, FESTIVE_MODE_LABEL_KEYS } from '@/lib/festiveThemes';
 import { subscribeCommandPalette } from '@/lib/commandPalette';
 import { getRecentPages } from '@/lib/recentPages';
 import { canUseAdminConsole, hasAnyRole, type AppRole } from '@/lib/roles';
@@ -368,14 +368,14 @@ export function CommandPalette({ defaultOpen = false }: { defaultOpen?: boolean 
     });
 
     if (canManageFestiveTheme) {
-      FESTIVE_THEME_MODES.forEach((fMode) => {
+      COMPANY_FESTIVE_THEME_MODES.forEach((fMode) => {
         if (festiveMode !== fMode) {
           list.push({
             id: `pref-festive-${fMode}`,
             group: 'preferences',
             label: `${t('ux.festive.label')}: ${t(FESTIVE_MODE_LABEL_KEYS[fMode])}`,
             icon: Sparkles,
-            keywords: `theme festive seasonal christmas new year hari raya deepavali auto ${fMode}`,
+            keywords: `theme festive seasonal christmas new year chinese new year cny hari raya deepavali auto inherit platform ${fMode}`,
             onSelect: () => {
               setFestiveMode(fMode);
               close();

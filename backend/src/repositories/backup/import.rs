@@ -176,7 +176,7 @@ pub async fn insert_company(
                        COALESCE($30::varchar, 'none'), COALESCE($31::integer, 30),
                        $32, COALESCE($33::boolean, FALSE), COALESCE($34::varchar, 'none'),
                        COALESCE($35::boolean, FALSE),
-                       COALESCE($36::varchar, 'none'), COALESCE($37::boolean, TRUE))"#,
+                       COALESCE($36::varchar, 'inherit'), COALESCE($37::boolean, TRUE))"#,
         id,
         c.name,
         c.registration_number,

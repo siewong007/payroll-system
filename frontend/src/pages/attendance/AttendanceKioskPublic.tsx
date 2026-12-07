@@ -4,9 +4,10 @@ import { useTranslation } from 'react-i18next';
 import { RefreshCw, Wifi, Clock, ShieldAlert, QrCode, Camera, CheckCircle2, XCircle, Lock, Unlink } from 'lucide-react';
 import QRCode from 'qrcode';
 import { fetchKioskQr, submitKioskCheckIn, verifyKioskPin, type KioskCheckInResponse } from '@/api/kiosk';
+import { consumePrimedPublicTheme, getPublicTheme } from '@/api/platform';
 import { BrandLogo } from '@/components/ui/BrandLogo';
 import { useAppearance } from '@/context/ThemeContext';
-import { isFestiveThemeMode } from '@/lib/festiveThemes';
+import { isFestiveThemeMode, type FestiveThemeMode } from '@/lib/festiveThemes';
 import { useQrCameraScanner } from '@/hooks/useQrCameraScanner';
 import { parsePersonalQrToken } from '@/lib/attendance';
 import { formatTimeSeconds, formatDateLong } from '@/lib/format';
@@ -131,6 +132,7 @@ export function AttendanceKioskPublic() {
   const modeRef = useRef(mode);
   const nextRefreshAtRef = useRef(0);
   const fetchTokenRef = useRef<() => Promise<void>>(() => Promise.resolve());
+  const hasCompanyThemeRef = useRef(false);
 
   useEffect(() => {
     modeRef.current = mode;
@@ -143,7 +145,7 @@ export function AttendanceKioskPublic() {
     }
   }, [status]);
 
-  // Block search engines, Referer leakage, and light-mode body/status-bar chrome.
+  // Block search engines, Referer leakage, and apply dark obsidian kiosk chrome cleanly via CSS token.
   useEffect(() => {
     const m1 = document.createElement('meta');
     m1.name = 'robots';
@@ -153,15 +155,19 @@ export function AttendanceKioskPublic() {
     m2.name = 'referrer';
     m2.content = 'no-referrer';
     document.head.appendChild(m2);
-    const prevBodyBg = document.body.style.backgroundColor;
-    document.body.style.backgroundColor = '#030712';
+    const prevKioskDark = document.documentElement.getAttribute('data-kiosk-dark');
+    document.documentElement.setAttribute('data-kiosk-dark', 'true');
     const themeColorMeta = document.querySelector('meta[name="theme-color"]');
     const prevThemeColor = themeColorMeta?.getAttribute('content') ?? null;
     themeColorMeta?.setAttribute('content', '#030712');
     return () => {
       document.head.removeChild(m1);
       document.head.removeChild(m2);
-      document.body.style.backgroundColor = prevBodyBg;
+      if (prevKioskDark !== null) {
+        document.documentElement.setAttribute('data-kiosk-dark', prevKioskDark);
+      } else {
+        document.documentElement.removeAttribute('data-kiosk-dark');
+      }
       if (themeColorMeta) {
         if (prevThemeColor !== null) {
           themeColorMeta.setAttribute('content', prevThemeColor);
@@ -171,6 +177,32 @@ export function AttendanceKioskPublic() {
       }
     };
   }, []);
+
+  // Show the platform default theme immediately when kiosk is unpaired, loading, or disconnected.
+  useEffect(() => {
+    let cancelled = false;
+    const loadPublicFallback = async () => {
+      try {
+        const publicTheme = await (consumePrimedPublicTheme() ?? getPublicTheme());
+        if (cancelled || hasCompanyThemeRef.current) return;
+        const effective: FestiveThemeMode = isFestiveThemeMode(publicTheme.effective_festive_theme)
+          ? publicTheme.effective_festive_theme
+          : isFestiveThemeMode(publicTheme.festive_theme)
+            ? publicTheme.festive_theme
+            : 'none';
+        const effectiveMotion = Boolean(
+          publicTheme.effective_festive_motion_enabled ?? publicTheme.festive_motion_enabled ?? true,
+        );
+        syncServerFestiveTheme(effective, effectiveMotion, effective, effectiveMotion);
+      } catch {
+        // Ignore offline/network failures while waiting for kiosk heartbeat.
+      }
+    };
+    void loadPublicFallback();
+    return () => {
+      cancelled = true;
+    };
+  }, [syncServerFestiveTheme]);
 
   const mountedRef = useRef(true);
   // One timer for every scheduled mint, so a reschedule replaces the pending one
@@ -221,10 +253,9 @@ export function AttendanceKioskPublic() {
         pinLocked: Boolean(data.pin_locked),
       });
       if (isFestiveThemeMode(data.festive_theme)) {
-        syncServerFestiveTheme(
-          data.festive_theme,
-          data.festive_motion_enabled ?? true,
-        );
+        hasCompanyThemeRef.current = true;
+        const motion = Boolean(data.festive_motion_enabled ?? true);
+        syncServerFestiveTheme(data.festive_theme, motion, data.festive_theme, motion);
       }
       const ttl = data.ttl_seconds > 0 ? data.ttl_seconds : FALLBACK_TTL;
       setStatus({
@@ -613,7 +644,7 @@ export function AttendanceKioskPublic() {
 
   return (
     <main className="dark festive-shell relative z-[1] min-h-[100dvh] bg-[#09090B] text-white flex flex-col items-center justify-center px-4 sm:px-6 pt-[calc(1rem+env(safe-area-inset-top))] pb-[calc(1rem+env(safe-area-inset-bottom))] sm:pt-[calc(1.5rem+env(safe-area-inset-top))] sm:pb-[calc(1.5rem+env(safe-area-inset-bottom))] select-none overflow-x-clip">
-      <div className="w-full max-w-md sm:max-w-lg md:max-w-xl lg:max-w-4xl bg-[#111113] border border-zinc-800 rounded-xl p-4 sm:p-8 grid grid-cols-1 lg:grid-cols-2 lg:items-center gap-6 lg:gap-10">
+      <div className="festive-kiosk-card w-full max-w-md sm:max-w-lg md:max-w-xl lg:max-w-4xl bg-[#111113] border border-zinc-800 rounded-xl p-4 sm:p-8 grid grid-cols-1 lg:grid-cols-2 lg:items-center gap-6 lg:gap-10">
         {/* Info / Clock column (left on landscape, split cleanly below QR on portrait) */}
         <div className="min-w-0 flex flex-col items-center lg:items-start text-center lg:text-left gap-6">
           <div>

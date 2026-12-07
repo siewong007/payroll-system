@@ -78,6 +78,9 @@ pub struct UpdateCompanyRequest {
 pub struct ThemeConfigResponse {
     pub festive_theme: String,
     pub festive_motion_enabled: bool,
+    pub effective_festive_theme: String,
+    pub effective_festive_motion_enabled: bool,
+    pub inherits_platform: bool,
 }
 
 #[derive(Debug, Deserialize)]

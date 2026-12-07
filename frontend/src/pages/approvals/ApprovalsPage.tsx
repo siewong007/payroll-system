@@ -763,7 +763,7 @@ export function ApprovalsPage() {
 
         {canManageApprovals && selectedApprovalIds.length > 0 && (
           <div className="space-y-2">
-            <div className="flex flex-col gap-2 rounded-xl border border-[var(--border)] bg-[var(--card)] px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex flex-col gap-2 rounded-xl border border-[var(--border)] bg-[var(--card)] festive-surface px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
               <div className="flex flex-wrap items-center gap-3">
                 <span className="text-sm font-medium text-[var(--foreground)] tabular-nums">
                   {t('common.selectedCount', { count: selectedApprovalIds.length })}

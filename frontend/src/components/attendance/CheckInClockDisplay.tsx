@@ -104,7 +104,7 @@ export function CheckInClockDisplay({
 /** Hero card shell so white ink maintains crisp contrast across all seasonal and dark themes. */
 export function Shell({ children }: { children: React.ReactNode }) {
   return (
-    <section className="rounded-xl border border-white/10 bg-[var(--hero-surface)] text-white p-4 sm:p-6">
+    <section className="festive-hero rounded-xl border border-white/10 bg-[var(--hero-surface)] text-white p-4 sm:p-6">
       {children}
     </section>
   );

@@ -18,10 +18,17 @@ const platformMocks = vi.hoisted(() => ({
   getPlatformTheme: vi.fn().mockResolvedValue({
     festive_theme: 'none',
     festive_motion_enabled: true,
+    effective_festive_theme: 'none',
+    effective_festive_motion_enabled: true,
+    inherits_platform: false,
   }),
+  consumePrimedPublicTheme: vi.fn().mockReturnValue(null),
   updatePlatformTheme: vi.fn().mockResolvedValue({
     festive_theme: 'none',
     festive_motion_enabled: true,
+    effective_festive_theme: 'none',
+    effective_festive_motion_enabled: true,
+    inherits_platform: false,
   }),
   getStatutoryGovernance: vi.fn(),
   cloneStatutoryRuleSet: vi.fn(),

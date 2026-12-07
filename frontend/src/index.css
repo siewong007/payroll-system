@@ -41,9 +41,13 @@
 
   /* Hero / high-contrast attendance card & subtle festive accent hairline */
   --hero-surface: #1b2e4b;
+  --hero-gradient: linear-gradient(135deg, #1b2e4b 0%, #14233a 100%);
   --hero-cta-fg: #1b2e4b;
+  --festive-backdrop: none;
   --festive-hairline-start: transparent;
+  --festive-hairline-mid: transparent;
   --festive-hairline-end: transparent;
+  --festive-hairline-glow: transparent;
 }
 
 /* ── Shell accent overrides ───────────────────────────────────
@@ -135,12 +139,12 @@
 html[data-festive-theme='christmas'],
 html[data-festive-theme='christmas'] .theme-admin,
 html[data-festive-theme='christmas'] .theme-portal {
-  --background: #f5f8fb;
+  --background: #f3f7fc;
   --card: #ffffff;
-  --sidebar: #eef3f7;
-  --surface-subtle: #edf2f6;
-  --border: #dde5ed;
-  --border-strong: #c8d4e0;
+  --sidebar: #ebf2f8;
+  --surface-subtle: #eaf1f8;
+  --border: #d8e3ee;
+  --border-strong: #c2d2e3;
   --accent-1: #14532d;
   --accent-hover: #0f3f22;
   --accent-fg: #ffffff;
@@ -150,43 +154,62 @@ html[data-festive-theme='christmas'] .theme-portal {
   --primary-hover: #0f3f22;
   --ring: #14532d;
   --hero-surface: #143628;
+  --hero-gradient:
+    radial-gradient(120% 90% at 92% 8%, rgba(147, 197, 253, 0.22) 0%, transparent 55%),
+    linear-gradient(135deg, #143628 0%, #0d241b 58%, #102a2e 100%);
   --hero-cta-fg: #143628;
+  --festive-backdrop:
+    radial-gradient(92% 62% at 50% -10%, rgba(186, 230, 253, 0.44) 0%, transparent 62%),
+    radial-gradient(56% 50% at 96% 12%, rgba(20, 83, 45, 0.09) 0%, transparent 58%),
+    radial-gradient(60% 54% at 4% 94%, rgba(147, 197, 253, 0.26) 0%, transparent 60%);
   --festive-hairline-start: #14532d;
+  --festive-hairline-mid: #38bdf8;
   --festive-hairline-end: #93c5fd;
+  --festive-hairline-glow: rgba(56, 189, 248, 0.28);
 }
 
 html.dark[data-festive-theme='christmas'],
 html.dark[data-festive-theme='christmas'] .theme-admin,
-html.dark[data-festive-theme='christmas'] .theme-portal {
-  --background: #080b10;
-  --card: #10151d;
-  --sidebar: #0c1017;
-  --surface-subtle: #161d28;
-  --border: #232d3b;
-  --border-strong: #334155;
+html.dark[data-festive-theme='christmas'] .theme-portal,
+html[data-kiosk-dark='true'][data-festive-theme='christmas'] {
+  --background: #060a10;
+  --card: #0e141d;
+  --sidebar: #0a0f17;
+  --surface-subtle: #151d2a;
+  --border: #212c3c;
+  --border-strong: #33435a;
   --accent-1: #86efac;
   --accent-hover: #bbf7d0;
   --accent-fg: #052e16;
-  --accent-soft: rgba(134, 239, 172, 0.12);
+  --accent-soft: rgba(134, 239, 172, 0.13);
   --primary-bg: #f1f5f9;
   --primary-fg: #09090b;
   --primary-hover: #e2e8f0;
   --ring: #86efac;
   --hero-surface: #10261d;
+  --hero-gradient:
+    radial-gradient(110% 85% at 92% 8%, rgba(147, 197, 253, 0.18) 0%, transparent 55%),
+    linear-gradient(135deg, #122d22 0%, #0b1c17 60%, #0d1a26 100%);
   --hero-cta-fg: #10261d;
+  --festive-backdrop:
+    radial-gradient(88% 58% at 50% -8%, rgba(20, 83, 45, 0.36) 0%, transparent 62%),
+    radial-gradient(52% 46% at 94% 14%, rgba(56, 189, 248, 0.15) 0%, transparent 58%),
+    radial-gradient(56% 52% at 6% 92%, rgba(30, 64, 175, 0.16) 0%, transparent 60%);
   --festive-hairline-start: #86efac;
+  --festive-hairline-mid: #e0f2fe;
   --festive-hairline-end: #93c5fd;
+  --festive-hairline-glow: rgba(134, 239, 172, 0.34);
 }
 
 html[data-festive-theme='new_year'],
 html[data-festive-theme='new_year'] .theme-admin,
 html[data-festive-theme='new_year'] .theme-portal {
-  --background: #f8f7f4;
+  --background: #f8f6f1;
   --card: #ffffff;
-  --sidebar: #f2f0ea;
-  --surface-subtle: #f1efe9;
-  --border: #e5e1d8;
-  --border-strong: #d4cec1;
+  --sidebar: #f1eee7;
+  --surface-subtle: #f0ede5;
+  --border: #e3dfd4;
+  --border-strong: #d1cbbd;
   --accent-1: #312e81;
   --accent-hover: #242168;
   --accent-fg: #ffffff;
@@ -196,43 +219,127 @@ html[data-festive-theme='new_year'] .theme-portal {
   --primary-hover: #0f172a;
   --ring: #312e81;
   --hero-surface: #181d38;
+  --hero-gradient:
+    radial-gradient(110% 85% at 92% 8%, rgba(230, 198, 117, 0.24) 0%, transparent 55%),
+    linear-gradient(135deg, #1d2244 0%, #141731 60%, #1f1b2e 100%);
   --hero-cta-fg: #181d38;
+  --festive-backdrop:
+    radial-gradient(90% 60% at 50% -10%, rgba(230, 198, 117, 0.28) 0%, transparent 60%),
+    radial-gradient(55% 48% at 94% 12%, rgba(79, 70, 229, 0.10) 0%, transparent 58%),
+    radial-gradient(58% 52% at 5% 92%, rgba(197, 155, 67, 0.18) 0%, transparent 60%);
   --festive-hairline-start: #312e81;
+  --festive-hairline-mid: #d4af37;
   --festive-hairline-end: #c59b43;
+  --festive-hairline-glow: rgba(212, 175, 55, 0.30);
 }
 
 html.dark[data-festive-theme='new_year'],
 html.dark[data-festive-theme='new_year'] .theme-admin,
-html.dark[data-festive-theme='new_year'] .theme-portal {
-  --background: #08090f;
-  --card: #10121c;
-  --sidebar: #0c0e16;
-  --surface-subtle: #171a27;
-  --border: #25293b;
-  --border-strong: #373d54;
+html.dark[data-festive-theme='new_year'] .theme-portal,
+html[data-kiosk-dark='true'][data-festive-theme='new_year'] {
+  --background: #07080e;
+  --card: #0f111c;
+  --sidebar: #0b0d15;
+  --surface-subtle: #161928;
+  --border: #24283c;
+  --border-strong: #373e59;
   --accent-1: #e6c675;
   --accent-hover: #f1da9a;
   --accent-fg: #141006;
-  --accent-soft: rgba(230, 198, 117, 0.13);
+  --accent-soft: rgba(230, 198, 117, 0.14);
   --primary-bg: #f8fafc;
   --primary-fg: #09090b;
   --primary-hover: #e2e8f0;
   --ring: #e6c675;
   --hero-surface: #15182c;
+  --hero-gradient:
+    radial-gradient(110% 85% at 92% 8%, rgba(230, 198, 117, 0.22) 0%, transparent 55%),
+    linear-gradient(135deg, #1b1f3a 0%, #111326 60%, #1c1828 100%);
   --hero-cta-fg: #15182c;
+  --festive-backdrop:
+    radial-gradient(88% 58% at 50% -8%, rgba(49, 46, 129, 0.38) 0%, transparent 62%),
+    radial-gradient(52% 46% at 94% 14%, rgba(230, 198, 117, 0.18) 0%, transparent 58%),
+    radial-gradient(56% 50% at 6% 92%, rgba(129, 140, 248, 0.16) 0%, transparent 60%);
   --festive-hairline-start: #818cf8;
+  --festive-hairline-mid: #fde68a;
   --festive-hairline-end: #e6c675;
+  --festive-hairline-glow: rgba(230, 198, 117, 0.36);
+}
+
+html[data-festive-theme='chinese_new_year'],
+html[data-festive-theme='chinese_new_year'] .theme-admin,
+html[data-festive-theme='chinese_new_year'] .theme-portal {
+  --background: #fdf7f2;
+  --card: #ffffff;
+  --sidebar: #f8ede6;
+  --surface-subtle: #f7ebe3;
+  --border: #ebd7ca;
+  --border-strong: #dabcae;
+  --accent-1: #991b1b;
+  --accent-hover: #7f1d1d;
+  --accent-fg: #ffffff;
+  --accent-soft: rgba(153, 27, 27, 0.08);
+  --primary-bg: #991b1b;
+  --primary-fg: #ffffff;
+  --primary-hover: #7f1d1d;
+  --ring: #991b1b;
+  --hero-surface: #5b1113;
+  --hero-gradient:
+    radial-gradient(115% 88% at 92% 8%, rgba(251, 191, 36, 0.25) 0%, transparent 55%),
+    linear-gradient(135deg, #6e1417 0%, #4b0d10 60%, #3d120c 100%);
+  --hero-cta-fg: #5b1113;
+  --festive-backdrop:
+    radial-gradient(92% 62% at 50% -10%, rgba(239, 68, 68, 0.16) 0%, transparent 60%),
+    radial-gradient(55% 50% at 95% 12%, rgba(245, 158, 11, 0.22) 0%, transparent 58%),
+    radial-gradient(58% 52% at 4% 94%, rgba(185, 28, 28, 0.11) 0%, transparent 60%);
+  --festive-hairline-start: #991b1b;
+  --festive-hairline-mid: #f59e0b;
+  --festive-hairline-end: #dc2626;
+  --festive-hairline-glow: rgba(245, 158, 11, 0.34);
+}
+
+html.dark[data-festive-theme='chinese_new_year'],
+html.dark[data-festive-theme='chinese_new_year'] .theme-admin,
+html.dark[data-festive-theme='chinese_new_year'] .theme-portal,
+html[data-kiosk-dark='true'][data-festive-theme='chinese_new_year'] {
+  --background: #100708;
+  --card: #1a0d0f;
+  --sidebar: #14090b;
+  --surface-subtle: #241316;
+  --border: #3a1e22;
+  --border-strong: #542d33;
+  --accent-1: #fbbf24;
+  --accent-hover: #fcd34d;
+  --accent-fg: #1f0a05;
+  --accent-soft: rgba(251, 191, 36, 0.14);
+  --primary-bg: #fff7ed;
+  --primary-fg: #1a0808;
+  --primary-hover: #ffedd5;
+  --ring: #fbbf24;
+  --hero-surface: #3b0d11;
+  --hero-gradient:
+    radial-gradient(115% 88% at 92% 8%, rgba(251, 191, 36, 0.24) 0%, transparent 55%),
+    linear-gradient(135deg, #4b1015 0%, #2d090c 60%, #27100a 100%);
+  --hero-cta-fg: #3b0d11;
+  --festive-backdrop:
+    radial-gradient(88% 58% at 50% -8%, rgba(153, 27, 27, 0.38) 0%, transparent 62%),
+    radial-gradient(52% 46% at 94% 14%, rgba(251, 191, 36, 0.19) 0%, transparent 58%),
+    radial-gradient(56% 52% at 6% 92%, rgba(220, 38, 38, 0.16) 0%, transparent 60%);
+  --festive-hairline-start: #ef4444;
+  --festive-hairline-mid: #fde68a;
+  --festive-hairline-end: #fbbf24;
+  --festive-hairline-glow: rgba(251, 191, 36, 0.38);
 }
 
 html[data-festive-theme='hari_raya'],
 html[data-festive-theme='hari_raya'] .theme-admin,
 html[data-festive-theme='hari_raya'] .theme-portal {
-  --background: #f4f8f6;
+  --background: #f3f8f5;
   --card: #ffffff;
-  --sidebar: #ebf3ef;
-  --surface-subtle: #eaf2ee;
-  --border: #d7e5de;
-  --border-strong: #bed5ca;
+  --sidebar: #e9f2ed;
+  --surface-subtle: #e8f1ec;
+  --border: #d4e4dc;
+  --border-strong: #b9d3c6;
   --accent-1: #047857;
   --accent-hover: #065f46;
   --accent-fg: #ffffff;
@@ -242,20 +349,30 @@ html[data-festive-theme='hari_raya'] .theme-portal {
   --primary-hover: #065f46;
   --ring: #047857;
   --hero-surface: #0b3b2e;
+  --hero-gradient:
+    radial-gradient(110% 85% at 92% 8%, rgba(230, 198, 117, 0.22) 0%, transparent 55%),
+    linear-gradient(135deg, #0d4536 0%, #082e24 60%, #103227 100%);
   --hero-cta-fg: #0b3b2e;
+  --festive-backdrop:
+    radial-gradient(92% 60% at 50% -10%, rgba(16, 185, 129, 0.19) 0%, transparent 60%),
+    radial-gradient(56% 50% at 95% 12%, rgba(212, 175, 55, 0.20) 0%, transparent 58%),
+    radial-gradient(58% 52% at 5% 92%, rgba(4, 120, 87, 0.11) 0%, transparent 60%);
   --festive-hairline-start: #047857;
-  --festive-hairline-end: #c59b43;
+  --festive-hairline-mid: #d4af37;
+  --festive-hairline-end: #10b981;
+  --festive-hairline-glow: rgba(16, 185, 129, 0.28);
 }
 
 html.dark[data-festive-theme='hari_raya'],
 html.dark[data-festive-theme='hari_raya'] .theme-admin,
-html.dark[data-festive-theme='hari_raya'] .theme-portal {
-  --background: #070d0b;
-  --card: #0e1714;
-  --sidebar: #0a120f;
-  --surface-subtle: #15211d;
-  --border: #20312b;
-  --border-strong: #30473f;
+html.dark[data-festive-theme='hari_raya'] .theme-portal,
+html[data-kiosk-dark='true'][data-festive-theme='hari_raya'] {
+  --background: #060d0a;
+  --card: #0d1713;
+  --sidebar: #09120e;
+  --surface-subtle: #14221d;
+  --border: #1e322b;
+  --border-strong: #2e493f;
   --accent-1: #34d399;
   --accent-hover: #6ee7b7;
   --accent-fg: #022c22;
@@ -265,20 +382,29 @@ html.dark[data-festive-theme='hari_raya'] .theme-portal {
   --primary-hover: #dcf2e8;
   --ring: #34d399;
   --hero-surface: #0c271f;
+  --hero-gradient:
+    radial-gradient(110% 85% at 92% 8%, rgba(230, 198, 117, 0.20) 0%, transparent 55%),
+    linear-gradient(135deg, #0f3228 0%, #091f19 60%, #10261d 100%);
   --hero-cta-fg: #0c271f;
+  --festive-backdrop:
+    radial-gradient(88% 58% at 50% -8%, rgba(4, 120, 87, 0.36) 0%, transparent 62%),
+    radial-gradient(52% 46% at 94% 14%, rgba(230, 198, 117, 0.17) 0%, transparent 58%),
+    radial-gradient(56% 52% at 6% 92%, rgba(16, 185, 129, 0.15) 0%, transparent 60%);
   --festive-hairline-start: #34d399;
+  --festive-hairline-mid: #fde68a;
   --festive-hairline-end: #e6c675;
+  --festive-hairline-glow: rgba(52, 211, 153, 0.34);
 }
 
 html[data-festive-theme='deepavali'],
 html[data-festive-theme='deepavali'] .theme-admin,
 html[data-festive-theme='deepavali'] .theme-portal {
-  --background: #fbf8f3;
+  --background: #fcf7ef;
   --card: #ffffff;
-  --sidebar: #f5efe6;
-  --surface-subtle: #f4ede3;
-  --border: #e8dccb;
-  --border-strong: #d8c6ae;
+  --sidebar: #f6eee2;
+  --surface-subtle: #f5ece0;
+  --border: #e8dac6;
+  --border-strong: #d7c3a8;
   --accent-1: #9a3412;
   --accent-hover: #7c2d12;
   --accent-fg: #ffffff;
@@ -288,20 +414,30 @@ html[data-festive-theme='deepavali'] .theme-portal {
   --primary-hover: #7c2d12;
   --ring: #9a3412;
   --hero-surface: #451a14;
+  --hero-gradient:
+    radial-gradient(110% 85% at 92% 8%, rgba(251, 191, 36, 0.24) 0%, transparent 55%),
+    linear-gradient(135deg, #561f16 0%, #39130d 60%, #431b0e 100%);
   --hero-cta-fg: #451a14;
+  --festive-backdrop:
+    radial-gradient(92% 60% at 50% -10%, rgba(251, 191, 36, 0.25) 0%, transparent 60%),
+    radial-gradient(56% 50% at 95% 12%, rgba(234, 88, 12, 0.16) 0%, transparent 58%),
+    radial-gradient(58% 52% at 5% 92%, rgba(154, 52, 18, 0.11) 0%, transparent 60%);
   --festive-hairline-start: #9a3412;
+  --festive-hairline-mid: #fbbf24;
   --festive-hairline-end: #eab308;
+  --festive-hairline-glow: rgba(245, 158, 11, 0.34);
 }
 
 html.dark[data-festive-theme='deepavali'],
 html.dark[data-festive-theme='deepavali'] .theme-admin,
-html.dark[data-festive-theme='deepavali'] .theme-portal {
-  --background: #0d0908;
-  --card: #17110f;
+html.dark[data-festive-theme='deepavali'] .theme-portal,
+html[data-kiosk-dark='true'][data-festive-theme='deepavali'] {
+  --background: #0d0807;
+  --card: #18110f;
   --sidebar: #120d0b;
-  --surface-subtle: #211815;
-  --border: #332520;
-  --border-strong: #49352e;
+  --surface-subtle: #221815;
+  --border: #342520;
+  --border-strong: #4b362e;
   --accent-1: #fbbf24;
   --accent-hover: #fcd34d;
   --accent-fg: #1c1003;
@@ -311,24 +447,64 @@ html.dark[data-festive-theme='deepavali'] .theme-portal {
   --primary-hover: #fef3c7;
   --ring: #fbbf24;
   --hero-surface: #2a1610;
+  --hero-gradient:
+    radial-gradient(110% 85% at 92% 8%, rgba(251, 191, 36, 0.22) 0%, transparent 55%),
+    linear-gradient(135deg, #351b13 0%, #21100b 60%, #2c170b 100%);
   --hero-cta-fg: #2a1610;
+  --festive-backdrop:
+    radial-gradient(88% 58% at 50% -8%, rgba(154, 52, 18, 0.36) 0%, transparent 62%),
+    radial-gradient(52% 46% at 94% 14%, rgba(251, 191, 36, 0.19) 0%, transparent 58%),
+    radial-gradient(56% 52% at 6% 92%, rgba(249, 115, 22, 0.15) 0%, transparent 60%);
   --festive-hairline-start: #f97316;
+  --festive-hairline-mid: #fef08a;
   --festive-hairline-end: #fbbf24;
+  --festive-hairline-glow: rgba(251, 191, 36, 0.36);
 }
 
-/* Expose body background cleanly behind non-blocking ambient layer while cards/surfaces allow subtle theme translucency and dialogs/menus/inputs stay crisp */
+html[data-kiosk-dark='true']:not([data-festive-theme]) body {
+  background-color: #030712;
+  color: #fafafa;
+}
+
+/* Expose atmospheric radial wash + non-blocking ambient layer while frosted cards preserve sharp text */
 html[data-festive-theme]:not([data-festive-theme='none']) {
+  --festive-card-surface: color-mix(in srgb, var(--card) 74%, transparent);
+  --festive-subtle-surface: color-mix(in srgb, var(--surface-subtle) 76%, transparent);
+  --festive-chrome-surface: color-mix(in srgb, var(--card) 84%, transparent);
+  --festive-sidebar-surface: color-mix(in srgb, var(--sidebar) 78%, transparent);
+  --festive-card-border: color-mix(in srgb, var(--border-strong) 68%, var(--accent-1) 18%);
+  --festive-card-highlight: rgba(255, 255, 255, 0.82);
+  --festive-card-shadow:
+    0 1px 2px rgba(15, 23, 42, 0.04),
+    0 10px 28px -14px color-mix(in srgb, var(--accent-1) 18%, transparent);
+  --festive-card-hover-shadow:
+    0 4px 12px rgba(15, 23, 42, 0.06),
+    0 14px 32px -12px color-mix(in srgb, var(--accent-1) 24%, transparent);
+}
+
+html.dark[data-festive-theme]:not([data-festive-theme='none']),
+html[data-kiosk-dark='true'][data-festive-theme]:not([data-festive-theme='none']) {
   --festive-card-surface: color-mix(in srgb, var(--card) 68%, transparent);
   --festive-subtle-surface: color-mix(in srgb, var(--surface-subtle) 70%, transparent);
   --festive-chrome-surface: color-mix(in srgb, var(--card) 82%, transparent);
   --festive-sidebar-surface: color-mix(in srgb, var(--sidebar) 76%, transparent);
+  --festive-card-border: color-mix(in srgb, var(--border-strong) 72%, var(--accent-1) 20%);
+  --festive-card-highlight: rgba(255, 255, 255, 0.08);
+  --festive-card-shadow:
+    0 2px 6px rgba(0, 0, 0, 0.28),
+    0 14px 32px -16px color-mix(in srgb, var(--accent-1) 22%, transparent);
+  --festive-card-hover-shadow:
+    0 8px 20px rgba(0, 0, 0, 0.36),
+    0 16px 36px -14px color-mix(in srgb, var(--accent-1) 30%, transparent);
 }
 
-html.dark[data-festive-theme]:not([data-festive-theme='none']) {
-  --festive-card-surface: color-mix(in srgb, var(--card) 64%, transparent);
-  --festive-subtle-surface: color-mix(in srgb, var(--surface-subtle) 66%, transparent);
-  --festive-chrome-surface: color-mix(in srgb, var(--card) 80%, transparent);
-  --festive-sidebar-surface: color-mix(in srgb, var(--sidebar) 74%, transparent);
+html[data-festive-theme]:not([data-festive-theme='none']) body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background-image: var(--festive-backdrop);
 }
 
 html[data-festive-theme]:not([data-festive-theme='none']) .festive-shell {
@@ -338,6 +514,25 @@ html[data-festive-theme]:not([data-festive-theme='none']) .festive-shell {
 html[data-festive-theme]:not([data-festive-theme='none'])
   :is(.card, .kpi-card, .surface-panel, .filter-bar, .festive-surface) {
   background-color: var(--festive-card-surface);
+  border-color: var(--festive-card-border);
+  box-shadow: inset 0 1px 0 var(--festive-card-highlight), var(--festive-card-shadow);
+}
+
+html[data-festive-theme]:not([data-festive-theme='none'])
+  :is(.kpi-card, .card-interactive):hover {
+  box-shadow: inset 0 1px 0 var(--festive-card-highlight), var(--festive-card-hover-shadow);
+}
+
+html[data-festive-theme]:not([data-festive-theme='none']) .festive-hero {
+  background-color: var(--hero-surface);
+  background-image: var(--hero-gradient);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), var(--festive-card-shadow);
+}
+
+html[data-festive-theme]:not([data-festive-theme='none']) .festive-kiosk-card {
+  background-color: color-mix(in srgb, var(--card) 72%, transparent);
+  border-color: var(--festive-card-border);
+  box-shadow: inset 0 1px 0 var(--festive-card-highlight), var(--festive-card-shadow);
 }
 
 html[data-festive-theme]:not([data-festive-theme='none']) .data-table thead {
@@ -357,6 +552,8 @@ html[data-festive-theme]:not([data-festive-theme='none'])
   :is([role='dialog'], [role='menu'])
   :is(.card, .kpi-card, .surface-panel, .filter-bar, .festive-surface) {
   background-color: var(--card);
+  border-color: var(--border);
+  box-shadow: none;
 }
 
 .festive-accent-bar {
@@ -364,16 +561,18 @@ html[data-festive-theme]:not([data-festive-theme='none'])
   top: 0;
   left: 0;
   right: 0;
-  height: 2px;
+  height: 3px;
   pointer-events: none;
   z-index: 65;
   background: linear-gradient(
     90deg,
     var(--festive-hairline-start),
+    var(--festive-hairline-mid),
     var(--festive-hairline-end),
     var(--festive-hairline-start)
   );
-  opacity: 0.75;
+  box-shadow: 0 1px 10px var(--festive-hairline-glow);
+  opacity: 0.92;
 }
 
 /* Scoped smooth transition during explicit user theme switches */
@@ -1050,7 +1249,8 @@ html.theme-switching .btn-secondary {
   nav,
   .no-print,
   [data-festive-layer],
-  .festive-accent-bar {
+  .festive-accent-bar,
+  html[data-festive-theme] body::before {
     display: none !important;
   }
 

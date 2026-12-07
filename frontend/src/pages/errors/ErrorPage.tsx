@@ -52,7 +52,7 @@ export function ErrorPage({ status, title, description, homePath, path }: ErrorP
         <p className="mx-auto mt-4 max-w-md text-base leading-7 text-[var(--muted-foreground)]">{description}</p>
 
         {path && (
-          <p className="mx-auto mt-4 max-w-full break-all rounded-lg border border-[var(--border)] bg-[var(--card)] px-3 py-2 font-mono text-xs text-[var(--muted-foreground)]">
+          <p className="mx-auto mt-4 max-w-full break-all rounded-lg border border-[var(--border)] bg-[var(--card)] festive-surface px-3 py-2 font-mono text-xs text-[var(--muted-foreground)]">
             {path}
           </p>
         )}

@@ -192,7 +192,7 @@ export const msAdmin: typeof enAdmin = {
     },
     theme: {
       title: 'Tema Lalai Log Masuk & Platform',
-      description: 'Menetapkan tema perayaan yang dipaparkan pada skrin log masuk, halaman awam, dan sesi tanpa syarikat aktif. Admin syarikat boleh menetapkan tema berbeza bagi setiap syarikat dalam Tetapan.',
+      description: 'Menetapkan tema perayaan pada skrin log masuk, kios, halaman awam, serta setiap syarikat yang mengikut lalai platform.',
       saved: 'Tema lalai platform dikemas kini',
       saveFailed: 'Gagal mengemas kini tema lalai platform',
       loadFailed: 'Tidak dapat memuatkan tema platform',

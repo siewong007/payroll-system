@@ -14,6 +14,18 @@ pub const VALID_FESTIVE_THEMES: &[&str] = &[
     "auto",
     "christmas",
     "new_year",
+    "chinese_new_year",
+    "hari_raya",
+    "deepavali",
+];
+
+pub const VALID_COMPANY_FESTIVE_THEMES: &[&str] = &[
+    "inherit",
+    "none",
+    "auto",
+    "christmas",
+    "new_year",
+    "chinese_new_year",
     "hari_raya",
     "deepavali",
 ];
@@ -26,7 +38,18 @@ pub fn validate_festive_theme(theme: &str) -> AppResult<()> {
         Ok(())
     } else {
         Err(AppError::Validation(
-            "Festive theme must be one of: none, auto, christmas, new_year, hari_raya, deepavali"
+            "Festive theme must be one of: none, auto, christmas, new_year, chinese_new_year, hari_raya, deepavali"
+                .into(),
+        ))
+    }
+}
+
+pub fn validate_company_festive_theme(theme: &str) -> AppResult<()> {
+    if VALID_COMPANY_FESTIVE_THEMES.contains(&theme) {
+        Ok(())
+    } else {
+        Err(AppError::Validation(
+            "Festive theme must be one of: inherit, none, auto, christmas, new_year, chinese_new_year, hari_raya, deepavali"
                 .into(),
         ))
     }
@@ -110,7 +133,7 @@ pub async fn update_company(
         ));
     }
     if let Some(theme) = req.festive_theme.as_deref() {
-        validate_festive_theme(theme)?;
+        validate_company_festive_theme(theme)?;
     }
 
     let logo_url = req.logo_url.as_deref().filter(|s| !s.trim().is_empty());
@@ -212,14 +235,36 @@ pub async fn delete_company(
     Ok(())
 }
 
+async fn resolve_company_theme_response(
+    pool: &PgPool,
+    configured_theme: String,
+    configured_motion: bool,
+) -> AppResult<ThemeConfigResponse> {
+    if configured_theme == "inherit" {
+        let platform = get_platform_theme(pool).await?;
+        Ok(ThemeConfigResponse {
+            festive_theme: "inherit".into(),
+            festive_motion_enabled: platform.festive_motion_enabled,
+            effective_festive_theme: platform.effective_festive_theme,
+            effective_festive_motion_enabled: platform.effective_festive_motion_enabled,
+            inherits_platform: true,
+        })
+    } else {
+        Ok(ThemeConfigResponse {
+            effective_festive_theme: configured_theme.clone(),
+            effective_festive_motion_enabled: configured_motion,
+            festive_theme: configured_theme,
+            festive_motion_enabled: configured_motion,
+            inherits_platform: false,
+        })
+    }
+}
+
 pub async fn get_company_theme(pool: &PgPool, company_id: Uuid) -> AppResult<ThemeConfigResponse> {
     let (festive_theme, festive_motion_enabled) = companies::get_theme(pool, company_id)
         .await?
         .ok_or_else(|| AppError::NotFound("Company not found".into()))?;
-    Ok(ThemeConfigResponse {
-        festive_theme,
-        festive_motion_enabled,
-    })
+    resolve_company_theme_response(pool, festive_theme, festive_motion_enabled).await
 }
 
 pub async fn update_company_theme(
@@ -231,7 +276,7 @@ pub async fn update_company_theme(
 ) -> AppResult<ThemeConfigResponse> {
     let theme = req.festive_theme.as_deref().map(str::trim);
     if let Some(value) = theme {
-        validate_festive_theme(value)?;
+        validate_company_festive_theme(value)?;
     }
 
     let before = companies::get_theme(pool, company_id)
@@ -248,10 +293,7 @@ pub async fn update_company_theme(
     .await?
     .ok_or_else(|| AppError::NotFound("Company not found".into()))?;
 
-    let after = ThemeConfigResponse {
-        festive_theme,
-        festive_motion_enabled,
-    };
+    let after = resolve_company_theme_response(pool, festive_theme, festive_motion_enabled).await?;
 
     let _ = audit_service::log_action_with_metadata(
         pool,
@@ -295,8 +337,11 @@ fn parse_platform_theme_rows(rows: Vec<(String, String)>) -> ThemeConfigResponse
         }
     }
     ThemeConfigResponse {
+        effective_festive_theme: festive_theme.clone(),
+        effective_festive_motion_enabled: festive_motion_enabled,
         festive_theme,
         festive_motion_enabled,
+        inherits_platform: false,
     }
 }
 
@@ -349,8 +394,11 @@ pub async fn update_platform_theme(
     .await?;
 
     let after = ThemeConfigResponse {
+        effective_festive_theme: next_theme.clone(),
+        effective_festive_motion_enabled: next_motion,
         festive_theme: next_theme,
         festive_motion_enabled: next_motion,
+        inherits_platform: false,
     };
 
     audit_service::log_action_with_metadata(

@@ -187,10 +187,12 @@ describe('public kiosk QR lifecycle', () => {
       expect(main).toHaveClass('overflow-x-clip');
       expect(main).not.toHaveClass('safe-area-top', 'safe-area-bottom');
 
-      expect(document.body.style.backgroundColor).toBe('rgb(3, 7, 18)');
+      expect(document.documentElement.getAttribute('data-kiosk-dark')).toBe('true');
+      expect(document.body.style.backgroundColor).toBe('rgb(243, 244, 246)');
       expect(themeMeta.getAttribute('content')).toBe('#030712');
 
       unmount();
+      expect(document.documentElement.hasAttribute('data-kiosk-dark')).toBe(false);
       expect(document.body.style.backgroundColor).toBe('rgb(243, 244, 246)');
       expect(themeMeta.getAttribute('content')).toBe('#1B2E4B');
     } finally {

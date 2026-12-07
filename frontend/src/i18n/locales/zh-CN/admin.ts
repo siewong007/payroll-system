@@ -192,7 +192,7 @@ export const zhCNAdmin: typeof enAdmin = {
     },
     theme: {
       title: '登录页与平台默认主题',
-      description: '设置登录页、公开页面以及未选择公司时显示的节日主题。各公司管理员可在“设置”中为本公司单独覆盖。',
+      description: '设置登录页、考勤机端、公开页面以及所有跟随平台默认的公司所显示的节日主题。',
       saved: '平台默认主题已更新',
       saveFailed: '更新平台默认主题失败',
       loadFailed: '无法加载平台主题',

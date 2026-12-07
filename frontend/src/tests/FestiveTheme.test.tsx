@@ -60,6 +60,7 @@ vi.mock('@/api/company', () => ({
 
 vi.mock('@/api/platform', () => ({
   getPublicTheme: themeApiMocks.getPublicTheme,
+  consumePrimedPublicTheme: vi.fn().mockReturnValue(null),
 }));
 
 vi.mock('@/lib/toast', () => ({
@@ -128,6 +129,8 @@ describe('FestiveTheme system', () => {
     localStorage.removeItem('payroll-appearance');
     document.documentElement.classList.remove('dark', 'theme-switching');
     document.documentElement.removeAttribute('data-festive-theme');
+    document.documentElement.removeAttribute('data-kiosk-dark');
+    document.body.style.backgroundColor = '';
     window.matchMedia = createMockMatchMedia(false, false);
     themeApiMocks.getPublicTheme.mockResolvedValue({
       festive_theme: 'none',
@@ -159,6 +162,8 @@ describe('FestiveTheme system', () => {
     vi.restoreAllMocks();
     document.documentElement.classList.remove('dark', 'theme-switching');
     document.documentElement.removeAttribute('data-festive-theme');
+    document.documentElement.removeAttribute('data-kiosk-dark');
+    document.body.style.backgroundColor = '';
     localStorage.removeItem(FESTIVE_STORAGE_KEY);
     localStorage.removeItem(FESTIVE_MOTION_STORAGE_KEY);
     localStorage.removeItem('payroll-appearance');
@@ -168,12 +173,13 @@ describe('FestiveTheme system', () => {
     expect(resolveAutoFestiveTheme(new Date(2026, 11, 25))).toBe('christmas');
     expect(resolveAutoFestiveTheme(new Date(2026, 11, 31))).toBe('new_year');
     expect(resolveAutoFestiveTheme(new Date(2027, 0, 1))).toBe('new_year');
+    expect(resolveAutoFestiveTheme(new Date(2026, 1, 17))).toBe('chinese_new_year');
     expect(resolveAutoFestiveTheme(new Date(2026, 2, 20))).toBe('hari_raya');
     expect(resolveAutoFestiveTheme(new Date(2026, 10, 8))).toBe('deepavali');
     expect(resolveAutoFestiveTheme(new Date(2026, 5, 15))).toBe('none');
   });
 
-  it('allows admin switching across all 4 festivals without writing localStorage and clears theme-switching', async () => {
+  it('allows admin switching across all 5 festivals without writing localStorage and clears theme-switching', async () => {
     const user = userEvent.setup();
     const themeMeta = document.createElement('meta');
     themeMeta.name = 'theme-color';
@@ -195,6 +201,7 @@ describe('FestiveTheme system', () => {
       const targets: { label: string; attr: string; color: string }[] = [
         { label: 'Christmas', attr: 'christmas', color: getMetaThemeColor('light', 'christmas') },
         { label: 'New Year', attr: 'new_year', color: getMetaThemeColor('light', 'new_year') },
+        { label: 'Chinese New Year', attr: 'chinese_new_year', color: getMetaThemeColor('light', 'chinese_new_year') },
         { label: 'Hari Raya', attr: 'hari_raya', color: getMetaThemeColor('light', 'hari_raya') },
         { label: 'Deepavali', attr: 'deepavali', color: getMetaThemeColor('light', 'deepavali') },
       ];
@@ -371,6 +378,7 @@ describe('FestiveTheme system', () => {
         '/branding/payrollmy-lockup-dark.svg',
       );
       expect(document.documentElement.getAttribute('data-festive-theme')).toBe('hari_raya');
+      expect(document.documentElement.getAttribute('data-kiosk-dark')).toBe('true');
     });
   });
 
@@ -616,5 +624,79 @@ describe('FestiveTheme system', () => {
     expect(indexCss).toContain('--festive-card-surface: color-mix(in srgb, var(--card) 68%, transparent);');
     expect(indexCss).toContain(':is(.card, .kpi-card, .surface-panel, .filter-bar, .festive-surface)');
     expect(indexCss).toContain(':is([role=\'dialog\'], [role=\'menu\'])');
+  });
+
+  it('resolves inherited company theme from ServerThemeSync and renders gallery previews', async () => {
+    themeApiMocks.getPublicTheme.mockResolvedValue({
+      festive_theme: 'chinese_new_year',
+      festive_motion_enabled: true,
+      effective_festive_theme: 'chinese_new_year',
+      effective_festive_motion_enabled: true,
+      inherits_platform: false,
+    });
+    themeApiMocks.getCompanyTheme.mockResolvedValue({
+      festive_theme: 'inherit',
+      festive_motion_enabled: true,
+      effective_festive_theme: 'chinese_new_year',
+      effective_festive_motion_enabled: true,
+      inherits_platform: true,
+    });
+    authMocks.useAuth.mockReturnValue({
+      user: {
+        id: 'u-adm',
+        email: 'admin@example.com',
+        full_name: 'Company Admin',
+        roles: ['admin'],
+        permissions: ['manage_company_settings'],
+        company_id: 'c-1',
+      },
+      isAuthenticated: true,
+      isLoading: false,
+      switchCompany: vi.fn(),
+    });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <ThemeProvider>
+          <MemoryRouter initialEntries={['/settings']}>
+            <ServerThemeSync />
+            <FestiveThemeSwitcher variant="panel" layout="gallery" />
+          </MemoryRouter>
+        </ThemeProvider>
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => {
+      expect(document.documentElement.getAttribute('data-festive-theme')).toBe('chinese_new_year');
+    });
+    const inheritRadio = screen.getByRole('radio', { name: 'Follow Platform Default' });
+    expect(inheritRadio).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByRole('radio', { name: 'Chinese New Year' })).toBeInTheDocument();
+  });
+
+  it('applies platform fallback theme and dark obsidian chrome on unpaired kiosk route', async () => {
+    themeApiMocks.getPublicTheme.mockResolvedValue({
+      festive_theme: 'deepavali',
+      festive_motion_enabled: true,
+      effective_festive_theme: 'deepavali',
+      effective_festive_motion_enabled: true,
+      inherits_platform: false,
+    });
+
+    render(
+      <ThemeProvider>
+        <MemoryRouter initialEntries={['/kiosk']}>
+          <Routes>
+            <Route path="/kiosk" element={<AttendanceKioskPublic />} />
+          </Routes>
+        </MemoryRouter>
+      </ThemeProvider>,
+    );
+
+    await waitFor(() => {
+      expect(document.documentElement.getAttribute('data-festive-theme')).toBe('deepavali');
+      expect(document.documentElement.getAttribute('data-kiosk-dark')).toBe('true');
+      expect(document.body.style.backgroundColor).toBe('');
+    });
   });
 });

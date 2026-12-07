@@ -73,6 +73,9 @@ export interface UpdateCompanyRequest {
 export interface ThemeConfigResponse {
   festive_theme: string;
   festive_motion_enabled: boolean;
+  effective_festive_theme?: string;
+  effective_festive_motion_enabled?: boolean;
+  inherits_platform?: boolean;
 }
 
 export interface UpdateThemeConfigRequest {

@@ -269,7 +269,7 @@ function SidebarContent({
 
       {/* Compact User Footer */}
       <div
-        className="relative p-2.5 border-t border-[var(--border)] bg-[var(--sidebar)] shrink-0"
+        className="relative p-2.5 border-t border-[var(--border)] bg-transparent shrink-0"
         style={{ paddingBottom: 'max(0.625rem, env(safe-area-inset-bottom))' }}
       >
         <div className={`flex items-center ${collapsed ? 'flex-col gap-1.5' : 'gap-1.5'}`}>

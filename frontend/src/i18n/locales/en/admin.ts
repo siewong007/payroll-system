@@ -190,7 +190,7 @@ export const enAdmin = {
     },
     theme: {
       title: 'Login & Platform Default Theme',
-      description: 'Sets the seasonal theme shown on the sign-in screen, public pages, and sessions without an active company. Company admins can override this per company in Settings.',
+      description: 'Sets the seasonal theme shown across sign-in, kiosk, public pages, and every company following platform default.',
       saved: 'Platform default theme updated',
       saveFailed: 'Failed to update platform default theme',
       loadFailed: 'Could not load platform theme',

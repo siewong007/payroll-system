@@ -78,7 +78,7 @@ function PushDevicesCard() {
       ) : (
         <ul className="divide-y divide-[var(--border)] border border-[var(--border)] rounded-xl overflow-hidden">
           {devices.map((device) => (
-            <li key={device.id} className="flex items-center justify-between gap-3 px-3.5 py-2.5 bg-[var(--card)]">
+            <li key={device.id} className="flex items-center justify-between gap-3 px-3.5 py-2.5 bg-[var(--card)] festive-surface">
               <div className="min-w-0">
                 <p className="text-xs font-medium text-gray-900 dark:text-slate-100 break-words">
                   {formatPushUserAgent(device.user_agent, t('settings.pushDevices.unknownBrowser'))}

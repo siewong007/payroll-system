@@ -637,8 +637,15 @@ pub async fn generate_qr_via_kiosk(
     resp.company_name = company.as_ref().map(|c| c.name.clone());
     resp.timezone = Some(timezone);
     resp.pin_locked = Some(cred.has_pin);
-    resp.festive_theme = company.as_ref().map(|c| c.festive_theme.clone());
-    resp.festive_motion_enabled = company.as_ref().map(|c| c.festive_motion_enabled);
+    if let Ok(resolved) =
+        crate::services::company_service::get_company_theme(pool, cred.company_id).await
+    {
+        resp.festive_theme = Some(resolved.effective_festive_theme);
+        resp.festive_motion_enabled = Some(resolved.effective_festive_motion_enabled);
+    } else {
+        resp.festive_theme = company.as_ref().map(|c| c.festive_theme.clone());
+        resp.festive_motion_enabled = company.as_ref().map(|c| c.festive_motion_enabled);
+    }
 
     // Best-effort heartbeat; failure to record this should not block the kiosk.
     if let Err(e) = attendance_kiosk_credentials::mark_used(pool, cred.id, client_ip).await {

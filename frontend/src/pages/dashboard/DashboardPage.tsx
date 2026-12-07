@@ -540,7 +540,7 @@ export function DashboardPage() {
                 <Link
                   key={item.href}
                   to={item.href}
-                  className="flex min-h-11 sm:min-h-0 items-center justify-between gap-2 rounded-lg border border-[var(--border)] bg-[var(--card)] px-3 sm:px-3.5 py-2.5 text-sm font-medium text-[var(--foreground)] transition-colors hover:bg-[var(--surface-subtle)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+                  className="flex min-h-11 sm:min-h-0 items-center justify-between gap-2 rounded-lg border border-[var(--border)] bg-[var(--card)] festive-surface px-3 sm:px-3.5 py-2.5 text-sm font-medium text-[var(--foreground)] transition-colors hover:bg-[var(--surface-subtle)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
                 >
                   <span className="inline-flex items-center gap-2 min-w-0">
                     <item.icon className="h-4 w-4 shrink-0 text-[var(--accent-1)]" aria-hidden="true" />

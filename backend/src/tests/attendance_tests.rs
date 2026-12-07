@@ -2095,6 +2095,9 @@ async fn kiosk_qr_uses_30s_ttl_with_10s_rotation_grace_while_console_revokes_imm
             .await
             .expect("first kiosk QR");
     assert_eq!(qr1.ttl_seconds, 30);
+    // An 'inherit' company must resolve to a concrete theme (never literal 'inherit').
+    assert_ne!(qr1.festive_theme.as_deref(), Some("inherit"));
+    assert!(qr1.festive_theme.is_some());
 
     let (qr2, _) =
         attendance_service::generate_qr_via_kiosk(&pool, &secret, "https://app.example", None)

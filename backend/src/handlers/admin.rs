@@ -631,5 +631,6 @@ pub async fn update_platform_theme(
         company_service::update_platform_theme(&state.pool, req, auth.0.sub, Some(&audit_meta))
             .await?;
     state.cache.invalidate_namespace(None, "platform_theme");
+    state.cache.invalidate_all_in_namespace("company_theme");
     Ok(Json(theme))
 }

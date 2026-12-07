@@ -168,6 +168,19 @@ impl ResponseCache {
         }
     }
 
+    pub fn invalidate_all_in_namespace(&self, namespace: &'static str) {
+        let mut guard = self.0.write().unwrap_or_else(|e| e.into_inner());
+        let keys: Vec<String> = guard
+            .entries
+            .iter()
+            .filter(|(_, v)| v.namespace == namespace)
+            .map(|(k, _)| k.clone())
+            .collect();
+        for k in keys {
+            guard.remove_key(&k);
+        }
+    }
+
     pub fn invalidate_company(&self, company_id: Uuid) {
         let mut guard = self.0.write().unwrap_or_else(|e| e.into_inner());
         let keys: Vec<String> = guard

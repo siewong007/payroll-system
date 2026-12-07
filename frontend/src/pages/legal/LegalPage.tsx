@@ -143,7 +143,7 @@ export function LegalPage() {
           {sections.map((section) => (
             <section
               key={section.titleKey}
-              className="rounded-xl border border-[var(--border)] bg-[var(--card)] p-5 sm:p-6"
+              className="rounded-xl border border-[var(--border)] bg-[var(--card)] festive-surface p-5 sm:p-6"
             >
               <h2 className="text-base sm:text-lg font-semibold text-[var(--foreground)] mb-2">
                 {t(section.titleKey)}

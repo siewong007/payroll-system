@@ -104,9 +104,9 @@ describe('Performance optimizations', () => {
       </ThemeProvider>,
     );
 
-    // 1 main canvas + 3 pre-baked snowball layer sprites
-    expect(createdCanvases).toBe(4);
-    expect(offscreenCtx.createRadialGradient).toHaveBeenCalledTimes(3);
+    // 1 main canvas + 6 pre-baked Christmas sprites (3 bokeh + 2 crystals + 1 glint)
+    expect(createdCanvases).toBe(7);
+    expect(offscreenCtx.createRadialGradient).toHaveBeenCalledTimes(4);
     expect(mainCtx.createRadialGradient).not.toHaveBeenCalled();
 
     expect(rafCallbacks.length).toBeGreaterThanOrEqual(1);
@@ -115,7 +115,7 @@ describe('Performance optimizations', () => {
 
     expect(mainCtx.drawImage).toHaveBeenCalled();
     expect(mainCtx.createRadialGradient).not.toHaveBeenCalled();
-    expect(offscreenCtx.createRadialGradient).toHaveBeenCalledTimes(3);
+    expect(offscreenCtx.createRadialGradient).toHaveBeenCalledTimes(4);
   });
 
   it('skips serverErrors preload on en locale and /auth/refresh 401 before preload', async () => {

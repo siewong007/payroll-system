@@ -107,7 +107,7 @@ export function AttendanceSettings() {
       <div className="max-w-2xl space-y-6">
 
         {/* Method Selection */}
-        <div className="bg-[var(--card)] border border-[var(--border)] rounded-xl divide-y divide-[var(--border)]">
+        <div className="bg-[var(--card)] festive-surface border border-[var(--border)] rounded-xl divide-y divide-[var(--border)]">
           <div className="p-4 sm:p-6">
             <h2 className="font-semibold text-[var(--foreground)] mb-1">{t('attendanceSettings.methodTitle')}</h2>
             <p className="text-sm text-[var(--muted-foreground)] mb-5">
