@@ -22,6 +22,8 @@ use super::error::{AppError, AppResult};
 pub const MAX_CACHE_BYTES: usize = 8 * 1024 * 1024;
 pub const MAX_ENTRIES: usize = 2_048;
 pub const MAX_SINGLE_ENTRY_BYTES: usize = 512 * 1024;
+pub const MAX_KEY_BYTES: usize = 256;
+pub const MAX_ENTRIES_PER_COMPANY: usize = 256;
 
 #[derive(Clone)]
 pub struct CachedJsonEntry {
@@ -72,9 +74,14 @@ struct CacheStore {
 }
 
 impl CacheStore {
+    fn entry_bytes(key_len: usize, entry: &CachedJsonEntry) -> usize {
+        key_len.saturating_add(entry.body.len())
+    }
+
     fn remove_key(&mut self, key: &str) {
         if let Some(old) = self.entries.remove(key) {
-            self.total_bytes = self.total_bytes.saturating_sub(old.body.len());
+            let old_bytes = Self::entry_bytes(key.len(), &old);
+            self.total_bytes = self.total_bytes.saturating_sub(old_bytes);
         }
     }
 
@@ -92,9 +99,40 @@ impl CacheStore {
 
     fn insert(&mut self, key: String, entry: CachedJsonEntry, now: Instant) {
         self.remove_key(&key);
-        let needed = entry.body.len();
+        if key.len() > MAX_KEY_BYTES {
+            return;
+        }
+        let needed = Self::entry_bytes(key.len(), &entry);
         if needed > MAX_SINGLE_ENTRY_BYTES {
             return;
+        }
+        if let Some(cid) = entry.company_id {
+            let mut company_count = self
+                .entries
+                .values()
+                .filter(|v| v.company_id == Some(cid))
+                .count();
+            if company_count >= MAX_ENTRIES_PER_COMPANY {
+                self.purge_expired(now);
+                company_count = self
+                    .entries
+                    .values()
+                    .filter(|v| v.company_id == Some(cid))
+                    .count();
+            }
+            while company_count >= MAX_ENTRIES_PER_COMPANY {
+                let Some(oldest_company_key) = self
+                    .entries
+                    .iter()
+                    .filter(|(_, v)| v.company_id == Some(cid))
+                    .min_by_key(|(_, v)| v.expires_at)
+                    .map(|(k, _)| k.clone())
+                else {
+                    break;
+                };
+                self.remove_key(&oldest_company_key);
+                company_count = company_count.saturating_sub(1);
+            }
         }
         if self.total_bytes + needed > MAX_CACHE_BYTES || self.entries.len() >= MAX_ENTRIES {
             self.purge_expired(now);
@@ -148,7 +186,10 @@ impl ResponseCache {
             .map_err(|e| AppError::Internal(format!("Cache serialization error: {e}")))?;
         let now = Instant::now();
         let entry = CachedJsonEntry::from_vec(bytes, now + ttl, company_id, namespace)?;
-        if entry.body.len() <= MAX_SINGLE_ENTRY_BYTES && ttl > Duration::ZERO {
+        if key.len() <= MAX_KEY_BYTES
+            && key.len().saturating_add(entry.body.len()) <= MAX_SINGLE_ENTRY_BYTES
+            && ttl > Duration::ZERO
+        {
             let mut guard = self.0.write().unwrap_or_else(|e| e.into_inner());
             guard.insert(key, entry.clone(), now);
         }

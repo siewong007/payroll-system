@@ -328,24 +328,62 @@ pub async fn cancel_my_request(
     Ok(())
 }
 
+fn redact_change_request_payload(
+    row: &mut EmployeeChangeRequest,
+    can_payroll: bool,
+    can_personal: bool,
+) {
+    let should_redact = match row.request_type.as_str() {
+        "bank_account" | "tax_relief" => !can_payroll,
+        "contact_details" => !can_personal,
+        _ => true,
+    };
+    if !should_redact {
+        return;
+    }
+    if let Some(obj) = row.payload.as_object_mut() {
+        for v in obj.values_mut() {
+            *v = serde_json::Value::String("[REDACTED]".to_string());
+        }
+    } else {
+        row.payload = serde_json::Value::String("[REDACTED]".to_string());
+    }
+}
+
 pub async fn list_company_requests(
     pool: &PgPool,
     company_id: Uuid,
     status: Option<&str>,
+    hide_privileged: bool,
+    can_payroll: bool,
+    can_personal: bool,
 ) -> AppResult<Vec<EmployeeChangeRequest>> {
     let status_clean = status
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(str::to_ascii_lowercase);
-    employee_change_requests::list_for_company(pool, company_id, status_clean.as_deref()).await
+    let mut rows = employee_change_requests::list_for_company(
+        pool,
+        company_id,
+        status_clean.as_deref(),
+        hide_privileged,
+    )
+    .await?;
+    for row in &mut rows {
+        redact_change_request_payload(row, can_payroll, can_personal);
+    }
+    Ok(rows)
 }
 
+#[allow(clippy::too_many_arguments)]
 pub async fn approve_request(
     pool: &PgPool,
     company_id: Uuid,
     id: Uuid,
     reviewer_id: Uuid,
     may_self_approve: bool,
+    hide_privileged: bool,
+    can_payroll: bool,
     notes: Option<&str>,
     audit_meta: Option<&AuditRequestMeta>,
 ) -> AppResult<EmployeeChangeRequest> {
@@ -355,13 +393,21 @@ pub async fn approve_request(
         .map(|s| s.chars().take(500).collect::<String>());
 
     let mut tx = pool.begin().await?;
-    let req_row = employee_change_requests::get_pending_locked(&mut *tx, id, company_id)
-        .await?
-        .ok_or_else(|| {
-            AppError::NotFound(
-                "Pending profile change request not found or already reviewed".into(),
-            )
-        })?;
+    let req_row =
+        employee_change_requests::get_pending_locked(&mut *tx, id, company_id, hide_privileged)
+            .await?
+            .ok_or_else(|| {
+                AppError::NotFound(
+                    "Pending profile change request not found or already reviewed".into(),
+                )
+            })?;
+
+    if matches!(req_row.request_type.as_str(), "bank_account" | "tax_relief") && !can_payroll {
+        return Err(AppError::Forbidden(
+            "Payroll permission is required to review bank account or tax relief change requests"
+                .into(),
+        ));
+    }
 
     if req_row.requested_by == reviewer_id && !may_self_approve {
         return Err(AppError::Forbidden(
@@ -453,11 +499,14 @@ pub async fn approve_request(
     Ok(approved)
 }
 
+#[allow(clippy::too_many_arguments)]
 pub async fn reject_request(
     pool: &PgPool,
     company_id: Uuid,
     id: Uuid,
     reviewer_id: Uuid,
+    hide_privileged: bool,
+    can_payroll: bool,
     notes: Option<&str>,
     audit_meta: Option<&AuditRequestMeta>,
 ) -> AppResult<EmployeeChangeRequest> {
@@ -465,8 +514,26 @@ pub async fn reject_request(
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(|s| s.chars().take(500).collect::<String>());
+
+    let mut tx = pool.begin().await?;
+    let req_row =
+        employee_change_requests::get_pending_locked(&mut *tx, id, company_id, hide_privileged)
+            .await?
+            .ok_or_else(|| {
+                AppError::NotFound(
+                    "Pending profile change request not found or already reviewed".into(),
+                )
+            })?;
+
+    if matches!(req_row.request_type.as_str(), "bank_account" | "tax_relief") && !can_payroll {
+        return Err(AppError::Forbidden(
+            "Payroll permission is required to review bank account or tax relief change requests"
+                .into(),
+        ));
+    }
+
     let rejected = employee_change_requests::mark_reviewed(
-        pool,
+        &mut *tx,
         id,
         company_id,
         "rejected",
@@ -477,6 +544,7 @@ pub async fn reject_request(
     .ok_or_else(|| {
         AppError::NotFound("Pending profile change request not found or already reviewed".into())
     })?;
+    tx.commit().await?;
 
     let _ = crate::services::audit_service::log_action_with_metadata(
         pool,

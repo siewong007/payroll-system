@@ -57,13 +57,21 @@ pub async fn add_pending_within_entitlement(
               ELSE LEAST(
                   carried_forward,
                   COALESCE((
-                      SELECT SUM(lr.days)
+                      SELECT SUM(
+                          LEAST(
+                              COALESCE((lr.year_allocations->>leave_balances.year::text)::numeric, lr.days),
+                              GREATEST(
+                                  0::numeric,
+                                  (leave_balances.carry_forward_expires_at - GREATEST(lr.start_date, make_date(leave_balances.year, 1, 1)) + 1)::numeric
+                              )
+                          )
+                      )
                       FROM leave_requests lr
                       WHERE lr.employee_id = leave_balances.employee_id
                         AND lr.leave_type_id = leave_balances.leave_type_id
-                        AND EXTRACT(YEAR FROM lr.start_date)::int = leave_balances.year
                         AND lr.status IN ('approved', 'pending')
                         AND lr.start_date <= leave_balances.carry_forward_expires_at
+                        AND lr.end_date >= make_date(leave_balances.year, 1, 1)
                   ), 0::numeric)
               )
           END"#,
@@ -269,13 +277,21 @@ pub async fn get_balance_for_year(
                       ELSE LEAST(
                           carried_forward,
                           COALESCE((
-                              SELECT SUM(lr.days)
+                              SELECT SUM(
+                                  LEAST(
+                                      COALESCE((lr.year_allocations->>leave_balances.year::text)::numeric, lr.days),
+                                      GREATEST(
+                                          0::numeric,
+                                          (leave_balances.carry_forward_expires_at - GREATEST(lr.start_date, make_date(leave_balances.year, 1, 1)) + 1)::numeric
+                                      )
+                                  )
+                              )
                               FROM leave_requests lr
                               WHERE lr.employee_id = leave_balances.employee_id
                                 AND lr.leave_type_id = leave_balances.leave_type_id
-                                AND EXTRACT(YEAR FROM lr.start_date)::int = leave_balances.year
                                 AND lr.status IN ('approved', 'pending')
                                 AND lr.start_date <= leave_balances.carry_forward_expires_at
+                                AND lr.end_date >= make_date(leave_balances.year, 1, 1)
                           ), 0::numeric)
                       )
                   END AS "effective_carried!"
@@ -333,7 +349,31 @@ pub async fn list_for_company_year(
 ) -> AppResult<Vec<(Uuid, Uuid, Decimal, Decimal, Decimal, Decimal)>> {
     let rows = sqlx::query!(
         r#"SELECT lb.employee_id, lb.leave_type_id,
-                  lb.entitled_days, lb.taken_days, lb.pending_days, lb.carried_forward
+                  lb.entitled_days, lb.taken_days, lb.pending_days,
+                  CASE
+                      WHEN lb.carry_forward_expires_at IS NULL OR lb.carry_forward_expires_at >= make_date($2, 12, 31)
+                          THEN lb.carried_forward
+                      ELSE LEAST(
+                          lb.carried_forward,
+                          COALESCE((
+                              SELECT SUM(
+                                  LEAST(
+                                      COALESCE((lr.year_allocations->>lb.year::text)::numeric, lr.days),
+                                      GREATEST(
+                                          0::numeric,
+                                          (lb.carry_forward_expires_at - GREATEST(lr.start_date, make_date(lb.year, 1, 1)) + 1)::numeric
+                                      )
+                                  )
+                              )
+                              FROM leave_requests lr
+                              WHERE lr.employee_id = lb.employee_id
+                                AND lr.leave_type_id = lb.leave_type_id
+                                AND lr.status IN ('approved', 'pending')
+                                AND lr.start_date <= lb.carry_forward_expires_at
+                                AND lr.end_date >= make_date(lb.year, 1, 1)
+                          ), 0::numeric)
+                      )
+                  END AS "carried_forward!"
            FROM leave_balances lb
            JOIN employees e ON e.id = lb.employee_id
            WHERE e.company_id = $1
@@ -467,12 +507,17 @@ pub async fn deduct_annual_leave_for_encashment(
                    GREATEST(0::numeric, lb.entitled_days + lb.carried_forward - lb.taken_days - lb.pending_days)
                ),
                updated_at = NOW()
-           FROM leave_types lt
-           WHERE lb.leave_type_id = lt.id
-             AND lt.company_id = $1
-             AND lb.employee_id = $2
-             AND lb.year = $3
-             AND lt.name ILIKE 'Annual%'
+           WHERE lb.id = (
+               SELECT lb2.id
+               FROM leave_balances lb2
+               JOIN leave_types lt2 ON lt2.id = lb2.leave_type_id
+               WHERE lt2.company_id = $1
+                 AND lb2.employee_id = $2
+                 AND lb2.year = $3
+                 AND lt2.name ILIKE 'Annual%'
+               ORDER BY lt2.is_system DESC, lt2.created_at ASC
+               LIMIT 1
+           )
              AND (lb.entitled_days + lb.carried_forward - lb.taken_days - lb.pending_days) > 0"#,
         company_id,
         employee_id,

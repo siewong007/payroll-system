@@ -217,6 +217,7 @@ async fn backup_roundtrip_preserves_cancelled_run_salary_approver_and_unpaid_bre
     let source_company = seed_company(&pool).await;
     let group_id = seed_payroll_group(&pool, source_company).await;
     let admin_id = seed_user(&pool, source_company, "admin").await;
+    let foreign_approver_id = seed_user(&pool, source_company, "admin").await;
     let employee_id = seed_employee(&pool, source_company, Some(group_id), 500_000).await;
 
     company_work_schedules::upsert_default(
@@ -264,6 +265,20 @@ async fn backup_roundtrip_preserves_cancelled_run_salary_approver_and_unpaid_bre
     .await
     .expect("seed salary_history with approved_by");
 
+    sqlx::query(
+        r#"INSERT INTO salary_history
+           (id, employee_id, company_id, old_salary, new_salary, effective_date, change_type, approved_by, approved_at, created_by)
+           VALUES ($1, $2, $3, 500000, 520000, $4, 'increment', $5, NOW(), $5)"#,
+    )
+    .bind(Uuid::new_v4())
+    .bind(employee_id)
+    .bind(source_company)
+    .bind(crate::core::datetime::ymd(2024, 7, 1).unwrap())
+    .bind(foreign_approver_id)
+    .execute(&pool)
+    .await
+    .expect("seed salary_history with foreign approver");
+
     let mut backup = export_company(&pool, source_company)
         .await
         .expect("export company backup");
@@ -294,14 +309,18 @@ async fn backup_roundtrip_preserves_cancelled_run_salary_approver_and_unpaid_bre
     assert!(restored_cancelled_at.is_some());
     assert_eq!(restored_reason.as_deref(), Some("Plans changed"));
 
-    let (restored_approved_by, restored_approved_at): (Option<Uuid>, Option<time::OffsetDateTime>) =
-        sqlx::query_as("SELECT approved_by, approved_at FROM salary_history WHERE company_id = $1")
-            .bind(restored_company)
-            .fetch_one(&pool)
-            .await
-            .expect("read restored salary_history");
-    assert!(restored_approved_by.is_none());
-    assert!(restored_approved_at.is_some());
+    let restored_salary_rows: Vec<(Option<Uuid>, Option<time::OffsetDateTime>)> = sqlx::query_as(
+        "SELECT approved_by, approved_at FROM salary_history WHERE company_id = $1 ORDER BY effective_date ASC",
+    )
+    .bind(restored_company)
+    .fetch_all(&pool)
+    .await
+    .expect("read restored salary_history");
+    assert_eq!(restored_salary_rows.len(), 2);
+    assert_eq!(restored_salary_rows[0].0, Some(admin_id));
+    assert!(restored_salary_rows[0].1.is_some());
+    assert!(restored_salary_rows[1].0.is_none());
+    assert!(restored_salary_rows[1].1.is_some());
 }
 
 #[tokio::test]

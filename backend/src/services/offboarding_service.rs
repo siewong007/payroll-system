@@ -42,6 +42,18 @@ pub fn prorate_annual_leave_s60e(
     resignation_date: Date,
     year: i32,
 ) -> Decimal {
+    prorate_annual_leave_s60e_with_mode(entitled_days, date_joined, resignation_date, year, true)
+}
+
+/// EA 1955 s.60E(3A) pro-ration of annual leave entitlement upon termination/resignation,
+/// honouring the leave type's `prorate_mid_year` setting.
+pub fn prorate_annual_leave_s60e_with_mode(
+    entitled_days: Decimal,
+    date_joined: Date,
+    resignation_date: Date,
+    year: i32,
+    prorate_mid_year: bool,
+) -> Decimal {
     if entitled_days <= Decimal::ZERO || resignation_date.year() < year {
         return Decimal::ZERO;
     }
@@ -49,7 +61,7 @@ pub fn prorate_annual_leave_s60e(
         return entitled_days;
     }
     let completed_months = completed_months_in_final_year(date_joined, resignation_date, year);
-    let active_months_in_year = if date_joined.year() < year {
+    let active_months_in_year = if !prorate_mid_year || date_joined.year() < year {
         12
     } else if date_joined.year() == year {
         (12 - datetime::month_num(date_joined) as i32 + 1).max(1)
@@ -114,7 +126,7 @@ pub async fn preview_final_settlement(
     )?;
 
     let (
-        (entitled_days, available_carried_forward, taken_days, pending_days),
+        (entitled_days, available_carried_forward, taken_days, pending_days, prorate_mid_year),
         (
             pending_earnings_sen,
             pending_deductions_sen,
@@ -134,8 +146,13 @@ pub async fn preview_final_settlement(
         offboarding_reads::open_attendance_and_devices(pool, company_id, employee_id),
     )?;
 
-    let earned_annual_leave_days =
-        prorate_annual_leave_s60e(entitled_days, emp.date_joined, resignation_date, year);
+    let earned_annual_leave_days = prorate_annual_leave_s60e_with_mode(
+        entitled_days,
+        emp.date_joined,
+        resignation_date,
+        year,
+        prorate_mid_year,
+    );
     let unused_annual_leave_days =
         (earned_annual_leave_days + available_carried_forward - taken_days - pending_days)
             .max(Decimal::ZERO);
@@ -267,7 +284,7 @@ pub async fn stage_leave_encashment(
         ));
     }
 
-    let (entitled_days, available_carried_forward, taken_days, pending_days) =
+    let (entitled_days, available_carried_forward, taken_days, pending_days, prorate_mid_year) =
         offboarding_reads::annual_leave_balance_snapshot(
             &mut *tx,
             company_id,
@@ -276,11 +293,12 @@ pub async fn stage_leave_encashment(
             resignation_date,
         )
         .await?;
-    let earned_annual_leave_days = prorate_annual_leave_s60e(
+    let earned_annual_leave_days = prorate_annual_leave_s60e_with_mode(
         entitled_days,
         emp.date_joined,
         resignation_date,
         period_year,
+        prorate_mid_year,
     );
     let unused_annual_leave_days =
         (earned_annual_leave_days + available_carried_forward - taken_days - pending_days)

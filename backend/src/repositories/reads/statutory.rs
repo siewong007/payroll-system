@@ -36,13 +36,23 @@ pub async fn statutory_rows(
             e.residency_status::text AS "residency_status!",
             e.ic_number, e.passport_number,
             e.tax_identification_number, e.epf_number, e.socso_number, e.eis_number,
-            pi.gross_salary, pi.total_overtime, pi.unpaid_leave_deduction,
-            pi.epf_wage, pi.socso_wage, pi.eis_wage, pi.hrdf_wage, pi.hrdf_levy,
-            pi.epf_employee, pi.epf_employer,
-            pi.socso_employee, pi.socso_employer,
-            pi.eis_employee, pi.eis_employer,
-            pi.lindung_24h_employee,
-            pi.pcb_amount, pi.cp38_amount
+            COALESCE(SUM(pi.gross_salary), 0)::bigint AS "gross_salary!",
+            COALESCE(SUM(pi.total_overtime), 0)::bigint AS "total_overtime!",
+            COALESCE(SUM(pi.unpaid_leave_deduction), 0)::bigint AS "unpaid_leave_deduction!",
+            SUM(COALESCE(pi.epf_wage, GREATEST(pi.gross_salary - pi.total_overtime - pi.unpaid_leave_deduction, 0)))::bigint AS epf_wage,
+            SUM(COALESCE(pi.socso_wage, GREATEST(pi.gross_salary - pi.unpaid_leave_deduction, 0)))::bigint AS socso_wage,
+            SUM(COALESCE(pi.eis_wage, GREATEST(pi.gross_salary - pi.unpaid_leave_deduction, 0)))::bigint AS eis_wage,
+            SUM(COALESCE(pi.hrdf_wage, GREATEST(pi.gross_salary - pi.unpaid_leave_deduction, 0)))::bigint AS hrdf_wage,
+            COALESCE(SUM(pi.hrdf_levy), 0)::bigint AS "hrdf_levy!",
+            COALESCE(SUM(pi.epf_employee), 0)::bigint AS "epf_employee!",
+            COALESCE(SUM(pi.epf_employer), 0)::bigint AS "epf_employer!",
+            COALESCE(SUM(pi.socso_employee), 0)::bigint AS "socso_employee!",
+            COALESCE(SUM(pi.socso_employer), 0)::bigint AS "socso_employer!",
+            COALESCE(SUM(pi.eis_employee), 0)::bigint AS "eis_employee!",
+            COALESCE(SUM(pi.eis_employer), 0)::bigint AS "eis_employer!",
+            COALESCE(SUM(pi.lindung_24h_employee), 0)::bigint AS "lindung_24h_employee!",
+            COALESCE(SUM(pi.pcb_amount), 0)::bigint AS "pcb_amount!",
+            COALESCE(SUM(pi.cp38_amount), 0)::bigint AS "cp38_amount!"
         FROM payroll_items pi
         JOIN payroll_runs pr ON pi.payroll_run_id = pr.id
         JOIN employees e ON pi.employee_id = e.id
@@ -50,6 +60,9 @@ pub async fn statutory_rows(
           AND pr.contribution_year = $2
           AND pr.contribution_month = $3
           AND pr.status IN ('approved', 'paid')
+        GROUP BY e.id, e.employee_number, e.full_name, e.residency_status,
+                 e.ic_number, e.passport_number, e.tax_identification_number,
+                 e.epf_number, e.socso_number, e.eis_number
         ORDER BY e.employee_number"#,
         company_id,
         contribution_year,
@@ -89,7 +102,7 @@ pub async fn form_e_rows(
                WHERE pr.company_id = $1
                  AND pr.tax_year = $2
                  AND pr.status IN ('approved', 'paid')
-                 AND (ao.as_of_month IS NULL OR pr.period_year > $2 OR pr.period_month > ao.as_of_month)
+                 AND (ao.as_of_month IS NULL OR pr.period_year > $2 OR (pr.period_year = $2 AND pr.period_month > ao.as_of_month))
                GROUP BY pi.employee_id
            ),
            opening_agg AS (
@@ -179,10 +192,10 @@ pub async fn hrdf_liable_rows(
                   e.employee_number,
                   e.full_name AS employee_name,
                   e.ic_number,
-                  pi.gross_salary,
-                  pi.unpaid_leave_deduction,
-                  pi.hrdf_wage,
-                  pi.hrdf_levy
+                  COALESCE(SUM(pi.gross_salary), 0)::bigint AS "gross_salary!",
+                  COALESCE(SUM(pi.unpaid_leave_deduction), 0)::bigint AS "unpaid_leave_deduction!",
+                  CASE WHEN BOOL_AND(pi.hrdf_wage IS NOT NULL) THEN SUM(pi.hrdf_wage)::bigint ELSE NULL END AS hrdf_wage,
+                  COALESCE(SUM(pi.hrdf_levy), 0)::bigint AS "hrdf_levy!"
            FROM payroll_items pi
            JOIN payroll_runs pr ON pi.payroll_run_id = pr.id
            JOIN employees e ON pi.employee_id = e.id
@@ -192,6 +205,7 @@ pub async fn hrdf_liable_rows(
              AND pr.status IN ('approved', 'paid')
              AND e.residency_status::text = 'citizen'
              AND COALESCE(e.hrdf_contribution, TRUE) = TRUE
+           GROUP BY e.id, e.employee_number, e.full_name, e.ic_number
            ORDER BY e.employee_number"#,
         company_id,
         contribution_year,

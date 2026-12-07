@@ -22,6 +22,12 @@ Read-model modules:
 - `repositories/reads/payroll_overview.rs` — powers `GET /api/payroll/overview` (`/payroll` dashboard): committed current-period totals (`processed | pending_approval | approved | paid`), prior-period variance, status pipeline counts, 12-period trend, department split, 5 recent runs, and live `action_queue` checks (pending lifecycle actions, unprocessed staged entries, missing DOB/group/bank/statutory IDs/resignation dates).
 - `repositories/reads/reports.rs` — period and department aggregations reused across reports and overview.
 
+### Pay Intelligence (`services/payroll_intelligence_service.rs`)
+
+- **Payroll Run Variance Forensics** (`GET /api/payroll/runs/{id}/variance`, `Permission::ViewPayroll`) — compares a committed run against the prior baseline run (`find_previous_baseline_run` & `list_run_items_for_variance`) in `PayrollVarianceModal`, breaking down gross, net, employer cost, statutory legs (EPF, SOCSO, EIS, PCB), headcount changes, joiners/leavers, and top employee movers.
+- **Exact Compensation & Reverse Gross-Up Simulator** (`POST /api/payroll/simulate`, `Permission::ViewPayroll`, routed at `/payroll/simulator`) — uses live `StatutoryTables`, KWSP Third Schedule Parts A–F (including >RM20,000 formula when full <RM20k bands exist, failing closed otherwise), SOCSO/EIS RM6,000 ceilings, LINDUNG 24h, and LHDN PCB brackets to support both forward gross-to-net modeling and binary-search reverse net-to-gross solving.
+- **HRDF & Schedule 2 precision fixes** — `hrdf_liable_rows` uses `BOOL_AND(pi.hrdf_wage IS NOT NULL)` so persisted snapshots keep their exact levy while legacy rows without `hrdf_wage` compute from liable wages × `rate_percent`; `pcb_calculator` applies exact rational ceiling and LHDN Schedule 2 Step 2 anti-over-withholding clamping.
+
 ## Calculation engine (`services/payroll_engine/`)
 
 `services/payroll_engine/` is the sole payroll calculator.
@@ -112,6 +118,7 @@ Backend test suites under `backend/src/tests/` (run with `cargo test` with `DATA
 - `export_and_report_tests` — statutory CSV/CP39 formatting, formula neutralization, and EA form golden checks
 - `launch_readiness_tests` — finite-end 2026 vs fail-closed 2027 rules, LINDUNG 24 JAM age/foreigner guards, P0 Jan–Nov opening balances + Dec payroll + EA/Form E/CP8D + Jan 2027 cross-year reset, external-verified import, and parallel-run comparator
 - `wave3_payroll_statutory_tests` — recurring allowances CRUD & YTD tax-exempt caps, TP1 catalog/caps/delete, statutory preflight & official portal formats, 6 bank payment formats & 4 GL accounting exports, Unicode/masked/AES-256 PDF decrypt verification, Borang EA Sections A–F, Form E PDF, CP22/CP22A queue, payslip email dispatch, and company payroll settings RBAC
+- `audit_remediation_and_intelligence_tests` — Pay Intelligence variance forensics & reverse gross-up simulation alongside Wave 5 backup tenant-isolation checks
 - `approval_flow_tests`, `route_auth_tests`, `route_inventory_tests`, `schema_invariant_tests`, and `security_hardening_tests` — four-eyes separation, permission gates, backup/worker invariants, and DB constraints
 
-Frontend Vitest suites cover `PayrollPreview.test.tsx`, `Wave3PayrollUi.test.tsx`, `Csv.test.ts`, `Roles.test.ts`, and `ApiModulesExtended.test.ts`.
+Frontend Vitest suites cover `PayrollPreview.test.tsx`, `PayrollIntelligence.test.tsx`, `Wave3PayrollUi.test.tsx`, `Csv.test.ts`, `Roles.test.ts`, and `ApiModulesExtended.test.ts`.

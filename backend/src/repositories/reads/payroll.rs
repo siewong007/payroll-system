@@ -11,9 +11,10 @@ use uuid::Uuid;
 use crate::core::error::AppResult;
 use crate::models::payroll::{
     EmployeeHours, EmployeeUnratedOvertime, LaterCommittedRun, OrphanedEntryEmployee, PayableClaim,
-    PayableOvertime, PaymentFileRow, PayrollEntryWithEmployee, PayrollItemSummary, PayrollYtd,
-    PayslipSourceLine, RunJournalItemTotals, StagedEntryRow, YtdComponentTotal,
+    PayableOvertime, PaymentFileRow, PayrollEntryWithEmployee, PayrollItemSummary, PayrollRun,
+    PayrollYtd, PayslipSourceLine, RunJournalItemTotals, StagedEntryRow, YtdComponentTotal,
 };
+use crate::models::payroll_intelligence::VarianceItemRow;
 use crate::models::report::DepartmentPayrollRow;
 
 /// Recurring allowances/deductions per employee, one row per configured line.
@@ -117,6 +118,38 @@ pub async fn staged_entries_for_run(
         employee_ids,
         year,
         month,
+    )
+    .fetch_all(executor)
+    .await?;
+    Ok(rows)
+}
+
+pub async fn staged_entries_replayed_for_run(
+    executor: impl Executor<'_, Database = Postgres>,
+    run_id: Uuid,
+) -> AppResult<Vec<StagedEntryRow>> {
+    let rows = sqlx::query_as!(
+        StagedEntryRow,
+        r#"SELECT pe.id,
+                  pe.pay_component_id AS "pay_component_id?",
+                  pe.employee_id,
+                  pe.category,
+                  pe.item_type,
+                  pe.description,
+                  pe.amount,
+                  pe.quantity,
+                  COALESCE(pe.is_taxable, TRUE) AS "is_taxable!",
+                  COALESCE(pc.subject_to_epf, pe.category = 'earning' AND pe.item_type <> 'leave_encashment') AS "subject_to_epf!",
+                  COALESCE(pc.subject_to_socso, pe.category = 'earning' AND pe.item_type <> 'leave_encashment') AS "subject_to_socso!",
+                  COALESCE(pc.subject_to_eis, pe.category = 'earning' AND pe.item_type <> 'leave_encashment') AS "subject_to_eis!",
+                  COALESCE(pc.subject_to_hrdf, pe.category = 'earning' AND pe.item_type <> 'leave_encashment') AS "subject_to_hrdf!",
+                  pc.tax_exempt_cap_sen AS "tax_exempt_cap_sen?"
+           FROM payroll_entries pe
+           LEFT JOIN pay_components pc ON pc.id = pe.pay_component_id
+           WHERE pe.payroll_run_id = $1
+             AND pe.item_type <> 'claim_reimbursement'
+           ORDER BY pe.employee_id, pe.category, pe.created_at, pe.id"#,
+        run_id,
     )
     .fetch_all(executor)
     .await?;
@@ -390,6 +423,40 @@ pub async fn payable_overtime_applications(
     Ok(rows)
 }
 
+pub async fn payable_overtime_replayed_for_run(
+    executor: impl Executor<'_, Database = Postgres>,
+    run_id: Uuid,
+) -> AppResult<Vec<PayableOvertime>> {
+    let rows = sqlx::query_as!(
+        PayableOvertime,
+        r#"SELECT id, employee_id, ot_type, hours, ot_date
+           FROM overtime_applications
+           WHERE payroll_run_id = $1
+           ORDER BY employee_id, ot_date, id"#,
+        run_id,
+    )
+    .fetch_all(executor)
+    .await?;
+    Ok(rows)
+}
+
+pub async fn payable_claims_replayed_for_run(
+    executor: impl Executor<'_, Database = Postgres>,
+    run_id: Uuid,
+) -> AppResult<Vec<PayableClaim>> {
+    let rows = sqlx::query_as!(
+        PayableClaim,
+        r#"SELECT id, employee_id, title, amount, expense_date
+           FROM claims
+           WHERE payroll_run_id = $1
+           ORDER BY employee_id, expense_date, id"#,
+        run_id,
+    )
+    .fetch_all(executor)
+    .await?;
+    Ok(rows)
+}
+
 /// The approved, not-yet-paid claims a run will reimburse.
 ///
 /// Carry-forward, not period-bounded. The old predicate required
@@ -552,12 +619,15 @@ pub async fn payroll_ytd(
         period_year,
         period_month,
         false,
+        None,
     )
     .await
 }
 
 /// Year-to-date statutory figures per employee from prior committed runs in the same tax year,
-/// optionally including earlier committed runs in the same `(period_year, period_month)`.
+/// optionally including earlier committed runs in the same `(period_year, period_month)` and
+/// optionally excluding a target run (e.g. during non-destructive `parallel_validate_run`).
+#[allow(clippy::too_many_arguments)]
 pub async fn payroll_ytd_for_run(
     executor: impl Executor<'_, Database = Postgres>,
     company_id: Uuid,
@@ -566,6 +636,7 @@ pub async fn payroll_ytd_for_run(
     period_year: i32,
     period_month: i32,
     include_same_month: bool,
+    exclude_run_id: Option<Uuid>,
 ) -> AppResult<Vec<PayrollYtd>> {
     if employee_ids.is_empty() {
         return Ok(Vec::new());
@@ -593,6 +664,7 @@ pub async fn payroll_ytd_for_run(
               pr.period_year < $4
               OR (pr.period_year = $4 AND ($6::bool = FALSE AND pr.period_month < $5 OR $6::bool = TRUE AND pr.period_month <= $5))
           )
+          AND ($7::uuid IS NULL OR pr.id <> $7)
           AND pr.status IN ('processed', 'pending_approval', 'approved', 'paid')
         GROUP BY pi.employee_id"#,
         company_id,
@@ -601,6 +673,7 @@ pub async fn payroll_ytd_for_run(
         period_year,
         period_month,
         include_same_month,
+        exclude_run_id,
     )
     .fetch_all(executor)
     .await?;
@@ -622,19 +695,22 @@ pub struct SameMonthPriorRow {
     pub lindung_24h_employee: i64,
     pub hrdf_wage: i64,
     pub hrdf_levy: i64,
+    pub epf_bonus_wage: i64,
     pub has_prior_regular_run: bool,
 }
 
 /// Statutory wage bases and remittances already recorded in committed runs of the
-/// SAME `(period_year, period_month)` so off-cycle/bonus runs enforce combined
-/// monthly statutory caps without double-deducting.
+/// SAME `(contribution_year, contribution_month)` so off-cycle/bonus runs enforce combined
+/// monthly statutory caps and the EPF Part A 13% bonus proviso without double-deducting.
+#[allow(clippy::too_many_arguments)]
 pub async fn same_month_prior_statutory(
     executor: impl Executor<'_, Database = Postgres>,
     company_id: Uuid,
     employee_ids: &[Uuid],
-    period_year: i32,
-    period_month: i32,
+    contribution_year: i32,
+    contribution_month: i32,
     include_regular: bool,
+    exclude_run_id: Option<Uuid>,
 ) -> AppResult<Vec<SameMonthPriorRow>> {
     if employee_ids.is_empty() {
         return Ok(Vec::new());
@@ -655,21 +731,28 @@ pub async fn same_month_prior_statutory(
             COALESCE(SUM(pi.lindung_24h_employee), 0)::BIGINT AS "lindung_24h_employee!",
             COALESCE(SUM(COALESCE(pi.hrdf_wage, 0)), 0)::BIGINT AS "hrdf_wage!",
             COALESCE(SUM(pi.hrdf_levy), 0)::BIGINT AS "hrdf_levy!",
+            COALESCE(SUM(CASE
+                WHEN pr.run_type = 'bonus' THEN GREATEST(COALESCE(pi.epf_wage, pi.gross_salary), 0)
+                WHEN pr.run_type IN ('regular', 'final_settlement') THEN LEAST(GREATEST(COALESCE(pi.epf_wage, pi.gross_salary), 0), GREATEST(pi.total_bonus, 0))
+                ELSE 0
+            END), 0)::BIGINT AS "epf_bonus_wage!",
             COALESCE(BOOL_OR(pr.run_type IN ('regular', 'final_settlement')), FALSE) AS "has_prior_regular_run!"
         FROM payroll_items pi
         JOIN payroll_runs pr ON pi.payroll_run_id = pr.id
         WHERE pr.company_id = $1
           AND pi.employee_id = ANY($2)
-          AND pr.period_year = $3
-          AND pr.period_month = $4
+          AND pr.contribution_year = $3
+          AND pr.contribution_month = $4
           AND ($5::boolean OR pr.run_type NOT IN ('regular', 'final_settlement'))
+          AND ($6::uuid IS NULL OR pr.id <> $6)
           AND pr.status IN ('processed', 'pending_approval', 'approved', 'paid')
         GROUP BY pi.employee_id"#,
         company_id,
         employee_ids,
-        period_year,
-        period_month,
+        contribution_year,
+        contribution_month,
         include_regular,
+        exclude_run_id,
     )
     .fetch_all(executor)
     .await?;
@@ -686,6 +769,7 @@ pub async fn ytd_component_earnings(
     tax_year: i32,
     period_year: i32,
     period_month: i32,
+    exclude_run_id: Option<Uuid>,
 ) -> AppResult<Vec<YtdComponentTotal>> {
     if employee_ids.is_empty() {
         return Ok(Vec::new());
@@ -702,6 +786,7 @@ pub async fn ytd_component_earnings(
              AND pi.employee_id = ANY($2)
              AND pr.tax_year = $3
              AND (pr.period_year < $4 OR (pr.period_year = $4 AND pr.period_month <= $5))
+             AND ($6::uuid IS NULL OR pr.id <> $6)
              AND pr.status IN ('processed', 'pending_approval', 'approved', 'paid')
              AND pid.pay_component_id IS NOT NULL
              AND pid.category = 'earning'
@@ -711,6 +796,7 @@ pub async fn ytd_component_earnings(
         tax_year,
         period_year,
         period_month,
+        exclude_run_id,
     )
     .fetch_all(executor)
     .await?;
@@ -1109,6 +1195,99 @@ pub async fn run_component_gl_totals(
            GROUP BY btrim(pc.gl_account_code), pc.name, e.department
            ORDER BY btrim(pc.gl_account_code), pc.name, e.department NULLS LAST"#,
         run_id,
+    )
+    .fetch_all(executor)
+    .await?;
+    Ok(rows)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub async fn find_previous_baseline_run(
+    executor: impl Executor<'_, Database = Postgres>,
+    company_id: Uuid,
+    payroll_group_id: Uuid,
+    run_type: &str,
+    current_run_id: Uuid,
+    period_year: i32,
+    period_month: i32,
+    run_sequence: i32,
+) -> AppResult<Option<PayrollRun>> {
+    let run = sqlx::query_as!(
+        PayrollRun,
+        r#"SELECT id, company_id, payroll_group_id, period_year, period_month, run_type, run_sequence, employee_ids, tax_year, contribution_year, contribution_month,
+            period_start, period_end, pay_date, status::text AS "status!",
+            total_gross, total_net, total_employer_cost,
+            total_epf_employee, total_epf_employer, total_socso_employee, total_socso_employer,
+            total_eis_employee, total_eis_employer, total_lindung_24h_employee, total_pcb, total_cp38, total_zakat,
+            employee_count, version, calculation_mode, external_source_system, external_source_sha256, external_review_notes, processed_by, processed_at, submitted_by, approved_by, approved_at,
+            locked_at, locked_by, cancelled_by, cancelled_at, cancel_reason, notes, created_at, updated_at, created_by, updated_by
+        FROM payroll_runs
+        WHERE company_id = $1
+          AND payroll_group_id = $2
+          AND run_type = $3
+          AND id <> $4
+          AND status <> 'cancelled'
+          AND (
+              period_year < $5
+              OR (period_year = $5 AND period_month < $6)
+              OR (period_year = $5 AND period_month = $6 AND run_sequence < $7)
+          )
+        ORDER BY period_year DESC, period_month DESC, run_sequence DESC, created_at DESC
+        LIMIT 1"#,
+        company_id,
+        payroll_group_id,
+        run_type,
+        current_run_id,
+        period_year,
+        period_month,
+        run_sequence,
+    )
+    .fetch_optional(executor)
+    .await?;
+    Ok(run)
+}
+
+pub async fn list_run_items_for_variance(
+    executor: impl Executor<'_, Database = Postgres>,
+    company_id: Uuid,
+    payroll_run_id: Uuid,
+) -> AppResult<Vec<VarianceItemRow>> {
+    let rows = sqlx::query_as!(
+        VarianceItemRow,
+        r#"SELECT pi.employee_id,
+                  e.employee_number,
+                  e.full_name AS employee_name,
+                  e.department,
+                  pi.basic_salary,
+                  pi.gross_salary,
+                  pi.total_allowances,
+                  pi.total_overtime,
+                  pi.total_bonus,
+                  pi.total_commission,
+                  pi.total_claims,
+                  pi.unpaid_leave_deduction,
+                  pi.epf_employee,
+                  pi.epf_employer,
+                  pi.socso_employee,
+                  pi.socso_employer,
+                  pi.eis_employee,
+                  pi.eis_employer,
+                  pi.lindung_24h_employee,
+                  pi.pcb_amount,
+                  pi.cp38_amount,
+                  pi.zakat_amount,
+                  (pi.ptptn_amount + pi.tabung_haji_amount + pi.total_loan_deductions + pi.total_other_deductions)::bigint AS "other_deductions!",
+                  pi.total_deductions,
+                  pi.net_salary,
+                  pi.employer_cost,
+                  COALESCE(pi.hrdf_levy, 0)::bigint AS "hrdf_levy!"
+           FROM payroll_items pi
+           JOIN payroll_runs pr ON pi.payroll_run_id = pr.id
+           JOIN employees e ON pi.employee_id = e.id
+           WHERE pr.id = $2 AND pr.company_id = $1
+           ORDER BY e.employee_number ASC"#,
+        company_id,
+        payroll_run_id,
     )
     .fetch_all(executor)
     .await?;

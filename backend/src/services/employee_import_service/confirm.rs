@@ -344,6 +344,27 @@ pub(crate) async fn confirm_import_inner(
     )>,
     job_id: Option<Uuid>,
 ) -> AppResult<ImportConfirmResponse> {
+    confirm_import_inner_fenced(
+        pool, company_id, user_id, req, audit_meta, progress, mail_ctx, job_id, None,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn confirm_import_inner_fenced(
+    pool: &PgPool,
+    company_id: Uuid,
+    user_id: Uuid,
+    req: ImportConfirmRequest,
+    audit_meta: Option<&AuditRequestMeta>,
+    progress: Option<&crate::services::job_service::JobProgress>,
+    mail_ctx: Option<(
+        &crate::services::email_service::SharedMailer,
+        &crate::core::config::AppConfig,
+    )>,
+    job_id: Option<Uuid>,
+    lease_fence: Option<crate::services::job_service::LeaseFence>,
+) -> AppResult<ImportConfirmResponse> {
     let session = bulk_import_sessions::get(pool, req.session_id)
         .await?
         .ok_or_else(|| AppError::NotFound("Import session not found".into()))?;
@@ -550,6 +571,10 @@ pub(crate) async fn confirm_import_inner(
         audit_meta,
     )
     .await?;
+
+    if let Some(fence) = lease_fence {
+        fence.verify_in_tx(&mut tx).await?;
+    }
 
     tx.commit().await?;
 

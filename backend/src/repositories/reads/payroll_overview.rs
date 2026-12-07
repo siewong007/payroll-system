@@ -50,6 +50,7 @@ pub async fn period_totals(
         ),
         item_sums AS (
             SELECT c.period_year, c.period_month,
+                COUNT(DISTINCT pi.employee_id)::bigint AS employee_count,
                 SUM(pi.total_overtime)::bigint AS total_overtime,
                 SUM(pi.total_deductions)::bigint AS total_deductions
             FROM payroll_items pi
@@ -58,7 +59,7 @@ pub async fn period_totals(
         )
         SELECT c.period_year, c.period_month,
             COUNT(*)::bigint AS "run_count!",
-            COALESCE(SUM(c.employee_count), 0)::bigint AS "employee_count!",
+            COALESCE(i.employee_count, 0)::bigint AS "employee_count!",
             COALESCE(SUM(c.total_gross), 0)::bigint AS "total_gross!",
             COALESCE(SUM(c.total_net), 0)::bigint AS "total_net!",
             COALESCE(SUM(c.total_employer_cost), 0)::bigint AS "total_employer_cost!",
@@ -75,7 +76,7 @@ pub async fn period_totals(
         FROM committed c
         LEFT JOIN item_sums i
           ON i.period_year = c.period_year AND i.period_month = c.period_month
-        GROUP BY c.period_year, c.period_month, i.total_overtime, i.total_deductions
+        GROUP BY c.period_year, c.period_month, i.employee_count, i.total_overtime, i.total_deductions
         ORDER BY c.period_year DESC, c.period_month DESC"#,
         company_id,
     )

@@ -81,16 +81,18 @@ pub async fn create_overtime_admin(
         actor_id,
     )
     .await?;
-    let required_levels = crate::services::approval_routing_service::evaluate_required_levels(
-        &mut *tx, company_id, "overtime", 0, req.hours,
-    )
-    .await?;
-    if required_levels > 1 {
+    let (required_levels, escalate_role_snapshot) =
+        crate::services::approval_routing_service::evaluate_routing(
+            &mut *tx, company_id, "overtime", 0, req.hours,
+        )
+        .await?;
+    if required_levels > 1 || escalate_role_snapshot.is_some() {
         overtime_applications::set_required_levels(
             &mut *tx,
             overtime.id,
             company_id,
             required_levels,
+            escalate_role_snapshot.as_deref(),
         )
         .await?;
         overtime.required_approval_levels = required_levels;
@@ -263,25 +265,30 @@ pub async fn update_overtime_admin(
         )
     })?;
 
-    let required_levels = crate::services::approval_routing_service::evaluate_required_levels(
-        &mut *tx,
-        company_id,
-        "overtime",
-        0,
-        updated.hours,
-    )
-    .await?;
+    let (required_levels, escalate_role_snapshot) =
+        crate::services::approval_routing_service::evaluate_routing(
+            &mut *tx,
+            company_id,
+            "overtime",
+            0,
+            updated.hours,
+        )
+        .await?;
     let reset_level1 = updated.hours != current.hours
         || updated.ot_date != current.ot_date
         || updated.ot_type != current.ot_type
         || updated.employee_id != current.employee_id
         || updated.required_approval_levels != required_levels;
-    if updated.required_approval_levels != required_levels || reset_level1 {
+    if updated.required_approval_levels != required_levels
+        || reset_level1
+        || escalate_role_snapshot.is_some()
+    {
         overtime_applications::update_approval_levels_and_reset(
             &mut *tx,
             updated.id,
             company_id,
             required_levels,
+            escalate_role_snapshot.as_deref(),
             reset_level1,
         )
         .await?;
@@ -649,8 +656,10 @@ pub async fn approve_overtime(
     notes: Option<&str>,
     audit_meta: Option<&AuditRequestMeta>,
 ) -> AppResult<OvertimeApplication> {
-    approve_overtime_with_mailer_opt(pool, None, company_id, ot_id, reviewer, notes, audit_meta)
-        .await
+    approve_overtime_with_mailer_opt(
+        pool, None, company_id, ot_id, reviewer, true, notes, audit_meta,
+    )
+    .await
 }
 
 pub async fn approve_overtime_with_mailer(
@@ -662,24 +671,44 @@ pub async fn approve_overtime_with_mailer(
     notes: Option<&str>,
     audit_meta: Option<&AuditRequestMeta>,
 ) -> AppResult<OvertimeApplication> {
+    approve_overtime_with_mailer_checked(
+        pool, mailer, company_id, ot_id, reviewer, true, notes, audit_meta,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+pub async fn approve_overtime_with_mailer_checked(
+    pool: &PgPool,
+    mailer: &email_service::SharedMailer,
+    company_id: Uuid,
+    ot_id: Uuid,
+    reviewer: Reviewer,
+    can_l1: bool,
+    notes: Option<&str>,
+    audit_meta: Option<&AuditRequestMeta>,
+) -> AppResult<OvertimeApplication> {
     approve_overtime_with_mailer_opt(
         pool,
         Some(mailer),
         company_id,
         ot_id,
         reviewer,
+        can_l1,
         notes,
         audit_meta,
     )
     .await
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn approve_overtime_with_mailer_opt(
     pool: &PgPool,
     mailer: Option<&email_service::SharedMailer>,
     company_id: Uuid,
     ot_id: Uuid,
     reviewer: Reviewer,
+    can_l1: bool,
     notes: Option<&str>,
     audit_meta: Option<&AuditRequestMeta>,
 ) -> AppResult<OvertimeApplication> {
@@ -772,6 +801,11 @@ async fn approve_overtime_with_mailer_opt(
         overtime_applications::advance_level1(&mut *tx, ot_id, company_id, reviewer_id, notes)
             .await?
     {
+        if !can_l1 {
+            return Err(AppError::Forbidden(
+                "You do not have permission to perform Level 1 approvals".into(),
+            ));
+        }
         ensure_not_self_approval_on(
             &mut *tx,
             &reviewer,
@@ -835,12 +869,19 @@ async fn approve_overtime_with_mailer_opt(
         &ot.editor_ids,
         "overtime application",
     )?;
+    if ot.required_approval_levels == 1 && !can_l1 {
+        return Err(AppError::Forbidden(
+            "You do not have permission to approve single-level overtime requests".into(),
+        ));
+    }
     if ot.required_approval_levels == 2 {
         ensure_level2_authorized(
             &mut tx,
             company_id,
             &reviewer,
+            can_l1,
             "overtime",
+            ot.id,
             0,
             ot.hours,
             ot.level1_reviewed_by,

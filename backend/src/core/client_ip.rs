@@ -40,13 +40,18 @@ pub fn forwarded_ip_with_header(
         let Ok(name) = HeaderName::from_bytes(raw_name.as_bytes()) else {
             return None;
         };
-        return headers
+        let last_header = headers
             .get_all(&name)
             .iter()
             .rev()
             .filter_map(|v| v.to_str().ok())
-            .flat_map(|val| val.split(',').rev())
-            .find_map(|part| part.trim().parse::<IpAddr>().ok());
+            .find(|v| !v.trim().is_empty())?;
+        return last_header
+            .split(',')
+            .next_back()?
+            .trim()
+            .parse::<IpAddr>()
+            .ok();
     }
     forwarded_ip(headers)
 }
@@ -175,5 +180,24 @@ mod tests {
     fn nothing_to_go_on_yields_none() {
         let headers = headers_with(None, None);
         assert_eq!(client_ip(&headers, None, true), None);
+    }
+
+    #[test]
+    fn preferred_header_fails_closed_on_garbage_rightmost_token() {
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            "cf-connecting-ip",
+            "1.2.3.4, invalid-edge-token".parse().expect("header"),
+        );
+        assert_eq!(
+            client_ip_with_header(
+                &headers,
+                Some(ip("10.0.0.7")),
+                true,
+                Some("cf-connecting-ip"),
+            ),
+            Some(ip("10.0.0.7")),
+            "preferred header must never walk leftward past an unparseable rightmost entry"
+        );
     }
 }

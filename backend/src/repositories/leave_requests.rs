@@ -42,7 +42,7 @@ pub async fn insert_with_type(
             nlr.created_at, nlr.updated_at,
             nlr.created_by, nlr.updated_by, nlr.editor_ids,
             nlr.current_approval_level, nlr.required_approval_levels,
-            nlr.level1_reviewed_by, nlr.level1_reviewed_at, nlr.level1_review_notes,
+            nlr.level1_reviewed_by, nlr.level1_reviewed_at, nlr.level1_review_notes, nlr.escalate_role_snapshot,
             lt.name AS "leave_type_name?"
         FROM new_lr nlr
         JOIN leave_types lt ON nlr.leave_type_id = lt.id"#,
@@ -112,7 +112,7 @@ pub async fn get_pending_with_type(
             lr.created_at, lr.updated_at,
             lr.created_by, lr.updated_by, lr.editor_ids,
             lr.current_approval_level, lr.required_approval_levels,
-            lr.level1_reviewed_by, lr.level1_reviewed_at, lr.level1_review_notes,
+            lr.level1_reviewed_by, lr.level1_reviewed_at, lr.level1_review_notes, lr.escalate_role_snapshot,
             lt.name AS "leave_type_name?"
         FROM leave_requests lr
         JOIN leave_types lt ON lr.leave_type_id = lt.id
@@ -140,7 +140,7 @@ pub async fn get_pending_with_type_for_update(
             lr.created_at, lr.updated_at,
             lr.created_by, lr.updated_by, lr.editor_ids,
             lr.current_approval_level, lr.required_approval_levels,
-            lr.level1_reviewed_by, lr.level1_reviewed_at, lr.level1_review_notes,
+            lr.level1_reviewed_by, lr.level1_reviewed_at, lr.level1_review_notes, lr.escalate_role_snapshot,
             lt.name AS "leave_type_name?"
         FROM leave_requests lr
         JOIN leave_types lt ON lr.leave_type_id = lt.id
@@ -170,7 +170,7 @@ pub async fn get_cancelled_with_type(
             lr.created_at, lr.updated_at,
             lr.created_by, lr.updated_by, lr.editor_ids,
             lr.current_approval_level, lr.required_approval_levels,
-            lr.level1_reviewed_by, lr.level1_reviewed_at, lr.level1_review_notes,
+            lr.level1_reviewed_by, lr.level1_reviewed_at, lr.level1_review_notes, lr.escalate_role_snapshot,
             lt.name AS "leave_type_name?"
         FROM leave_requests lr
         JOIN leave_types lt ON lr.leave_type_id = lt.id
@@ -199,7 +199,7 @@ pub async fn get_cancellable_with_type(
             lr.created_at, lr.updated_at,
             lr.created_by, lr.updated_by, lr.editor_ids,
             lr.current_approval_level, lr.required_approval_levels,
-            lr.level1_reviewed_by, lr.level1_reviewed_at, lr.level1_review_notes,
+            lr.level1_reviewed_by, lr.level1_reviewed_at, lr.level1_review_notes, lr.escalate_role_snapshot,
             lt.name AS "leave_type_name?"
         FROM leave_requests lr
         JOIN leave_types lt ON lr.leave_type_id = lt.id
@@ -327,12 +327,14 @@ pub async fn set_required_levels(
     request_id: Uuid,
     company_id: Uuid,
     required_levels: i32,
+    escalate_role_snapshot: Option<&str>,
 ) -> AppResult<()> {
     sqlx::query!(
-        "UPDATE leave_requests SET required_approval_levels = $3 WHERE id = $1 AND company_id = $2",
+        "UPDATE leave_requests SET required_approval_levels = $3, escalate_role_snapshot = $4 WHERE id = $1 AND company_id = $2",
         request_id,
         company_id,
         required_levels,
+        escalate_role_snapshot,
     )
     .execute(executor)
     .await?;
@@ -344,19 +346,22 @@ pub async fn update_approval_levels_and_reset(
     request_id: Uuid,
     company_id: Uuid,
     required_levels: i32,
+    escalate_role_snapshot: Option<&str>,
     reset_level1: bool,
 ) -> AppResult<()> {
     sqlx::query!(
         r#"UPDATE leave_requests
         SET required_approval_levels = $3,
-            current_approval_level = CASE WHEN $4 AND status = 'pending' THEN 1 ELSE current_approval_level END,
-            level1_reviewed_by = CASE WHEN $4 AND status = 'pending' THEN NULL ELSE level1_reviewed_by END,
-            level1_reviewed_at = CASE WHEN $4 AND status = 'pending' THEN NULL ELSE level1_reviewed_at END,
-            level1_review_notes = CASE WHEN $4 AND status = 'pending' THEN NULL ELSE level1_review_notes END
+            escalate_role_snapshot = $4,
+            current_approval_level = CASE WHEN $5 AND status = 'pending' THEN 1 ELSE current_approval_level END,
+            level1_reviewed_by = CASE WHEN $5 AND status = 'pending' THEN NULL ELSE level1_reviewed_by END,
+            level1_reviewed_at = CASE WHEN $5 AND status = 'pending' THEN NULL ELSE level1_reviewed_at END,
+            level1_review_notes = CASE WHEN $5 AND status = 'pending' THEN NULL ELSE level1_review_notes END
         WHERE id = $1 AND company_id = $2"#,
         request_id,
         company_id,
         required_levels,
+        escalate_role_snapshot,
         reset_level1,
     )
     .execute(executor)
@@ -482,7 +487,7 @@ pub async fn list_for_employee(
             lr.created_at, lr.updated_at,
             lr.created_by, lr.updated_by, lr.editor_ids,
             lr.current_approval_level, lr.required_approval_levels,
-            lr.level1_reviewed_by, lr.level1_reviewed_at, lr.level1_review_notes,
+            lr.level1_reviewed_by, lr.level1_reviewed_at, lr.level1_review_notes, lr.escalate_role_snapshot,
             lt.name AS "leave_type_name?"
         FROM leave_requests lr
         JOIN leave_types lt ON lr.leave_type_id = lt.id
@@ -530,7 +535,7 @@ pub async fn insert_self_service(
             nlr.created_at AS "created_at!", nlr.updated_at AS "updated_at!",
             nlr.created_by, nlr.updated_by, nlr.editor_ids AS "editor_ids!",
             nlr.current_approval_level AS "current_approval_level!", nlr.required_approval_levels AS "required_approval_levels!",
-            nlr.level1_reviewed_by, nlr.level1_reviewed_at, nlr.level1_review_notes,
+            nlr.level1_reviewed_by, nlr.level1_reviewed_at, nlr.level1_review_notes, nlr.escalate_role_snapshot,
             lt.name AS "leave_type_name?"
         FROM new_lr nlr
         JOIN leave_types lt ON nlr.leave_type_id = lt.id"#,
@@ -568,7 +573,7 @@ pub async fn get_cancellable_for_employee(
             lr.created_at, lr.updated_at,
             lr.created_by, lr.updated_by, lr.editor_ids,
             lr.current_approval_level, lr.required_approval_levels,
-            lr.level1_reviewed_by, lr.level1_reviewed_at, lr.level1_review_notes,
+            lr.level1_reviewed_by, lr.level1_reviewed_at, lr.level1_review_notes, lr.escalate_role_snapshot,
             lt.name AS "leave_type_name?"
         FROM leave_requests lr
         JOIN leave_types lt ON lr.leave_type_id = lt.id

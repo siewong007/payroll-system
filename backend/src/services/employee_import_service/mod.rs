@@ -12,7 +12,7 @@ mod values;
 #[cfg(test)]
 pub(crate) use values::parse_money_to_sen;
 
-pub(crate) use confirm::confirm_import_inner;
+pub(crate) use confirm::confirm_import_inner_fenced;
 pub use confirm::{confirm_import, take_import_credentials_csv};
 pub use parsing::{parse_csv, parse_xlsx};
 pub use template::{generate_template_csv, generate_template_xlsx};

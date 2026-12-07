@@ -189,9 +189,12 @@ pub async fn count_photos_for_employee_today(
 
 /// Close the most recent open check-in within 24h (handles overnight shifts), computing
 /// hours worked and overtime against the company's default schedule.
+/// Must be called inside a transaction (`&mut PgConnection`) so `FOR UPDATE` serializes
+/// against concurrent `start_break` calls before closing open breaks.
 #[allow(clippy::too_many_arguments)]
+#[allow(dead_code)]
 pub async fn check_out(
-    executor: impl Executor<'_, Database = Postgres>,
+    conn: &mut sqlx::PgConnection,
     employee_id: Uuid,
     latitude: Option<f64>,
     longitude: Option<f64>,
@@ -202,7 +205,7 @@ pub async fn check_out(
     max_overtime_hours: rust_decimal::Decimal,
 ) -> AppResult<Option<AttendanceRecord>> {
     check_out_with_context(
-        executor,
+        conn,
         &CheckOutUpdateParams {
             employee_id,
             latitude,
@@ -225,48 +228,83 @@ pub async fn check_out(
 }
 
 pub async fn check_out_with_context(
-    executor: impl Executor<'_, Database = Postgres>,
+    conn: &mut sqlx::PgConnection,
     params: &CheckOutUpdateParams<'_>,
 ) -> AppResult<Option<AttendanceRecord>> {
+    let locked = sqlx::query!(
+        r#"SELECT id,
+                  DATE(check_in_at AT TIME ZONE $3) AS "local_date!",
+                  ROUND(EXTRACT(EPOCH FROM (NOW() - check_in_at)) / 3600.0, 2) AS "elapsed_hours!"
+           FROM attendance_records
+           WHERE employee_id = $1
+             AND company_id = $2
+             AND check_out_at IS NULL
+             AND check_in_at > NOW() - INTERVAL '24 hours'
+             AND check_in_at <= NOW()
+           ORDER BY check_in_at DESC
+           LIMIT 1
+           FOR UPDATE"#,
+        params.employee_id,
+        params.company_id,
+        params.tz,
+    )
+    .fetch_optional(&mut *conn)
+    .await?;
+
+    let Some(open) = locked else {
+        return Ok(None);
+    };
+
+    sqlx::query!(
+        r#"UPDATE attendance_breaks
+           SET ended_at = NOW()
+           WHERE attendance_record_id = $1
+             AND company_id = $2
+             AND ended_at IS NULL"#,
+        open.id,
+        params.company_id,
+    )
+    .execute(&mut *conn)
+    .await?;
+
     let record = sqlx::query_as!(
         AttendanceRecord,
         r#"WITH open_record AS (
-               SELECT id, company_id, employee_id,
-                      DATE(check_in_at AT TIME ZONE $15) AS local_date,
-                      ROUND(EXTRACT(EPOCH FROM (NOW() - check_in_at)) / 3600.0, 2) AS elapsed_hours
-               FROM attendance_records
-               WHERE employee_id = $1
-                 AND company_id = $4
-                 AND check_out_at IS NULL
-                 AND check_in_at > NOW() - INTERVAL '24 hours'
-                 AND check_in_at <= NOW()
-               ORDER BY check_in_at DESC
-               LIMIT 1
-           ),
-           closed_break AS (
-               UPDATE attendance_breaks ab
-               SET ended_at = NOW()
-               FROM open_record
-               WHERE ab.attendance_record_id = open_record.id
-                 AND ab.company_id = open_record.company_id
-                 AND ab.ended_at IS NULL
-               RETURNING ab.id, ab.ended_at
+               SELECT $1::uuid AS id,
+                      $4::uuid AS company_id,
+                      $16::uuid AS employee_id,
+                      $17::date AS local_date,
+                      $18::numeric AS elapsed_hours
            ),
            logged_breaks AS (
                SELECT open_record.id AS record_id,
                       COALESCE(
                           SUM(
-                              EXTRACT(EPOCH FROM (COALESCE(cb.ended_at, ab.ended_at) - ab.started_at)) / 3600.0
-                          ) FILTER (WHERE COALESCE(cb.ended_at, ab.ended_at) IS NOT NULL),
+                              EXTRACT(EPOCH FROM (ab.ended_at - ab.started_at)) / 3600.0
+                          ) FILTER (WHERE ab.ended_at IS NOT NULL),
                           0::numeric
                       ) AS logged_break_hours
                FROM open_record
                LEFT JOIN attendance_breaks ab
                  ON ab.attendance_record_id = open_record.id
                 AND ab.company_id = open_record.company_id
-               LEFT JOIN closed_break cb
-                 ON cb.id = ab.id
                GROUP BY open_record.id
+           ),
+           prior_day AS (
+               SELECT COALESCE(c.allow_split_shifts, FALSE) AS allow_split_shifts,
+                      COALESCE(SUM(ar_prev.hours_worked), 0::numeric) AS prior_net_hours,
+                      COALESCE(SUM(ar_prev.overtime_hours), 0::numeric) AS prior_ot_hours
+               FROM open_record
+               JOIN companies c ON c.id = open_record.company_id
+               LEFT JOIN attendance_records ar_prev
+                 ON ar_prev.company_id = open_record.company_id
+                AND ar_prev.employee_id = open_record.employee_id
+                AND ar_prev.id <> open_record.id
+                AND ar_prev.check_out_at IS NOT NULL
+                AND ar_prev.status <> 'absent'
+                AND ar_prev.check_in_at >= (open_record.local_date::timestamp AT TIME ZONE $15)
+                AND ar_prev.check_in_at < ((open_record.local_date + 1)::timestamp AT TIME ZONE $15)
+               GROUP BY c.allow_split_shifts
            ),
            src AS (
                SELECT open_record.id,
@@ -274,6 +312,8 @@ pub async fn check_out_with_context(
                           0::numeric,
                           ROUND(open_record.elapsed_hours - COALESCE(lb.logged_break_hours, 0::numeric), 2)
                       ) AS net_worked_hours,
+                      COALESCE(pd.allow_split_shifts, FALSE) AS allow_split_shifts,
+                      COALESCE(pd.prior_net_hours, 0::numeric) AS prior_net_hours,
                       COALESCE(ews.is_active, FALSE) AND COALESCE(ews.is_day_off, FALSE) AS is_day_off,
                       COALESCE(ews.is_open, FALSE) AS is_open,
                       ws.half_day_hours,
@@ -284,17 +324,45 @@ pub async fn check_out_with_context(
                           ),
                           GREATEST(
                               0::numeric,
-                              GREATEST(
-                                  0::numeric,
-                                  open_record.elapsed_hours - GREATEST(sched.break_hours, COALESCE(lb.logged_break_hours, 0::numeric))
-                              )
-                              - CASE
-                                  WHEN COALESCE(ews.is_active, FALSE) AND COALESCE(ews.is_day_off, FALSE) THEN 0::numeric
-                                  ELSE GREATEST(0::numeric, sched.shift_span_hours - sched.break_hours)
-                                END
+                              CASE
+                                  WHEN COALESCE(ews.is_active, FALSE) AND COALESCE(ews.is_day_off, FALSE) THEN
+                                      CASE
+                                          WHEN COALESCE(pd.allow_split_shifts, FALSE) AND COALESCE(pd.prior_net_hours, 0::numeric) > 0::numeric THEN
+                                              ROUND(
+                                                  COALESCE(pd.prior_net_hours, 0::numeric)
+                                                  + GREATEST(0::numeric, open_record.elapsed_hours - COALESCE(lb.logged_break_hours, 0::numeric))
+                                                  - COALESCE(pd.prior_ot_hours, 0::numeric),
+                                                  2
+                                              )
+                                          ELSE
+                                              ROUND(GREATEST(0::numeric, open_record.elapsed_hours - COALESCE(lb.logged_break_hours, 0::numeric)), 2)
+                                      END
+                                  WHEN COALESCE(pd.allow_split_shifts, FALSE) AND COALESCE(pd.prior_net_hours, 0::numeric) > 0::numeric THEN
+                                      ROUND(
+                                          GREATEST(
+                                              0::numeric,
+                                              (
+                                                  COALESCE(pd.prior_net_hours, 0::numeric)
+                                                  + GREATEST(0::numeric, open_record.elapsed_hours - COALESCE(lb.logged_break_hours, 0::numeric))
+                                              )
+                                              - GREATEST(0::numeric, sched.shift_span_hours - sched.break_hours)
+                                          ) - COALESCE(pd.prior_ot_hours, 0::numeric),
+                                          2
+                                      )
+                                  ELSE
+                                      ROUND(
+                                          GREATEST(
+                                              0::numeric,
+                                              open_record.elapsed_hours - GREATEST(sched.break_hours, COALESCE(lb.logged_break_hours, 0::numeric))
+                                          )
+                                          - GREATEST(0::numeric, sched.shift_span_hours - sched.break_hours),
+                                          2
+                                      )
+                              END
                           )
                       ) AS overtime_hours
                FROM open_record
+               CROSS JOIN prior_day pd
                LEFT JOIN logged_breaks lb ON lb.record_id = open_record.id
                LEFT JOIN LATERAL effective_employee_shift(open_record.employee_id, open_record.local_date) ews ON TRUE
                LEFT JOIN shift_templates st ON st.id = ews.shift_template_id
@@ -352,7 +420,12 @@ pub async fn check_out_with_context(
                      AND NOT COALESCE(src.is_day_off, FALSE)
                      AND NOT COALESCE(src.is_open, FALSE)
                      AND COALESCE(src.half_day_hours, 0::numeric) > 0::numeric
-                     AND src.net_worked_hours < src.half_day_hours
+                     AND (
+                         CASE
+                             WHEN src.allow_split_shifts THEN src.prior_net_hours + src.net_worked_hours
+                             ELSE src.net_worked_hours
+                         END
+                     ) < src.half_day_hours
                    THEN 'half_day'
                    ELSE ar.status
                END,
@@ -375,7 +448,7 @@ pub async fn check_out_with_context(
                      ar.check_in_user_agent, ar.check_out_user_agent, ar.is_untrusted_device, ar.anomaly_flags,
                      ar.check_in_photo_url, ar.check_out_photo_url, ar.check_in_photo_purged_at, ar.check_out_photo_purged_at,
                      ar.created_at, ar.updated_at"#,
-        params.employee_id,
+        open.id,
         params.latitude,
         params.longitude,
         params.company_id,
@@ -390,8 +463,11 @@ pub async fn check_out_with_context(
         params.anomaly_flags,
         params.photo_url,
         params.tz,
+        params.employee_id,
+        open.local_date,
+        open.elapsed_hours,
     )
-    .fetch_optional(executor)
+    .fetch_optional(&mut *conn)
     .await?;
     Ok(record)
 }
@@ -687,14 +763,45 @@ pub async fn exists_completed_checkin_today(
     tz: &str,
 ) -> AppResult<bool> {
     let exists = sqlx::query_scalar!(
-        r#"SELECT EXISTS(
-            SELECT 1 FROM attendance_records
-            WHERE employee_id = $1
-              AND check_in_at >= date_trunc('day', NOW() AT TIME ZONE $2) AT TIME ZONE $2
-              AND check_in_at < (date_trunc('day', NOW() AT TIME ZONE $2) + INTERVAL '1 day') AT TIME ZONE $2
-              AND check_out_at IS NOT NULL
-              AND status <> 'absent'
-        ) AS "exists!""#,
+        r#"WITH today_ctx AS (
+               SELECT (NOW() AT TIME ZONE $2)::date AS today_date,
+                      (NOW() AT TIME ZONE $2)::time AS now_local,
+                      date_trunc('day', NOW() AT TIME ZONE $2) AT TIME ZONE $2 AS today_start,
+                      (date_trunc('day', NOW() AT TIME ZONE $2) + INTERVAL '1 day') AT TIME ZONE $2 AS today_end
+           ),
+           shifts AS (
+               SELECT tc.*,
+                      y.is_active AS y_active,
+                      y.is_day_off AS y_off,
+                      y.start_time AS y_start,
+                      y.end_time AS y_end,
+                      t.is_active AS t_active,
+                      t.is_day_off AS t_off,
+                      t.start_time AS t_start
+               FROM today_ctx tc
+               LEFT JOIN LATERAL effective_employee_shift($1, tc.today_date - 1) y ON TRUE
+               LEFT JOIN LATERAL effective_employee_shift($1, tc.today_date) t ON TRUE
+           )
+           SELECT EXISTS(
+               SELECT 1
+               FROM attendance_records ar
+               CROSS JOIN shifts s
+               WHERE ar.employee_id = $1
+                 AND ar.check_in_at >= s.today_start
+                 AND ar.check_in_at < s.today_end
+                 AND ar.check_out_at IS NOT NULL
+                 AND ar.status <> 'absent'
+                 AND NOT (
+                     COALESCE(s.y_active, FALSE)
+                     AND NOT COALESCE(s.y_off, FALSE)
+                     AND s.y_end <= s.y_start
+                     AND COALESCE(s.t_active, FALSE)
+                     AND NOT COALESCE(s.t_off, FALSE)
+                     AND s.t_start > s.y_end
+                     AND ar.check_in_at < (s.today_date::timestamp + s.y_end) AT TIME ZONE $2
+                     AND s.now_local >= (s.t_start - INTERVAL '6 hours')
+                 )
+           ) AS "exists!""#,
         employee_id,
         tz,
     )
@@ -856,7 +963,7 @@ pub async fn insert_manual(
 
 #[allow(clippy::too_many_arguments)]
 pub async fn update(
-    executor: impl Executor<'_, Database = Postgres>,
+    conn: &mut sqlx::PgConnection,
     record_id: Uuid,
     company_id: Uuid,
     check_in_at: OffsetDateTime,
@@ -865,40 +972,73 @@ pub async fn update(
     notes: Option<&str>,
     tz: &str,
 ) -> AppResult<AttendanceRecord> {
+    let locked = sqlx::query!(
+        r#"SELECT id, employee_id
+           FROM attendance_records
+           WHERE id = $1 AND company_id = $2
+           FOR UPDATE"#,
+        record_id,
+        company_id,
+    )
+    .fetch_optional(&mut *conn)
+    .await?
+    .ok_or_else(|| crate::core::error::AppError::NotFound("Attendance record not found".into()))?;
+
+    if let Some(co) = check_out_at {
+        let out_of_bounds = sqlx::query_scalar!(
+            r#"SELECT EXISTS(
+                SELECT 1
+                FROM attendance_breaks
+                WHERE attendance_record_id = $1
+                  AND company_id = $2
+                  AND (started_at > $3 OR (ended_at IS NOT NULL AND ended_at > $3))
+            ) AS "exists!""#,
+            locked.id,
+            company_id,
+            co,
+        )
+        .fetch_one(&mut *conn)
+        .await?;
+        if out_of_bounds {
+            return Err(crate::core::error::AppError::BadRequest(
+                "Check-out time cannot be earlier than a logged break for this shift.".into(),
+            ));
+        }
+
+        sqlx::query!(
+            r#"UPDATE attendance_breaks
+               SET ended_at = $3
+               WHERE attendance_record_id = $1
+                 AND company_id = $2
+                 AND ended_at IS NULL"#,
+            locked.id,
+            company_id,
+            co,
+        )
+        .execute(&mut *conn)
+        .await?;
+    }
+
     let record = sqlx::query_as!(
         AttendanceRecord,
         r#"WITH target AS (
                SELECT $2::uuid AS cid,
-                      ar0.id,
-                      ar0.employee_id AS eid,
+                      $1::uuid AS id,
+                      $8::uuid AS eid,
                       DATE($3::timestamptz AT TIME ZONE $7) AS local_date
-               FROM attendance_records ar0
-               WHERE ar0.id = $1 AND ar0.company_id = $2
-           ),
-           closed_break AS (
-               UPDATE attendance_breaks ab
-               SET ended_at = GREATEST(ab.started_at, $4::timestamptz)
-               FROM target t
-               WHERE $4::timestamptz IS NOT NULL
-                 AND ab.attendance_record_id = t.id
-                 AND ab.company_id = t.cid
-                 AND ab.ended_at IS NULL
-               RETURNING ab.id, ab.ended_at
            ),
            logged_breaks AS (
                SELECT t.id AS record_id,
                       COALESCE(
                           SUM(
-                              EXTRACT(EPOCH FROM GREATEST(INTERVAL '0 seconds', COALESCE(cb.ended_at, ab.ended_at) - ab.started_at)) / 3600.0
-                          ) FILTER (WHERE COALESCE(cb.ended_at, ab.ended_at) IS NOT NULL),
+                              EXTRACT(EPOCH FROM GREATEST(INTERVAL '0 seconds', ab.ended_at - ab.started_at)) / 3600.0
+                          ) FILTER (WHERE ab.ended_at IS NOT NULL),
                           0::numeric
                       ) AS logged_break_hours
                FROM target t
                LEFT JOIN attendance_breaks ab
                  ON ab.attendance_record_id = t.id
                 AND ab.company_id = t.cid
-               LEFT JOIN closed_break cb
-                 ON cb.id = ab.id
                GROUP BY t.id
            ),
            sched AS (
@@ -939,15 +1079,39 @@ pub async fn update(
                overtime_hours = CASE
                    WHEN $4::timestamptz IS NULL THEN NULL
                    WHEN $5::varchar = 'absent' THEN 0
-                   ELSE GREATEST(0,
-                       GREATEST(0,
-                           ROUND(EXTRACT(EPOCH FROM ($4::timestamptz - $3::timestamptz)) / 3600.0, 2)
-                           - GREATEST(sched.break_hours, COALESCE(lb.logged_break_hours, 0::numeric))
+                   ELSE LEAST(
+                       GREATEST(
+                           0::numeric,
+                           ROUND(
+                               EXTRACT(EPOCH FROM ($4::timestamptz - $3::timestamptz)) / 3600.0
+                               - COALESCE(lb.logged_break_hours, 0::numeric),
+                               2
+                           )
+                       ),
+                       GREATEST(
+                           0::numeric,
+                           CASE
+                               WHEN sched.is_day_off THEN
+                                   ROUND(
+                                       GREATEST(
+                                           0::numeric,
+                                           EXTRACT(EPOCH FROM ($4::timestamptz - $3::timestamptz)) / 3600.0
+                                           - COALESCE(lb.logged_break_hours, 0::numeric)
+                                       ),
+                                       2
+                                   )
+                               ELSE
+                                   ROUND(
+                                       GREATEST(
+                                           0::numeric,
+                                           ROUND(EXTRACT(EPOCH FROM ($4::timestamptz - $3::timestamptz)) / 3600.0, 2)
+                                           - GREATEST(sched.break_hours, COALESCE(lb.logged_break_hours, 0::numeric))
+                                       )
+                                       - GREATEST(0::numeric, sched.shift_span_hours - sched.break_hours),
+                                       2
+                                   )
+                           END
                        )
-                       - CASE
-                           WHEN sched.is_day_off THEN 0::numeric
-                           ELSE GREATEST(0::numeric, sched.shift_span_hours - sched.break_hours)
-                         END
                    )
                END,
                updated_at = NOW()
@@ -970,8 +1134,9 @@ pub async fn update(
         status,
         notes,
         tz,
+        locked.employee_id,
     )
-    .fetch_one(executor)
+    .fetch_one(&mut *conn)
     .await?;
     Ok(record)
 }
@@ -1142,8 +1307,7 @@ pub async fn mark_absent_returning(
                                            WHERE he.holiday_id = h.id
                                              AND he.company_id = h.company_id
                                              AND he.occurrence_year = EXTRACT(YEAR FROM $2::date)::int
-                                             AND he.override_date IS NOT NULL
-                                             AND he.override_date <> $2::date
+                                             AND (he.override_date IS NULL OR he.override_date <> $2::date)
                                        )
                                        AND (
                                            h.date = $2::date
@@ -1261,8 +1425,7 @@ pub async fn mark_absent_returning(
                                            WHERE he.holiday_id = h.id
                                              AND he.company_id = h.company_id
                                              AND he.occurrence_year = EXTRACT(YEAR FROM $2::date)::int
-                                             AND he.override_date IS NOT NULL
-                                             AND he.override_date <> $2::date
+                                             AND (he.override_date IS NULL OR he.override_date <> $2::date)
                                        )
                                        AND (
                                            h.date = $2::date
@@ -1402,8 +1565,7 @@ pub async fn mark_absent_late_shift_returning(
                                    WHERE he.holiday_id = h.id
                                      AND he.company_id = h.company_id
                                      AND he.occurrence_year = EXTRACT(YEAR FROM $2::date)::int
-                                     AND he.override_date IS NOT NULL
-                                     AND he.override_date <> $2::date
+                                     AND (he.override_date IS NULL OR he.override_date <> $2::date)
                                )
                                AND (
                                    h.date = $2::date

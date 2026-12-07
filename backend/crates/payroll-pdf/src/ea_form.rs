@@ -254,13 +254,15 @@ fn build_ea_form_doc(data: &EaFormData, has_cjk: bool) -> Result<PdfDocBuilder, 
     let unclassified = unclassified_earnings(
         data.ytd_gross + data.ytd_unpaid_leave + data.ytd_non_taxable
             - data.bik_annual
-            - data.vola_annual,
+            - data.vola_annual
+            - data.ea_box_b1d_gratuity,
         data.ytd_basic,
         data.ytd_allowances,
         data.ytd_overtime,
         data.ytd_bonus,
         data.ytd_commission,
-    );
+    )
+    .max(0);
     if unclassified != 0 {
         section_b.push(("1(f)", "Other employment remuneration", unclassified));
     }

@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE background_jobs\n        SET progress_done = $2, progress_total = $3\n        WHERE id = $1 AND status = 'running' AND worker_id = $4 AND lease_epoch = $5",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int4",
+        "Int4",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0a7b786574ad9e4432646aebe3f4c901d880381126872cd1196b54f9529adfad"
+}

@@ -65,6 +65,7 @@ pub struct EaYtdTotals {
     pub ytd_cp38: i64,
     pub ytd_zakat: i64,
     pub months_worked: i64,
+    pub regular_months_worked: i64,
 }
 
 #[derive(Debug, sqlx::FromRow)]
@@ -147,6 +148,7 @@ pub struct EaYtdTotalsBatchRow {
     pub ytd_cp38: i64,
     pub ytd_zakat: i64,
     pub months_worked: i64,
+    pub regular_months_worked: i64,
 }
 
 impl EaYtdTotalsBatchRow {
@@ -170,6 +172,7 @@ impl EaYtdTotalsBatchRow {
                 ytd_cp38: self.ytd_cp38,
                 ytd_zakat: self.ytd_zakat,
                 months_worked: self.months_worked,
+                regular_months_worked: self.regular_months_worked,
             },
         )
     }

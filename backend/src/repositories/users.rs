@@ -59,6 +59,73 @@ pub async fn get_active_by_id(
     Ok(user)
 }
 
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct LockedUser {
+    pub user: User,
+    pub is_eligible: bool,
+}
+
+/// Lock any user row `FOR UPDATE` by ID and report whether the account is currently
+/// active, non-deleted, and unarchived. Used in canonical lock order (`users -> user_sessions -> refresh_tokens`)
+/// so concurrent session rotation and account revocation/archival never deadlock.
+pub async fn lock_by_id(
+    executor: impl Executor<'_, Database = Postgres>,
+    id: Uuid,
+) -> AppResult<Option<LockedUser>> {
+    let row = sqlx::query!(
+        r#"SELECT id, email, password_hash, full_name, roles, company_id,
+            employee_id, is_active, must_change_password, last_login, created_at, updated_at,
+            failed_login_attempts, login_locked_until,
+            step_up_failed_attempts, step_up_locked_until,
+            (is_active = TRUE AND deleted_at IS NULL AND archived_at IS NULL) AS "is_eligible!"
+        FROM users WHERE id = $1 FOR UPDATE"#,
+        id,
+    )
+    .fetch_optional(executor)
+    .await?;
+    Ok(row.map(|r| LockedUser {
+        user: User {
+            id: r.id,
+            email: r.email,
+            password_hash: r.password_hash,
+            full_name: r.full_name,
+            roles: r.roles,
+            company_id: r.company_id,
+            employee_id: r.employee_id,
+            is_active: Some(r.is_active),
+            must_change_password: r.must_change_password,
+            last_login: r.last_login,
+            created_at: r.created_at,
+            updated_at: r.updated_at,
+            failed_login_attempts: r.failed_login_attempts,
+            login_locked_until: r.login_locked_until,
+            step_up_failed_attempts: r.step_up_failed_attempts,
+            step_up_locked_until: r.step_up_locked_until,
+        },
+        is_eligible: r.is_eligible,
+    }))
+}
+
+/// Lock an active, non-deleted, unarchived user row `FOR UPDATE`.
+pub async fn lock_active_by_id(
+    executor: impl Executor<'_, Database = Postgres>,
+    id: Uuid,
+) -> AppResult<Option<User>> {
+    let user = sqlx::query_as!(
+        User,
+        r#"SELECT id, email, password_hash, full_name, roles, company_id,
+            employee_id, is_active, must_change_password, last_login, created_at, updated_at,
+            failed_login_attempts, login_locked_until,
+            step_up_failed_attempts, step_up_locked_until
+        FROM users WHERE id = $1 AND is_active = TRUE AND deleted_at IS NULL AND archived_at IS NULL
+        FOR UPDATE"#,
+        id,
+    )
+    .fetch_optional(executor)
+    .await?;
+    Ok(user)
+}
+
 pub async fn find_active_by_email(
     executor: impl Executor<'_, Database = Postgres>,
     email: &str,

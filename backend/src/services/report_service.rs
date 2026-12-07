@@ -38,7 +38,8 @@ pub async fn leave_report(
     company_id: Uuid,
     year: i32,
 ) -> AppResult<Vec<LeaveReportRow>> {
-    report_reads::leave_report(pool, company_id, year).await
+    let today = crate::services::attendance_service::company_today(pool, company_id).await;
+    report_reads::leave_report(pool, company_id, year, today).await
 }
 
 pub async fn claims_report(

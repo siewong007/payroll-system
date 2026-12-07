@@ -600,6 +600,7 @@ pub async fn create_allowance(
         company_id,
         employee_id,
         auth.0.sub,
+        auth.is_super_admin(),
         hide_archived(&auth),
         req,
         Some(&audit_meta),
@@ -622,6 +623,7 @@ pub async fn update_allowance(
         employee_id,
         allowance_id,
         auth.0.sub,
+        auth.is_super_admin(),
         hide_archived(&auth),
         req,
         Some(&audit_meta),
@@ -643,6 +645,7 @@ pub async fn delete_allowance(
         employee_id,
         allowance_id,
         auth.0.sub,
+        auth.is_super_admin(),
         hide_archived(&auth),
         Some(&audit_meta),
     )

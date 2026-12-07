@@ -1,0 +1,122 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH run_sums AS (\n            SELECT\n                period_year,\n                period_month,\n                COALESCE(SUM(total_gross), 0)::bigint AS total_gross,\n                COALESCE(SUM(total_net), 0)::bigint AS total_net,\n                COALESCE(SUM(total_epf_employee), 0)::bigint AS total_epf_employee,\n                COALESCE(SUM(total_epf_employer), 0)::bigint AS total_epf_employer,\n                COALESCE(SUM(total_socso_employee), 0)::bigint AS total_socso_employee,\n                COALESCE(SUM(total_socso_employer), 0)::bigint AS total_socso_employer,\n                COALESCE(SUM(total_eis_employee), 0)::bigint AS total_eis_employee,\n                COALESCE(SUM(total_eis_employer), 0)::bigint AS total_eis_employer,\n                COALESCE(SUM(total_lindung_24h_employee), 0)::bigint AS total_lindung_24h_employee,\n                COALESCE(SUM(total_pcb), 0)::bigint AS total_pcb,\n                COALESCE(SUM(total_cp38), 0)::bigint AS total_cp38,\n                COALESCE(SUM(total_zakat), 0)::bigint AS total_zakat,\n                COALESCE(SUM(total_employer_cost), 0)::bigint AS total_employer_cost\n            FROM payroll_runs\n            WHERE company_id = $1 AND period_year = $2\n              AND status IN ('approved', 'paid')\n            GROUP BY period_year, period_month\n        ),\n        emp_counts AS (\n            SELECT\n                pr.period_year,\n                pr.period_month,\n                COUNT(DISTINCT pi.employee_id)::int AS employee_count\n            FROM payroll_items pi\n            JOIN payroll_runs pr ON pr.id = pi.payroll_run_id\n            WHERE pr.company_id = $1 AND pr.period_year = $2\n              AND pr.status IN ('approved', 'paid')\n            GROUP BY pr.period_year, pr.period_month\n        )\n        SELECT\n            rs.period_year::text || '-' || LPAD(rs.period_month::text, 2, '0') AS \"period!\",\n            COALESCE(ec.employee_count, 0)::int AS \"employee_count!\",\n            rs.total_gross AS \"total_gross!\",\n            rs.total_net AS \"total_net!\",\n            rs.total_epf_employee AS \"total_epf_employee!\",\n            rs.total_epf_employer AS \"total_epf_employer!\",\n            rs.total_socso_employee AS \"total_socso_employee!\",\n            rs.total_socso_employer AS \"total_socso_employer!\",\n            rs.total_eis_employee AS \"total_eis_employee!\",\n            rs.total_eis_employer AS \"total_eis_employer!\",\n            rs.total_lindung_24h_employee AS \"total_lindung_24h_employee!\",\n            rs.total_pcb AS \"total_pcb!\",\n            rs.total_cp38 AS \"total_cp38!\",\n            rs.total_zakat AS \"total_zakat!\",\n            rs.total_employer_cost AS \"total_employer_cost!\"\n        FROM run_sums rs\n        LEFT JOIN emp_counts ec\n          ON ec.period_year = rs.period_year AND ec.period_month = rs.period_month\n        ORDER BY rs.period_month ASC",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "period!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "employee_count!",
+        "type_info": "Int4",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "total_gross!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "total_net!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "total_epf_employee!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "total_epf_employer!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "total_socso_employee!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "total_socso_employer!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 8,
+        "name": "total_eis_employee!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 9,
+        "name": "total_eis_employer!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 10,
+        "name": "total_lindung_24h_employee!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 11,
+        "name": "total_pcb!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 12,
+        "name": "total_cp38!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 13,
+        "name": "total_zakat!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 14,
+        "name": "total_employer_cost!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "dd587123c7365ca3153b74bbc1031c7eb2b596c2260bd54c1fe9c8650bbb2d3d"
+}

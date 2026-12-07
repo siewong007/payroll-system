@@ -1,0 +1,84 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT lb.employee_id, lb.leave_type_id,\n                  lb.entitled_days, lb.taken_days, lb.pending_days,\n                  CASE\n                      WHEN lb.carry_forward_expires_at IS NULL OR lb.carry_forward_expires_at >= make_date($2, 12, 31)\n                          THEN lb.carried_forward\n                      ELSE LEAST(\n                          lb.carried_forward,\n                          COALESCE((\n                              SELECT SUM(\n                                  LEAST(\n                                      COALESCE((lr.year_allocations->>lb.year::text)::numeric, lr.days),\n                                      GREATEST(\n                                          0::numeric,\n                                          (lb.carry_forward_expires_at - GREATEST(lr.start_date, make_date(lb.year, 1, 1)) + 1)::numeric\n                                      )\n                                  )\n                              )\n                              FROM leave_requests lr\n                              WHERE lr.employee_id = lb.employee_id\n                                AND lr.leave_type_id = lb.leave_type_id\n                                AND lr.status IN ('approved', 'pending')\n                                AND lr.start_date <= lb.carry_forward_expires_at\n                                AND lr.end_date >= make_date(lb.year, 1, 1)\n                          ), 0::numeric)\n                      )\n                  END AS \"carried_forward!\"\n           FROM leave_balances lb\n           JOIN employees e ON e.id = lb.employee_id\n           WHERE e.company_id = $1\n             AND e.is_active = TRUE\n             AND e.deleted_at IS NULL\n             AND lb.year = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "employee_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "leave_balances",
+            "name": "employee_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "leave_type_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "leave_balances",
+            "name": "leave_type_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "entitled_days",
+        "type_info": "Numeric",
+        "origin": {
+          "Table": {
+            "table": "leave_balances",
+            "name": "entitled_days"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "taken_days",
+        "type_info": "Numeric",
+        "origin": {
+          "Table": {
+            "table": "leave_balances",
+            "name": "taken_days"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "pending_days",
+        "type_info": "Numeric",
+        "origin": {
+          "Table": {
+            "table": "leave_balances",
+            "name": "pending_days"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "carried_forward!",
+        "type_info": "Numeric",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "73b1605218afafa74b756eda9a498cbb64aec130bba270b22044d256569ae15c"
+}

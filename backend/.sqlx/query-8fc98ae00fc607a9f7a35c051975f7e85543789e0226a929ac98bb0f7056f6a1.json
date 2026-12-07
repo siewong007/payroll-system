@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id FROM users\n           WHERE id = ANY($1)\n             AND is_active = TRUE\n             AND deleted_at IS NULL\n             AND archived_at IS NULL\n             AND (\n                 company_id = $2\n                 OR 'super_admin' = ANY(roles)\n                 OR EXISTS (\n                     SELECT 1 FROM user_companies uc\n                     WHERE uc.user_id = users.id AND uc.company_id = $2\n                 )\n             )",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "8fc98ae00fc607a9f7a35c051975f7e85543789e0226a929ac98bb0f7056f6a1"
+}

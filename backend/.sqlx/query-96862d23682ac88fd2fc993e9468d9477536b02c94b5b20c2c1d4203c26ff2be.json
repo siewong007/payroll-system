@@ -291,6 +291,17 @@
       },
       {
         "ordinal": 26,
+        "name": "escalate_role_snapshot",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "leave_requests",
+            "name": "escalate_role_snapshot"
+          }
+        }
+      },
+      {
+        "ordinal": 27,
         "name": "leave_type_name?",
         "type_info": "Varchar",
         "origin": "Expression"
@@ -327,6 +338,7 @@
       true,
       false,
       false,
+      true,
       true,
       true,
       true,

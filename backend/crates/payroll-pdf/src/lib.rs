@@ -372,6 +372,8 @@ mod tests {
             ytd_pcb: 120_000,
             ytd_cp38: 0,
             ytd_zakat: 0,
+            bik_annual: 0,
+            vola_annual: 0,
         };
         let cp22a_pdf = render_cp22a_pdf(&cp22a, &fonts).expect("cp22a");
         assert!(cp22a_pdf.starts_with(b"%PDF-"));

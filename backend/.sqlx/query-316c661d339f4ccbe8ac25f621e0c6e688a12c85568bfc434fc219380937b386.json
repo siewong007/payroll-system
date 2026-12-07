@@ -1,0 +1,62 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT entitled_days,\n                  taken_days,\n                  pending_days,\n                  CASE\n                      WHEN carry_forward_expires_at IS NULL OR carry_forward_expires_at >= $4::date\n                          THEN carried_forward\n                      ELSE LEAST(\n                          carried_forward,\n                          COALESCE((\n                              SELECT SUM(\n                                  LEAST(\n                                      COALESCE((lr.year_allocations->>leave_balances.year::text)::numeric, lr.days),\n                                      GREATEST(\n                                          0::numeric,\n                                          (leave_balances.carry_forward_expires_at - GREATEST(lr.start_date, make_date(leave_balances.year, 1, 1)) + 1)::numeric\n                                      )\n                                  )\n                              )\n                              FROM leave_requests lr\n                              WHERE lr.employee_id = leave_balances.employee_id\n                                AND lr.leave_type_id = leave_balances.leave_type_id\n                                AND lr.status IN ('approved', 'pending')\n                                AND lr.start_date <= leave_balances.carry_forward_expires_at\n                                AND lr.end_date >= make_date(leave_balances.year, 1, 1)\n                          ), 0::numeric)\n                      )\n                  END AS \"effective_carried!\"\n           FROM leave_balances\n           WHERE employee_id = $1 AND leave_type_id = $2 AND year = $3",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "entitled_days",
+        "type_info": "Numeric",
+        "origin": {
+          "Table": {
+            "table": "leave_balances",
+            "name": "entitled_days"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "taken_days",
+        "type_info": "Numeric",
+        "origin": {
+          "Table": {
+            "table": "leave_balances",
+            "name": "taken_days"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "pending_days",
+        "type_info": "Numeric",
+        "origin": {
+          "Table": {
+            "table": "leave_balances",
+            "name": "pending_days"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "effective_carried!",
+        "type_info": "Numeric",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Int4",
+        "Date"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "316c661d339f4ccbe8ac25f621e0c6e688a12c85568bfc434fc219380937b386"
+}

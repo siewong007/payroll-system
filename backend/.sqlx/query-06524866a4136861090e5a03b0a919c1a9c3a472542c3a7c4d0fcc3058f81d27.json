@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE leave_balances\n        SET pending_days = pending_days + $3, updated_at = NOW()\n        WHERE employee_id = $1 AND leave_type_id = $2 AND year = $4\n          AND taken_days + pending_days + $3 <= entitled_days + CASE\n              WHEN carry_forward_expires_at IS NULL OR carry_forward_expires_at >= $5::date\n                  THEN carried_forward\n              ELSE LEAST(\n                  carried_forward,\n                  COALESCE((\n                      SELECT SUM(\n                          LEAST(\n                              COALESCE((lr.year_allocations->>leave_balances.year::text)::numeric, lr.days),\n                              GREATEST(\n                                  0::numeric,\n                                  (leave_balances.carry_forward_expires_at - GREATEST(lr.start_date, make_date(leave_balances.year, 1, 1)) + 1)::numeric\n                              )\n                          )\n                      )\n                      FROM leave_requests lr\n                      WHERE lr.employee_id = leave_balances.employee_id\n                        AND lr.leave_type_id = leave_balances.leave_type_id\n                        AND lr.status IN ('approved', 'pending')\n                        AND lr.start_date <= leave_balances.carry_forward_expires_at\n                        AND lr.end_date >= make_date(leave_balances.year, 1, 1)\n                  ), 0::numeric)\n              )\n          END",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Numeric",
+        "Int4",
+        "Date"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "06524866a4136861090e5a03b0a919c1a9c3a472542c3a7c4d0fcc3058f81d27"
+}

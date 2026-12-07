@@ -1,0 +1,186 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT d.id, d.company_id, d.delegator_user_id, d.delegate_user_id,\n               d.scope, d.starts_at, d.ends_at, d.reason, d.is_active,\n               d.created_by, d.created_at, d.updated_at,\n               u1.full_name AS \"delegator_name?\",\n               u2.full_name AS \"delegate_name?\"\n           FROM approval_delegations d\n           JOIN users u1 ON u1.id = d.delegator_user_id\n           JOIN users u2 ON u2.id = d.delegate_user_id\n           WHERE d.company_id = $1\n             AND ($2::uuid IS NULL OR d.delegator_user_id = $2 OR d.delegate_user_id = $2)\n             AND (\n                 $3::bool IS NOT TRUE\n                 OR (\n                     u1.deleted_at IS NULL AND u1.archived_at IS NULL\n                     AND u2.deleted_at IS NULL AND u2.archived_at IS NULL\n                     AND NOT (u1.roles && ARRAY['admin', 'super_admin']::varchar[])\n                     AND NOT (u2.roles && ARRAY['admin', 'super_admin']::varchar[])\n                 )\n             )\n           ORDER BY d.starts_at DESC, d.created_at DESC",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "approval_delegations",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "company_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "approval_delegations",
+            "name": "company_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "delegator_user_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "approval_delegations",
+            "name": "delegator_user_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "delegate_user_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "approval_delegations",
+            "name": "delegate_user_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "scope",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "approval_delegations",
+            "name": "scope"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "starts_at",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "approval_delegations",
+            "name": "starts_at"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "ends_at",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "approval_delegations",
+            "name": "ends_at"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "reason",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "approval_delegations",
+            "name": "reason"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "is_active",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "approval_delegations",
+            "name": "is_active"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "created_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "approval_delegations",
+            "name": "created_by"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "approval_delegations",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "updated_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "approval_delegations",
+            "name": "updated_at"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "delegator_name?",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "full_name"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "delegate_name?",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "full_name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Bool"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      true,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "fd12021a12384feaf22e40a1659aa2f8d2df8375462683e02edb4593abc94990"
+}

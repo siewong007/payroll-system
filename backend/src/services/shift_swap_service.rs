@@ -400,6 +400,12 @@ pub async fn approve_swap(
             "Shift swap must be accepted by the colleague before manager approval".into(),
         ));
     }
+    let today = shift_schedule_service::company_today(pool, company_id).await?;
+    if existing.requester_work_date < today || existing.target_work_date < today {
+        return Err(AppError::BadRequest(
+            "Cannot approve a shift swap whose dates are in the past".into(),
+        ));
+    }
 
     let reviewer = users::get_by_id(&mut *tx, reviewer_id)
         .await?

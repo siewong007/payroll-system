@@ -5,12 +5,14 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use super::mailer::{
-    EmailOptions, SharedMailer, get_outbox_attachment, load_company_attachment, mailbox,
-    normalize_address_list, normalize_reply_to, remove_outbox_attachment, store_outbox_attachment,
+    EmailOptions, SharedMailer, get_outbox_attachment, load_company_attachment,
+    load_verified_outbox_attachment, mailbox, normalize_address_list, normalize_reply_to,
+    remove_outbox_attachment, store_outbox_attachment,
 };
 use super::templates::{
-    LetterVariables, employee_letter_variables, redact_smtp_error, sanitize_header_text,
-    substitute_letter_variables, substitute_letter_variables_html,
+    LetterVariables, employee_letter_variables, ensure_letter_variable_permissions,
+    redact_smtp_error, sanitize_header_text, substitute_letter_variables,
+    substitute_letter_variables_html,
 };
 use crate::core::config::AppConfig;
 use crate::core::error::{AppError, AppResult};
@@ -153,7 +155,7 @@ pub async fn process_outbox_batch(
             let att_res = match get_outbox_attachment(row.id) {
                 Some(att) => Ok(Some(att)),
                 None => match row.attachment_upload_url.as_deref() {
-                    Some(url) => load_company_attachment(
+                    Some(url) => load_verified_outbox_attachment(
                         pool,
                         row.company_id,
                         Some(url),
@@ -232,9 +234,18 @@ pub async fn send_bulk_letters(
     company_id: Uuid,
     req: SendBulkLettersRequest,
     hide_privileged: bool,
+    allow_payroll: bool,
+    allow_personal: bool,
+    upload_access: &crate::models::upload::UploadAccess,
     actor_id: Uuid,
     audit_meta: Option<&AuditRequestMeta>,
 ) -> AppResult<SendBulkLettersResponse> {
+    ensure_letter_variable_permissions(
+        &req.subject,
+        &req.body_html,
+        allow_payroll,
+        allow_personal,
+    )?;
     if req.employee_ids.is_empty() {
         return Err(AppError::BadRequest(
             "Select at least one employee to send bulk letters.".into(),
@@ -258,7 +269,7 @@ pub async fn send_bulk_letters(
     let reply_to_norm = normalize_reply_to(req.reply_to.as_deref())?;
     let attachment = load_company_attachment(
         pool,
-        company_id,
+        upload_access,
         req.attachment_url.as_deref(),
         req.attachment_filename.as_deref(),
     )
@@ -325,6 +336,8 @@ pub async fn send_bulk_letters(
 
         let (basic_salary, ic_number, date_resigned, today_date, company_address, probation_end) =
             employee_letter_variables(&emp, &company, today);
+        let effective_basic_salary = if allow_payroll { &basic_salary } else { "" };
+        let effective_ic_number = if allow_personal { &ic_number } else { "" };
         let date_joined = emp.date_joined.to_string();
         let vars = LetterVariables {
             employee_name: &emp.full_name,
@@ -334,8 +347,8 @@ pub async fn send_bulk_letters(
             department: emp.department.as_deref().unwrap_or(""),
             date_joined: &date_joined,
             company_name: &company.name,
-            basic_salary: &basic_salary,
-            ic_number: &ic_number,
+            basic_salary: effective_basic_salary,
+            ic_number: effective_ic_number,
             date_resigned: &date_resigned,
             today_date: &today_date,
             company_address: &company_address,

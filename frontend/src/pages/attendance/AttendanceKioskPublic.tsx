@@ -91,7 +91,7 @@ export function AttendanceKioskPublic() {
     timezone?: string;
     pinLocked: boolean;
   }>({ pinLocked: false });
-  const [pinModalAction, setPinModalAction] = useState<'qr' | 'camera' | 'unpair' | null>(null);
+  const [pinModalAction, setPinModalAction] = useState<'qr' | 'camera' | 'unpair' | 'unremember' | null>(null);
   const [pinInput, setPinInput] = useState('');
   const [pinError, setPinError] = useState('');
   const [verifyingPin, setVerifyingPin] = useState(false);
@@ -586,8 +586,8 @@ export function AttendanceKioskPublic() {
     setStatus({ kind: 'fatal', message: t('attendance.kiosk.missingCredential') });
   }, [t]);
 
-  const requestProtectedAction = (action: 'qr' | 'camera' | 'unpair') => {
-    if (action !== 'unpair' && mode === action) return;
+  const requestProtectedAction = (action: 'qr' | 'camera' | 'unpair' | 'unremember') => {
+    if (action !== 'unpair' && action !== 'unremember' && mode === action) return;
     if (kioskMeta.pinLocked) {
       setPinInput('');
       setPinError('');
@@ -595,6 +595,7 @@ export function AttendanceKioskPublic() {
       return;
     }
     if (action === 'unpair') performUnpair();
+    else if (action === 'unremember') toggleRememberDevice(false);
     else setMode(action);
   };
 
@@ -612,6 +613,7 @@ export function AttendanceKioskPublic() {
       setPinModalAction(null);
       setPinInput('');
       if (pending === 'unpair') performUnpair();
+      else if (pending === 'unremember') toggleRememberDevice(false);
       else setMode(pending);
     } catch (err) {
       setPinError(getErrorMessage(err, t('attendance.kiosk.pinInvalid')));
@@ -692,7 +694,10 @@ export function AttendanceKioskPublic() {
                   <input
                     type="checkbox"
                     checked={rememberDevice}
-                    onChange={(e) => toggleRememberDevice(e.target.checked)}
+                    onChange={(e) => {
+                      if (e.target.checked) toggleRememberDevice(true);
+                      else requestProtectedAction('unremember');
+                    }}
                     className="rounded border-zinc-600 bg-zinc-900 accent-emerald-500"
                   />
                   <span>{t('attendance.kiosk.rememberDevice')}</span>

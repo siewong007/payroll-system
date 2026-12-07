@@ -50,7 +50,7 @@ pub async fn list_leave_filtered(
             lr.created_at, lr.updated_at,
             lr.created_by, lr.updated_by, lr.editor_ids,
             lr.current_approval_level, lr.required_approval_levels,
-            lr.level1_reviewed_by, lr.level1_reviewed_at, lr.level1_review_notes,
+            lr.level1_reviewed_by, lr.level1_reviewed_at, lr.level1_review_notes, lr.escalate_role_snapshot,
             lt.name AS "leave_type_name?",
             e.full_name AS "employee_name?",
             e.employee_number AS "employee_number?"

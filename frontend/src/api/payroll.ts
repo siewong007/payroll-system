@@ -11,6 +11,8 @@ import { runWithFallback } from '@/wasm/workerClient';
 import type {
   AuditLog,
   BackgroundJob,
+  CompensationSimulateRequest,
+  CompensationSimulateResponse,
   CreatePayrollEntryRequest,
   GlExportFormat,
   ImportExternalPayrollRequest,
@@ -26,6 +28,7 @@ import type {
   PayrollGroup,
   PayrollPreview,
   PayrollRun,
+  PayrollRunVarianceResponse,
   PayrollSummary,
   PayslipBreakdown,
   PayslipEmailDispatchResponse,
@@ -374,5 +377,25 @@ export async function applyAttendanceStaging(body: {
     '/payroll/attendance-staging/apply',
     body,
   );
+  return data;
+}
+
+export async function getPayrollRunVariance(
+  runId: string,
+  baselineRunId?: string,
+): Promise<PayrollRunVarianceResponse> {
+  const { data } = await api.get<PayrollRunVarianceResponse>(
+    `/payroll/runs/${runId}/variance`,
+    {
+      params: baselineRunId ? { baseline_run_id: baselineRunId } : undefined,
+    },
+  );
+  return data;
+}
+
+export async function simulateCompensation(
+  req: CompensationSimulateRequest,
+): Promise<CompensationSimulateResponse> {
+  const { data } = await api.post<CompensationSimulateResponse>('/payroll/simulate', req);
   return data;
 }

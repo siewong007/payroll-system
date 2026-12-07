@@ -57,6 +57,10 @@ const OpeningBalancesPage = lazyNamed(
   () => import('@/pages/payroll/OpeningBalancesPage'),
   'OpeningBalancesPage',
 );
+const PayrollSimulatorPage = lazyNamed(
+  () => import('@/pages/payroll/PayrollSimulatorPage'),
+  'PayrollSimulatorPage',
+);
 const PayrollDetail = lazyNamed(() => import('@/pages/payroll/PayrollDetail'), 'PayrollDetail');
 const DocumentsPage = lazyNamed(() => import('@/pages/documents/DocumentsPage'), 'DocumentsPage');
 const CompanyProfile = lazyNamed(() => import('@/pages/company/CompanyProfile'), 'CompanyProfile');
@@ -347,6 +351,14 @@ export default function App() {
                         requiresCompany
                       >
                         <OpeningBalancesPage />
+                      </PermissionGuard>
+                    )}
+                  />
+                  <Route
+                    path={ROUTES.PAYROLL_SIMULATOR}
+                    element={(
+                      <PermissionGuard requires="view_payroll" requiresCompany>
+                        <PayrollSimulatorPage />
                       </PermissionGuard>
                     )}
                   />

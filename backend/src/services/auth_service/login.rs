@@ -123,9 +123,17 @@ pub async fn login(
 
     // The terminated-employee check lives in `get_active_user`, which
     // `complete_login` loads through — one gate covering every minting path
-    // rather than one copy per caller.
-    complete_login(
-        pool, user.id, jwt_secret, jwt_expiry, user_agent, "password", audit_meta,
+    // rather than one copy per caller. Passing `user.password_hash` closes the
+    // TOCTOU window if the password is reset mid-login.
+    complete_login_with_expected_hash(
+        pool,
+        user.id,
+        Some(&user.password_hash),
+        jwt_secret,
+        jwt_expiry,
+        user_agent,
+        "password",
+        audit_meta,
     )
     .await
 }
@@ -253,12 +261,10 @@ pub async fn issue_session(
     login_method: &str,
     audit_meta: Option<&AuditRequestMeta>,
 ) -> AppResult<LoginResponseWithRefresh> {
-    // The 2FA-completing path bypasses complete_login by design, so policy
-    // runs here as well — after the code check, before anything is minted.
-    enforce_two_factor_policy(pool, &user).await?;
     issue_session_verified(
         pool,
         user,
+        None,
         jwt_secret,
         jwt_expiry,
         user_agent,
@@ -268,46 +274,75 @@ pub async fn issue_session(
     .await
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn issue_session_verified(
     pool: &PgPool,
     user: User,
+    expected_password_hash: Option<&str>,
     jwt_secret: &str,
     jwt_expiry: i64,
     user_agent: Option<&str>,
     login_method: &str,
     audit_meta: Option<&AuditRequestMeta>,
 ) -> AppResult<LoginResponseWithRefresh> {
-    users::update_last_login(pool, user.id).await?;
+    let ip_address = audit_meta.and_then(|m| m.ip_address.as_deref());
+    let mut tx = pool.begin().await?;
 
-    let _ = audit_service::log_action_with_metadata(
-        pool,
-        user.company_id,
-        Some(user.id),
+    // Lock the user row `FOR UPDATE` and re-verify active/unarchived status,
+    // linked employee active status, password hash currency, and 2FA policy inside
+    // the exact transaction that creates the session + refresh token.
+    let locked_user = users::lock_active_by_id(&mut *tx, user.id)
+        .await?
+        .ok_or_else(|| AppError::Unauthorized("User not found or inactive".into()))?;
+
+    if !linked_employee_active(&mut *tx, locked_user.employee_id).await? {
+        return Err(AppError::Unauthorized(EMPLOYEE_DELETED_MSG.into()));
+    }
+
+    if let Some(expected_hash) = expected_password_hash
+        && locked_user.password_hash != expected_hash
+    {
+        return Err(AppError::Unauthorized(
+            "Credentials changed during sign-in; please sign in again".into(),
+        ));
+    }
+
+    enforce_two_factor_policy_with(&mut tx, &locked_user).await?;
+
+    users::update_last_login(&mut *tx, locked_user.id).await?;
+
+    let (session_id, refresh_token) =
+        session_service::create_session_in_tx(&mut tx, locked_user.id, user_agent, ip_address)
+            .await?;
+
+    audit_service::log_action_with_metadata(
+        &mut *tx,
+        locked_user.company_id,
+        Some(locked_user.id),
         "login",
         "auth",
-        Some(user.id),
+        Some(locked_user.id),
         None::<serde_json::Value>,
         Some(serde_json::json!({ "method": login_method })),
         Some("Login succeeded"),
         audit_meta,
     )
-    .await;
+    .await?;
 
-    let ip_address = audit_meta.and_then(|m| m.ip_address.as_deref());
-    let (session_id, refresh_token) =
-        session_service::create_session(pool, user.id, user_agent, ip_address).await?;
+    tx.commit().await?;
+
     let token = create_token(
-        user.id,
-        &user.email,
-        &user.roles,
-        user.company_id,
-        user.employee_id,
+        locked_user.id,
+        &locked_user.email,
+        &locked_user.roles,
+        locked_user.company_id,
+        locked_user.employee_id,
         session_id,
         jwt_secret,
         jwt_expiry,
     )?;
 
-    let user_response = build_user_response(pool, user).await?;
+    let user_response = build_user_response(pool, locked_user).await?;
     Ok(LoginResponseWithRefresh {
         token,
         refresh_token,
@@ -348,7 +383,38 @@ pub async fn complete_login(
     login_method: &str,
     audit_meta: Option<&AuditRequestMeta>,
 ) -> AppResult<LoginOutcome> {
+    complete_login_with_expected_hash(
+        pool,
+        user_id,
+        None,
+        jwt_secret,
+        jwt_expiry,
+        user_agent,
+        login_method,
+        audit_meta,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn complete_login_with_expected_hash(
+    pool: &PgPool,
+    user_id: Uuid,
+    expected_password_hash: Option<&str>,
+    jwt_secret: &str,
+    jwt_expiry: i64,
+    user_agent: Option<&str>,
+    login_method: &str,
+    audit_meta: Option<&AuditRequestMeta>,
+) -> AppResult<LoginOutcome> {
     let user = get_active_user(pool, user_id).await?;
+    if let Some(expected_hash) = expected_password_hash
+        && user.password_hash != expected_hash
+    {
+        return Err(AppError::Unauthorized(
+            "Credentials changed during sign-in; please sign in again".into(),
+        ));
+    }
 
     // Enforcement runs BEFORE the MFA branch: a privileged user with no
     // enrolment has no second factor to complete and must be stopped here.
@@ -365,6 +431,7 @@ pub async fn complete_login(
     let session = issue_session_verified(
         pool,
         user,
+        expected_password_hash,
         jwt_secret,
         jwt_expiry,
         user_agent,
@@ -384,29 +451,31 @@ pub async fn refresh_session(
     jwt_expiry: i64,
     ip_address: Option<&str>,
 ) -> AppResult<LoginResponseWithRefresh> {
-    // The retire, the checks and the successor share one transaction. As three
-    // autocommit statements, two concurrent refreshes both passed the read and
-    // both inserted, leaving a second live credential on the session that
-    // `/auth/sessions` can neither show nor revoke.
-    let mut tx = pool.begin().await?;
-
-    let Some(token) = session_service::consume_for_rotation(&mut tx, raw_token).await? else {
-        // Nothing was written; roll back before classifying, because the
-        // classification may itself need to revoke the family.
-        tx.rollback().await?;
+    // Resolve the owner read-only first so the transaction can acquire row locks in
+    // canonical revocation order (`users FOR UPDATE -> user_sessions FOR UPDATE ->
+    // refresh_tokens::consume_active`) and never deadlock against password resets,
+    // account archival, or session revocations.
+    let Some((user_id, session_id)) = session_service::find_active_owner(pool, raw_token).await?
+    else {
         return Err(session_service::classify_rotation_miss(pool, raw_token).await);
     };
 
-    let Some(mut user) = users::get_active_by_id(&mut *tx, token.user_id).await? else {
-        user_sessions::revoke(&mut *tx, token.user_id, token.session_id).await?;
-        refresh_tokens::revoke_for_session(&mut *tx, token.session_id).await?;
+    let mut tx = pool.begin().await?;
+
+    let locked = users::lock_by_id(&mut *tx, user_id).await?;
+    let session_active = user_sessions::lock_by_id(&mut *tx, user_id, session_id).await?;
+
+    let Some(locked) = locked.filter(|l| l.is_eligible) else {
+        user_sessions::revoke(&mut *tx, user_id, session_id).await?;
+        refresh_tokens::revoke_for_session(&mut *tx, session_id).await?;
         tx.commit().await?;
         return Err(AppError::Unauthorized("User not found or inactive".into()));
     };
+    let mut user = locked.user;
 
-    if !user_sessions::is_active(&mut *tx, user.id, token.session_id).await? {
-        user_sessions::revoke(&mut *tx, user.id, token.session_id).await?;
-        refresh_tokens::revoke_for_session(&mut *tx, token.session_id).await?;
+    if !matches!(session_active, Some(true)) {
+        user_sessions::revoke(&mut *tx, user.id, session_id).await?;
+        refresh_tokens::revoke_for_session(&mut *tx, session_id).await?;
         tx.commit().await?;
         return Err(AppError::Unauthorized(
             "Session has expired or was revoked".into(),
@@ -425,8 +494,8 @@ pub async fn refresh_session(
             users::clear_active_company(&mut *tx, user.id).await?;
             user.company_id = None;
         } else {
-            user_sessions::revoke(&mut *tx, user.id, token.session_id).await?;
-            refresh_tokens::revoke_for_session(&mut *tx, token.session_id).await?;
+            user_sessions::revoke(&mut *tx, user.id, session_id).await?;
+            refresh_tokens::revoke_for_session(&mut *tx, session_id).await?;
             tx.commit().await?;
             return Err(AppError::Unauthorized(
                 "Session company access has been revoked".into(),
@@ -435,23 +504,25 @@ pub async fn refresh_session(
     }
 
     // Checked inline rather than via `get_active_user` so a terminated employee
-    // loses the entire token family, not just the one token they presented —
-    // the old code revoked that single token and left the rest of the family
-    // able to keep refreshing.
+    // loses the entire token family, not just the one token they presented.
     if !linked_employee_active(&mut *tx, user.employee_id).await? {
-        user_sessions::revoke(&mut *tx, user.id, token.session_id).await?;
-        refresh_tokens::revoke_for_session(&mut *tx, token.session_id).await?;
-        // Committed, not rolled back: the revocation is the point of this path.
+        user_sessions::revoke(&mut *tx, user.id, session_id).await?;
+        refresh_tokens::revoke_for_session(&mut *tx, session_id).await?;
         tx.commit().await?;
         return Err(AppError::Unauthorized(EMPLOYEE_DELETED_MSG.into()));
     }
 
     if let Err(err) = enforce_two_factor_policy_with(&mut tx, &user).await {
-        user_sessions::revoke(&mut *tx, user.id, token.session_id).await?;
-        refresh_tokens::revoke_for_session(&mut *tx, token.session_id).await?;
+        user_sessions::revoke(&mut *tx, user.id, session_id).await?;
+        refresh_tokens::revoke_for_session(&mut *tx, session_id).await?;
         tx.commit().await?;
         return Err(AppError::Unauthorized(err.client_response().1));
     }
+
+    let Some(token) = session_service::consume_for_rotation(&mut tx, raw_token).await? else {
+        tx.rollback().await?;
+        return Err(session_service::classify_rotation_miss(pool, raw_token).await);
+    };
 
     let new_refresh =
         session_service::issue_rotated(&mut tx, user.id, token.session_id, ip_address).await?;

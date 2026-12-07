@@ -451,14 +451,14 @@ pub async fn claim_qr_token_at(
     })
 }
 
-pub(super) async fn mark_qr_token_consumed(
-    pool: &PgPool,
+pub(super) async fn mark_qr_token_consumed<'e>(
+    executor: impl sqlx::Executor<'e, Database = sqlx::Postgres>,
     company_id: Uuid,
     token_id: Uuid,
     employee_id: Uuid,
 ) -> AppResult<()> {
     attendance_qr_token_claims::mark_consumed(
-        pool,
+        executor,
         company_id,
         token_id,
         employee_id,
@@ -1008,7 +1008,7 @@ pub async fn kiosk_camera_check_in(
                 }
             }
             let updated = attendance_records::check_out_with_context(
-                &mut *check_tx,
+                &mut check_tx,
                 &CheckOutUpdateParams {
                     employee_id: personal.employee_id,
                     latitude: None,

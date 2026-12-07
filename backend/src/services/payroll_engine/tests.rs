@@ -184,6 +184,8 @@ mod payslip_golden_tests {
             epf_additional: HashMap::new(),
             socso_additional: HashMap::new(),
             eis_additional: HashMap::new(),
+            bonus_epf_earnings: HashMap::new(),
+            recurring_taxable_allowances: HashMap::new(),
             staged_entry_ids: HashMap::new(),
             same_month_prior: HashMap::new(),
             ot_settings: OvertimeSettings::statutory_defaults(),
@@ -602,8 +604,10 @@ mod payslip_golden_tests {
         assert_eq!(bonused.socso.employee, baseline.socso.employee);
 
         // …while the normal PCB leg is untouched and the differential rides
-        // on top.
-        assert_eq!(bonused.pcb, baseline.pcb + 90_000);
+        // on top. LHDN MTD Schedule 2 Step 2 subtracts projected normal-month
+        // withholding (`normal_pcb * remaining`), offsetting 15 sen of 5-sen
+        // normal-PCB rounding surplus over 7 months.
+        assert_eq!(bonused.pcb, baseline.pcb + 89_985);
     }
 
     #[test]
@@ -689,7 +693,10 @@ mod payslip_golden_tests {
         assert_eq!(bonused.socso.employer, baseline.socso.employer);
         assert_eq!(bonused.eis.employee, baseline.eis.employee);
         assert_eq!(bonused.eis.employer, baseline.eis.employer);
-        assert_eq!(bonused.pcb, baseline.pcb + 90_000);
+        // LHDN MTD Schedule 2 Step 2 subtracts projected normal-month withholding
+        // (`normal_pcb * remaining`), offsetting 15 sen of 5-sen rounding surplus
+        // over 7 remaining months.
+        assert_eq!(bonused.pcb, baseline.pcb + 89_985);
     }
 
     #[test]

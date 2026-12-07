@@ -58,17 +58,17 @@ EOF
 : > "$TEST_CALL_LOG"
 : > "$TEST_RELOAD_COUNT_FILE"
 out=$(bash "$here/bin/harden-payroll-caddy.sh")
-grep -Fq 'caddy api hardening: enabled CF-Connecting-IP stripping in payrollmy.Caddyfile' <<<"$out"
+grep -Fq 'caddy api hardening: enabled Cloudflare-only origin enforcement in payrollmy.Caddyfile' <<<"$out"
+grep -Fq 'respond @not_cloudflare_origin 403' "$CADDY_DIR/payrollmy.Caddyfile"
 grep -Fq 'request_header @not_cloudflare_origin -CF-Connecting-IP' "$CADDY_DIR/payrollmy.Caddyfile"
 grep -Fq 'request_header @not_cloudflare_origin -X-Real-IP' "$CADDY_DIR/payrollmy.Caddyfile"
-grep -Eq 'respond[[:space:]]+@not_cloudflare[[:space:]]+403|request_header[[:space:]]+.*-CF-Connecting-IP' "$CADDY_DIR/payrollmy.Caddyfile"
 grep -Fq "caddy validate --config $CADDY_MAIN" "$TEST_CALL_LOG"
 grep -Fq 'systemctl reload caddy' "$TEST_CALL_LOG"
 
-# Verify injection only appears inside api.payrollmy.com (1 occurrence total)
-[[ "$(grep -c '@not_cloudflare_origin' "$CADDY_DIR/payrollmy.Caddyfile")" -eq 3 ]]
+# Verify injection only appears inside api.payrollmy.com
+[[ "$(grep -c '@not_cloudflare_origin' "$CADDY_DIR/payrollmy.Caddyfile")" -eq 4 ]]
 frontend_block=$(awk '/^payrollmy\.com / { p = 1 } p { print } p && /^\}/ { p = 0 }' "$CADDY_DIR/payrollmy.Caddyfile")
-[[ "$(grep -c 'request_header' <<<"$frontend_block" || true)" -eq 0 ]]
+[[ "$(grep -c 'request_header\|respond' <<<"$frontend_block" || true)" -eq 0 ]]
 
 # 2. Re-run is a strict no-op (no duplicate lines, no second reload)
 cp -p "$CADDY_DIR/payrollmy.Caddyfile" "$tmp/after_first.Caddyfile"
@@ -77,6 +77,18 @@ out2=$(bash "$here/bin/harden-payroll-caddy.sh")
 grep -Fq 'caddy api hardening: already present in payrollmy.Caddyfile' <<<"$out2"
 diff -u "$tmp/after_first.Caddyfile" "$CADDY_DIR/payrollmy.Caddyfile"
 [[ ! -s "$TEST_CALL_LOG" ]]
+
+# 2b. Legacy header-strip-only block upgrades to include respond 403
+cat >"$CADDY_DIR/payrollmy.Caddyfile" <<'EOF'
+https://api.payrollmy.com {
+    @not_cloudflare_origin not remote_ip 173.245.48.0/20
+    request_header @not_cloudflare_origin -CF-Connecting-IP
+    reverse_proxy 127.0.0.1:8080
+}
+EOF
+out2b=$(bash "$here/bin/harden-payroll-caddy.sh")
+grep -Fq 'caddy api hardening: enabled Cloudflare-only origin enforcement in payrollmy.Caddyfile' <<<"$out2b"
+grep -Fq 'respond @not_cloudflare_origin 403' "$CADDY_DIR/payrollmy.Caddyfile"
 
 # 3. File already hardened with `respond @not_cloudflare 403` is a no-op
 cat >"$CADDY_DIR/payrollmy.Caddyfile" <<'EOF'

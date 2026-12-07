@@ -55,13 +55,21 @@ pub async fn leave_balances_with_type(
                 ELSE LEAST(
                     lb.carried_forward,
                     COALESCE((
-                        SELECT SUM(lr.days)
+                        SELECT SUM(
+                            LEAST(
+                                COALESCE((lr.year_allocations->>lb.year::text)::numeric, lr.days),
+                                GREATEST(
+                                    0::numeric,
+                                    (lb.carry_forward_expires_at - GREATEST(lr.start_date, make_date(lb.year, 1, 1)) + 1)::numeric
+                                )
+                            )
+                        )
                         FROM leave_requests lr
                         WHERE lr.employee_id = lb.employee_id
                           AND lr.leave_type_id = lb.leave_type_id
-                          AND EXTRACT(YEAR FROM lr.start_date)::int = lb.year
                           AND lr.status IN ('approved', 'pending')
                           AND lr.start_date <= lb.carry_forward_expires_at
+                          AND lr.end_date >= make_date(lb.year, 1, 1)
                     ), 0::numeric)
                 )
             END AS "available_carried_forward!",
@@ -95,7 +103,7 @@ pub async fn approved_leaves_for_year(
             lr.created_at, lr.updated_at,
             lr.created_by, lr.updated_by, lr.editor_ids,
             lr.current_approval_level, lr.required_approval_levels,
-            lr.level1_reviewed_by, lr.level1_reviewed_at, lr.level1_review_notes,
+            lr.level1_reviewed_by, lr.level1_reviewed_at, lr.level1_review_notes, lr.escalate_role_snapshot,
             lt.name AS "leave_type_name?"
         FROM leave_requests lr
         JOIN leave_types lt ON lr.leave_type_id = lt.id

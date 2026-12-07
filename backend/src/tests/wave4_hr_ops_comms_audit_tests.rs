@@ -849,14 +849,30 @@ async fn wave4c_letters_v2_and_notifications_push_v2() {
     let (emp_token, emp_user_id) =
         token_for_linked_employee(&pool, company_id, emp_a, "employee").await;
     let (admin_token, admin_user_id) = token_and_user_for(&pool, company_id, "admin").await;
+    let (payroll_token, _) = token_and_user_for(&pool, company_id, "payroll_admin").await;
     let app = app_for(pool.clone()).await;
 
-    // 1. Letters v2: all 13 merge variables
-    let (st, bytes, _) = send_req(
+    // 1. Letters v2: `admin` lacks payroll permission and cannot expand `{{basic_salary}}`
+    let (st, _, _) = send_req(
         &app,
         "POST",
         "/api/email/preview",
         &admin_token,
+        Some(json!({
+            "employee_id": emp_a,
+            "subject": "Salary {{employee_name}}",
+            "body_html": "<p>{{basic_salary}}</p>"
+        })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+
+    // `payroll_admin` expands all 13 merge variables cleanly
+    let (st, bytes, _) = send_req(
+        &app,
+        "POST",
+        "/api/email/preview",
+        &payroll_token,
         Some(json!({
             "employee_id": emp_a,
             "subject": "Hello {{employee_name}} at {{company_name}}",

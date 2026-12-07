@@ -83,15 +83,10 @@ pub(crate) fn calculate_pcb_with(tables: &StatutoryTables, input: &PcbInput) -> 
     let (reliefs, remaining_epf_headroom) =
         calculate_reliefs_with_epf_headroom(tables, input, remaining_months, tax_year)?;
 
-    // Steps 3-6: chargeable income, brackets, rebates, zakat.
-    let projected_zakat = input
-        .zakat_monthly
-        .checked_mul(remaining_i64)
-        .ok_or_else(|| AppError::BadRequest("Payroll calculation overflow".into()))?;
-    let total_zakat = input
-        .ytd_zakat
-        .checked_add(projected_zakat)
-        .ok_or_else(|| AppError::BadRequest("Payroll calculation overflow".into()))?;
+    // Steps 3-6: chargeable income, brackets, rebates, actual YTD zakat (per LHDN MTD spec,
+    // current-month zakat is NOT projected over future months — only YTD zakat feeds
+    // annual tax, and current-month zakat offsets the calculated MTD ringgit-for-ringgit).
+    let total_zakat = input.ytd_zakat.max(0);
     let is_non_working_spouse = input.marital_status == "married" && !input.working_spouse;
     let annual_tax = annual_tax_payable(
         tables,
@@ -101,21 +96,30 @@ pub(crate) fn calculate_pcb_with(tables: &StatutoryTables, input: &PcbInput) -> 
         is_non_working_spouse,
     )?;
 
-    // Step 7: Monthly PCB = (annual_tax - YTD_pcb) / remaining_months
+    // Step 7: Monthly PCB = ceil((annual_tax - YTD_pcb) / remaining_months)
     let monthly_pcb = if remaining_months > 0 {
         let remaining_tax = annual_tax
             .checked_sub(input.ytd_pcb)
             .ok_or_else(|| AppError::BadRequest("Payroll calculation overflow".into()))?;
-        remaining_tax / remaining_i64
+        if remaining_tax > 0 {
+            remaining_tax
+                .checked_add(remaining_i64 - 1)
+                .ok_or_else(|| AppError::BadRequest("Payroll calculation overflow".into()))?
+                / remaining_i64
+        } else {
+            0
+        }
     } else {
         0
     };
 
-    // Step 8: Round up to nearest 5 sen (LHDN computerised MTD rule)
-    let normal_pcb = round_up_to_5_sen(monthly_pcb.max(0));
+    // Step 8: Round up to nearest 5 sen before subtracting current-month Zakat.
+    let normal_pcb_before_zakat = round_up_to_5_sen(monthly_pcb.max(0));
+    let month_zakat = input.zakat_monthly.max(0);
 
-    // Step 9: additional remuneration via Schedule 2 differential (incorporating K_t EPF headroom)
-    let total_pcb = if input.bonus_amount > 0 {
+    // Step 9: additional remuneration via Schedule 2 differential (incorporating K_t EPF headroom
+    // and YTD PCB overpayment absorption), then offset by current-month Zakat before the RM10 floor.
+    let gross_mtd_before_zakat = if input.bonus_amount > 0 {
         let bonus_epf_relief = input
             .epf_additional_monthly
             .max(0)
@@ -123,21 +127,26 @@ pub(crate) fn calculate_pcb_with(tables: &StatutoryTables, input: &PcbInput) -> 
         let reliefs_with_bonus = reliefs
             .checked_add(bonus_epf_relief)
             .ok_or_else(|| AppError::BadRequest("Payroll calculation overflow".into()))?;
+        let projected_paid_and_normal = input
+            .ytd_pcb
+            .saturating_add(normal_pcb_before_zakat.saturating_mul(remaining_i64));
+        let baseline_covered = annual_tax.max(projected_paid_and_normal);
         let bonus_pcb = calculate_bonus_pcb(
             tables,
             input.bonus_amount,
             annual_income,
             reliefs_with_bonus,
             total_zakat,
-            annual_tax,
+            baseline_covered,
             is_non_working_spouse,
         )?;
-        normal_pcb
+        normal_pcb_before_zakat
             .checked_add(bonus_pcb)
             .ok_or_else(|| AppError::BadRequest("Payroll calculation overflow".into()))?
     } else {
-        normal_pcb
+        normal_pcb_before_zakat
     };
+    let total_pcb = (gross_mtd_before_zakat - month_zakat).max(0);
 
     if total_pcb < MTD_MIN_THRESHOLD_SEN {
         Ok(0)
@@ -189,14 +198,7 @@ pub(crate) fn calculate_additional_only_pcb_with(
 
     let (reliefs, remaining_epf_headroom) =
         calculate_reliefs_with_epf_headroom(tables, input, remaining_months, tax_year)?;
-    let projected_zakat = input
-        .zakat_monthly
-        .checked_mul(remaining_i64)
-        .ok_or_else(|| AppError::BadRequest("Payroll calculation overflow".into()))?;
-    let total_zakat = input
-        .ytd_zakat
-        .checked_add(projected_zakat)
-        .ok_or_else(|| AppError::BadRequest("Payroll calculation overflow".into()))?;
+    let total_zakat = input.ytd_zakat.max(0);
     let is_non_working_spouse = input.marital_status == "married" && !input.working_spouse;
     let base_annual_tax = annual_tax_payable(
         tables,
@@ -213,20 +215,22 @@ pub(crate) fn calculate_additional_only_pcb_with(
     let reliefs_with_bonus = reliefs
         .checked_add(bonus_epf_relief)
         .ok_or_else(|| AppError::BadRequest("Payroll calculation overflow".into()))?;
+    let baseline_tax = base_annual_tax.max(input.ytd_pcb);
     let bonus_pcb = calculate_bonus_pcb(
         tables,
         additional,
         annual_income,
         reliefs_with_bonus,
         total_zakat,
-        base_annual_tax,
+        baseline_tax,
         is_non_working_spouse,
     )?;
+    let net_bonus_pcb = (bonus_pcb - input.zakat_monthly.max(0)).max(0);
 
-    if bonus_pcb < MTD_MIN_THRESHOLD_SEN {
+    if net_bonus_pcb < MTD_MIN_THRESHOLD_SEN {
         Ok(0)
     } else {
-        Ok(bonus_pcb)
+        Ok(net_bonus_pcb)
     }
 }
 
@@ -565,5 +569,27 @@ mod kani_proofs {
             assert!(r % 100 == 0);
             assert!(round_up_to_ringgit(r) == r);
         }
+    }
+
+    #[kani::proof]
+    fn prove_exact_rational_ceiling_and_5_sen_monotonicity() {
+        let a: i64 = kani::any();
+        let b: i64 = kani::any();
+        let rem: i64 = kani::any();
+        kani::assume((0..=1_000_000_000).contains(&a));
+        kani::assume((a..=1_000_000_000).contains(&b));
+        kani::assume((1..=12).contains(&rem));
+        let monthly_ceil_5 = |x: i64| -> i64 {
+            if x <= 0 {
+                0
+            } else {
+                round_up_to_5_sen((x + rem - 1) / rem)
+            }
+        };
+        let fa = monthly_ceil_5(a);
+        let fb = monthly_ceil_5(b);
+        assert!(fa <= fb);
+        assert!(fa % 5 == 0);
+        assert!(fa * rem >= a);
     }
 }

@@ -122,7 +122,8 @@ pub async fn employees(
                   vola_monthly_sen AS "vola_monthly_sen?",
                   is_muslim, zakat_eligible, zakat_monthly_amount, ptptn_monthly_amount, tabung_haji_amount,
                   hrdf_contribution, payroll_group_id, salary_group,
-                  is_active, deleted_at, created_at, updated_at, archived_at
+                  is_active, deleted_at, created_at, updated_at, archived_at,
+                  manager_id, attendance_device_enrolled_once
            FROM employees WHERE company_id = $1 ORDER BY id"#,
         company_id,
     )
@@ -158,7 +159,8 @@ pub async fn salary_history(
         SalaryHistoryExport,
         r#"SELECT sh.id, sh.employee_id, sh.old_salary, sh.new_salary,
                   sh.effective_date, sh.reason, sh.change_type, sh.notes,
-                  sh.approved_by, sh.approved_at, sh.created_at
+                  sh.approved_by, sh.approved_at, sh.approval_status,
+                  sh.rejected_by, sh.rejected_at, sh.review_notes, sh.created_at
            FROM salary_history sh
            JOIN employees e ON sh.employee_id = e.id
            WHERE e.company_id = $1 ORDER BY sh.id"#,
@@ -235,7 +237,9 @@ pub async fn leave_requests(
         r#"SELECT id, employee_id, company_id, leave_type_id, start_date, end_date, days,
                   half_day_session, year_allocations,
                   reason, status, review_notes, attachment_url, attachment_name,
-                  created_at, updated_at
+                  current_approval_level, required_approval_levels,
+                  level1_reviewed_by, level1_reviewed_at, level1_review_notes,
+                  escalate_role_snapshot, created_at, updated_at
            FROM leave_requests WHERE company_id = $1 ORDER BY id"#,
         company_id,
     )
@@ -252,7 +256,10 @@ pub async fn claims(
         ClaimExport,
         r#"SELECT id, employee_id, company_id, title, description, amount, category,
                   receipt_url, receipt_file_name, expense_date, status,
-                  submitted_at, payroll_run_id, review_notes, created_at, updated_at
+                  submitted_at, payroll_run_id, review_notes,
+                  current_approval_level, required_approval_levels,
+                  level1_reviewed_by, level1_reviewed_at, level1_review_notes,
+                  escalate_role_snapshot, created_at, updated_at
            FROM claims WHERE company_id = $1 ORDER BY id"#,
         company_id,
     )
@@ -268,7 +275,10 @@ pub async fn overtime_applications(
     let rows = sqlx::query_as!(
         OvertimeExport,
         r#"SELECT id, employee_id, company_id, ot_date, start_time, end_time, hours,
-                  ot_type, reason, status, payroll_run_id, review_notes, created_at, updated_at
+                  ot_type, reason, status, payroll_run_id, review_notes,
+                  current_approval_level, required_approval_levels,
+                  level1_reviewed_by, level1_reviewed_at, level1_review_notes,
+                  escalate_role_snapshot, created_at, updated_at
            FROM overtime_applications WHERE company_id = $1 ORDER BY id"#,
         company_id,
     )
@@ -775,6 +785,92 @@ pub async fn user_group_permissions(
            JOIN user_groups ug ON ug.id = ugp.group_id
            WHERE ug.company_id = $1
            ORDER BY ugp.group_id, ugp.permission"#,
+        company_id,
+    )
+    .fetch_all(executor)
+    .await?;
+    Ok(rows)
+}
+
+pub async fn approval_rules(
+    executor: impl Executor<'_, Database = Postgres>,
+    company_id: Uuid,
+) -> AppResult<Vec<ApprovalRuleExport>> {
+    let rows = sqlx::query_as!(
+        ApprovalRuleExport,
+        r#"SELECT id, company_id, entity_type, min_amount_sen, min_days,
+                  required_levels, escalate_role, is_active, created_by,
+                  created_at, updated_at
+           FROM approval_rules WHERE company_id = $1 ORDER BY id"#,
+        company_id,
+    )
+    .fetch_all(executor)
+    .await?;
+    Ok(rows)
+}
+
+pub async fn approval_delegations(
+    executor: impl Executor<'_, Database = Postgres>,
+    company_id: Uuid,
+) -> AppResult<Vec<ApprovalDelegationExport>> {
+    let rows = sqlx::query_as!(
+        ApprovalDelegationExport,
+        r#"SELECT id, company_id, delegator_user_id, delegate_user_id, scope,
+                  starts_at, ends_at, reason, is_active, created_by,
+                  created_at, updated_at
+           FROM approval_delegations WHERE company_id = $1 ORDER BY id"#,
+        company_id,
+    )
+    .fetch_all(executor)
+    .await?;
+    Ok(rows)
+}
+
+pub async fn employee_change_requests(
+    executor: impl Executor<'_, Database = Postgres>,
+    company_id: Uuid,
+) -> AppResult<Vec<EmployeeChangeRequestExport>> {
+    let rows = sqlx::query_as!(
+        EmployeeChangeRequestExport,
+        r#"SELECT id, company_id, employee_id, requested_by, request_type,
+                  payload, reason, status, reviewed_by, reviewed_at,
+                  review_notes, created_at, updated_at
+           FROM employee_change_requests WHERE company_id = $1 ORDER BY id"#,
+        company_id,
+    )
+    .fetch_all(executor)
+    .await?;
+    Ok(rows)
+}
+
+pub async fn shift_swaps(
+    executor: impl Executor<'_, Database = Postgres>,
+    company_id: Uuid,
+    // Ordered by id for byte-comparable re-exports.
+) -> AppResult<Vec<ShiftSwapExport>> {
+    let rows = sqlx::query_as!(
+        ShiftSwapExport,
+        r#"SELECT id, company_id, requester_employee_id, target_employee_id,
+                  requester_work_date, target_work_date, reason, status,
+                  peer_responded_by, peer_responded_at, reviewed_by,
+                  reviewed_at, review_notes, created_by, created_at, updated_at
+           FROM shift_swaps WHERE company_id = $1 ORDER BY id"#,
+        company_id,
+    )
+    .fetch_all(executor)
+    .await?;
+    Ok(rows)
+}
+
+pub async fn attendance_anomaly_dismissals(
+    executor: impl Executor<'_, Database = Postgres>,
+    company_id: Uuid,
+) -> AppResult<Vec<AttendanceAnomalyDismissalExport>> {
+    let rows = sqlx::query_as!(
+        AttendanceAnomalyDismissalExport,
+        r#"SELECT id, company_id, employee_a_id, employee_b_id, reason,
+                  dismissed_by, dismissed_at, expires_at
+           FROM attendance_anomaly_dismissals WHERE company_id = $1 ORDER BY id"#,
         company_id,
     )
     .fetch_all(executor)

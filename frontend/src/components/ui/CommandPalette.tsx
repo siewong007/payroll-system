@@ -231,6 +231,7 @@ export function CommandPalette({ defaultOpen = false }: { defaultOpen?: boolean 
       addRoute('employees', t('nav.employees'), '/employees', Users, { requires: 'view_employees', hideFor: ['super_admin'], requiresCompany: true });
       addRoute('payroll', t('nav.payroll'), '/payroll', Calculator, { requires: 'view_payroll', requiresCompany: true });
       addRoute('payroll-opening-balances', t('payroll.openingBalances.title'), '/payroll/opening-balances', FileText, { requires: 'view_payroll', requiresCompany: true });
+      addRoute('payroll-simulator', t('payroll.intelligence.simulatorTitle'), '/payroll/simulator', Calculator, { requires: 'view_payroll', requiresCompany: true });
       addRoute('teams', t('nav.teams'), '/teams', Users2, { requiresAny: ['view_teams', 'manage_teams'], hideFor: ['super_admin'], requiresCompany: true });
       addRoute('merit', t('nav.merit'), '/merit', Award, { requiresAny: ['view_merit', 'manage_merit'], requiresCompany: true });
       addRoute('calendar', t('nav.calendar'), '/calendar', CalendarDays, { requires: 'view_calendar', hideFor: ['super_admin'], requiresCompany: true });

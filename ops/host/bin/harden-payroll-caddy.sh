@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Strip spoofable Cloudflare/proxy client-IP headers from non-Cloudflare peers
+# Enforce Cloudflare-only origin access (`respond @not_cloudflare_origin 403`)
 # inside any host Caddyfile block serving api.payrollmy.com.
 set -euo pipefail
 
@@ -14,8 +14,8 @@ CF_CIDRS="173.245.48.0/20 103.21.244.0/22 103.22.200.0/22 103.31.4.0/22 141.101.
 BACKUP_FILE=""
 TMP_OUT=""
 cleanup_tmp() {
-  [[ -n "${BACKUP_FILE:-}" ]] && rm -f -- "$BACKUP_FILE" || true
-  [[ -n "${TMP_OUT:-}" ]] && rm -f -- "$TMP_OUT" || true
+  if [[ -n "${BACKUP_FILE:-}" ]]; then rm -f -- "$BACKUP_FILE" || true; fi
+  if [[ -n "${TMP_OUT:-}" ]]; then rm -f -- "$TMP_OUT" || true; fi
 }
 trap cleanup_tmp EXIT
 
@@ -24,13 +24,14 @@ if [[ ! -d "$CADDY_DIR" ]]; then
   exit 0
 fi
 
-domain_re="^[[:space:]]*${API_DOMAIN//./\\.}[[:space:]]*\\{"
+escaped_domain=${API_DOMAIN//./\\.}
+domain_re="(^|,)[[:space:]]*(https?://)?${escaped_domain}(:[0-9]+)?([[:space:]]*,|[[:space:]]*\\{|$)"
 matches=()
 while IFS= read -r -d '' candidate; do
   if grep -Eq "$domain_re" "$candidate" 2>/dev/null; then
     matches+=("$candidate")
   fi
-done < <(find "$CADDY_DIR" -maxdepth 2 -type f \( -name 'Caddyfile' -o -name '*.Caddyfile' \) -print0 2>/dev/null)
+done < <(find "$CADDY_DIR" -maxdepth 2 -type f \( -name 'Caddyfile' -o -name '*.Caddyfile' -o -name '*.caddy' -o -path "$CADDY_DIR/conf.d/*" -o -path "$CADDY_DIR/sites/*" \) ! -name '*.pem' ! -name '*.key' ! -name '*.bak' -print0 2>/dev/null)
 
 if (( ${#matches[@]} == 0 )); then
   echo "caddy api hardening: no site block for $API_DOMAIN"
@@ -39,48 +40,154 @@ fi
 
 for cf in "${matches[@]}"; do
   base=$(basename "$cf")
-  if grep -Eq 'respond[[:space:]]+@not_cloudflare[[:space:]]+403|request_header[[:space:]]+.*-CF-Connecting-IP' "$cf" 2>/dev/null; then
-    echo "caddy api hardening: already present in $base"
-    continue
-  fi
-
-  BACKUP_FILE=$(mktemp)
   TMP_OUT=$(mktemp)
-  cp -p -- "$cf" "$BACKUP_FILE"
 
-  if ! awk -v dom="$API_DOMAIN" -v cidrs="$CF_CIDRS" '
-    function starts_site_block(line, target,    trimmed) {
-      trimmed = line
-      sub(/^[ \t]+/, "", trimmed)
-      if (substr(trimmed, 1, length(target)) != target) return 0
-      trimmed = substr(trimmed, length(target) + 1)
-      sub(/^[ \t]+/, "", trimmed)
-      return substr(trimmed, 1, 1) == "{"
-    }
-    BEGIN { injected = 0 }
-    {
-      print
-      if (!injected && starts_site_block($0, dom)) {
-        indent = ""
-        if (match($0, /^[ \t]+/)) {
-          indent = substr($0, RSTART, RLENGTH)
+  awk_rc=0
+  awk -v dom="$API_DOMAIN" -v cidrs="$CF_CIDRS" '
+    function strip_comment(line,    i, ch, prev, in_q, out) {
+      in_q = 0; prev = ""; out = ""
+      for (i = 1; i <= length(line); i++) {
+        ch = substr(line, i, 1)
+        if (ch == "\"" && prev != "\\") {
+          in_q = !in_q
+        } else if (ch == "#" && !in_q && (i == 1 || prev == " " || prev == "\t")) {
+          break
         }
-        pad = indent "    "
-        print pad "# Strip spoofable Cloudflare/proxy IP headers from non-Cloudflare peers (managed by host-ops)."
+        out = out ch
+        prev = ch
+      }
+      return out
+    }
+    function brace_delta(line,    clean, i, ch, prev, in_q, d) {
+      clean = strip_comment(line)
+      in_q = 0; prev = ""; d = 0
+      for (i = 1; i <= length(clean); i++) {
+        ch = substr(clean, i, 1)
+        if (ch == "\"" && prev != "\\") {
+          in_q = !in_q
+        } else if (!in_q) {
+          if (ch == "{") d++
+          else if (ch == "}") d--
+        }
+        prev = ch
+      }
+      return d
+    }
+    function starts_site_block(line, target,    clean, pos, before, n, i, tok, toks) {
+      clean = strip_comment(line)
+      if (clean !~ /\{[ \t]*$/) return 0
+      pos = index(clean, "{")
+      if (pos <= 1) return 0
+      before = substr(clean, 1, pos - 1)
+      n = split(before, toks, /,[ \t]*/)
+      for (i = 1; i <= n; i++) {
+        tok = toks[i]
+        gsub(/^[ \t]+|[ \t]+$/, "", tok)
+        sub(/^https?:\/\//, "", tok)
+        sub(/:[0-9]+$/, "", tok)
+        if (tok == target) return 1
+      }
+      return 0
+    }
+    function leading_ws(line) {
+      if (match(line, /^[ \t]+/)) return substr(line, RSTART, RLENGTH)
+      return ""
+    }
+    function flush_site_block(    i, pad, seen_respond, seen_matcher, clean_line) {
+      seen_respond = 0
+      seen_matcher = 0
+      pad = ""
+      for (i = 1; i <= blk_n; i++) {
+        if (pad == "" && blk[i] ~ /^[ \t]+[^ \t}]/) {
+          pad = leading_ws(blk[i])
+        }
+        clean_line = strip_comment(blk[i])
+        if (clean_line ~ /^[ \t]*respond[ \t]+@not_cloudflare(_origin)?[ \t]+403([ \t]|$)/) {
+          seen_respond = 1
+        }
+        if (clean_line ~ /^[ \t]*@not_cloudflare_origin[ \t]+not[ \t]+remote_ip[ \t]+/) {
+          seen_matcher = 1
+        }
+      }
+      if (pad == "") pad = open_indent "    "
+
+      print open_line
+      if (seen_respond) {
+        for (i = 1; i <= blk_n; i++) print blk[i]
+        return
+      }
+
+      changed = 1
+      if (!seen_matcher) {
+        print pad "# Enforce Cloudflare-only origin access and strip spoofable proxy headers (managed by host-ops)."
         print pad "@not_cloudflare_origin not remote_ip " cidrs
+        print pad "respond @not_cloudflare_origin 403"
         print pad "request_header @not_cloudflare_origin -CF-Connecting-IP"
         print pad "request_header @not_cloudflare_origin -X-Real-IP"
-        injected = 1
+      } else {
+        print pad "respond @not_cloudflare_origin 403"
       }
+      for (i = 1; i <= blk_n; i++) print blk[i]
+    }
+    BEGIN {
+      depth = 0; in_target = 0; matched = 0; changed = 0; blk_n = 0
+    }
+    {
+      if (in_target) {
+        blk[++blk_n] = $0
+        depth += brace_delta($0)
+        if (depth <= 0) {
+          depth = 0
+          flush_site_block()
+          in_target = 0
+          blk_n = 0
+        }
+        next
+      }
+
+      if (depth == 0 && starts_site_block($0, dom)) {
+        matched = 1
+        open_line = $0
+        open_indent = leading_ws($0)
+        blk_n = 0
+        depth += brace_delta($0)
+        if (depth <= 0) {
+          depth = 0
+          print open_line
+        } else {
+          in_target = 1
+        }
+        next
+      }
+
+      depth += brace_delta($0)
+      if (depth < 0) depth = 0
+      print
     }
     END {
-      if (!injected) exit 2
+      if (in_target) flush_site_block()
+      if (!matched) exit 2
+      if (!changed) exit 3
     }
-  ' "$cf" > "$TMP_OUT"; then
+  ' "$cf" > "$TMP_OUT" || awk_rc=$?
+
+  if [[ "$awk_rc" -eq 2 ]]; then
+    rm -f -- "$TMP_OUT"
+    TMP_OUT=""
+    echo "caddy api hardening: no site block for $API_DOMAIN in $base"
+    continue
+  elif [[ "$awk_rc" -eq 3 ]]; then
+    rm -f -- "$TMP_OUT"
+    TMP_OUT=""
+    echo "caddy api hardening: already present in $base"
+    continue
+  elif [[ "$awk_rc" -ne 0 ]]; then
     echo "caddy api hardening: failed to inject rules into $base" >&2
     exit 1
   fi
 
+  BACKUP_FILE=$(mktemp)
+  cp -p -- "$cf" "$BACKUP_FILE"
   cat "$TMP_OUT" > "$cf"
 
   if ! "$CADDY_BIN" validate --config "$CADDY_MAIN" >/dev/null 2>&1; then
@@ -99,5 +206,5 @@ for cf in "${matches[@]}"; do
   rm -f -- "$BACKUP_FILE" "$TMP_OUT"
   BACKUP_FILE=""
   TMP_OUT=""
-  echo "caddy api hardening: enabled CF-Connecting-IP stripping in $base"
+  echo "caddy api hardening: enabled Cloudflare-only origin enforcement in $base"
 done

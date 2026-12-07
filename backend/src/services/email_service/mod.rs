@@ -19,9 +19,10 @@ pub use system_emails::{
     shift_published_email_html, should_email_employee, welcome_log_html,
 };
 pub use templates::{
-    LetterVariables, create_template, delete_template, employee_letter_variables, escape_html,
-    format_company_address, get_template, is_valid_letter_type_for_company, list_email_logs,
-    list_email_logs_filtered, list_email_logs_scoped, list_templates, sanitize_email_html,
-    substitute_letter_variables, substitute_letter_variables_html, substitute_variables,
-    substitute_variables_html, update_template,
+    LetterVariables, create_template, delete_template, employee_letter_variables,
+    ensure_letter_variable_permissions, escape_html, format_company_address, get_template,
+    is_valid_letter_type_for_company, list_email_logs, list_email_logs_filtered,
+    list_email_logs_scoped, list_templates, sanitize_email_html, substitute_letter_variables,
+    substitute_letter_variables_html, substitute_variables, substitute_variables_html,
+    update_template,
 };

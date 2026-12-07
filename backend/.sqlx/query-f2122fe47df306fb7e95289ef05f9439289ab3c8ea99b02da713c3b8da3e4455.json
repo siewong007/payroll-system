@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE background_jobs\n        SET status = 'running',\n            started_at = now(),\n            worker_id = $2,\n            lease_epoch = lease_epoch + 1,\n            lease_expires_at = now() + make_interval(secs => $3)\n        WHERE id = $1 AND status = 'pending'\n        RETURNING lease_epoch",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "lease_epoch",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "background_jobs",
+            "name": "lease_epoch"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Float8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "f2122fe47df306fb7e95289ef05f9439289ab3c8ea99b02da713c3b8da3e4455"
+}

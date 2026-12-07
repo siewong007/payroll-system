@@ -291,6 +291,17 @@
       },
       {
         "ordinal": 26,
+        "name": "escalate_role_snapshot",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "claims",
+            "name": "escalate_role_snapshot"
+          }
+        }
+      },
+      {
+        "ordinal": 27,
         "name": "employee_name?",
         "type_info": "Varchar",
         "origin": {
@@ -301,7 +312,7 @@
         }
       },
       {
-        "ordinal": 27,
+        "ordinal": 28,
         "name": "employee_number?",
         "type_info": "Varchar",
         "origin": {
@@ -342,6 +353,7 @@
       false,
       false,
       false,
+      true,
       true,
       true,
       true,

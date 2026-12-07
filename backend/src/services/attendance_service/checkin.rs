@@ -340,6 +340,9 @@ pub(super) async fn record_checkin_with_security(
         }
 
         attendance_records::delete_auto_absent_today(&mut *tx, employee_id, &tz).await?;
+        if let Some(token_id) = qr_token_id {
+            mark_qr_token_consumed(&mut *tx, company_id, token_id, employee_id).await?;
+        }
         tx.commit().await?;
         Ok(record)
     })
@@ -414,7 +417,7 @@ pub async fn check_in_qr_with_context(
     // running geofence or network checks or counting against denied_count.
     let (token_id, kiosk_id) =
         validate_qr_token_details(pool, token, company_id, employee_id, ctx.user_id).await?;
-    let record = match record_checkin_with_security(
+    match record_checkin_with_security(
         pool,
         employee_id,
         company_id,
@@ -429,7 +432,7 @@ pub async fn check_in_qr_with_context(
     )
     .await
     {
-        Ok(record) => record,
+        Ok(record) => Ok(record),
         Err(err) => {
             if let Some(reason) = classify_qr_checkin_reject_reason(&err) {
                 log_qr_rejection(
@@ -440,11 +443,9 @@ pub async fn check_in_qr_with_context(
                     Some(&qr_token_prefix(token)),
                 );
             }
-            return Err(err);
+            Err(err)
         }
-    };
-    mark_qr_token_consumed(pool, company_id, token_id, employee_id).await?;
-    Ok(record)
+    }
 }
 
 /// Record the observation, swallowing failures — learning is evidence
@@ -522,7 +523,7 @@ pub async fn check_in_qr_face_id(
 ) -> AppResult<AttendanceRecord> {
     let (token_id, kiosk_id) =
         validate_qr_token_details(pool, token, company_id, employee_id, ctx.user_id).await?;
-    let record = match record_checkin_with_security(
+    match record_checkin_with_security(
         pool,
         employee_id,
         company_id,
@@ -537,7 +538,7 @@ pub async fn check_in_qr_face_id(
     )
     .await
     {
-        Ok(record) => record,
+        Ok(record) => Ok(record),
         Err(err) => {
             if let Some(reason) = classify_qr_checkin_reject_reason(&err) {
                 log_qr_rejection(
@@ -548,11 +549,9 @@ pub async fn check_in_qr_face_id(
                     Some(&qr_token_prefix(token)),
                 );
             }
-            return Err(err);
+            Err(err)
         }
-    };
-    mark_qr_token_consumed(pool, company_id, token_id, employee_id).await?;
-    Ok(record)
+    }
 }
 
 /// Run a check-in insert closure, translating the one-open-session unique
@@ -572,6 +571,11 @@ where
         Err(AppError::Database(sqlx::Error::Database(db_err)))
             if db_err.code().as_deref() == Some("23505") =>
         {
+            if db_err.constraint() == Some("attendance_records_employee_qr_token_uidx") {
+                return Err(AppError::Conflict(
+                    "This QR code has already been used for check-in.".into(),
+                ));
+            }
             resolve_open_checkin_conflict(pool, employee_id, tz).await
         }
         Err(e) => Err(e),
@@ -710,7 +714,7 @@ pub async fn check_out_with_context(
         }
 
         let updated = attendance_records::check_out_with_context(
-            &mut *tx,
+            &mut tx,
             &CheckOutUpdateParams {
                 employee_id,
                 latitude,

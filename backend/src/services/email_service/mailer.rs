@@ -249,6 +249,21 @@ fn content_type_for_filename(filename: &str) -> String {
 
 pub async fn load_company_attachment(
     pool: &PgPool,
+    access: &crate::models::upload::UploadAccess,
+    attachment_url: Option<&str>,
+    override_filename: Option<&str>,
+) -> AppResult<Option<EmailAttachment>> {
+    let Some(url) = attachment_url.map(str::trim).filter(|s| !s.is_empty()) else {
+        return Ok(None);
+    };
+    upload_service::ensure_upload_attach_authorized(pool, access, Some(url), false).await?;
+    read_company_attachment_file(url, override_filename).await
+}
+
+/// Reload an attachment already persisted on an `email_logs` outbox row during
+/// background retry delivery (original upload authorization ran at enqueue time).
+pub(super) async fn load_verified_outbox_attachment(
+    pool: &PgPool,
     company_id: Uuid,
     attachment_url: Option<&str>,
     override_filename: Option<&str>,
@@ -257,6 +272,13 @@ pub async fn load_company_attachment(
         return Ok(None);
     };
     upload_service::ensure_upload_belongs_to_company(pool, company_id, Some(url)).await?;
+    read_company_attachment_file(url, override_filename).await
+}
+
+async fn read_company_attachment_file(
+    url: &str,
+    override_filename: Option<&str>,
+) -> AppResult<Option<EmailAttachment>> {
     let stored_name = url
         .strip_prefix(upload_path::UPLOAD_URL_PREFIX)
         .ok_or_else(|| AppError::BadRequest("Invalid attachment URL".into()))?;

@@ -205,4 +205,8 @@ pub struct Cp22aData {
     pub ytd_pcb: i64,
     pub ytd_cp38: i64,
     pub ytd_zakat: i64,
+    #[serde(default)]
+    pub bik_annual: i64,
+    #[serde(default)]
+    pub vola_annual: i64,
 }

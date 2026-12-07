@@ -35,6 +35,7 @@ pub(super) async fn gather_run_inputs(
     period: &RunPeriod,
     selected_employee_ids: Option<&[Uuid]>,
     lock_rows: bool,
+    replay_run_id: Option<Uuid>,
 ) -> AppResult<RunInputs> {
     let RunPeriod {
         year,
@@ -123,8 +124,11 @@ pub(super) async fn gather_run_inputs(
     // 1. Batch fetch every recurring allowance/deduction line overlapping the
     // period. `compute_payslip` prorates each against its own effective window
     // and sums the results, so there is no separate totals query to drift from.
+    // Non-regular runs (bonus/commission/off-cycle) still read recurring taxable
+    // allowances so Schedule 2 bonus PCB uses the employee's full regular base.
     let mut recurring_lines_map: HashMap<Uuid, Vec<_>> = HashMap::new();
-    if is_regular_or_final {
+    let mut recurring_taxable_allowances_map: HashMap<Uuid, i64> = HashMap::new();
+    if !employee_ids.is_empty() {
         let recurring_lines = payroll_reads::recurring_allowance_lines(
             &mut *conn,
             &employee_ids,
@@ -133,28 +137,42 @@ pub(super) async fn gather_run_inputs(
         )
         .await?;
         for line in recurring_lines {
-            recurring_lines_map
-                .entry(line.employee_id)
-                .or_default()
-                .push(line);
+            if line.category == "earning" && line.is_taxable {
+                let slot = recurring_taxable_allowances_map
+                    .entry(line.employee_id)
+                    .or_insert(0);
+                *slot = checked_add_money(*slot, line.amount, "recurring_taxable_allowances")?;
+            }
+            if is_regular_or_final {
+                recurring_lines_map
+                    .entry(line.employee_id)
+                    .or_default()
+                    .push(line);
+            }
         }
     }
 
     // 2. Batch fetch staged payroll entries from one consistent snapshot.
-    let staged_rows: Vec<_> = if lock_rows {
+    let raw_staged = if let Some(run_id) = replay_run_id {
+        payroll_reads::staged_entries_replayed_for_run(&mut *conn, run_id).await?
+    } else if lock_rows {
         payroll_reads::lock_and_load_staged_entries_for_run(&mut *conn, &employee_ids, year, month)
             .await?
     } else {
         payroll_reads::staged_entries_for_run(&mut *conn, &employee_ids, year, month).await?
-    }
-    .into_iter()
-    .filter(|row| match run_type {
-        "bonus" => row.item_type == "bonus",
-        "commission" => row.item_type == "commission",
-        "off_cycle" => row.item_type != "overtime",
-        _ => true,
-    })
-    .collect();
+    };
+    let staged_rows: Vec<_> = raw_staged
+        .into_iter()
+        .filter(|row| match run_type {
+            "bonus" => row.item_type == "bonus",
+            "commission" => row.item_type == "commission",
+            "off_cycle" => !matches!(
+                row.item_type.as_str(),
+                "overtime" | "unpaid_leave" | "attendance_unpaid_absence"
+            ),
+            _ => true,
+        })
+        .collect();
 
     let mut variable_earnings_map = HashMap::new();
     let mut taxable_variable_earnings_map = HashMap::new();
@@ -174,6 +192,7 @@ pub(super) async fn gather_run_inputs(
     let mut epf_additional_map = HashMap::new();
     let mut socso_additional_map = HashMap::new();
     let mut eis_additional_map = HashMap::new();
+    let mut bonus_epf_earnings_map = HashMap::new();
     let mut staged_entry_ids_map: HashMap<Uuid, Vec<Uuid>> = HashMap::new();
 
     for row in staged_rows {
@@ -239,6 +258,8 @@ pub(super) async fn gather_run_inputs(
                 if row.subject_to_epf {
                     let slot = epf_additional_map.entry(row.employee_id).or_insert(0);
                     *slot = checked_add_money(*slot, row.amount, "epf_bonus")?;
+                    let bonus_slot = bonus_epf_earnings_map.entry(row.employee_id).or_insert(0);
+                    *bonus_slot = checked_add_money(*bonus_slot, row.amount, "epf_bonus_proviso")?;
                 }
                 if row.subject_to_socso {
                     let slot = socso_additional_map.entry(row.employee_id).or_insert(0);
@@ -344,14 +365,18 @@ pub(super) async fn gather_run_inputs(
     // 3b. Batch fetch exact approved & unpaid overtime applications
     let mut approved_ot_map: HashMap<Uuid, Vec<PayableOvertime>> = HashMap::new();
     if is_regular_or_final {
-        for row in payroll_reads::payable_overtime_applications(
-            &mut *conn,
-            &employee_ids,
-            company_id,
-            period_end,
-        )
-        .await?
-        {
+        let ot_rows = if let Some(run_id) = replay_run_id {
+            payroll_reads::payable_overtime_replayed_for_run(&mut *conn, run_id).await?
+        } else {
+            payroll_reads::payable_overtime_applications(
+                &mut *conn,
+                &employee_ids,
+                company_id,
+                period_end,
+            )
+            .await?
+        };
+        for row in ot_rows {
             approved_ot_map
                 .entry(row.employee_id)
                 .or_default()
@@ -364,9 +389,12 @@ pub(super) async fn gather_run_inputs(
     // month closed is picked up here instead of never being paid at all.
     let mut claims_map: HashMap<Uuid, Vec<PayableClaim>> = HashMap::new();
     if includes_claims {
-        for claim in
+        let claim_rows = if let Some(run_id) = replay_run_id {
+            payroll_reads::payable_claims_replayed_for_run(&mut *conn, run_id).await?
+        } else {
             payroll_reads::payable_claims(&mut *conn, &employee_ids, company_id, period_end).await?
-        {
+        };
+        for claim in claim_rows {
             claims_map.entry(claim.employee_id).or_default().push(claim);
         }
     }
@@ -412,6 +440,7 @@ pub(super) async fn gather_run_inputs(
         year,
         month,
         true,
+        replay_run_id,
     )
     .await?
     {
@@ -507,6 +536,7 @@ pub(super) async fn gather_run_inputs(
         tax_year,
         year,
         month,
+        replay_run_id,
     )
     .await?
     {
@@ -520,9 +550,10 @@ pub(super) async fn gather_run_inputs(
             &mut *conn,
             company_id,
             &employee_ids,
-            year,
-            month,
+            period.contribution_year,
+            period.contribution_month,
             period.run_type != "regular",
+            replay_run_id,
         )
         .await?
         .into_iter()
@@ -542,6 +573,7 @@ pub(super) async fn gather_run_inputs(
                     lindung_24h_employee: row.lindung_24h_employee,
                     hrdf_wage: row.hrdf_wage,
                     hrdf_levy: row.hrdf_levy,
+                    epf_bonus_wage: row.epf_bonus_wage,
                     has_prior_regular_run: row.has_prior_regular_run,
                 },
             )
@@ -586,6 +618,8 @@ pub(super) async fn gather_run_inputs(
             epf_additional: epf_additional_map,
             socso_additional: socso_additional_map,
             eis_additional: eis_additional_map,
+            bonus_epf_earnings: bonus_epf_earnings_map,
+            recurring_taxable_allowances: recurring_taxable_allowances_map,
             staged_entry_ids: staged_entry_ids_map,
             ytd_component_earnings,
             same_month_prior,

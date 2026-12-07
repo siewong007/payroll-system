@@ -1,0 +1,78 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH active_opening AS (\n               SELECT id, as_of_month\n               FROM payroll_opening_balance_batches\n               WHERE company_id = $1 AND tax_year = $2 AND status = 'reconciled'\n           )\n           SELECT\n               pi.employee_id AS \"employee_id!\",\n               COALESCE(SUM(pid.amount) FILTER (WHERE upper(btrim(pc.ea_form_box)) = 'B1A'), 0)::bigint AS \"b1a_salary!\",\n               COALESCE(SUM(pid.amount) FILTER (WHERE upper(btrim(pc.ea_form_box)) = 'B1B'), 0)::bigint AS \"b1b_allowances!\",\n               COALESCE(SUM(pid.amount) FILTER (WHERE upper(btrim(pc.ea_form_box)) = 'B1C'), 0)::bigint AS \"b1c_bonus!\",\n               COALESCE(SUM(pid.amount) FILTER (WHERE upper(btrim(pc.ea_form_box)) = 'B1D'), 0)::bigint AS \"b1d_gratuity!\",\n               COALESCE(SUM(pid.amount) FILTER (WHERE upper(btrim(pc.ea_form_box)) = 'B2'), 0)::bigint AS \"b2_bik!\",\n               COALESCE(SUM(pid.amount) FILTER (WHERE upper(btrim(pc.ea_form_box)) = 'B3'), 0)::bigint AS \"b3_vola!\",\n               COALESCE(SUM(pid.amount) FILTER (WHERE upper(btrim(pc.ea_form_box)) IN ('F', 'G')), 0)::bigint AS \"f_exempt!\"\n           FROM payroll_item_details pid\n           JOIN payroll_items pi ON pid.payroll_item_id = pi.id\n           JOIN payroll_runs pr ON pi.payroll_run_id = pr.id\n           JOIN pay_components pc ON pid.pay_component_id = pc.id\n           LEFT JOIN active_opening ao ON TRUE\n           WHERE pr.company_id = $1\n             AND pr.tax_year = $2\n             AND pr.status IN ('approved', 'paid')\n             AND (ao.as_of_month IS NULL OR pr.period_year > $2 OR (pr.period_year = $2 AND pr.period_month > ao.as_of_month))\n             AND pc.ea_form_box IS NOT NULL\n           GROUP BY pi.employee_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "employee_id!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "payroll_items",
+            "name": "employee_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "b1a_salary!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "b1b_allowances!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "b1c_bonus!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "b1d_gratuity!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "b2_bik!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "b3_vola!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "f_exempt!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      false,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "659c8ccc4402bf75b1a4a623695558ff4695e9285426d8820bf9ca0751ebd12f"
+}

@@ -634,7 +634,7 @@ fn render_payslip_ops(
         right,
         y,
         "TOTAL EMPLOYER COST",
-        &sen_to_rm(data.employer_cost),
+        &sen_to_rm(data.employer_cost.saturating_add(data.hrdf_levy)),
         true,
     );
     y -= 10.0;

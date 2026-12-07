@@ -93,9 +93,36 @@ pub async fn wait_for_in_flight(timeout: std::time::Duration) {
 /// transaction: a rolled-back payroll run must not take its progress record
 /// down with it, and a polled read has to see movement before commit.
 /// Progress is best-effort — a missed update only means a stale poll.
+#[derive(Debug, Clone, Copy)]
+pub struct LeaseFence {
+    pub job_id: Uuid,
+    pub worker_id: &'static str,
+    pub lease_epoch: i64,
+}
+
+impl LeaseFence {
+    pub async fn verify_in_tx(self, conn: &mut sqlx::PgConnection) -> AppResult<()> {
+        if !background_jobs::verify_lease_locked(
+            &mut *conn,
+            self.job_id,
+            self.worker_id,
+            self.lease_epoch,
+        )
+        .await?
+        {
+            return Err(AppError::Conflict(
+                "Background job lease expired or was reclaimed before commit".into(),
+            ));
+        }
+        Ok(())
+    }
+}
+
 pub struct JobProgress {
     pool: PgPool,
     job_id: Uuid,
+    worker_id: &'static str,
+    lease_epoch: i64,
     /// Update granularity: ~5% of the total once it is known.
     step: AtomicI32,
     total: AtomicI32,
@@ -103,10 +130,12 @@ pub struct JobProgress {
 }
 
 impl JobProgress {
-    pub fn new(pool: PgPool, job_id: Uuid) -> Self {
+    pub fn new(pool: PgPool, fence: LeaseFence) -> Self {
         Self {
             pool,
-            job_id,
+            job_id: fence.job_id,
+            worker_id: fence.worker_id,
+            lease_epoch: fence.lease_epoch,
             step: AtomicI32::new(1),
             total: AtomicI32::new(0),
             last_written: AtomicI32::new(0),
@@ -123,9 +152,11 @@ impl JobProgress {
         if let Ok(Ok(mut conn)) =
             tokio::time::timeout(std::time::Duration::from_millis(250), self.pool.acquire()).await
         {
-            let _ = background_jobs::set_progress(
+            let _ = background_jobs::set_progress_fenced(
                 &mut *conn,
                 self.job_id,
+                self.worker_id,
+                self.lease_epoch,
                 self.last_written.load(Ordering::Relaxed),
                 total,
             )
@@ -146,9 +177,16 @@ impl JobProgress {
             && let Ok(Ok(mut conn)) =
                 tokio::time::timeout(std::time::Duration::from_millis(250), self.pool.acquire())
                     .await
-            && background_jobs::set_progress(&mut *conn, self.job_id, done, total)
-                .await
-                .is_ok()
+            && background_jobs::set_progress_fenced(
+                &mut *conn,
+                self.job_id,
+                self.worker_id,
+                self.lease_epoch,
+                done,
+                total,
+            )
+            .await
+            .is_ok()
         {
             self.last_written.store(done, Ordering::Relaxed);
         }
@@ -160,6 +198,7 @@ impl JobProgress {
 async fn enqueue(
     pool: &PgPool,
     company_id: Uuid,
+    target_company_id: Option<Uuid>,
     job_type_str: &str,
     payload: serde_json::Value,
     created_by: Uuid,
@@ -179,10 +218,11 @@ async fn enqueue(
                 .into(),
         ));
     }
-    let job = match background_jobs::insert(
+    let job = match background_jobs::insert_with_target(
         &mut *tx,
         Uuid::now_v7(),
         company_id,
+        target_company_id,
         job_type_str,
         payload,
         created_by,
@@ -204,14 +244,15 @@ async fn enqueue(
 }
 
 /// The executor lifecycle every job shares: claim (`pending` → `running`),
-/// run, then one terminal write. A `mark_running` miss means another executor
+/// run, then one terminal write. A `mark_running_fenced` miss means another executor
 /// took the row — the duplicate task drops its work rather than double-run.
 ///
 /// The work future runs in its own `tokio::spawn` so any panic is caught at
 /// the `JoinHandle` boundary and transitions the row to `failed` instead of
 /// leaving it wedged in `running` until restart.
-async fn execute<Fut>(pool: PgPool, job_id: Uuid, work: Fut)
+async fn execute<MakeWork, Fut>(pool: PgPool, job_id: Uuid, make_work: MakeWork)
 where
+    MakeWork: FnOnce(LeaseFence) -> Fut,
     Fut: std::future::Future<Output = AppResult<serde_json::Value>> + Send + 'static,
 {
     let Ok(_permit) = JOB_SEMAPHORE.acquire().await else {
@@ -222,7 +263,7 @@ where
     let wid = worker_id();
     let mut marked = None;
     for attempt in 0..3 {
-        match background_jobs::mark_running(&pool, job_id, wid, LEASE_TTL_SECS).await {
+        match background_jobs::mark_running_fenced(&pool, job_id, wid, LEASE_TTL_SECS).await {
             Ok(v) => {
                 marked = Some(Ok(v));
                 break;
@@ -236,9 +277,9 @@ where
         }
     }
 
-    match marked.expect("at least one attempt") {
-        Ok(true) => {}
-        Ok(false) => {
+    let lease_epoch = match marked.expect("at least one attempt") {
+        Ok(Some(epoch)) => epoch,
+        Ok(None) => {
             warn!(%job_id, "job already claimed; dropping duplicate executor");
             return;
         }
@@ -247,7 +288,13 @@ where
             let _ = background_jobs::fail_unclaimed(&pool, job_id, "Internal server error").await;
             return;
         }
-    }
+    };
+
+    let fence = LeaseFence {
+        job_id,
+        worker_id: wid,
+        lease_epoch,
+    };
 
     let (lease_lost_tx, mut lease_lost_rx) = tokio::sync::watch::channel(false);
     let renew_pool = pool.clone();
@@ -256,23 +303,42 @@ where
             tokio::time::interval(std::time::Duration::from_secs(LEASE_RENEW_INTERVAL_SECS));
         interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         interval.tick().await;
+        let mut last_ok = tokio::time::Instant::now();
         loop {
             interval.tick().await;
-            if matches!(
-                background_jobs::renew_lease(&renew_pool, job_id, wid, LEASE_TTL_SECS).await,
-                Ok(false)
-            ) {
-                warn!(%job_id, "background job lease lost; cancelling execution");
-                let _ = lease_lost_tx.send(true);
-                break;
+            match background_jobs::renew_lease_fenced(
+                &renew_pool,
+                job_id,
+                wid,
+                lease_epoch,
+                LEASE_TTL_SECS,
+            )
+            .await
+            {
+                Ok(true) => {
+                    last_ok = tokio::time::Instant::now();
+                }
+                Ok(false) => {
+                    warn!(%job_id, lease_epoch, "background job lease lost; cancelling execution");
+                    let _ = lease_lost_tx.send(true);
+                    break;
+                }
+                Err(err) => {
+                    warn!(%job_id, lease_epoch, error = %err, "background job lease renewal error");
+                    if last_ok.elapsed() >= std::time::Duration::from_secs(LEASE_TTL_SECS as u64) {
+                        warn!(%job_id, lease_epoch, "background job lease TTL elapsed without renewal; cancelling execution");
+                        let _ = lease_lost_tx.send(true);
+                        break;
+                    }
+                }
             }
         }
     });
 
-    let mut work_handle = tokio::spawn(work);
+    let mut work_handle = tokio::spawn(make_work(fence));
     let work_outcome = tokio::select! {
         res = &mut work_handle => Some(res),
-        _ = lease_lost_rx.changed(), if *lease_lost_rx.borrow() => {
+        _ = lease_lost_rx.wait_for(|&lost| lost) => {
             work_handle.abort();
             None
         }
@@ -280,7 +346,7 @@ where
     renew_handle.abort();
 
     let Some(work_outcome) = work_outcome else {
-        warn!(%job_id, "dropped background job completion after lease loss");
+        warn!(%job_id, lease_epoch, "dropped background job completion after lease loss");
         return;
     };
 
@@ -288,13 +354,21 @@ where
         Ok(Ok(result)) => {
             let mut last_err = None;
             for attempt in 0..3 {
-                match background_jobs::succeed(&pool, job_id, wid, result.clone()).await {
+                match background_jobs::succeed_fenced(
+                    &pool,
+                    job_id,
+                    wid,
+                    lease_epoch,
+                    result.clone(),
+                )
+                .await
+                {
                     Ok(true) => {
                         last_err = None;
                         break;
                     }
                     Ok(false) => {
-                        warn!(%job_id, "background job succeed skipped: lease no longer owned");
+                        warn!(%job_id, lease_epoch, "background job succeed skipped: lease no longer owned");
                         last_err = None;
                         break;
                     }
@@ -320,7 +394,8 @@ where
             let (_, message) = e.client_response();
             warn!(%job_id, error = %e, "background job failed");
             for attempt in 0..3 {
-                match background_jobs::fail(&pool, job_id, wid, &message).await {
+                match background_jobs::fail_fenced(&pool, job_id, wid, lease_epoch, &message).await
+                {
                     Ok(_) => break,
                     Err(write_err) => {
                         if attempt == 2 {
@@ -338,7 +413,15 @@ where
         Err(join_err) => {
             error!(%job_id, error = %join_err, "background job task panicked or was aborted");
             for attempt in 0..3 {
-                match background_jobs::fail(&pool, job_id, wid, "Internal server error").await {
+                match background_jobs::fail_fenced(
+                    &pool,
+                    job_id,
+                    wid,
+                    lease_epoch,
+                    "Internal server error",
+                )
+                .await
+                {
                     Ok(_) => break,
                     Err(write_err) => {
                         if attempt == 2 {
@@ -396,16 +479,24 @@ pub async fn submit_payroll_run(
         "pay_date": pay_date,
         "notes": notes,
     });
-    let job = enqueue(pool, company_id, job_type::PAYROLL_RUN, payload, user_id).await?;
+    let job = enqueue(
+        pool,
+        company_id,
+        None,
+        job_type::PAYROLL_RUN,
+        payload,
+        user_id,
+    )
+    .await?;
 
     let job_id = job.id;
     let task_pool = pool.clone();
     let guard = InFlightJobGuard::acquire();
     tokio::spawn(async move {
         let _guard = guard;
-        execute(task_pool.clone(), job_id, async move {
-            let progress = JobProgress::new(task_pool.clone(), job_id);
-            let run = payroll_engine::process_payroll_inner_with_options(
+        execute(task_pool.clone(), job_id, move |fence| async move {
+            let progress = JobProgress::new(task_pool.clone(), fence);
+            let run = payroll_engine::process_payroll_inner_with_options_fenced(
                 &task_pool,
                 company_id,
                 payroll_group_id,
@@ -421,6 +512,7 @@ pub async fn submit_payroll_run(
                 notes,
                 Some(&audit_meta),
                 Some(&progress),
+                Some(fence),
             )
             .await?;
             Ok(serde_json::json!({ "run_id": run.id }))
@@ -451,6 +543,7 @@ pub async fn submit_employee_import(
     let job = enqueue(
         pool,
         company_id,
+        None,
         job_type::EMPLOYEE_IMPORT,
         payload,
         user_id,
@@ -464,9 +557,9 @@ pub async fn submit_employee_import(
     let guard = InFlightJobGuard::acquire();
     tokio::spawn(async move {
         let _guard = guard;
-        execute(task_pool.clone(), job_id, async move {
-            let progress = JobProgress::new(task_pool.clone(), job_id);
-            let response = employee_import_service::confirm_import_inner(
+        execute(task_pool.clone(), job_id, move |fence| async move {
+            let progress = JobProgress::new(task_pool.clone(), fence);
+            let response = employee_import_service::confirm_import_inner_fenced(
                 &task_pool,
                 company_id,
                 user_id,
@@ -475,6 +568,7 @@ pub async fn submit_employee_import(
                 Some(&progress),
                 Some((&task_mailer, &task_config)),
                 Some(job_id),
+                Some(fence),
             )
             .await?;
             serde_json::to_value(&response)
@@ -489,6 +583,7 @@ pub async fn submit_employee_import(
 /// Submit a whole-company backup import for detached processing.
 pub async fn submit_backup_import(
     pool: &PgPool,
+    cache: crate::core::cache::ResponseCache,
     company_id: Uuid,
     user_id: Uuid,
     backup: CompanyBackup,
@@ -500,23 +595,33 @@ pub async fn submit_backup_import(
         "source_company_name": backup.company.name,
         "format_version": backup.metadata.format_version,
     });
-    let job = enqueue(pool, company_id, job_type::BACKUP_IMPORT, payload, user_id).await?;
+    let job = enqueue(
+        pool,
+        company_id,
+        target_company_id,
+        job_type::BACKUP_IMPORT,
+        payload,
+        user_id,
+    )
+    .await?;
 
     let job_id = job.id;
     let task_pool = pool.clone();
     let guard = InFlightJobGuard::acquire();
     tokio::spawn(async move {
         let _guard = guard;
-        execute(task_pool.clone(), job_id, async move {
-            let result = backup_service::import_company_with_job(
+        execute(task_pool.clone(), job_id, move |fence| async move {
+            let result = backup_service::import_company_with_job_fenced(
                 &task_pool,
                 backup,
                 target_company_id,
                 user_id,
                 Some(&audit_meta),
                 Some(job_id),
+                Some(fence),
             )
             .await?;
+            cache.invalidate_company(result.new_company_id);
             serde_json::to_value(&result)
                 .map_err(|e| AppError::Internal(format!("Failed to encode job result: {}", e)))
         })
@@ -566,6 +671,7 @@ mod tests {
         let job = enqueue(
             &pool,
             company_id,
+            None,
             job_type::EMPLOYEE_IMPORT,
             serde_json::json!({"test": true}),
             user_id,
@@ -573,7 +679,7 @@ mod tests {
         .await
         .expect("enqueue job");
 
-        execute(pool.clone(), job.id, async move {
+        execute(pool.clone(), job.id, |_| async move {
             panic!("simulated unexpected job panic");
         })
         .await;

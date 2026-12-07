@@ -467,7 +467,7 @@ pub async fn export_pcb_with_format(
         if fmt == "ecp39" {
             let new_ic = cp39_field(row.ic_number.as_deref().unwrap_or(""));
             let passport = cp39_field(row.passport_number.as_deref().unwrap_or(""));
-            let country = if row.residency_status == "foreign_worker" || !passport.is_empty() {
+            let country = if row.residency_status == "foreigner" || !passport.is_empty() {
                 "INT"
             } else {
                 "MYS"
@@ -532,7 +532,7 @@ pub async fn export_lindung_24h(
         if row.lindung_24h_employee == 0 {
             continue;
         }
-        let wages = (row.gross_salary - row.unpaid_leave_deduction).max(0);
+        let wages = persisted_or_socso_wage(row);
         wtr.write_record([
             employer_socso.clone(),
             text_field(ic_or_passport(row)),

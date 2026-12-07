@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH today_ctx AS (\n               SELECT (NOW() AT TIME ZONE $2)::date AS today_date,\n                      (NOW() AT TIME ZONE $2)::time AS now_local,\n                      date_trunc('day', NOW() AT TIME ZONE $2) AT TIME ZONE $2 AS today_start,\n                      (date_trunc('day', NOW() AT TIME ZONE $2) + INTERVAL '1 day') AT TIME ZONE $2 AS today_end\n           ),\n           shifts AS (\n               SELECT tc.*,\n                      y.is_active AS y_active,\n                      y.is_day_off AS y_off,\n                      y.start_time AS y_start,\n                      y.end_time AS y_end,\n                      t.is_active AS t_active,\n                      t.is_day_off AS t_off,\n                      t.start_time AS t_start\n               FROM today_ctx tc\n               LEFT JOIN LATERAL effective_employee_shift($1, tc.today_date - 1) y ON TRUE\n               LEFT JOIN LATERAL effective_employee_shift($1, tc.today_date) t ON TRUE\n           )\n           SELECT EXISTS(\n               SELECT 1\n               FROM attendance_records ar\n               CROSS JOIN shifts s\n               WHERE ar.employee_id = $1\n                 AND ar.check_in_at >= s.today_start\n                 AND ar.check_in_at < s.today_end\n                 AND ar.check_out_at IS NOT NULL\n                 AND ar.status <> 'absent'\n                 AND NOT (\n                     COALESCE(s.y_active, FALSE)\n                     AND NOT COALESCE(s.y_off, FALSE)\n                     AND s.y_end <= s.y_start\n                     AND COALESCE(s.t_active, FALSE)\n                     AND NOT COALESCE(s.t_off, FALSE)\n                     AND s.t_start > s.y_end\n                     AND ar.check_in_at < (s.today_date::timestamp + s.y_end) AT TIME ZONE $2\n                     AND s.now_local >= (s.t_start - INTERVAL '6 hours')\n                 )\n           ) AS \"exists!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "exists!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "f9f18ecb56fba2c71527213d85e7c1d9ca4c41ea35ab39c99353265f690b9f83"
+}

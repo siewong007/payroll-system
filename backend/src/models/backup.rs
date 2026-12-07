@@ -102,6 +102,16 @@ pub struct CompanyBackup {
     #[serde(default)]
     pub user_group_permissions: Vec<UserGroupPermissionExport>,
     #[serde(default)]
+    pub approval_rules: Vec<ApprovalRuleExport>,
+    #[serde(default)]
+    pub approval_delegations: Vec<ApprovalDelegationExport>,
+    #[serde(default)]
+    pub employee_change_requests: Vec<EmployeeChangeRequestExport>,
+    #[serde(default)]
+    pub shift_swaps: Vec<ShiftSwapExport>,
+    #[serde(default)]
+    pub attendance_anomaly_dismissals: Vec<AttendanceAnomalyDismissalExport>,
+    #[serde(default)]
     pub files: HashMap<String, String>,
 }
 
@@ -194,6 +204,14 @@ fn default_count_mode() -> String {
 
 fn default_true() -> bool {
     true
+}
+
+fn default_approved() -> String {
+    "approved".to_string()
+}
+
+fn default_one() -> i32 {
+    1
 }
 
 /// A shift definition. The default one (`is_default`) is what the whole
@@ -624,6 +642,10 @@ pub struct EmployeeExport {
     /// Absent on backups taken before archive existed.
     #[serde(default, with = "crate::core::datetime::serde_rfc3339::option")]
     pub archived_at: Option<OffsetDateTime>,
+    #[serde(default)]
+    pub manager_id: Option<Uuid>,
+    #[serde(default)]
+    pub attendance_device_enrolled_once: bool,
 }
 
 #[derive(Debug, Serialize, Deserialize, sqlx::FromRow)]
@@ -665,6 +687,14 @@ pub struct SalaryHistoryExport {
     pub approved_by: Option<Uuid>,
     #[serde(default, with = "crate::core::datetime::serde_rfc3339::option")]
     pub approved_at: Option<OffsetDateTime>,
+    #[serde(default = "default_approved")]
+    pub approval_status: String,
+    #[serde(default)]
+    pub rejected_by: Option<Uuid>,
+    #[serde(default, with = "crate::core::datetime::serde_rfc3339::option")]
+    pub rejected_at: Option<OffsetDateTime>,
+    #[serde(default)]
+    pub review_notes: Option<String>,
     #[serde(with = "crate::core::datetime::serde_rfc3339")]
     pub created_at: OffsetDateTime,
 }
@@ -749,6 +779,18 @@ pub struct LeaveRequestExport {
     pub review_notes: Option<String>,
     pub attachment_url: Option<String>,
     pub attachment_name: Option<String>,
+    #[serde(default = "default_one")]
+    pub current_approval_level: i32,
+    #[serde(default = "default_one")]
+    pub required_approval_levels: i32,
+    #[serde(default)]
+    pub level1_reviewed_by: Option<Uuid>,
+    #[serde(default, with = "crate::core::datetime::serde_rfc3339::option")]
+    pub level1_reviewed_at: Option<OffsetDateTime>,
+    #[serde(default)]
+    pub level1_review_notes: Option<String>,
+    #[serde(default)]
+    pub escalate_role_snapshot: Option<String>,
     #[serde(with = "crate::core::datetime::serde_rfc3339")]
     pub created_at: OffsetDateTime,
     #[serde(with = "crate::core::datetime::serde_rfc3339")]
@@ -773,6 +815,18 @@ pub struct ClaimExport {
     #[serde(default)]
     pub payroll_run_id: Option<Uuid>,
     pub review_notes: Option<String>,
+    #[serde(default = "default_one")]
+    pub current_approval_level: i32,
+    #[serde(default = "default_one")]
+    pub required_approval_levels: i32,
+    #[serde(default)]
+    pub level1_reviewed_by: Option<Uuid>,
+    #[serde(default, with = "crate::core::datetime::serde_rfc3339::option")]
+    pub level1_reviewed_at: Option<OffsetDateTime>,
+    #[serde(default)]
+    pub level1_review_notes: Option<String>,
+    #[serde(default)]
+    pub escalate_role_snapshot: Option<String>,
     #[serde(with = "crate::core::datetime::serde_rfc3339")]
     pub created_at: OffsetDateTime,
     #[serde(with = "crate::core::datetime::serde_rfc3339")]
@@ -796,6 +850,18 @@ pub struct OvertimeExport {
     #[serde(default)]
     pub payroll_run_id: Option<Uuid>,
     pub review_notes: Option<String>,
+    #[serde(default = "default_one")]
+    pub current_approval_level: i32,
+    #[serde(default = "default_one")]
+    pub required_approval_levels: i32,
+    #[serde(default)]
+    pub level1_reviewed_by: Option<Uuid>,
+    #[serde(default, with = "crate::core::datetime::serde_rfc3339::option")]
+    pub level1_reviewed_at: Option<OffsetDateTime>,
+    #[serde(default)]
+    pub level1_review_notes: Option<String>,
+    #[serde(default)]
+    pub escalate_role_snapshot: Option<String>,
     #[serde(with = "crate::core::datetime::serde_rfc3339")]
     pub created_at: OffsetDateTime,
     #[serde(with = "crate::core::datetime::serde_rfc3339")]
@@ -1139,4 +1205,103 @@ pub struct PayComponentExport {
     pub created_at: OffsetDateTime,
     #[serde(with = "crate::core::datetime::serde_rfc3339")]
     pub updated_at: OffsetDateTime,
+}
+
+#[derive(Debug, Serialize, Deserialize, sqlx::FromRow)]
+pub struct ApprovalRuleExport {
+    pub id: Uuid,
+    pub company_id: Uuid,
+    pub entity_type: String,
+    pub min_amount_sen: i64,
+    pub min_days: rust_decimal::Decimal,
+    pub required_levels: i32,
+    pub escalate_role: Option<String>,
+    pub is_active: bool,
+    #[serde(default)]
+    pub created_by: Option<Uuid>,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub created_at: OffsetDateTime,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub updated_at: OffsetDateTime,
+}
+
+#[derive(Debug, Serialize, Deserialize, sqlx::FromRow)]
+pub struct ApprovalDelegationExport {
+    pub id: Uuid,
+    pub company_id: Uuid,
+    pub delegator_user_id: Uuid,
+    pub delegate_user_id: Uuid,
+    pub scope: String,
+    pub starts_at: Date,
+    pub ends_at: Date,
+    pub reason: Option<String>,
+    pub is_active: bool,
+    #[serde(default)]
+    pub created_by: Option<Uuid>,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub created_at: OffsetDateTime,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub updated_at: OffsetDateTime,
+}
+
+#[derive(Debug, Serialize, Deserialize, sqlx::FromRow)]
+pub struct EmployeeChangeRequestExport {
+    pub id: Uuid,
+    pub company_id: Uuid,
+    pub employee_id: Uuid,
+    pub requested_by: Uuid,
+    pub request_type: String,
+    pub payload: serde_json::Value,
+    pub reason: Option<String>,
+    pub status: String,
+    #[serde(default)]
+    pub reviewed_by: Option<Uuid>,
+    #[serde(default, with = "crate::core::datetime::serde_rfc3339::option")]
+    pub reviewed_at: Option<OffsetDateTime>,
+    pub review_notes: Option<String>,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub created_at: OffsetDateTime,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub updated_at: OffsetDateTime,
+}
+
+#[derive(Debug, Serialize, Deserialize, sqlx::FromRow)]
+pub struct ShiftSwapExport {
+    pub id: Uuid,
+    pub company_id: Uuid,
+    pub requester_employee_id: Uuid,
+    pub target_employee_id: Uuid,
+    pub requester_work_date: Date,
+    pub target_work_date: Date,
+    pub reason: Option<String>,
+    pub status: String,
+    #[serde(default)]
+    pub peer_responded_by: Option<Uuid>,
+    #[serde(default, with = "crate::core::datetime::serde_rfc3339::option")]
+    pub peer_responded_at: Option<OffsetDateTime>,
+    #[serde(default)]
+    pub reviewed_by: Option<Uuid>,
+    #[serde(default, with = "crate::core::datetime::serde_rfc3339::option")]
+    pub reviewed_at: Option<OffsetDateTime>,
+    pub review_notes: Option<String>,
+    #[serde(default)]
+    pub created_by: Option<Uuid>,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub created_at: OffsetDateTime,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub updated_at: OffsetDateTime,
+}
+
+#[derive(Debug, Serialize, Deserialize, sqlx::FromRow)]
+pub struct AttendanceAnomalyDismissalExport {
+    pub id: Uuid,
+    pub company_id: Uuid,
+    pub employee_a_id: Uuid,
+    pub employee_b_id: Uuid,
+    pub reason: String,
+    pub dismissed_by: Uuid,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub dismissed_at: OffsetDateTime,
+    #[serde(with = "crate::core::datetime::serde_rfc3339")]
+    pub expires_at: OffsetDateTime,
 }

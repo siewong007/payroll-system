@@ -1524,10 +1524,17 @@ async fn inv05_final_settlement_and_same_month_tie_breaker_detected_as_prior_and
     .await
     .expect("insert final_settlement payroll item");
 
-    let prior_rows =
-        payroll_reads::same_month_prior_statutory(&pool, company_id, &[emp_id], 2025, 3, true)
-            .await
-            .expect("same_month_prior_statutory");
+    let prior_rows = payroll_reads::same_month_prior_statutory(
+        &pool,
+        company_id,
+        &[emp_id],
+        2025,
+        3,
+        true,
+        None,
+    )
+    .await
+    .expect("same_month_prior_statutory");
     assert_eq!(prior_rows.len(), 1);
     assert!(
         prior_rows[0].has_prior_regular_run,

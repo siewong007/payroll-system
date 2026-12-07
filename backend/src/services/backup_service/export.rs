@@ -70,6 +70,13 @@ pub async fn export_company(pool: &PgPool, company_id: Uuid) -> AppResult<Compan
     let company_networks = backup_repo::company_networks(&mut *tx, company_id).await?;
     let user_groups = backup_repo::user_groups(&mut *tx, company_id).await?;
     let user_group_permissions = backup_repo::user_group_permissions(&mut *tx, company_id).await?;
+    let approval_rules = backup_repo::approval_rules(&mut *tx, company_id).await?;
+    let approval_delegations = backup_repo::approval_delegations(&mut *tx, company_id).await?;
+    let employee_change_requests =
+        backup_repo::employee_change_requests(&mut *tx, company_id).await?;
+    let shift_swaps = backup_repo::shift_swaps(&mut *tx, company_id).await?;
+    let attendance_anomaly_dismissals =
+        backup_repo::attendance_anomaly_dismissals(&mut *tx, company_id).await?;
 
     tx.commit().await?;
 
@@ -134,6 +141,17 @@ pub async fn export_company(pool: &PgPool, company_id: Uuid) -> AppResult<Compan
     record_counts.insert(
         "user_group_permissions".into(),
         user_group_permissions.len(),
+    );
+    record_counts.insert("approval_rules".into(), approval_rules.len());
+    record_counts.insert("approval_delegations".into(), approval_delegations.len());
+    record_counts.insert(
+        "employee_change_requests".into(),
+        employee_change_requests.len(),
+    );
+    record_counts.insert("shift_swaps".into(), shift_swaps.len());
+    record_counts.insert(
+        "attendance_anomaly_dismissals".into(),
+        attendance_anomaly_dismissals.len(),
     );
 
     let (files, export_warnings) = files::collect_backup_files_for_company(
@@ -200,6 +218,11 @@ pub async fn export_company(pool: &PgPool, company_id: Uuid) -> AppResult<Compan
         company_networks,
         user_groups,
         user_group_permissions,
+        approval_rules,
+        approval_delegations,
+        employee_change_requests,
+        shift_swaps,
+        attendance_anomaly_dismissals,
         files,
     })
 }

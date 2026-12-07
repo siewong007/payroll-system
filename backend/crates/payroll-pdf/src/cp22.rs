@@ -485,11 +485,16 @@ pub fn render_cp22a_pdf(data: &Cp22aData, font_set: &ParsedFontSet) -> Result<Ve
         + data.ytd_bonus
         + data.ytd_commission
         + data.ytd_overtime;
-    let other_taxable =
-        data.ytd_gross - (component_sum - data.ytd_unpaid_leave - data.ytd_non_taxable);
+    let other_taxable = (data.ytd_gross
+        - data.bik_annual
+        - data.vola_annual
+        - (component_sum - data.ytd_unpaid_leave - data.ytd_non_taxable))
+        .max(0);
+    let bik_vola_total = data.bik_annual.saturating_add(data.vola_annual);
     let extra_rows = usize::from(other_taxable != 0)
         + usize::from(data.ytd_unpaid_leave != 0)
-        + usize::from(data.ytd_non_taxable != 0);
+        + usize::from(data.ytd_non_taxable != 0)
+        + usize::from(bik_vola_total != 0);
     let row_step = if extra_rows > 0 { 4.3 } else { 5.0 };
 
     y -= 6.0;
@@ -572,6 +577,19 @@ pub fn render_cp22a_pdf(data: &Cp22aData, font_set: &ParsedFontSet) -> Result<Ve
             y,
             "Less: Tax-Exempt Allowances YTD",
             &format!("-RM {}", sen_to_rm(data.ytd_non_taxable)),
+            false,
+        );
+    }
+    if bik_vola_total != 0 {
+        y -= row_step;
+        draw_row(
+            &mut ops,
+            9.0,
+            left + 3.0,
+            right,
+            y,
+            "Benefits-in-Kind & VOLA YTD",
+            &format!("RM {}", sen_to_rm(bik_vola_total)),
             false,
         );
     }

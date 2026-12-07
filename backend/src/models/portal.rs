@@ -97,6 +97,8 @@ pub struct LeaveRequest {
     #[serde(default, with = "crate::core::datetime::serde_rfc3339::option")]
     pub level1_reviewed_at: Option<OffsetDateTime>,
     pub level1_review_notes: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub escalate_role_snapshot: Option<String>,
     // joined
     pub leave_type_name: Option<String>,
 }
@@ -175,6 +177,8 @@ pub struct Claim {
     #[serde(default, with = "crate::core::datetime::serde_rfc3339::option")]
     pub level1_reviewed_at: Option<OffsetDateTime>,
     pub level1_review_notes: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub escalate_role_snapshot: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -239,6 +243,8 @@ pub struct OvertimeApplication {
     #[serde(default, with = "crate::core::datetime::serde_rfc3339::option")]
     pub level1_reviewed_at: Option<OffsetDateTime>,
     pub level1_review_notes: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub escalate_role_snapshot: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]

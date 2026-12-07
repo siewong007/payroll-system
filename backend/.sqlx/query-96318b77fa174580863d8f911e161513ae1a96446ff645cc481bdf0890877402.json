@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id FROM background_jobs\n        WHERE id = $1\n          AND status = 'running'\n          AND worker_id = $2\n          AND lease_epoch = $3\n          AND lease_expires_at > NOW()\n        FOR UPDATE",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "background_jobs",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "96318b77fa174580863d8f911e161513ae1a96446ff645cc481bdf0890877402"
+}

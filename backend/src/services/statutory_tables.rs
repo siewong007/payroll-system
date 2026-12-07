@@ -165,6 +165,22 @@ impl StatutoryTables {
             .max_by_key(|band| band.effective_from)
     }
 
+    /// True if the loaded EPF schedule for `category` reaches at least RM20,000
+    /// (`2_000_000` sen), enabling KWSP Third Schedule statutory percentage calculation
+    /// above RM20,000.
+    pub fn has_epf_schedule_up_to_20k(&self, category: &str) -> bool {
+        self.epf
+            .iter()
+            .any(|band| band.category == category && band.wage_to >= 2_000_000)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn without_epf_bands_above(&self, max_wage_to: i64) -> Self {
+        let mut copy = self.clone();
+        copy.epf.retain(|band| band.wage_to <= max_wage_to);
+        copy
+    }
+
     /// SOCSO band for a wage, clamped to the schedule's ceiling.
     ///
     /// Wages above the top band contribute at the ceiling rate rather than

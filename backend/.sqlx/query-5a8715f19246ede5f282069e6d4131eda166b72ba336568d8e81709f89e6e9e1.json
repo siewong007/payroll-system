@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT expires_at\n           FROM user_sessions\n           WHERE id = $1 AND user_id = $2\n             AND revoked_at IS NULL\n             AND expires_at > NOW()\n             AND created_at > NOW() - INTERVAL '30 days'\n           FOR UPDATE",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "expires_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "user_sessions",
+            "name": "expires_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "5a8715f19246ede5f282069e6d4131eda166b72ba336568d8e81709f89e6e9e1"
+}

@@ -198,6 +198,31 @@ pub async fn delete_rule(
     Ok(())
 }
 
+pub async fn evaluate_routing(
+    executor: impl Executor<'_, Database = Postgres>,
+    company_id: Uuid,
+    entity_type: &str,
+    amount_sen: i64,
+    days: Decimal,
+) -> AppResult<(i32, Option<String>)> {
+    if !VALID_ENTITY_TYPES.contains(&entity_type) {
+        return Ok((1, None));
+    }
+    let rules = approval_rules::list_active_for_entity(executor, company_id, entity_type).await?;
+    let mut requires_two = false;
+    let mut escalate_role = None;
+    for r in rules {
+        if r.required_levels == 2 && amount_sen >= r.min_amount_sen && days >= r.min_days {
+            requires_two = true;
+            if escalate_role.is_none() {
+                escalate_role = r.escalate_role;
+            }
+        }
+    }
+    Ok((if requires_two { 2 } else { 1 }, escalate_role))
+}
+
+#[allow(dead_code)]
 pub async fn evaluate_required_levels(
     executor: impl Executor<'_, Database = Postgres>,
     company_id: Uuid,
@@ -205,14 +230,43 @@ pub async fn evaluate_required_levels(
     amount_sen: i64,
     days: Decimal,
 ) -> AppResult<i32> {
-    if !VALID_ENTITY_TYPES.contains(&entity_type) {
-        return Ok(1);
+    let (levels, _) = evaluate_routing(executor, company_id, entity_type, amount_sen, days).await?;
+    Ok(levels)
+}
+
+pub async fn get_escalate_role_snapshot(
+    executor: impl Executor<'_, Database = Postgres>,
+    company_id: Uuid,
+    entity_type: &str,
+    entity_id: Uuid,
+) -> AppResult<Option<String>> {
+    match entity_type {
+        "leave" => Ok(sqlx::query_scalar!(
+            "SELECT escalate_role_snapshot FROM leave_requests WHERE id = $1 AND company_id = $2",
+            entity_id,
+            company_id,
+        )
+        .fetch_optional(executor)
+        .await?
+        .flatten()),
+        "claim" => Ok(sqlx::query_scalar!(
+            "SELECT escalate_role_snapshot FROM claims WHERE id = $1 AND company_id = $2",
+            entity_id,
+            company_id,
+        )
+        .fetch_optional(executor)
+        .await?
+        .flatten()),
+        "overtime" => Ok(sqlx::query_scalar!(
+            "SELECT escalate_role_snapshot FROM overtime_applications WHERE id = $1 AND company_id = $2",
+            entity_id,
+            company_id,
+        )
+        .fetch_optional(executor)
+        .await?
+        .flatten()),
+        _ => Ok(None),
     }
-    let rules = approval_rules::list_active_for_entity(executor, company_id, entity_type).await?;
-    let requires_two = rules
-        .into_iter()
-        .any(|r| r.required_levels == 2 && amount_sen >= r.min_amount_sen && days >= r.min_days);
-    Ok(if requires_two { 2 } else { 1 })
 }
 
 pub async fn matching_escalate_roles(
@@ -244,17 +298,20 @@ pub async fn list_delegations(
     company_id: Uuid,
     actor_id: Uuid,
     can_manage_all: bool,
+    hide_privileged: bool,
 ) -> AppResult<Vec<ApprovalDelegation>> {
     let filter = (!can_manage_all).then_some(actor_id);
-    approval_delegations::list_for_company(pool, company_id, filter).await
+    approval_delegations::list_for_company(pool, company_id, filter, hide_privileged).await
 }
 
+#[allow(clippy::too_many_arguments)]
 pub async fn create_delegation(
     pool: &PgPool,
     company_id: Uuid,
     req: CreateApprovalDelegationRequest,
     actor_id: Uuid,
     can_manage_all: bool,
+    actor_is_super_admin: bool,
     audit_meta: Option<&AuditRequestMeta>,
 ) -> AppResult<ApprovalDelegation> {
     let delegator_user_id = req.delegator_user_id.unwrap_or(actor_id);
@@ -297,17 +354,28 @@ pub async fn create_delegation(
         ));
     }
 
-    user_repo::get_active_by_id(pool, delegator_user_id)
+    let delegator_user = user_repo::get_active_by_id(pool, delegator_user_id)
         .await?
         .ok_or_else(|| AppError::BadRequest("Delegator user is inactive or archived".into()))?;
+    if !actor_is_super_admin
+        && delegator_user_id != actor_id
+        && delegator_user.roles.iter().any(|r| r == "super_admin")
+    {
+        return Err(AppError::Forbidden(
+            "Only a super admin may manage approval delegations for a super admin".into(),
+        ));
+    }
     let delegate_user = user_repo::get_active_by_id(pool, req.delegate_user_id)
         .await?
         .ok_or_else(|| AppError::BadRequest("Delegate user is inactive or archived".into()))?;
+    let raw_delegate_group_keys =
+        user_groups::effective_permissions(pool, req.delegate_user_id, company_id).await?;
+    let filtered_delegate_group_perms = crate::core::permission::filter_group_permissions_for_roles(
+        &delegate_user.roles,
+        &raw_delegate_group_keys,
+    );
     let delegate_can_approve = roles_grant(&delegate_user.roles, Permission::ManageApprovals)
-        || user_groups::effective_permissions(pool, req.delegate_user_id, company_id)
-            .await?
-            .iter()
-            .any(|p| p == Permission::ManageApprovals.as_str());
+        || filtered_delegate_group_perms.contains(&Permission::ManageApprovals);
     if !delegate_can_approve {
         return Err(AppError::BadRequest(
             "Delegate user does not hold approval permissions in this company".into(),
@@ -315,7 +383,7 @@ pub async fn create_delegation(
     }
 
     let existing_delegations =
-        approval_delegations::list_for_company(pool, company_id, None).await?;
+        approval_delegations::list_for_company(pool, company_id, None, false).await?;
     let mut visited = HashSet::from([req.delegate_user_id]);
     let mut queue = VecDeque::from([req.delegate_user_id]);
     while let Some(curr) = queue.pop_front() {
@@ -395,6 +463,7 @@ pub async fn delete_delegation(
     delegation_id: Uuid,
     actor_id: Uuid,
     can_manage_all: bool,
+    actor_is_super_admin: bool,
     audit_meta: Option<&AuditRequestMeta>,
 ) -> AppResult<()> {
     let existing = approval_delegations::get(pool, delegation_id, company_id)
@@ -403,6 +472,15 @@ pub async fn delete_delegation(
     if !can_manage_all && existing.delegator_user_id != actor_id {
         return Err(AppError::Forbidden(
             "You can only delete your own delegations".into(),
+        ));
+    }
+    if !actor_is_super_admin
+        && existing.delegator_user_id != actor_id
+        && let Some(delegator_user) = user_repo::get_by_id(pool, existing.delegator_user_id).await?
+        && delegator_user.roles.iter().any(|r| r == "super_admin")
+    {
+        return Err(AppError::Forbidden(
+            "Only a super admin may delete approval delegations for a super admin".into(),
         ));
     }
     approval_delegations::delete(pool, delegation_id, company_id).await?;

@@ -131,6 +131,18 @@ pub async fn get_cp22a_data(
 
     let company = cp22_reads::get_company_cp22_context(pool, company_id).await?;
     let ytd = ea_reads::ytd_totals(pool, employee_id, company_id, tax_year).await?;
+    let boxes = ea_reads::ea_box_totals_for_employee(pool, company_id, tax_year, employee_id)
+        .await?
+        .unwrap_or_default();
+    let regular_months_i64 = ytd.regular_months_worked.max(0);
+    let bik_annual = emp
+        .bik_monthly_sen
+        .saturating_mul(regular_months_i64)
+        .saturating_add(boxes.b2_bik);
+    let vola_annual = emp
+        .vola_monthly_sen
+        .saturating_mul(regular_months_i64)
+        .saturating_add(boxes.b3_vola);
     let base = build_cp22_data(company, emp);
 
     Ok(Cp22aData {
@@ -151,6 +163,8 @@ pub async fn get_cp22a_data(
         ytd_pcb: ytd.ytd_pcb,
         ytd_cp38: ytd.ytd_cp38,
         ytd_zakat: ytd.ytd_zakat,
+        bik_annual,
+        vola_annual,
     })
 }
 

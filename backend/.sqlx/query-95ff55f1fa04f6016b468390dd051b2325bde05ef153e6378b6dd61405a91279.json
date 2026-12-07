@@ -1,0 +1,280 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, employee_id, company_id, title, description, amount, category,\n                  receipt_url, receipt_file_name, expense_date, status,\n                  submitted_at, payroll_run_id, review_notes,\n                  current_approval_level, required_approval_levels,\n                  level1_reviewed_by, level1_reviewed_at, level1_review_notes,\n                  escalate_role_snapshot, created_at, updated_at\n           FROM claims WHERE company_id = $1 ORDER BY id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "claims",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "employee_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "claims",
+            "name": "employee_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "company_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "claims",
+            "name": "company_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "title",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "claims",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "description",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "claims",
+            "name": "description"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "amount",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "claims",
+            "name": "amount"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "category",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "claims",
+            "name": "category"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "receipt_url",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "claims",
+            "name": "receipt_url"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "receipt_file_name",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "claims",
+            "name": "receipt_file_name"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "expense_date",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "claims",
+            "name": "expense_date"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "status",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "claims",
+            "name": "status"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "submitted_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "claims",
+            "name": "submitted_at"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "payroll_run_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "claims",
+            "name": "payroll_run_id"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "review_notes",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "claims",
+            "name": "review_notes"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "current_approval_level",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "claims",
+            "name": "current_approval_level"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "required_approval_levels",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "claims",
+            "name": "required_approval_levels"
+          }
+        }
+      },
+      {
+        "ordinal": 16,
+        "name": "level1_reviewed_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "claims",
+            "name": "level1_reviewed_by"
+          }
+        }
+      },
+      {
+        "ordinal": 17,
+        "name": "level1_reviewed_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "claims",
+            "name": "level1_reviewed_at"
+          }
+        }
+      },
+      {
+        "ordinal": 18,
+        "name": "level1_review_notes",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "claims",
+            "name": "level1_review_notes"
+          }
+        }
+      },
+      {
+        "ordinal": 19,
+        "name": "escalate_role_snapshot",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "claims",
+            "name": "escalate_role_snapshot"
+          }
+        }
+      },
+      {
+        "ordinal": 20,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "claims",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 21,
+        "name": "updated_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "claims",
+            "name": "updated_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      true,
+      true,
+      true,
+      false,
+      false,
+      true,
+      true,
+      true,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "95ff55f1fa04f6016b468390dd051b2325bde05ef153e6378b6dd61405a91279"
+}

@@ -110,6 +110,7 @@ async fn wave3_employee_allowances_crud_and_tax_exempt_cap_in_payroll() {
         employee_id,
         payroll_admin,
         false,
+        false,
         CreateEmployeeAllowanceRequest {
             pay_component_id: Some(comp.id),
             category: None,
@@ -170,6 +171,7 @@ async fn wave3_employee_allowances_crud_and_tax_exempt_cap_in_payroll() {
         created.id,
         payroll_admin,
         false,
+        false,
         UpdateEmployeeAllowanceRequest {
             pay_component_id: None,
             clear_pay_component_id: None,
@@ -198,6 +200,7 @@ async fn wave3_employee_allowances_crud_and_tax_exempt_cap_in_payroll() {
         employee_id,
         created.id,
         payroll_admin,
+        false,
         false,
         None,
     )
@@ -363,6 +366,7 @@ async fn wave3_statutory_preflight_portal_exports_bank_files_gl_and_pdfs() {
         company_id,
         employee_id,
         payroll_admin,
+        false,
         false,
         CreateEmployeeAllowanceRequest {
             pay_component_id: Some(meal_comp.id),

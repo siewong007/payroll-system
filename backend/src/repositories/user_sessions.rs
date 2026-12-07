@@ -39,6 +39,49 @@ pub async fn is_active(
     Ok(found.is_some())
 }
 
+/// Lock a `user_sessions` row `FOR UPDATE` and report whether it is active
+/// (unrevoked, unexpired, within the 30-day hard cap).
+pub async fn lock_by_id(
+    executor: impl Executor<'_, Database = Postgres>,
+    user_id: Uuid,
+    session_id: Uuid,
+) -> AppResult<Option<bool>> {
+    let active = sqlx::query_scalar!(
+        r#"SELECT (revoked_at IS NULL AND expires_at > NOW() AND created_at > NOW() - INTERVAL '30 days') AS "active!"
+           FROM user_sessions
+           WHERE id = $1 AND user_id = $2
+           FOR UPDATE"#,
+        session_id,
+        user_id,
+    )
+    .fetch_optional(executor)
+    .await?;
+    Ok(active)
+}
+
+/// Lock an active `user_sessions` row `FOR UPDATE`.
+#[allow(dead_code)]
+pub async fn lock_active(
+    executor: impl Executor<'_, Database = Postgres>,
+    user_id: Uuid,
+    session_id: Uuid,
+) -> AppResult<Option<OffsetDateTime>> {
+    let expires_at = sqlx::query_scalar!(
+        r#"SELECT expires_at
+           FROM user_sessions
+           WHERE id = $1 AND user_id = $2
+             AND revoked_at IS NULL
+             AND expires_at > NOW()
+             AND created_at > NOW() - INTERVAL '30 days'
+           FOR UPDATE"#,
+        session_id,
+        user_id,
+    )
+    .fetch_optional(executor)
+    .await?;
+    Ok(expires_at)
+}
+
 pub async fn list_active(
     executor: impl Executor<'_, Database = Postgres>,
     user_id: Uuid,
@@ -104,7 +147,7 @@ pub async fn touch(
     ip_address: Option<&str>,
 ) -> AppResult<OffsetDateTime> {
     let clamped = sqlx::query_scalar::<_, OffsetDateTime>(
-        "UPDATE user_sessions SET last_seen_at = NOW(), expires_at = LEAST($2, created_at + INTERVAL '30 days'), ip_address = COALESCE($3::inet, ip_address) WHERE id = $1 RETURNING expires_at",
+        "UPDATE user_sessions SET last_seen_at = NOW(), expires_at = LEAST($2, created_at + INTERVAL '30 days'), ip_address = COALESCE($3::inet, ip_address) WHERE id = $1 AND revoked_at IS NULL RETURNING expires_at",
     )
     .bind(session_id)
     .bind(expires_at)

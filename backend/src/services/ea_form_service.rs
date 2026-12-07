@@ -173,15 +173,15 @@ fn assemble_ea_form_data(
         emp_addr.push(emp_city.join(", "));
     }
 
-    let months_i64 = agg.months_worked.max(0);
+    let regular_months_i64 = agg.regular_months_worked.max(0);
     let b = boxes.cloned().unwrap_or_default();
     let bik_annual = emp
         .bik_monthly_sen
-        .saturating_mul(months_i64)
+        .saturating_mul(regular_months_i64)
         .saturating_add(b.b2_bik);
     let vola_annual = emp
         .vola_monthly_sen
-        .saturating_mul(months_i64)
+        .saturating_mul(regular_months_i64)
         .saturating_add(b.b3_vola);
 
     EaFormData {
@@ -211,25 +211,19 @@ fn assemble_ea_form_data(
         ytd_gross: agg.ytd_gross,
         bik_annual,
         vola_annual,
-        ea_box_b1a_salary: if b.b1a_salary > 0 {
-            b.b1a_salary
-        } else {
-            agg.ytd_basic + agg.ytd_overtime + agg.ytd_commission
-        },
-        ea_box_b1b_allowances: if b.b1b_allowances > 0 {
-            b.b1b_allowances
-        } else {
-            agg.ytd_allowances
-        },
-        ea_box_b1c_bonus: if b.b1c_bonus > 0 {
-            b.b1c_bonus
-        } else {
-            agg.ytd_bonus
-        },
+        ea_box_b1a_salary: agg.ytd_basic
+            + agg.ytd_overtime
+            + if b.b1a_salary > 0 {
+                b.b1a_salary
+            } else {
+                agg.ytd_commission
+            },
+        ea_box_b1b_allowances: b.b1b_allowances.max(agg.ytd_allowances),
+        ea_box_b1c_bonus: b.b1c_bonus.max(agg.ytd_bonus),
         ea_box_b1d_gratuity: b.b1d_gratuity,
         ea_box_b2_bik: bik_annual,
         ea_box_b3_vola: vola_annual,
-        ea_box_f_exempt: b.f_exempt.max(agg.ytd_non_taxable),
+        ea_box_f_exempt: agg.ytd_non_taxable,
         ytd_epf_employee: agg.ytd_epf_employee,
         ytd_socso_employee: agg.ytd_socso_employee,
         ytd_eis_employee: agg.ytd_eis_employee,

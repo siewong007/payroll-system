@@ -79,9 +79,27 @@ async fn epf_above_table_fails_closed() {
         return;
     };
 
-    let err = epf_service::calculate_epf(&pool, 2_500_000, 30, "citizen", None, test_date())
+    // Full seeded Part A schedule through RM20,000 uses KWSP Third Schedule
+    // statutory percentage rounded up to the next Ringgit above RM20,000.
+    let r = epf_service::calculate_epf(&pool, 2_500_000, 30, "citizen", None, test_date())
         .await
-        .unwrap_err();
+        .unwrap();
+    assert_eq!(r.employee, 275_000);
+    assert_eq!(r.employer, 300_000);
+
+    let r_odd = epf_service::calculate_epf(&pool, 2_000_100, 30, "citizen", None, test_date())
+        .await
+        .unwrap();
+    assert_eq!(r_odd.employee, 220_100);
+    assert_eq!(r_odd.employer, 240_100);
+
+    // An incomplete/truncated Part A schedule (< RM20,000) still fails closed.
+    let truncated = StatutoryTables::load(&pool, test_date())
+        .await
+        .unwrap()
+        .without_epf_bands_above(1_000_000);
+    let err =
+        epf_service::calculate_epf_with(&truncated, 2_500_000, 30, "citizen", None).unwrap_err();
     assert!(format!("{err:?}").contains("no Part A band"));
 }
 

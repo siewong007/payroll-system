@@ -32,8 +32,32 @@ pub async fn create_session(
     user_agent: Option<&str>,
     ip_address: Option<&str>,
 ) -> AppResult<(Uuid, String)> {
+    let mut tx = pool.begin().await?;
+    let res = create_session_in_tx(&mut tx, user_id, user_agent, ip_address).await?;
+    tx.commit().await?;
+    Ok(res)
+}
+
+/// Creates a new `user_sessions` + `refresh_tokens` pair inside an existing
+/// caller-owned transaction (used by login so `users FOR UPDATE` + session mint
+/// + audit commit atomically).
+pub async fn create_session_in_tx(
+    conn: &mut PgConnection,
+    user_id: Uuid,
+    user_agent: Option<&str>,
+    ip_address: Option<&str>,
+) -> AppResult<(Uuid, String)> {
     let session_id = Uuid::now_v7();
-    let raw_token = create_refresh_token(pool, user_id, session_id, user_agent, ip_address).await?;
+    let raw_token = format!("rt_{}_{}", Uuid::new_v4(), Uuid::new_v4());
+    let token_hash = sha256_hex(raw_token.as_bytes());
+    let expires_at = OffsetDateTime::now_utc() + Duration::days(REFRESH_TOKEN_DAYS);
+
+    user_sessions::insert(
+        &mut *conn, session_id, user_id, user_agent, ip_address, expires_at,
+    )
+    .await?;
+    refresh_tokens::insert(&mut *conn, user_id, session_id, &token_hash, expires_at).await?;
+
     Ok((session_id, raw_token))
 }
 
@@ -57,10 +81,11 @@ pub async fn create_refresh_token(
     Ok(raw_token)
 }
 
-/// Validates a refresh token and returns the user_id if valid.
+/// Validates a refresh token and returns `(user_id, session_id)` if valid.
 ///
-/// Read-only, so it is safe for logout, which only needs to know which session
-/// to tear down. Rotation must not use it — see [`consume_for_rotation`].
+/// Read-only, so it is safe for logout and for pre-resolving `(user_id, session_id)`
+/// before entering the canonical lock order (`users -> user_sessions -> refresh_tokens`).
+/// Rotation must still retire via [`consume_for_rotation`].
 pub async fn verify_refresh_token(pool: &PgPool, raw_token: &str) -> AppResult<(Uuid, Uuid)> {
     let token_hash = sha256_hex(raw_token.as_bytes());
 
@@ -68,6 +93,13 @@ pub async fn verify_refresh_token(pool: &PgPool, raw_token: &str) -> AppResult<(
         .await?
         .map(|token| (token.user_id, token.session_id))
         .ok_or_else(|| AppError::Unauthorized(INVALID_REFRESH_MSG.into()))
+}
+
+pub async fn find_active_owner(pool: &PgPool, raw_token: &str) -> AppResult<Option<(Uuid, Uuid)>> {
+    let token_hash = sha256_hex(raw_token.as_bytes());
+    Ok(refresh_tokens::find_active(pool, &token_hash)
+        .await?
+        .map(|token| (token.user_id, token.session_id)))
 }
 
 /// Retire `raw_token` inside the caller's transaction and return its owner.

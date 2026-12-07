@@ -325,9 +325,10 @@ pub fn filter_group_permissions_for_roles(roles: &[String], keys: &[String]) -> 
         .iter()
         .any(|r| r == "super_admin" || r == "payroll_admin" || r == "finance");
     let has_restricted_payroll = !has_payroll_role
-        && roles
-            .iter()
-            .any(|r| r == "exec" || r == "employee" || r == "manager" || r == "admin");
+        && (roles.is_empty()
+            || roles
+                .iter()
+                .any(|r| matches!(r.as_str(), "exec" | "employee" | "manager" | "admin")));
     let is_exec_only =
         roles.iter().any(|r| r == "exec") && !roles.iter().any(|r| r != "exec" && r != "employee");
 
@@ -796,17 +797,54 @@ mod kani_proofs {
     use super::*;
 
     #[kani::proof]
-    fn prove_admin_or_manager_group_never_grants_platform_or_group_admin() {
+    fn prove_all_256_role_subsets_group_permission_ceilings() {
+        let mask: u8 = kani::any();
         let idx: usize = kani::any();
         kani::assume(idx < Permission::ALL.len());
         let perm = Permission::ALL[idx];
-        let roles = vec!["admin".to_string()];
+
+        let mut roles = Vec::new();
+        for (bit, role) in ALL_ROLES.iter().enumerate() {
+            if (mask & (1u8 << bit)) != 0 {
+                roles.push((*role).to_string());
+            }
+        }
+
         let keys = vec![perm.as_str().to_string()];
         let granted = filter_group_permissions_for_roles(&roles, &keys);
-        for g in granted {
+
+        let has_payroll_role = (mask & ((1u8 << 0) | (1u8 << 3) | (1u8 << 5))) != 0;
+        let has_restricted_payroll = !has_payroll_role
+            && (mask == 0 || (mask & ((1u8 << 1) | (1u8 << 2) | (1u8 << 6) | (1u8 << 7))) != 0);
+        let is_exec_only = (mask & (1u8 << 6)) != 0 && (mask & !((1u8 << 6) | (1u8 << 7))) == 0;
+
+        for g in &granted {
             assert!(!g.is_platform_only());
-            assert!(g != Permission::ManageCompanyGroups);
-            assert!(!g.is_payroll_capability());
+            assert!(*g != Permission::ManageCompanyGroups);
+            if has_restricted_payroll {
+                assert!(!g.is_payroll_capability());
+            }
+            if is_exec_only {
+                assert!(!g.is_write_capability());
+            }
+        }
+    }
+
+    #[kani::proof]
+    fn prove_non_super_admin_group_ceiling_is_monotonic() {
+        let idx: usize = kani::any();
+        kani::assume(idx < Permission::ALL.len());
+        let perm = Permission::ALL[idx];
+        let caller_perms = role_permissions("manager");
+        let can_grant = caller_perms.contains(&perm);
+        if !can_grant {
+            assert!(
+                perm == Permission::ManageUsers
+                    || perm == Permission::ManageCompanies
+                    || perm == Permission::ManageBackups
+                    || perm == Permission::ManagePlatformSettings
+                    || perm.is_payroll_capability()
+            );
         }
     }
 }

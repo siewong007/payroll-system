@@ -32,18 +32,18 @@ use crate::services::audit_service;
 
 const COLS_PAYROLL_GROUPS: &str =
     "id, company_id, name, description, cutoff_day, payment_day, is_active, created_at, updated_at";
-const COLS_EMPLOYEES: &str = "id, company_id, employee_number, full_name, ic_number, passport_number, date_of_birth, gender, nationality, race, residency_status, marital_status, email, phone, address_line1, address_line2, city, state, postcode, department, designation, cost_centre, branch, employment_type, date_joined, probation_start, probation_end, confirmation_date, date_resigned, resignation_reason, basic_salary, hourly_rate, daily_rate, bank_name, bank_account_number, bank_account_type, tax_identification_number, epf_number, socso_number, eis_number, working_spouse, num_children, epf_category, is_muslim, zakat_eligible, zakat_monthly_amount, ptptn_monthly_amount, tabung_haji_amount, hrdf_contribution, payroll_group_id, salary_group, is_active, deleted_at, created_at, updated_at, archived_at, lindung_24h_opted_out, socso_prior_contributor, eis_prior_contributor, is_tax_resident, is_disabled, spouse_disabled, num_disabled_children, num_children_18_plus_edu, bik_monthly_sen, vola_monthly_sen";
+const COLS_EMPLOYEES: &str = "id, company_id, employee_number, full_name, ic_number, passport_number, date_of_birth, gender, nationality, race, residency_status, marital_status, email, phone, address_line1, address_line2, city, state, postcode, department, designation, cost_centre, branch, employment_type, date_joined, probation_start, probation_end, confirmation_date, date_resigned, resignation_reason, basic_salary, hourly_rate, daily_rate, bank_name, bank_account_number, bank_account_type, tax_identification_number, epf_number, socso_number, eis_number, working_spouse, num_children, epf_category, is_muslim, zakat_eligible, zakat_monthly_amount, ptptn_monthly_amount, tabung_haji_amount, hrdf_contribution, payroll_group_id, salary_group, is_active, deleted_at, created_at, updated_at, archived_at, lindung_24h_opted_out, socso_prior_contributor, eis_prior_contributor, is_tax_resident, is_disabled, spouse_disabled, num_disabled_children, num_children_18_plus_edu, bik_monthly_sen, vola_monthly_sen, manager_id, attendance_device_enrolled_once";
 const COLS_CODE_ITEMS: &str = "id, company_id, group_code, code, label, labels_i18n, metadata, sort_order, is_system, is_active, effective_from, effective_to, created_at, updated_at";
 const COLS_PAY_COMPONENTS: &str = "id, company_id, code, name, description, category, item_type, subject_to_epf, subject_to_socso, subject_to_eis, subject_to_pcb, subject_to_hrdf, tax_exempt_cap_sen, proration_mode, ea_form_box, gl_account_code, sort_order, is_system, is_active, created_at, updated_at";
 const COLS_EMPLOYEE_ALLOWANCES: &str = "id, employee_id, company_id, pay_component_id, category, name, description, amount, is_taxable, is_recurring, effective_from, effective_to, is_active, created_at, updated_at";
-const COLS_SALARY_HISTORY: &str = "id, employee_id, company_id, old_salary, new_salary, effective_date, reason, change_type, notes, approved_by, approved_at, created_at";
+const COLS_SALARY_HISTORY: &str = "id, employee_id, company_id, old_salary, new_salary, effective_date, reason, change_type, notes, approved_by, approved_at, approval_status, rejected_by, rejected_at, review_notes, created_at";
 const COLS_TP3_RECORDS: &str = "id, employee_id, company_id, tax_year, previous_employer_name, previous_income_ytd, previous_epf_ytd, previous_pcb_ytd, previous_socso_ytd, previous_zakat_ytd, created_at";
 const COLS_LEAVE_TYPES: &str = "id, company_id, name, description, default_days, is_paid, is_active, max_carry_forward, carry_forward_expiry_months, is_system, count_mode, prorate_mid_year, requires_attachment, tenure_tiers, created_at, updated_at";
 const COLS_LEAVE_BALANCES: &str = "id, employee_id, leave_type_id, year, entitled_days, taken_days, pending_days, carried_forward, carry_forward_expires_at, created_at, updated_at";
-const COLS_LEAVE_REQUESTS: &str = "id, employee_id, company_id, leave_type_id, start_date, end_date, days, half_day_session, year_allocations, reason, status, review_notes, attachment_url, attachment_name, created_at, updated_at";
+const COLS_LEAVE_REQUESTS: &str = "id, employee_id, company_id, leave_type_id, start_date, end_date, days, half_day_session, year_allocations, reason, status, review_notes, attachment_url, attachment_name, current_approval_level, required_approval_levels, level1_reviewed_by, level1_reviewed_at, level1_review_notes, escalate_role_snapshot, created_at, updated_at";
 const COLS_PAYROLL_RUNS: &str = "id, company_id, payroll_group_id, period_year, period_month, period_start, period_end, pay_date, status, total_gross, total_net, total_employer_cost, total_epf_employee, total_epf_employer, total_socso_employee, total_socso_employer, total_eis_employee, total_eis_employer, total_pcb, total_zakat, employee_count, version, notes, created_at, updated_at, cancelled_at, cancel_reason, calculation_snapshot, tax_year, contribution_year, contribution_month, total_lindung_24h_employee, total_cp38, calculation_mode, external_source_system, external_source_sha256, external_review_notes, processed_by, run_type, run_sequence, employee_ids";
-const COLS_CLAIMS: &str = "id, employee_id, company_id, title, description, amount, category, receipt_url, receipt_file_name, expense_date, status, submitted_at, payroll_run_id, review_notes, created_at, updated_at";
-const COLS_OVERTIME_APPLICATIONS: &str = "id, employee_id, company_id, ot_date, start_time, end_time, hours, ot_type, reason, status, payroll_run_id, review_notes, created_at, updated_at";
+const COLS_CLAIMS: &str = "id, employee_id, company_id, title, description, amount, category, receipt_url, receipt_file_name, expense_date, status, submitted_at, payroll_run_id, review_notes, current_approval_level, required_approval_levels, level1_reviewed_by, level1_reviewed_at, level1_review_notes, escalate_role_snapshot, created_at, updated_at";
+const COLS_OVERTIME_APPLICATIONS: &str = "id, employee_id, company_id, ot_date, start_time, end_time, hours, ot_type, reason, status, payroll_run_id, review_notes, current_approval_level, required_approval_levels, level1_reviewed_by, level1_reviewed_at, level1_review_notes, escalate_role_snapshot, created_at, updated_at";
 const COLS_PAYROLL_ITEMS: &str = "id, payroll_run_id, employee_id, basic_salary, gross_salary, taxable_gross, total_allowances, total_overtime, total_bonus, total_commission, total_claims, epf_employee, epf_employer, socso_employee, socso_employer, eis_employee, eis_employer, lindung_24h_employee, pcb_amount, cp38_amount, zakat_amount, ptptn_amount, tabung_haji_amount, total_loan_deductions, total_other_deductions, unpaid_leave_deduction, unpaid_leave_days, total_deductions, net_salary, employer_cost, ytd_gross, ytd_epf_employee, ytd_pcb, ytd_cp38, ytd_socso_employee, ytd_eis_employee, ytd_lindung_24h_employee, ytd_zakat, ytd_net, working_days, days_worked, is_prorated, bank_name, bank_account_number, bank_account_type, created_at, updated_at, epf_wage, socso_wage, eis_wage, hrdf_wage, hrdf_levy";
 const COLS_PAYROLL_ITEM_DETAILS: &str = "id, payroll_item_id, pay_component_id, category, item_type, description, amount, is_taxable, is_statutory, created_at";
 const COLS_PAYROLL_ENTRIES: &str = "id, employee_id, company_id, pay_component_id, period_year, period_month, category, item_type, description, amount, quantity, rate, is_taxable, is_processed, payroll_run_id, overtime_application_id, leave_request_id, created_at, updated_at";
@@ -78,6 +78,12 @@ const COLS_COMPANY_SETTINGS: &str =
 const COLS_COMPANY_WORK_SCHEDULES: &str = "id, company_id, name, start_time, end_time, grace_minutes, unpaid_break_minutes, half_day_hours, timezone, is_default, created_at, updated_at";
 const COLS_COMPANY_LOCATIONS: &str =
     "id, company_id, name, latitude, longitude, radius_meters, is_active, created_at, updated_at";
+const COLS_APPROVAL_RULES: &str = "id, company_id, entity_type, min_amount_sen, min_days, required_levels, escalate_role, is_active, created_by, created_at, updated_at";
+const COLS_APPROVAL_DELEGATIONS: &str = "id, company_id, delegator_user_id, delegate_user_id, scope, starts_at, ends_at, reason, is_active, created_by, created_at, updated_at";
+const COLS_EMPLOYEE_CHANGE_REQUESTS: &str = "id, company_id, employee_id, requested_by, request_type, payload, reason, status, reviewed_by, reviewed_at, review_notes, created_at, updated_at";
+const COLS_SHIFT_SWAPS: &str = "id, company_id, requester_employee_id, target_employee_id, requester_work_date, target_work_date, reason, status, peer_responded_by, peer_responded_at, reviewed_by, reviewed_at, review_notes, created_by, created_at, updated_at";
+const COLS_ATTENDANCE_ANOMALY_DISMISSALS: &str =
+    "id, company_id, employee_a_id, employee_b_id, reason, dismissed_by, dismissed_at, expires_at";
 
 fn set_uuid(obj: &mut Map<String, Value>, key: &str, id: Uuid) {
     obj.insert(key.to_owned(), Value::String(id.to_string()));
@@ -138,11 +144,32 @@ pub async fn import_company(
 
 pub async fn import_company_with_job(
     pool: &PgPool,
+    backup: CompanyBackup,
+    target_company_id: Option<Uuid>,
+    importing_user_id: Uuid,
+    audit_meta: Option<&AuditRequestMeta>,
+    exclude_job_id: Option<Uuid>,
+) -> AppResult<ImportResult> {
+    import_company_with_job_fenced(
+        pool,
+        backup,
+        target_company_id,
+        importing_user_id,
+        audit_meta,
+        exclude_job_id,
+        None,
+    )
+    .await
+}
+
+pub async fn import_company_with_job_fenced(
+    pool: &PgPool,
     mut backup: CompanyBackup,
     target_company_id: Option<Uuid>,
     importing_user_id: Uuid,
     audit_meta: Option<&AuditRequestMeta>,
     exclude_job_id: Option<Uuid>,
+    lease_fence: Option<crate::services::job_service::LeaseFence>,
 ) -> AppResult<ImportResult> {
     if !SUPPORTED_FORMAT_VERSIONS.contains(&backup.metadata.format_version.as_str()) {
         return Err(AppError::BadRequest(format!(
@@ -238,6 +265,11 @@ pub async fn import_company_with_job(
         .chain(backup.merit_entries.iter().map(|x| x.id))
         .chain(backup.company_networks.iter().map(|x| x.id))
         .chain(backup.user_groups.iter().map(|x| x.id))
+        .chain(backup.approval_rules.iter().map(|x| x.id))
+        .chain(backup.approval_delegations.iter().map(|x| x.id))
+        .chain(backup.employee_change_requests.iter().map(|x| x.id))
+        .chain(backup.shift_swaps.iter().map(|x| x.id))
+        .chain(backup.attendance_anomaly_dismissals.iter().map(|x| x.id))
     {
         remap.insert(id, Uuid::now_v7());
     }
@@ -289,6 +321,7 @@ pub async fn import_company_with_job(
     })?;
 
     let mut employee_provision_targets = Vec::new();
+    let mut manager_pairs: Vec<(Uuid, Uuid)> = Vec::new();
     let employee_rows = build_rows(&backup.employees, |obj, e| {
         let emp_id = r(e.id, "employees.id")?;
         set_uuid(obj, "id", emp_id);
@@ -298,6 +331,14 @@ pub async fn import_company_with_job(
             "payroll_group_id",
             ro(e.payroll_group_id, "employees.payroll_group_id")?,
         );
+        // Pass 1 inserts with manager_id = NULL so self-referential hierarchy rows
+        // never hit an intra-batch FK ordering error; Pass 2 updates manager_id.
+        if let Some(new_mgr_id) = ro(e.manager_id, "employees.manager_id")?
+            && new_mgr_id != emp_id
+        {
+            manager_pairs.push((emp_id, new_mgr_id));
+        }
+        set_opt_uuid(obj, "manager_id", None);
         // INV-26: archived employees must never enter DB with is_active = true.
         let is_active = if e.archived_at.is_some() {
             false
@@ -348,19 +389,7 @@ pub async fn import_company_with_job(
         Ok(())
     })?;
 
-    let salary_history_rows = build_rows(&backup.salary_history, |obj, s| {
-        set_uuid(obj, "id", r(s.id, "salary_history.id")?);
-        set_uuid(
-            obj,
-            "employee_id",
-            r(s.employee_id, "salary_history.employee_id")?,
-        );
-        set_uuid(obj, "company_id", new_company_id);
-        set_opt_uuid(obj, "approved_by", None);
-        set_default(obj, "change_type", Value::String("adjustment".into()));
-        Ok(())
-    })?;
-
+    // Move actor-dependent row builders into Phase 2 (after login provisioning & valid_users).
     let tp3_rows = build_rows(&backup.tp3_records, |obj, t| {
         set_uuid(obj, "id", r(t.id, "tp3_records.id")?);
         set_uuid(
@@ -414,22 +443,6 @@ pub async fn import_company_with_job(
         ));
     }
 
-    let leave_request_rows = build_rows(&backup.leave_requests, |obj, lr| {
-        set_uuid(obj, "id", r(lr.id, "leave_requests.id")?);
-        set_uuid(
-            obj,
-            "employee_id",
-            r(lr.employee_id, "leave_requests.employee_id")?,
-        );
-        set_uuid(obj, "company_id", new_company_id);
-        set_uuid(
-            obj,
-            "leave_type_id",
-            r(lr.leave_type_id, "leave_requests.leave_type_id")?,
-        );
-        Ok(())
-    })?;
-
     let mut pending_runs_reset = 0usize;
     let payroll_run_rows = build_rows(&backup.payroll_runs, |obj, pr| {
         set_uuid(obj, "id", r(pr.id, "payroll_runs.id")?);
@@ -463,40 +476,14 @@ pub async fn import_company_with_job(
         set_default(obj, "run_type", Value::String("regular".into()));
         set_default(obj, "run_sequence", Value::from(1));
         if let Some(ref emp_ids) = pr.employee_ids {
-            let remapped_ids: Vec<Value> = emp_ids
-                .iter()
-                .map(|id| Value::String(remap.get(id).copied().unwrap_or(*id).to_string()))
-                .collect();
+            let mut remapped_ids = Vec::with_capacity(emp_ids.len());
+            for id in emp_ids {
+                remapped_ids.push(Value::String(
+                    r(*id, "payroll_runs.employee_ids")?.to_string(),
+                ));
+            }
             obj.insert("employee_ids".into(), Value::Array(remapped_ids));
         }
-        Ok(())
-    })?;
-
-    let claim_rows = build_rows(&backup.claims, |obj, cl| {
-        set_uuid(obj, "id", r(cl.id, "claims.id")?);
-        set_uuid(obj, "employee_id", r(cl.employee_id, "claims.employee_id")?);
-        set_uuid(obj, "company_id", new_company_id);
-        set_opt_uuid(
-            obj,
-            "payroll_run_id",
-            ro(cl.payroll_run_id, "claims.payroll_run_id")?,
-        );
-        Ok(())
-    })?;
-
-    let overtime_rows = build_rows(&backup.overtime_applications, |obj, ot| {
-        set_uuid(obj, "id", r(ot.id, "overtime_applications.id")?);
-        set_uuid(
-            obj,
-            "employee_id",
-            r(ot.employee_id, "overtime_applications.employee_id")?,
-        );
-        set_uuid(obj, "company_id", new_company_id);
-        set_opt_uuid(
-            obj,
-            "payroll_run_id",
-            ro(ot.payroll_run_id, "overtime_applications.payroll_run_id")?,
-        );
         Ok(())
     })?;
 
@@ -677,6 +664,39 @@ pub async fn import_company_with_job(
     for ugp in &backup.user_group_permissions {
         actor_ids.extend(ugp.granted_by);
     }
+    for s in &backup.salary_history {
+        actor_ids.extend(s.approved_by);
+        actor_ids.extend(s.rejected_by);
+    }
+    for lr in &backup.leave_requests {
+        actor_ids.extend(lr.level1_reviewed_by);
+    }
+    for cl in &backup.claims {
+        actor_ids.extend(cl.level1_reviewed_by);
+    }
+    for ot in &backup.overtime_applications {
+        actor_ids.extend(ot.level1_reviewed_by);
+    }
+    for ar in &backup.approval_rules {
+        actor_ids.extend(ar.created_by);
+    }
+    for ad in &backup.approval_delegations {
+        actor_ids.insert(ad.delegator_user_id);
+        actor_ids.insert(ad.delegate_user_id);
+        actor_ids.extend(ad.created_by);
+    }
+    for cr in &backup.employee_change_requests {
+        actor_ids.insert(cr.requested_by);
+        actor_ids.extend(cr.reviewed_by);
+    }
+    for ss in &backup.shift_swaps {
+        actor_ids.extend(ss.peer_responded_by);
+        actor_ids.extend(ss.reviewed_by);
+        actor_ids.extend(ss.created_by);
+    }
+    for d in &backup.attendance_anomaly_dismissals {
+        actor_ids.insert(d.dismissed_by);
+    }
 
     // Check remaining actor-independent tables now so any forged FK fails early or inside tx cleanly.
     let working_day_rows = build_rows(&backup.working_day_config, |obj, w| {
@@ -791,6 +811,7 @@ pub async fn import_company_with_job(
     )
     .await?;
     backup_repo::bulk_insert_jsonb(&mut tx, "employees", COLS_EMPLOYEES, &employee_rows).await?;
+    backup_repo::update_employee_managers(&mut *tx, new_company_id, &manager_pairs).await?;
 
     for (employee_id, e) in employee_provision_targets {
         if let Some(email) = importable_employee_email(
@@ -830,6 +851,145 @@ pub async fn import_company_with_job(
         mfa_challenges::revoke_for_user(&mut *tx, *user_id).await?;
         crate::repositories::push_subscriptions::revoke_all_for_user(&mut *tx, *user_id).await?;
     }
+
+    let actor_id_list: Vec<Uuid> = actor_ids.into_iter().collect();
+    let valid_users =
+        backup_repo::existing_user_ids(&mut *tx, new_company_id, &actor_id_list).await?;
+    let valid_user = |u: Option<Uuid>| u.filter(|id| valid_users.contains(id));
+
+    let sanitize_escalation_role = |role: Option<&str>| -> Option<String> {
+        role.filter(|s| matches!(*s, "hr_manager" | "finance" | "admin" | "super_admin"))
+            .map(ToOwned::to_owned)
+    };
+
+    let salary_history_rows = build_rows(&backup.salary_history, |obj, s| {
+        set_uuid(obj, "id", r(s.id, "salary_history.id")?);
+        set_uuid(
+            obj,
+            "employee_id",
+            r(s.employee_id, "salary_history.employee_id")?,
+        );
+        set_uuid(obj, "company_id", new_company_id);
+        set_opt_uuid(
+            obj,
+            "approved_by",
+            valid_user(s.approved_by).filter(|_| s.approved_at.is_some()),
+        );
+        set_opt_uuid(
+            obj,
+            "rejected_by",
+            valid_user(s.rejected_by).filter(|_| s.rejected_at.is_some()),
+        );
+        let approval_status = if matches!(
+            s.approval_status.as_str(),
+            "pending" | "approved" | "rejected"
+        ) {
+            s.approval_status.as_str()
+        } else {
+            "approved"
+        };
+        obj.insert(
+            "approval_status".into(),
+            Value::String(approval_status.to_owned()),
+        );
+        set_default(obj, "change_type", Value::String("adjustment".into()));
+        Ok(())
+    })?;
+
+    let leave_request_rows = build_rows(&backup.leave_requests, |obj, lr| {
+        set_uuid(obj, "id", r(lr.id, "leave_requests.id")?);
+        set_uuid(
+            obj,
+            "employee_id",
+            r(lr.employee_id, "leave_requests.employee_id")?,
+        );
+        set_uuid(obj, "company_id", new_company_id);
+        set_uuid(
+            obj,
+            "leave_type_id",
+            r(lr.leave_type_id, "leave_requests.leave_type_id")?,
+        );
+        let req_levels = lr.required_approval_levels.clamp(1, 2);
+        let cur_level = lr.current_approval_level.clamp(1, req_levels);
+        obj.insert("required_approval_levels".into(), Value::from(req_levels));
+        obj.insert("current_approval_level".into(), Value::from(cur_level));
+        set_opt_uuid(
+            obj,
+            "level1_reviewed_by",
+            valid_user(lr.level1_reviewed_by).filter(|_| lr.level1_reviewed_at.is_some()),
+        );
+        match sanitize_escalation_role(lr.escalate_role_snapshot.as_deref()) {
+            Some(role) => {
+                obj.insert("escalate_role_snapshot".into(), Value::String(role));
+            }
+            None => {
+                obj.insert("escalate_role_snapshot".into(), Value::Null);
+            }
+        }
+        Ok(())
+    })?;
+
+    let claim_rows = build_rows(&backup.claims, |obj, cl| {
+        set_uuid(obj, "id", r(cl.id, "claims.id")?);
+        set_uuid(obj, "employee_id", r(cl.employee_id, "claims.employee_id")?);
+        set_uuid(obj, "company_id", new_company_id);
+        set_opt_uuid(
+            obj,
+            "payroll_run_id",
+            ro(cl.payroll_run_id, "claims.payroll_run_id")?,
+        );
+        let req_levels = cl.required_approval_levels.clamp(1, 2);
+        let cur_level = cl.current_approval_level.clamp(1, req_levels);
+        obj.insert("required_approval_levels".into(), Value::from(req_levels));
+        obj.insert("current_approval_level".into(), Value::from(cur_level));
+        set_opt_uuid(
+            obj,
+            "level1_reviewed_by",
+            valid_user(cl.level1_reviewed_by).filter(|_| cl.level1_reviewed_at.is_some()),
+        );
+        match sanitize_escalation_role(cl.escalate_role_snapshot.as_deref()) {
+            Some(role) => {
+                obj.insert("escalate_role_snapshot".into(), Value::String(role));
+            }
+            None => {
+                obj.insert("escalate_role_snapshot".into(), Value::Null);
+            }
+        }
+        Ok(())
+    })?;
+
+    let overtime_rows = build_rows(&backup.overtime_applications, |obj, ot| {
+        set_uuid(obj, "id", r(ot.id, "overtime_applications.id")?);
+        set_uuid(
+            obj,
+            "employee_id",
+            r(ot.employee_id, "overtime_applications.employee_id")?,
+        );
+        set_uuid(obj, "company_id", new_company_id);
+        set_opt_uuid(
+            obj,
+            "payroll_run_id",
+            ro(ot.payroll_run_id, "overtime_applications.payroll_run_id")?,
+        );
+        let req_levels = ot.required_approval_levels.clamp(1, 2);
+        let cur_level = ot.current_approval_level.clamp(1, req_levels);
+        obj.insert("required_approval_levels".into(), Value::from(req_levels));
+        obj.insert("current_approval_level".into(), Value::from(cur_level));
+        set_opt_uuid(
+            obj,
+            "level1_reviewed_by",
+            valid_user(ot.level1_reviewed_by).filter(|_| ot.level1_reviewed_at.is_some()),
+        );
+        match sanitize_escalation_role(ot.escalate_role_snapshot.as_deref()) {
+            Some(role) => {
+                obj.insert("escalate_role_snapshot".into(), Value::String(role));
+            }
+            None => {
+                obj.insert("escalate_role_snapshot".into(), Value::Null);
+            }
+        }
+        Ok(())
+    })?;
 
     backup_repo::bulk_insert_jsonb(&mut tx, "code_items", COLS_CODE_ITEMS, &code_item_rows).await?;
     backup_repo::bulk_insert_jsonb(
@@ -924,10 +1084,6 @@ pub async fn import_company_with_job(
     )
     .await?;
     backup_repo::bulk_insert_jsonb(&mut tx, "holidays", COLS_HOLIDAYS, &holiday_rows).await?;
-
-    let actor_id_list: Vec<Uuid> = actor_ids.into_iter().collect();
-    let valid_users = backup_repo::existing_user_ids(&mut *tx, &actor_id_list).await?;
-    let valid_user = |u: Option<Uuid>| u.filter(|id| valid_users.contains(id));
 
     let holiday_exception_rows = build_rows(&backup.holiday_exceptions, |obj, he| {
         set_uuid(obj, "id", r(he.id, "holiday_exceptions.id")?);
@@ -1221,6 +1377,154 @@ pub async fn import_company_with_job(
     )
     .await?;
 
+    let approval_rule_rows = build_rows(&backup.approval_rules, |obj, ar| {
+        set_uuid(obj, "id", r(ar.id, "approval_rules.id")?);
+        set_uuid(obj, "company_id", new_company_id);
+        let req_levels = ar.required_levels.clamp(1, 2);
+        obj.insert("required_levels".into(), Value::from(req_levels));
+        let esc_role = sanitize_escalation_role(ar.escalate_role.as_deref());
+        if req_levels == 2 && esc_role.is_none() {
+            obj.insert("escalate_role".into(), Value::String("hr_manager".into()));
+        } else {
+            obj.insert(
+                "escalate_role".into(),
+                esc_role.map_or(Value::Null, Value::String),
+            );
+        }
+        set_opt_uuid(obj, "created_by", valid_user(ar.created_by));
+        Ok(())
+    })?;
+
+    let mut skipped_delegations = 0usize;
+    let mut approval_delegation_rows = Vec::with_capacity(backup.approval_delegations.len());
+    for ad in &backup.approval_delegations {
+        if !valid_users.contains(&ad.delegator_user_id)
+            || !valid_users.contains(&ad.delegate_user_id)
+            || ad.delegator_user_id == ad.delegate_user_id
+            || ad.ends_at < ad.starts_at
+        {
+            skipped_delegations += 1;
+            continue;
+        }
+        let mut obj = to_obj(ad)?;
+        set_uuid(&mut obj, "id", r(ad.id, "approval_delegations.id")?);
+        set_uuid(&mut obj, "company_id", new_company_id);
+        set_opt_uuid(&mut obj, "created_by", valid_user(ad.created_by));
+        approval_delegation_rows.push(Value::Object(obj));
+    }
+    let restored_delegations = approval_delegation_rows.len();
+    if skipped_delegations > 0 {
+        warnings.push(format!(
+            "Skipped {skipped_delegations} approval delegation(s) because the delegator or delegate user is inactive or missing in this company."
+        ));
+    }
+
+    let change_request_rows = build_rows(&backup.employee_change_requests, |obj, cr| {
+        set_uuid(obj, "id", r(cr.id, "employee_change_requests.id")?);
+        set_uuid(obj, "company_id", new_company_id);
+        set_uuid(
+            obj,
+            "employee_id",
+            r(cr.employee_id, "employee_change_requests.employee_id")?,
+        );
+        set_uuid(
+            obj,
+            "requested_by",
+            valid_user(Some(cr.requested_by)).unwrap_or(importing_user_id),
+        );
+        set_opt_uuid(obj, "reviewed_by", valid_user(cr.reviewed_by));
+        Ok(())
+    })?;
+
+    let shift_swap_rows = build_rows(&backup.shift_swaps, |obj, ss| {
+        set_uuid(obj, "id", r(ss.id, "shift_swaps.id")?);
+        set_uuid(obj, "company_id", new_company_id);
+        set_uuid(
+            obj,
+            "requester_employee_id",
+            r(
+                ss.requester_employee_id,
+                "shift_swaps.requester_employee_id",
+            )?,
+        );
+        set_uuid(
+            obj,
+            "target_employee_id",
+            r(ss.target_employee_id, "shift_swaps.target_employee_id")?,
+        );
+        set_opt_uuid(obj, "peer_responded_by", valid_user(ss.peer_responded_by));
+        set_opt_uuid(obj, "reviewed_by", valid_user(ss.reviewed_by));
+        set_opt_uuid(obj, "created_by", valid_user(ss.created_by));
+        Ok(())
+    })?;
+
+    let mut seen_anomaly_pairs: HashSet<(Uuid, Uuid)> = HashSet::new();
+    let mut anomaly_dismissal_rows = Vec::with_capacity(backup.attendance_anomaly_dismissals.len());
+    for d in &backup.attendance_anomaly_dismissals {
+        let emp_a = r(
+            d.employee_a_id,
+            "attendance_anomaly_dismissals.employee_a_id",
+        )?;
+        let emp_b = r(
+            d.employee_b_id,
+            "attendance_anomaly_dismissals.employee_b_id",
+        )?;
+        if emp_a == emp_b {
+            continue;
+        }
+        let pair = if emp_a < emp_b {
+            (emp_a, emp_b)
+        } else {
+            (emp_b, emp_a)
+        };
+        if !seen_anomaly_pairs.insert(pair) {
+            continue;
+        }
+        let mut obj = to_obj(d)?;
+        set_uuid(&mut obj, "id", r(d.id, "attendance_anomaly_dismissals.id")?);
+        set_uuid(&mut obj, "company_id", new_company_id);
+        set_uuid(&mut obj, "employee_a_id", pair.0);
+        set_uuid(&mut obj, "employee_b_id", pair.1);
+        set_uuid(
+            &mut obj,
+            "dismissed_by",
+            valid_user(Some(d.dismissed_by)).unwrap_or(importing_user_id),
+        );
+        anomaly_dismissal_rows.push(Value::Object(obj));
+    }
+    let restored_anomaly_dismissals = anomaly_dismissal_rows.len();
+
+    backup_repo::bulk_insert_jsonb(
+        &mut tx,
+        "approval_rules",
+        COLS_APPROVAL_RULES,
+        &approval_rule_rows,
+    )
+    .await?;
+    backup_repo::bulk_insert_jsonb(
+        &mut tx,
+        "approval_delegations",
+        COLS_APPROVAL_DELEGATIONS,
+        &approval_delegation_rows,
+    )
+    .await?;
+    backup_repo::bulk_insert_jsonb(
+        &mut tx,
+        "employee_change_requests",
+        COLS_EMPLOYEE_CHANGE_REQUESTS,
+        &change_request_rows,
+    )
+    .await?;
+    backup_repo::bulk_insert_jsonb(&mut tx, "shift_swaps", COLS_SHIFT_SWAPS, &shift_swap_rows)
+        .await?;
+    backup_repo::bulk_insert_jsonb(
+        &mut tx,
+        "attendance_anomaly_dismissals",
+        COLS_ATTENDANCE_ANOMALY_DISMISSALS,
+        &anomaly_dismissal_rows,
+    )
+    .await?;
+
     let is_legacy_archive = backup.metadata.format_version != "1.2";
     if backup.company_work_schedules.is_empty() {
         let override_note = if is_legacy_archive {
@@ -1313,6 +1617,10 @@ pub async fn import_company_with_job(
         audit_meta,
     )
     .await?;
+
+    if let Some(fence) = lease_fence {
+        fence.verify_in_tx(&mut tx).await?;
+    }
 
     tx.commit().await?;
 
@@ -1463,6 +1771,17 @@ pub async fn import_company_with_job(
     records_imported.insert("company_networks".into(), backup.company_networks.len());
     records_imported.insert("user_groups".into(), backup.user_groups.len());
     records_imported.insert("user_group_permissions".into(), restored_group_perms);
+    records_imported.insert("approval_rules".into(), backup.approval_rules.len());
+    records_imported.insert("approval_delegations".into(), restored_delegations);
+    records_imported.insert(
+        "employee_change_requests".into(),
+        backup.employee_change_requests.len(),
+    );
+    records_imported.insert("shift_swaps".into(), backup.shift_swaps.len());
+    records_imported.insert(
+        "attendance_anomaly_dismissals".into(),
+        restored_anomaly_dismissals,
+    );
     records_imported.insert("employee_logins_deactivated".into(), deactivated.len());
 
     Ok(ImportResult {

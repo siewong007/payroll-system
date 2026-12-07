@@ -204,6 +204,14 @@ pub async fn preview_letter(
         .0
         .company_id
         .ok_or_else(|| AppError::Forbidden("No company assigned".into()))?;
+    let allow_payroll = auth.is_payroll_privileged();
+    let allow_personal = auth.can(Permission::ManageEmployees) || allow_payroll;
+    email_service::ensure_letter_variable_permissions(
+        &req.subject,
+        &req.body_html,
+        allow_payroll,
+        allow_personal,
+    )?;
 
     let company = company_service::get_company(&state.pool, company_id).await?;
     let today = crate::services::attendance_service::company_today(&state.pool, company_id).await;
@@ -222,6 +230,8 @@ pub async fn preview_letter(
 
         let (basic_salary, ic_number, date_resigned, today_date, company_address, probation_end) =
             email_service::employee_letter_variables(&employee, &company, today);
+        let effective_basic_salary = if allow_payroll { &basic_salary } else { "" };
+        let effective_ic_number = if allow_personal { &ic_number } else { "" };
         let date_joined = employee.date_joined.to_string();
         let vars = email_service::LetterVariables {
             employee_name: &employee.full_name,
@@ -231,8 +241,8 @@ pub async fn preview_letter(
             department: employee.department.as_deref().unwrap_or(""),
             date_joined: &date_joined,
             company_name: &company.name,
-            basic_salary: &basic_salary,
-            ic_number: &ic_number,
+            basic_salary: effective_basic_salary,
+            ic_number: effective_ic_number,
             date_resigned: &date_resigned,
             today_date: &today_date,
             company_address: &company_address,
@@ -297,6 +307,14 @@ pub async fn send_letter(
         .0
         .company_id
         .ok_or_else(|| AppError::Forbidden("No company assigned".into()))?;
+    let allow_payroll = auth.is_payroll_privileged();
+    let allow_personal = auth.can(Permission::ManageEmployees) || allow_payroll;
+    email_service::ensure_letter_variable_permissions(
+        &req.subject,
+        &req.body_html,
+        allow_payroll,
+        allow_personal,
+    )?;
 
     if !email_service::is_valid_letter_type_for_company(&state.pool, company_id, &req.letter_type)
         .await?
@@ -307,9 +325,10 @@ pub async fn send_letter(
         )));
     }
 
+    let upload_access = crate::services::upload_service::access_from_auth(&auth, company_id);
     let attachment = email_service::load_company_attachment(
         &state.pool,
-        company_id,
+        &upload_access,
         req.attachment_url.as_deref(),
         req.attachment_filename.as_deref(),
     )
@@ -343,6 +362,8 @@ pub async fn send_letter(
 
         let (basic_salary, ic_number, date_resigned, today_date, company_address, probation_end) =
             email_service::employee_letter_variables(&employee, &company, today);
+        let effective_basic_salary = if allow_payroll { &basic_salary } else { "" };
+        let effective_ic_number = if allow_personal { &ic_number } else { "" };
         let date_joined = employee.date_joined.to_string();
         let vars = email_service::LetterVariables {
             employee_name: &employee.full_name,
@@ -352,8 +373,8 @@ pub async fn send_letter(
             department: employee.department.as_deref().unwrap_or(""),
             date_joined: &date_joined,
             company_name: &company.name,
-            basic_salary: &basic_salary,
-            ic_number: &ic_number,
+            basic_salary: effective_basic_salary,
+            ic_number: effective_ic_number,
             date_resigned: &date_resigned,
             today_date: &today_date,
             company_address: &company_address,
@@ -455,12 +476,18 @@ pub async fn send_bulk_letters(
     }
 
     let hide_archived = crate::services::user_service::hides_privileged_users(&auth);
+    let allow_payroll = auth.is_payroll_privileged();
+    let allow_personal = auth.can(Permission::ManageEmployees) || allow_payroll;
+    let upload_access = crate::services::upload_service::access_from_auth(&auth, company_id);
     let res = email_service::send_bulk_letters(
         &state.mailer,
         &state.pool,
         company_id,
         req,
         hide_archived,
+        allow_payroll,
+        allow_personal,
+        &upload_access,
         auth.0.sub,
         Some(&audit_meta),
     )

@@ -241,5 +241,18 @@ describe('public kiosk QR lifecycle', () => {
     await advance(0);
     expect(kioskMocks.verifyKioskPin).toHaveBeenCalledWith('secret-1', '1357');
     expect(screen.queryByRole('dialog', { name: /enter kiosk pin/i })).not.toBeInTheDocument();
+
+    // Unchecking "Remember this kiosk" when pin_locked is true also requires PIN unlock before clearing storage.
+    kioskMocks.verifyKioskPin.mockResolvedValueOnce({ valid: true });
+    fireEvent.click(rememberBox);
+    expect(localStorage.getItem('kiosk_remember_v1')).toBe('1');
+    const unrememberDialog = screen.getByRole('dialog', { name: /enter kiosk pin/i });
+    const unrememberPin = within(unrememberDialog).getByLabelText(/4–8 digit pin/i);
+    fireEvent.change(unrememberPin, { target: { value: '1357' } });
+    fireEvent.click(within(unrememberDialog).getByRole('button', { name: /unlock kiosk mode/i }));
+    await advance(0);
+    expect(kioskMocks.verifyKioskPin).toHaveBeenLastCalledWith('secret-1', '1357');
+    expect(localStorage.getItem('kiosk_remember_v1')).toBeNull();
+    expect(localStorage.getItem('kiosk_secret_v1')).toBeNull();
   });
 });

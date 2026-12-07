@@ -244,13 +244,15 @@ pub async fn import_external_verified_run(
     }
 
     let mut ytd_map: HashMap<Uuid, YtdTotals> = HashMap::new();
-    for r in payroll_reads::payroll_ytd(
+    for r in payroll_reads::payroll_ytd_for_run(
         &mut *tx,
         company_id,
         &employee_ids,
         tax_year,
         req.period_year,
         req.period_month,
+        true,
+        None,
     )
     .await?
     {
@@ -699,18 +701,7 @@ pub async fn parallel_validate_run(
         .map(|(id, num, name, _, _, _)| (id, (num, name)))
         .collect();
 
-    let preview = payroll_engine::preview_payroll_with_dimensions(
-        pool,
-        company_id,
-        run.payroll_group_id,
-        run.period_year,
-        run.period_month,
-        run.pay_date,
-        Some(run.tax_year),
-        Some(run.contribution_year),
-        Some(run.contribution_month),
-    )
-    .await?;
+    let preview = payroll_engine::preview_payroll_for_validation(pool, company_id, &run).await?;
 
     let stored_emp_ids: HashSet<Uuid> = stored_items.iter().map(|i| i.employee_id).collect();
     let blocking: Vec<_> = preview

@@ -21,10 +21,15 @@ use crate::models::payroll::{
     PayrollSummary, PayslipBreakdown, ProcessPayrollRequest, ReturnPayrollRunRequest,
     UpdatePayrollEntryRequest, UpdatePayrollGroupRequest, UpdatePayrollPcbRequest,
 };
+use crate::models::payroll_intelligence::{
+    CompensationSimulateRequest, CompensationSimulateResponse, PayrollRunVarianceQuery,
+    PayrollRunVarianceResponse,
+};
 use crate::services::audit_service::{AuditLogWithUser, AuditRequestMeta};
 use crate::services::payroll_service::DeletePayrollGroupOutcome;
 use crate::services::{
-    payroll_engine, payroll_entry_service, payroll_external_service, payroll_service,
+    payroll_engine, payroll_entry_service, payroll_external_service, payroll_intelligence_service,
+    payroll_service,
 };
 
 /// Pay date for a request that does not name one: the 28th, falling back to the
@@ -838,6 +843,12 @@ pub async fn reverse_run(
         Some(&audit_meta),
     )
     .await?;
+    state
+        .cache
+        .invalidate_namespace(Some(company_id), "payroll_runs");
+    state
+        .cache
+        .invalidate_namespace(Some(company_id), "dashboard");
     mask_run_if_needed(&state.pool, &auth, &mut run).await?;
     Ok(Json(run))
 }
@@ -1003,5 +1014,36 @@ pub async fn apply_attendance_staging(
             Some(&audit_meta),
         )
         .await?,
+    ))
+}
+
+pub async fn get_run_variance(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(id): Path<Uuid>,
+    Query(q): Query<PayrollRunVarianceQuery>,
+) -> AppResult<Json<PayrollRunVarianceResponse>> {
+    auth.require_permission(Permission::ViewPayroll)?;
+    let company_id = auth.company_id()?;
+    Ok(Json(
+        payroll_intelligence_service::compute_run_variance(
+            &state.pool,
+            company_id,
+            id,
+            q.baseline_run_id,
+        )
+        .await?,
+    ))
+}
+
+pub async fn simulate_compensation(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Json(req): Json<CompensationSimulateRequest>,
+) -> AppResult<Json<CompensationSimulateResponse>> {
+    auth.require_permission(Permission::ViewPayroll)?;
+    let company_id = auth.company_id()?;
+    Ok(Json(
+        payroll_intelligence_service::simulate_compensation(&state.pool, company_id, req).await?,
     ))
 }

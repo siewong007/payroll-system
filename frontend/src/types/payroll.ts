@@ -867,3 +867,177 @@ export interface PayslipEmailDispatchResponse {
   skipped_no_email: number;
   smtp_disabled: boolean;
 }
+
+export interface VarianceRunSummary {
+  id: string;
+  period_year: number;
+  period_month: number;
+  run_type: string;
+  run_sequence: number;
+  status: string;
+  pay_date: string;
+  employee_count: number;
+  total_gross_sen: number;
+  total_net_sen: number;
+  total_employer_cost_sen: number;
+  total_hrdf_sen: number;
+}
+
+export interface VarianceTotalsDelta {
+  gross_delta_sen: number;
+  net_delta_sen: number;
+  employer_cost_delta_sen: number;
+  hrdf_delta_sen: number;
+  headcount_delta: number;
+  gross_delta_bps: number | null;
+  net_delta_bps: number | null;
+  employer_cost_delta_bps: number | null;
+}
+
+export interface HeadcountBridge {
+  retained_count: number;
+  joiner_count: number;
+  leaver_count: number;
+  joiner_gross_impact_sen: number;
+  leaver_gross_impact_sen: number;
+  retained_gross_delta_sen: number;
+  joiner_net_impact_sen: number;
+  leaver_net_impact_sen: number;
+  retained_net_delta_sen: number;
+  reconciles_gross: boolean;
+  reconciles_net: boolean;
+}
+
+export interface VarianceDriver {
+  key: string;
+  label: string;
+  category: 'earning' | 'deduction' | 'statutory_er' | 'levy' | string;
+  baseline_sen: number;
+  current_sen: number;
+  delta_sen: number;
+  delta_bps: number | null;
+}
+
+export interface VarianceAnomaly {
+  employee_id: string;
+  employee_number: string;
+  employee_name: string;
+  department: string | null;
+  kind:
+    | 'net_pay_spike'
+    | 'net_pay_drop'
+    | 'pcb_jump'
+    | 'negative_or_zero_net'
+    | 'new_joiner'
+    | 'leaver'
+    | 'high_overtime'
+    | 'unpaid_leave_impact'
+    | string;
+  severity: 'high' | 'medium' | 'info' | string;
+  baseline_sen: number;
+  current_sen: number;
+  delta_sen: number;
+  delta_bps: number | null;
+}
+
+export interface EmployeeVarianceRow {
+  employee_id: string;
+  employee_number: string;
+  employee_name: string;
+  department: string | null;
+  status: 'retained' | 'joiner' | 'leaver' | string;
+  baseline_gross_sen: number;
+  current_gross_sen: number;
+  gross_delta_sen: number;
+  baseline_net_sen: number;
+  current_net_sen: number;
+  net_delta_sen: number;
+  net_delta_bps: number | null;
+  baseline_pcb_sen: number;
+  current_pcb_sen: number;
+  pcb_delta_sen: number;
+  employer_cost_delta_sen: number;
+}
+
+export interface PayrollRunVarianceResponse {
+  current_run: VarianceRunSummary;
+  baseline_run: VarianceRunSummary | null;
+  totals_delta: VarianceTotalsDelta;
+  headcount_bridge: HeadcountBridge;
+  drivers: VarianceDriver[];
+  anomalies: VarianceAnomaly[];
+  employee_variances: EmployeeVarianceRow[];
+}
+
+export interface CompensationSimulateRequest {
+  mode: 'forward' | 'gross_up';
+  amount_sen: number;
+  employee_id?: string | null;
+  monthly_taxable_allowances_sen?: number;
+  monthly_non_taxable_allowances_sen?: number;
+  bonus_sen?: number;
+  commission_sen?: number;
+  overtime_sen?: number;
+  bik_monthly_sen?: number;
+  vola_monthly_sen?: number;
+  month?: number;
+  tax_year?: number | null;
+  age?: number | null;
+  residency_status?: string | null;
+  epf_category?: string | null;
+  is_tax_resident?: boolean | null;
+  marital_status?: string | null;
+  working_spouse?: boolean | null;
+  num_children?: number | null;
+  num_children_18_plus_edu?: number | null;
+  num_disabled_children?: number | null;
+  is_disabled?: boolean | null;
+  spouse_disabled?: boolean | null;
+  zakat_monthly_sen?: number | null;
+  hrdf_applicable?: boolean | null;
+  lindung_24h_opted_out?: boolean | null;
+  socso_prior_contributor?: boolean | null;
+  eis_prior_contributor?: boolean | null;
+}
+
+export interface MarginalAnalysis {
+  increment_gross_sen: number;
+  delta_net_sen: number;
+  delta_employer_cost_sen: number;
+  marginal_keep_bps: number;
+  marginal_employer_multiplier_bps: number;
+  epf_bonus_proviso_triggered: boolean;
+  nearest_cliff_note: string | null;
+}
+
+export interface CompensationSimulateResponse {
+  mode: string;
+  target_net_sen: number | null;
+  solved_basic_salary_sen: number;
+  gross_salary_sen: number;
+  taxable_gross_sen: number;
+  epf_wage_sen: number;
+  socso_wage_sen: number;
+  eis_wage_sen: number;
+  epf_category: string;
+  epf_employee_sen: number;
+  epf_employer_sen: number;
+  socso_employee_sen: number;
+  socso_employer_sen: number;
+  eis_employee_sen: number;
+  eis_employer_sen: number;
+  lindung_24h_employee_sen: number;
+  pcb_sen: number;
+  zakat_sen: number;
+  total_employee_deductions_sen: number;
+  net_salary_sen: number;
+  net_variance_sen: number;
+  hrdf_levy_sen: number;
+  employer_statutory_sen: number;
+  total_employer_cost_sen: number;
+  effective_take_home_bps: number;
+  effective_tax_bps: number;
+  exact_net_achieved: boolean;
+  discrete_cliff_detected: boolean;
+  marginal: MarginalAnalysis;
+}

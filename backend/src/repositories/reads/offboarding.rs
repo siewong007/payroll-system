@@ -48,44 +48,68 @@ pub async fn annual_leave_balance_snapshot(
     employee_id: Uuid,
     year: i32,
     as_of_date: time::Date,
-) -> AppResult<(Decimal, Decimal, Decimal, Decimal)> {
+) -> AppResult<(Decimal, Decimal, Decimal, Decimal, bool)> {
     let row = sqlx::query!(
         r#"SELECT
-               COALESCE(SUM(lb.entitled_days), 0) AS "entitled!",
-               COALESCE(SUM(
-                   CASE
-                       WHEN lb.carry_forward_expires_at IS NULL OR lb.carry_forward_expires_at >= $4::date
-                           THEN lb.carried_forward
-                       ELSE LEAST(
-                           lb.carried_forward,
-                           COALESCE((
-                               SELECT SUM(lr.days)
-                               FROM leave_requests lr
-                               WHERE lr.employee_id = lb.employee_id
-                                 AND lr.leave_type_id = lb.leave_type_id
-                                 AND EXTRACT(YEAR FROM lr.start_date)::int = lb.year
-                                 AND lr.status IN ('approved', 'pending')
-                                 AND lr.start_date <= lb.carry_forward_expires_at
-                           ), 0::numeric)
-                       )
-                   END
-               ), 0) AS "carried!",
-               COALESCE(SUM(lb.taken_days), 0) AS "taken!",
-               COALESCE(SUM(lb.pending_days), 0) AS "pending!"
+               lb.entitled_days AS "entitled!",
+               CASE
+                   WHEN lb.carry_forward_expires_at IS NULL OR lb.carry_forward_expires_at >= $4::date
+                       THEN lb.carried_forward
+                   ELSE LEAST(
+                       lb.carried_forward,
+                       COALESCE((
+                           SELECT SUM(
+                               LEAST(
+                                   COALESCE((lr.year_allocations->>lb.year::text)::numeric, lr.days),
+                                   GREATEST(
+                                       0::numeric,
+                                       (lb.carry_forward_expires_at - GREATEST(lr.start_date, make_date(lb.year, 1, 1)) + 1)::numeric
+                                   )
+                               )
+                           )
+                           FROM leave_requests lr
+                           WHERE lr.employee_id = lb.employee_id
+                             AND lr.leave_type_id = lb.leave_type_id
+                             AND lr.status IN ('approved', 'pending')
+                             AND lr.start_date <= lb.carry_forward_expires_at
+                             AND lr.end_date >= make_date(lb.year, 1, 1)
+                       ), 0::numeric)
+                   )
+               END AS "carried!",
+               lb.taken_days AS "taken!",
+               lb.pending_days AS "pending!",
+               lt.prorate_mid_year AS "prorate_mid_year!"
            FROM leave_balances lb
            JOIN leave_types lt ON lt.id = lb.leave_type_id
            WHERE lt.company_id = $1
              AND lb.employee_id = $2
              AND lb.year = $3
-             AND lt.name ILIKE 'Annual%'"#,
+             AND lt.name ILIKE 'Annual%'
+           ORDER BY lt.is_system DESC, lt.created_at ASC
+           LIMIT 1"#,
         company_id,
         employee_id,
         year,
         as_of_date,
     )
-    .fetch_one(executor)
+    .fetch_optional(executor)
     .await?;
-    Ok((row.entitled, row.carried, row.taken, row.pending))
+    Ok(match row {
+        Some(r) => (
+            r.entitled,
+            r.carried,
+            r.taken,
+            r.pending,
+            r.prorate_mid_year,
+        ),
+        None => (
+            Decimal::ZERO,
+            Decimal::ZERO,
+            Decimal::ZERO,
+            Decimal::ZERO,
+            true,
+        ),
+    })
 }
 
 pub async fn pending_period_entry_totals(

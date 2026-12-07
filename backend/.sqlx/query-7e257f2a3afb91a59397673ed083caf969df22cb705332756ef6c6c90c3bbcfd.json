@@ -1,0 +1,143 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH active_opening AS (\n               SELECT id, as_of_month\n               FROM payroll_opening_balance_batches\n               WHERE company_id = $1 AND tax_year = $2 AND status = 'reconciled'\n           ),\n           payroll_agg AS (\n               SELECT\n                   pi.employee_id,\n                   COALESCE(SUM(pi.basic_salary), 0)::bigint AS ytd_basic,\n                   COALESCE(SUM(pi.total_allowances), 0)::bigint AS ytd_allowances,\n                   COALESCE(SUM(pi.total_bonus), 0)::bigint AS ytd_bonus,\n                   COALESCE(SUM(pi.total_commission), 0)::bigint AS ytd_commission,\n                   COALESCE(SUM(pi.total_overtime), 0)::bigint AS ytd_overtime,\n                   COALESCE(SUM(pi.unpaid_leave_deduction), 0)::bigint AS ytd_unpaid_leave,\n                   COALESCE(SUM(GREATEST(pi.gross_salary - pi.unpaid_leave_deduction - GREATEST(COALESCE(pi.taxable_gross, GREATEST(pi.gross_salary - pi.unpaid_leave_deduction, 0)) - CASE WHEN pr.run_type IN ('regular', 'final_settlement') THEN COALESCE(e.bik_monthly_sen, 0) + COALESCE(e.vola_monthly_sen, 0) ELSE 0 END, 0), 0)), 0)::bigint AS ytd_non_taxable,\n                   COALESCE(SUM(COALESCE(pi.taxable_gross, GREATEST(pi.gross_salary - pi.unpaid_leave_deduction, 0))), 0)::bigint AS ytd_gross,\n                   COALESCE(SUM(pi.epf_employee), 0)::bigint AS ytd_epf_employee,\n                   COALESCE(SUM(pi.socso_employee), 0)::bigint AS ytd_socso_employee,\n                   COALESCE(SUM(pi.eis_employee), 0)::bigint AS ytd_eis_employee,\n                   COALESCE(SUM(pi.lindung_24h_employee), 0)::bigint AS ytd_lindung_24h_employee,\n                   COALESCE(SUM(pi.pcb_amount), 0)::bigint AS ytd_pcb,\n                   COALESCE(SUM(pi.cp38_amount), 0)::bigint AS ytd_cp38,\n                   COALESCE(SUM(pi.zakat_amount), 0)::bigint AS ytd_zakat,\n                   COUNT(DISTINCT (pr.period_year, pr.period_month))::bigint AS months_worked,\n                   COUNT(DISTINCT (pr.period_year, pr.period_month)) FILTER (WHERE pr.run_type IN ('regular', 'final_settlement'))::bigint AS regular_months_worked\n               FROM payroll_items pi\n               JOIN payroll_runs pr ON pi.payroll_run_id = pr.id\n               JOIN employees e ON e.id = pi.employee_id\n               LEFT JOIN active_opening ao ON TRUE\n               WHERE pr.company_id = $1\n                 AND pr.tax_year = $2\n                 AND pr.status IN ('approved', 'paid')\n                 AND (ao.as_of_month IS NULL OR pr.period_year > $2 OR (pr.period_year = $2 AND pr.period_month > ao.as_of_month))\n               GROUP BY pi.employee_id\n           ),\n           opening_agg AS (\n               SELECT\n                   eob.employee_id,\n                   COALESCE(SUM(eob.basic_ytd), 0)::bigint AS ytd_basic,\n                   COALESCE(SUM(eob.allowances_ytd), 0)::bigint AS ytd_allowances,\n                   COALESCE(SUM(eob.bonus_ytd), 0)::bigint AS ytd_bonus,\n                   COALESCE(SUM(eob.commission_ytd), 0)::bigint AS ytd_commission,\n                   COALESCE(SUM(eob.overtime_ytd), 0)::bigint AS ytd_overtime,\n                   COALESCE(SUM(eob.unpaid_leave_ytd), 0)::bigint AS ytd_unpaid_leave,\n                   COALESCE(SUM(eob.non_taxable_ytd), 0)::bigint AS ytd_non_taxable,\n                   COALESCE(SUM(eob.taxable_gross_ytd), 0)::bigint AS ytd_gross,\n                   COALESCE(SUM(eob.epf_employee_ytd), 0)::bigint AS ytd_epf_employee,\n                   COALESCE(SUM(eob.socso_employee_ytd), 0)::bigint AS ytd_socso_employee,\n                   COALESCE(SUM(eob.eis_employee_ytd), 0)::bigint AS ytd_eis_employee,\n                   COALESCE(SUM(eob.lindung_24h_employee_ytd), 0)::bigint AS ytd_lindung_24h_employee,\n                   COALESCE(SUM(eob.pcb_ytd), 0)::bigint AS ytd_pcb,\n                   COALESCE(SUM(eob.cp38_ytd), 0)::bigint AS ytd_cp38,\n                   COALESCE(SUM(eob.zakat_ytd), 0)::bigint AS ytd_zakat,\n                   COALESCE(SUM(eob.months_worked), 0)::bigint AS months_worked,\n                   COALESCE(SUM(eob.months_worked), 0)::bigint AS regular_months_worked\n               FROM employee_opening_balances eob\n               JOIN active_opening ao ON ao.id = eob.batch_id\n               WHERE eob.company_id = $1 AND eob.tax_year = $2\n               GROUP BY eob.employee_id\n           ),\n           combined AS (\n               SELECT * FROM payroll_agg\n               UNION ALL\n               SELECT * FROM opening_agg\n           )\n           SELECT\n               employee_id AS \"employee_id!\",\n               COALESCE(SUM(ytd_basic), 0)::bigint AS \"ytd_basic!\",\n               COALESCE(SUM(ytd_allowances), 0)::bigint AS \"ytd_allowances!\",\n               COALESCE(SUM(ytd_bonus), 0)::bigint AS \"ytd_bonus!\",\n               COALESCE(SUM(ytd_commission), 0)::bigint AS \"ytd_commission!\",\n               COALESCE(SUM(ytd_overtime), 0)::bigint AS \"ytd_overtime!\",\n               COALESCE(SUM(ytd_unpaid_leave), 0)::bigint AS \"ytd_unpaid_leave!\",\n               COALESCE(SUM(ytd_non_taxable), 0)::bigint AS \"ytd_non_taxable!\",\n               COALESCE(SUM(ytd_gross), 0)::bigint AS \"ytd_gross!\",\n               COALESCE(SUM(ytd_epf_employee), 0)::bigint AS \"ytd_epf_employee!\",\n               COALESCE(SUM(ytd_socso_employee), 0)::bigint AS \"ytd_socso_employee!\",\n               COALESCE(SUM(ytd_eis_employee), 0)::bigint AS \"ytd_eis_employee!\",\n               COALESCE(SUM(ytd_lindung_24h_employee), 0)::bigint AS \"ytd_lindung_24h_employee!\",\n               COALESCE(SUM(ytd_pcb), 0)::bigint AS \"ytd_pcb!\",\n               COALESCE(SUM(ytd_cp38), 0)::bigint AS \"ytd_cp38!\",\n               COALESCE(SUM(ytd_zakat), 0)::bigint AS \"ytd_zakat!\",\n               LEAST(12, COALESCE(SUM(months_worked), 0))::bigint AS \"months_worked!\",\n               LEAST(12, COALESCE(SUM(regular_months_worked), 0))::bigint AS \"regular_months_worked!\"\n           FROM combined\n           GROUP BY employee_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "employee_id!",
+        "type_info": "Uuid",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "ytd_basic!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "ytd_allowances!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "ytd_bonus!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "ytd_commission!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "ytd_overtime!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "ytd_unpaid_leave!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "ytd_non_taxable!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 8,
+        "name": "ytd_gross!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 9,
+        "name": "ytd_epf_employee!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 10,
+        "name": "ytd_socso_employee!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 11,
+        "name": "ytd_eis_employee!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 12,
+        "name": "ytd_lindung_24h_employee!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 13,
+        "name": "ytd_pcb!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 14,
+        "name": "ytd_cp38!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 15,
+        "name": "ytd_zakat!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 16,
+        "name": "months_worked!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 17,
+        "name": "regular_months_worked!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "7e257f2a3afb91a59397673ed083caf969df22cb705332756ef6c6c90c3bbcfd"
+}

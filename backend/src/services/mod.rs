@@ -40,6 +40,7 @@ pub mod pay_component_service;
 pub mod payroll_engine;
 pub mod payroll_entry_service;
 pub mod payroll_external_service;
+pub mod payroll_intelligence_service;
 pub mod payroll_lifecycle_service;
 pub mod payroll_service;
 pub mod payslip_pdf_service;

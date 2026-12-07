@@ -846,7 +846,17 @@ pub async fn export_payment_file_with_format(
         pay_dt.month() as u8,
         pay_dt.year()
     );
-    let pay_ref = format!("PAYROLL {:02}/{}", run.period_month, run.period_year);
+    let pay_ref = if run.run_type == "regular" && run.run_sequence <= 1 {
+        format!("PAYROLL {:02}/{}", run.period_month, run.period_year)
+    } else {
+        format!(
+            "PAYROLL {:02}/{} {} #{}",
+            run.period_month,
+            run.period_year,
+            run.run_type.to_ascii_uppercase(),
+            run.run_sequence
+        )
+    };
 
     let rows = payroll_reads::payment_file_rows(pool, run_id).await?;
     let mut wtr = csv::Writer::from_writer(Vec::new());
@@ -1380,7 +1390,17 @@ pub async fn export_gl(
         .await?
         .ok_or_else(|| AppError::NotFound("Payroll run not found".into()))?;
     let preview = journal_preview(pool, company_id, run_id).await?;
-    let doc_no = format!("PAY-{}-{:02}", run.period_year, run.period_month);
+    let doc_no = if run.run_type == "regular" && run.run_sequence <= 1 {
+        format!("PAY-{}-{:02}", run.period_year, run.period_month)
+    } else {
+        format!(
+            "PAY-{}-{:02}-{}-{}",
+            run.period_year,
+            run.period_month,
+            run.run_type.to_ascii_uppercase(),
+            run.run_sequence
+        )
+    };
     let doc_date = run.pay_date.to_string();
     let doc_date_dmy = format!(
         "{:02}/{:02}/{:04}",

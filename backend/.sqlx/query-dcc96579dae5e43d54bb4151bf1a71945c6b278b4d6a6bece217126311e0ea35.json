@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS(\n                SELECT 1\n                FROM attendance_breaks\n                WHERE attendance_record_id = $1\n                  AND company_id = $2\n                  AND (started_at > $3 OR (ended_at IS NOT NULL AND ended_at > $3))\n            ) AS \"exists!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "exists!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "dcc96579dae5e43d54bb4151bf1a71945c6b278b4d6a6bece217126311e0ea35"
+}

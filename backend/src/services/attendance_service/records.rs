@@ -413,7 +413,7 @@ pub async fn update_attendance_record(
     }
 
     let record = match attendance_records::update(
-        &mut *tx, record_id, company_id, check_in, check_out, status, notes, &tz_str,
+        &mut tx, record_id, company_id, check_in, check_out, status, notes, &tz_str,
     )
     .await
     {

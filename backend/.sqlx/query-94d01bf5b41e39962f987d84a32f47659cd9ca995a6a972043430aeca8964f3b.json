@@ -288,6 +288,17 @@
             "name": "level1_review_notes"
           }
         }
+      },
+      {
+        "ordinal": 26,
+        "name": "escalate_role_snapshot",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "claims",
+            "name": "escalate_role_snapshot"
+          }
+        }
       }
     ],
     "parameters": {
@@ -320,6 +331,7 @@
       false,
       false,
       false,
+      true,
       true,
       true,
       true

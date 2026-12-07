@@ -59,16 +59,24 @@ pub async fn create_claim_admin(
         actor_id,
     )
     .await?;
-    let required_levels = crate::services::approval_routing_service::evaluate_required_levels(
-        pool,
-        company_id,
-        "claim",
-        claim.amount,
-        Decimal::ZERO,
-    )
-    .await?;
-    if required_levels > 1 {
-        claims::set_required_levels(pool, claim.id, company_id, required_levels).await?;
+    let (required_levels, escalate_role_snapshot) =
+        crate::services::approval_routing_service::evaluate_routing(
+            pool,
+            company_id,
+            "claim",
+            claim.amount,
+            Decimal::ZERO,
+        )
+        .await?;
+    if required_levels > 1 || escalate_role_snapshot.is_some() {
+        claims::set_required_levels(
+            pool,
+            claim.id,
+            company_id,
+            required_levels,
+            escalate_role_snapshot.as_deref(),
+        )
+        .await?;
         claim.required_approval_levels = required_levels;
     }
 
@@ -136,23 +144,28 @@ pub async fn update_claim_admin(
         )
     })?;
 
-    let required_levels = crate::services::approval_routing_service::evaluate_required_levels(
-        &mut *tx,
-        company_id,
-        "claim",
-        updated.amount,
-        rust_decimal::Decimal::ZERO,
-    )
-    .await?;
+    let (required_levels, escalate_role_snapshot) =
+        crate::services::approval_routing_service::evaluate_routing(
+            &mut *tx,
+            company_id,
+            "claim",
+            updated.amount,
+            rust_decimal::Decimal::ZERO,
+        )
+        .await?;
     let reset_level1 = updated.amount != current.amount
         || updated.employee_id != current.employee_id
         || updated.required_approval_levels != required_levels;
-    if updated.required_approval_levels != required_levels || reset_level1 {
+    if updated.required_approval_levels != required_levels
+        || reset_level1
+        || escalate_role_snapshot.is_some()
+    {
         claims::update_approval_levels_and_reset(
             &mut *tx,
             updated.id,
             company_id,
             required_levels,
+            escalate_role_snapshot.as_deref(),
             reset_level1,
         )
         .await?;
@@ -420,6 +433,23 @@ pub async fn approve_claim_with_mailer(
     notes: Option<&str>,
     audit_meta: Option<&AuditRequestMeta>,
 ) -> AppResult<Claim> {
+    approve_claim_with_mailer_checked(
+        pool, mailer, company_id, claim_id, reviewer, true, notes, audit_meta,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+pub async fn approve_claim_with_mailer_checked(
+    pool: &PgPool,
+    mailer: &email_service::SharedMailer,
+    company_id: Uuid,
+    claim_id: Uuid,
+    reviewer: Reviewer,
+    can_l1: bool,
+    notes: Option<&str>,
+    audit_meta: Option<&AuditRequestMeta>,
+) -> AppResult<Claim> {
     let reviewer_id = reviewer.user_id;
 
     // Approval no longer stages a `payroll_entries` reimbursement. That row was
@@ -433,6 +463,11 @@ pub async fn approve_claim_with_mailer(
     if let Some(advanced) =
         claims::advance_level1(&mut *tx, claim_id, company_id, reviewer_id, notes).await?
     {
+        if !can_l1 {
+            return Err(AppError::Forbidden(
+                "You do not have permission to perform Level 1 approvals".into(),
+            ));
+        }
         ensure_not_self_approval_on(
             &mut *tx,
             &reviewer,
@@ -494,12 +529,19 @@ pub async fn approve_claim_with_mailer(
         &claim.editor_ids,
         "claim",
     )?;
+    if claim.required_approval_levels == 1 && !can_l1 {
+        return Err(AppError::Forbidden(
+            "You do not have permission to approve single-level claims".into(),
+        ));
+    }
     if claim.required_approval_levels == 2 {
         ensure_level2_authorized(
             &mut tx,
             company_id,
             &reviewer,
+            can_l1,
             "claim",
+            claim.id,
             claim.amount,
             Decimal::ZERO,
             claim.level1_reviewed_by,

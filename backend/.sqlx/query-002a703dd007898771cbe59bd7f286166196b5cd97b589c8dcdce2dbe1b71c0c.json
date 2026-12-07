@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT escalate_role_snapshot FROM leave_requests WHERE id = $1 AND company_id = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "escalate_role_snapshot",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "leave_requests",
+            "name": "escalate_role_snapshot"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "002a703dd007898771cbe59bd7f286166196b5cd97b589c8dcdce2dbe1b71c0c"
+}

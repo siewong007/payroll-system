@@ -166,6 +166,11 @@ pub(super) fn routes() -> Router<AppState> {
             "/payroll/runs/{id}/parallel-validate",
             get(payroll::parallel_validate),
         )
+        .route(
+            "/payroll/runs/{id}/variance",
+            get(payroll::get_run_variance),
+        )
+        .route("/payroll/simulate", post(payroll::simulate_compensation))
         .route("/payroll/runs/{id}/cancel", put(payroll::cancel_run))
         .route(
             "/payroll/runs/{id}/journal-preview",

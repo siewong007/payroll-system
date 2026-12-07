@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE claims\n        SET required_approval_levels = $3,\n            escalate_role_snapshot = $4,\n            current_approval_level = CASE WHEN $5 AND status = 'pending' THEN 1 ELSE current_approval_level END,\n            level1_reviewed_by = CASE WHEN $5 AND status = 'pending' THEN NULL ELSE level1_reviewed_by END,\n            level1_reviewed_at = CASE WHEN $5 AND status = 'pending' THEN NULL ELSE level1_reviewed_at END,\n            level1_review_notes = CASE WHEN $5 AND status = 'pending' THEN NULL ELSE level1_review_notes END\n        WHERE id = $1 AND company_id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Int4",
+        "Text",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "675b5cdd17b171bf14d53449f0cc7cb558c63c67b599928831c2be60bad6d2f9"
+}

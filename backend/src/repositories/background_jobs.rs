@@ -18,15 +18,33 @@ pub async fn insert(
     payload: serde_json::Value,
     created_by: Uuid,
 ) -> AppResult<BackgroundJob> {
+    insert_with_target(
+        executor, id, company_id, None, job_type, payload, created_by,
+    )
+    .await
+}
+
+/// Enqueue a job with an explicit `target_company_id` (used for cross-tenant
+/// backup imports so INV-29 serializes by the target company).
+pub async fn insert_with_target(
+    executor: impl Executor<'_, Database = Postgres>,
+    id: Uuid,
+    company_id: Uuid,
+    target_company_id: Option<Uuid>,
+    job_type: &str,
+    payload: serde_json::Value,
+    created_by: Uuid,
+) -> AppResult<BackgroundJob> {
     let row = sqlx::query_as!(
         BackgroundJob,
-        r#"INSERT INTO background_jobs (id, company_id, job_type, payload, created_by)
-        VALUES ($1, $2, $3, $4, $5)
+        r#"INSERT INTO background_jobs (id, company_id, target_company_id, job_type, payload, created_by)
+        VALUES ($1, $2, $3, $4, $5, $6)
         RETURNING id, company_id, job_type, status, payload, progress_done,
                   progress_total, result, error, created_by, created_at,
                   started_at, finished_at"#,
         id,
         company_id,
+        target_company_id,
         job_type,
         payload,
         created_by,
@@ -58,6 +76,32 @@ pub async fn get(
     Ok(row)
 }
 
+/// Flip `pending` → `running`, increment the monotonic `lease_epoch`, and acquire a timed lease.
+/// Returns `Some(lease_epoch)` on claim, or `None` if another executor already claimed the row.
+pub async fn mark_running_fenced(
+    executor: impl Executor<'_, Database = Postgres>,
+    id: Uuid,
+    worker_id: &str,
+    lease_seconds: i32,
+) -> AppResult<Option<i64>> {
+    let epoch = sqlx::query_scalar!(
+        r#"UPDATE background_jobs
+        SET status = 'running',
+            started_at = now(),
+            worker_id = $2,
+            lease_epoch = lease_epoch + 1,
+            lease_expires_at = now() + make_interval(secs => $3)
+        WHERE id = $1 AND status = 'pending'
+        RETURNING lease_epoch"#,
+        id,
+        worker_id,
+        lease_seconds as f64,
+    )
+    .fetch_optional(executor)
+    .await?;
+    Ok(epoch)
+}
+
 /// Flip `pending` → `running` and acquire a timed lease. Returns false when
 /// another executor already claimed the row.
 pub async fn mark_running(
@@ -66,15 +110,26 @@ pub async fn mark_running(
     worker_id: &str,
     lease_seconds: i32,
 ) -> AppResult<bool> {
+    Ok(mark_running_fenced(executor, id, worker_id, lease_seconds)
+        .await?
+        .is_some())
+}
+
+/// Extend an active worker lease while `execute()` is still running, fenced by `lease_epoch`.
+pub async fn renew_lease_fenced(
+    executor: impl Executor<'_, Database = Postgres>,
+    id: Uuid,
+    worker_id: &str,
+    lease_epoch: i64,
+    lease_seconds: i32,
+) -> AppResult<bool> {
     let done = sqlx::query!(
         r#"UPDATE background_jobs
-        SET status = 'running',
-            started_at = now(),
-            worker_id = $2,
-            lease_expires_at = now() + make_interval(secs => $3)
-        WHERE id = $1 AND status = 'pending'"#,
+        SET lease_expires_at = now() + make_interval(secs => $4)
+        WHERE id = $1 AND status = 'running' AND worker_id = $2 AND lease_epoch = $3"#,
         id,
         worker_id,
+        lease_epoch,
         lease_seconds as f64,
     )
     .execute(executor)
@@ -83,6 +138,7 @@ pub async fn mark_running(
 }
 
 /// Extend an active worker lease while `execute()` is still running.
+#[allow(dead_code)]
 pub async fn renew_lease(
     executor: impl Executor<'_, Database = Postgres>,
     id: Uuid,
@@ -102,8 +158,57 @@ pub async fn renew_lease(
     Ok(done.rows_affected() == 1)
 }
 
-/// Progress heartbeat from the executor. Updates are unconditional — the row
-/// is already `running`, and a lost update only means a slightly stale poll.
+/// Lock and verify inside a domain write transaction that this worker still owns
+/// an unexpired lease at `lease_epoch` before committing domain mutations.
+pub async fn verify_lease_locked(
+    executor: impl Executor<'_, Database = Postgres>,
+    id: Uuid,
+    worker_id: &str,
+    lease_epoch: i64,
+) -> AppResult<bool> {
+    let found = sqlx::query_scalar!(
+        r#"SELECT id FROM background_jobs
+        WHERE id = $1
+          AND status = 'running'
+          AND worker_id = $2
+          AND lease_epoch = $3
+          AND lease_expires_at > NOW()
+        FOR UPDATE"#,
+        id,
+        worker_id,
+        lease_epoch,
+    )
+    .fetch_optional(executor)
+    .await?;
+    Ok(found.is_some())
+}
+
+/// Progress heartbeat from the executor, fenced by `status = 'running' AND worker_id AND lease_epoch`.
+pub async fn set_progress_fenced(
+    executor: impl Executor<'_, Database = Postgres>,
+    id: Uuid,
+    worker_id: &str,
+    lease_epoch: i64,
+    done: i32,
+    total: i32,
+) -> AppResult<()> {
+    sqlx::query!(
+        r#"UPDATE background_jobs
+        SET progress_done = $2, progress_total = $3
+        WHERE id = $1 AND status = 'running' AND worker_id = $4 AND lease_epoch = $5"#,
+        id,
+        done,
+        total,
+        worker_id,
+        lease_epoch,
+    )
+    .execute(executor)
+    .await?;
+    Ok(())
+}
+
+/// Progress heartbeat from the executor.
+#[allow(dead_code)]
 pub async fn set_progress(
     executor: impl Executor<'_, Database = Postgres>,
     id: Uuid,
@@ -113,7 +218,7 @@ pub async fn set_progress(
     sqlx::query!(
         r#"UPDATE background_jobs
         SET progress_done = $2, progress_total = $3
-        WHERE id = $1"#,
+        WHERE id = $1 AND status = 'running'"#,
         id,
         done,
         total,
@@ -123,8 +228,31 @@ pub async fn set_progress(
     Ok(())
 }
 
-/// Terminal success write fenced by `status = 'running' AND worker_id = $3`
+/// Terminal success write fenced by `status = 'running' AND worker_id = $3 AND lease_epoch = $4`
 /// so a stale executor whose lease was reaped can never overwrite a recovered/failed row.
+pub async fn succeed_fenced(
+    executor: impl Executor<'_, Database = Postgres>,
+    id: Uuid,
+    worker_id: &str,
+    lease_epoch: i64,
+    result: serde_json::Value,
+) -> AppResult<bool> {
+    let done = sqlx::query!(
+        r#"UPDATE background_jobs
+        SET status = 'succeeded', result = $2, finished_at = now(), lease_expires_at = NULL
+        WHERE id = $1 AND status = 'running' AND worker_id = $3 AND lease_epoch = $4"#,
+        id,
+        result,
+        worker_id,
+        lease_epoch,
+    )
+    .execute(executor)
+    .await?;
+    Ok(done.rows_affected() == 1)
+}
+
+/// Terminal success write fenced by `status = 'running' AND worker_id = $3`.
+#[allow(dead_code)]
 pub async fn succeed(
     executor: impl Executor<'_, Database = Postgres>,
     id: Uuid,
@@ -144,7 +272,30 @@ pub async fn succeed(
     Ok(done.rows_affected() == 1)
 }
 
+/// Terminal failure write fenced by `status = 'running' AND worker_id = $3 AND lease_epoch = $4`.
+pub async fn fail_fenced(
+    executor: impl Executor<'_, Database = Postgres>,
+    id: Uuid,
+    worker_id: &str,
+    lease_epoch: i64,
+    error: &str,
+) -> AppResult<bool> {
+    let done = sqlx::query!(
+        r#"UPDATE background_jobs
+        SET status = 'failed', error = $2, finished_at = now(), lease_expires_at = NULL
+        WHERE id = $1 AND status = 'running' AND worker_id = $3 AND lease_epoch = $4"#,
+        id,
+        error,
+        worker_id,
+        lease_epoch,
+    )
+    .execute(executor)
+    .await?;
+    Ok(done.rows_affected() == 1)
+}
+
 /// Terminal failure write fenced by `status = 'running' AND worker_id = $3`.
+#[allow(dead_code)]
 pub async fn fail(
     executor: impl Executor<'_, Database = Postgres>,
     id: Uuid,

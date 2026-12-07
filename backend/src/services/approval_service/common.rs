@@ -330,13 +330,16 @@ pub(super) fn ensure_not_creator_or_editor(
 }
 
 /// Level 2 authorization guard for multi-level approvals: requires a distinct
-/// approver from Level 1 and checks active escalation roles (`escalate_role` / `admin` / `super_admin`).
+/// approver from Level 1 and checks the request's creation-time `escalate_role_snapshot`
+/// (falling back to live matching escalation rules for legacy rows).
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn ensure_level2_authorized(
     conn: &mut sqlx::PgConnection,
     company_id: Uuid,
     reviewer: &Reviewer,
+    can_l1: bool,
     entity_type: &str,
+    entity_id: Uuid,
     amount_sen: i64,
     days: Decimal,
     level1_reviewed_by: Option<Uuid>,
@@ -350,14 +353,31 @@ pub(super) async fn ensure_level2_authorized(
             "Level 2 approval of this {what} requires a different approver than Level 1."
         )));
     }
-    let escalate_roles = crate::services::approval_routing_service::matching_escalate_roles(
+    let snapshot = crate::services::approval_routing_service::get_escalate_role_snapshot(
         &mut *conn,
         company_id,
         entity_type,
-        amount_sen,
-        days,
+        entity_id,
     )
     .await?;
+    let escalate_roles = if let Some(role) = snapshot {
+        vec![role]
+    } else {
+        crate::services::approval_routing_service::matching_escalate_roles(
+            &mut *conn,
+            company_id,
+            entity_type,
+            amount_sen,
+            days,
+        )
+        .await?
+    };
+    if !can_l1 && !escalate_roles.iter().any(|er| er == "finance") {
+        return Err(AppError::Forbidden(
+            "Only items escalated to finance may be approved without ManageApprovals permission"
+                .into(),
+        ));
+    }
     if !escalate_roles.is_empty() {
         let user_roles = user_repo::get_by_id(&mut *conn, reviewer.user_id)
             .await?

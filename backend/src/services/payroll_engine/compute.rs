@@ -114,7 +114,7 @@ pub(super) fn compute_payslip(
         emp.basic_salary
     };
 
-    let monthly_allowances = if is_regular_or_final {
+    let monthly_allowances = if is_regular_or_final || period.run_type == "off_cycle" {
         *bulk.monthly_allowances.get(&emp.id).unwrap_or(&0)
     } else {
         0
@@ -518,10 +518,19 @@ pub(super) fn compute_payslip(
     // EPF / SOCSO / EIS / LINDUNG 24 JAM — resolved from the run's rule snapshot, no I/O.
     // When earlier runs exist in the same wage month, apply combined monthly ceilings
     // and subtract already-remitted contributions so off-cycle/bonus runs never double-charge.
+    let bonus_epf_in_run = *bulk.bonus_epf_earnings.get(&emp.id).unwrap_or(&0);
+    let current_bonus_epf_wage = match period.run_type {
+        "bonus" => statutory_epf_wage,
+        "regular" | "final_settlement" => bonus_epf_in_run.min(statutory_epf_wage),
+        _ => 0,
+    };
     let epf = if prior.epf_wage == 0 && prior.epf_employee == 0 && prior.epf_employer == 0 {
-        epf_service::calculate_epf_with(
+        let normal_epf_wage = (statutory_epf_wage - current_bonus_epf_wage).max(0);
+        epf_service::calculate_epf_with_bonus_proviso(
             statutory,
             statutory_epf_wage,
+            normal_epf_wage,
+            current_bonus_epf_wage,
             age,
             &emp.residency_status,
             emp.epf_category.as_deref(),
@@ -534,9 +543,17 @@ pub(super) fn compute_payslip(
         }
     } else {
         let cum_wage = checked_add_money(prior.epf_wage, statutory_epf_wage, "cum_epf_wage")?;
-        let cum = epf_service::calculate_epf_with(
+        let cum_bonus = checked_add_money(
+            prior.epf_bonus_wage,
+            current_bonus_epf_wage,
+            "cum_epf_bonus_wage",
+        )?;
+        let cum_normal = (cum_wage - cum_bonus).max(0);
+        let cum = epf_service::calculate_epf_with_bonus_proviso(
             statutory,
             cum_wage,
+            cum_normal,
+            cum_bonus,
             age,
             &emp.residency_status,
             emp.epf_category.as_deref(),
@@ -743,15 +760,25 @@ pub(super) fn compute_payslip(
         pcb_calculator::calculate_pcb_with(statutory, &pcb_input)?
     } else {
         let regular_already_ran_this_month = prior.has_prior_regular_run;
-        let projected_future_months = if regular_already_ran_this_month {
+        let resigned_by_period_end = emp.date_resigned.is_some_and(|d| d <= _period_end);
+        let projected_future_months = if resigned_by_period_end {
+            0
+        } else if regular_already_ran_this_month {
             (12 - pcb_month).max(0)
         } else {
             (12 - pcb_month + 1).max(0)
         };
-        let baseline_epf = if emp.basic_salary > 0 {
+        let recurring_taxable_allowance =
+            *bulk.recurring_taxable_allowances.get(&emp.id).unwrap_or(&0);
+        let monthly_normal_remuneration = checked_add_money(
+            emp.basic_salary,
+            recurring_taxable_allowance,
+            "monthly_normal_remuneration",
+        )?;
+        let baseline_epf = if monthly_normal_remuneration > 0 {
             epf_service::calculate_epf_with(
                 statutory,
-                emp.basic_salary,
+                monthly_normal_remuneration,
                 age,
                 &emp.residency_status,
                 emp.epf_category.as_deref(),
@@ -761,10 +788,10 @@ pub(super) fn compute_payslip(
         } else {
             0
         };
-        let baseline_socso = if emp.basic_salary > 0 {
+        let baseline_socso = if monthly_normal_remuneration > 0 {
             socso_service::calculate_socso_with(
                 statutory,
-                emp.basic_salary,
+                monthly_normal_remuneration,
                 age,
                 is_foreigner,
                 emp.socso_prior_contributor,
@@ -774,10 +801,10 @@ pub(super) fn compute_payslip(
         } else {
             0
         };
-        let baseline_eis = if emp.basic_salary > 0 {
+        let baseline_eis = if monthly_normal_remuneration > 0 {
             eis_service::calculate_eis_with(
                 statutory,
-                emp.basic_salary,
+                monthly_normal_remuneration,
                 age,
                 is_foreigner,
                 emp.eis_prior_contributor,
@@ -788,15 +815,11 @@ pub(super) fn compute_payslip(
             0
         };
         let pcb_input = PcbInput {
-            monthly_normal_remuneration: emp.basic_salary,
+            monthly_normal_remuneration,
             epf_employee_monthly: baseline_epf,
             socso_employee_monthly: baseline_socso,
             eis_employee_monthly: baseline_eis,
-            zakat_monthly: if emp.zakat_eligible.unwrap_or(false) {
-                emp.zakat_monthly_amount.unwrap_or(0)
-            } else {
-                0
-            },
+            zakat_monthly: 0,
             marital_status: emp
                 .marital_status
                 .clone()

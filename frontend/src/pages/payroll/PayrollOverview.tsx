@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, ArrowRight, Ban, ChevronDown, FileSpreadsheet, Info, Upload } from 'lucide-react';
+import { AlertTriangle, ArrowRight, Ban, Calculator, ChevronDown, FileSpreadsheet, Info, Upload } from 'lucide-react';
 import { ROUTES } from '@/lib/routes';
 import { ImportExternalPayrollModal } from './ImportExternalPayrollModal';
 import { getPayrollOverview } from '@/api/payroll';
@@ -135,6 +135,10 @@ export function PayrollOverview() {
         }
         actions={
           <>
+            <Link to={ROUTES.PAYROLL_SIMULATOR} className="btn-secondary w-full sm:w-auto">
+              <Calculator className="w-4 h-4" aria-hidden="true" />
+              {t('payroll.intelligence.simulatorButton')}
+            </Link>
             <Link to={ROUTES.PAYROLL_OPENING_BALANCES} className="btn-secondary w-full sm:w-auto">
               <FileSpreadsheet className="w-4 h-4" aria-hidden="true" />
               {t('payroll.openingBalances.title')}

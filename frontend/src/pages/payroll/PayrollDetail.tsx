@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { useParams, useNavigate } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, Ban, CheckCircle, ChevronDown, Download, FileText, GitCompare, Loader2, Lock, Mail, RotateCcw, Send, Trash2 } from 'lucide-react';
+import { AlertTriangle, Ban, CheckCircle, ChevronDown, Download, FileText, GitCompare, Loader2, Lock, Mail, RotateCcw, Send, Trash2, TrendingUp } from 'lucide-react';
 import { cancelPayrollRun, downloadEmployeePayslipPdf, downloadGlExport, downloadPaymentFile, emailRunPayslips, getJournalPreview, getPayrollRun, getPayrollRunAuditLogs, approvePayroll, lockPayroll, downloadRunPayslips, deletePayrollRun, returnPayrollForChanges, reversePayrollRun, submitPayrollForApproval, updatePayrollItemPcb } from '@/api/payroll';
 import { formatMYR, getErrorMessage, parseRmToSen } from '@/lib/utils';
 import { formatDate, formatPeriod } from '@/lib/format';
@@ -22,6 +22,7 @@ import { CalculationProvenance } from './CalculationProvenance';
 import { PayrollAuditTimeline } from './PayrollAuditTimeline';
 import { JournalPreviewModal } from './JournalPreviewModal';
 import { ParallelValidateModal } from './ParallelValidateModal';
+import { PayrollVarianceModal } from './PayrollVarianceModal';
 import { PayrollDetailsTable } from './PayrollDetailsTable';
 import { isPdfDownloadAborted } from '@/wasm/pdfClient';
 
@@ -65,6 +66,7 @@ export function PayrollDetail() {
   const [exportingGl, setExportingGl] = useState(false);
   const [showMoreActions, setShowMoreActions] = useState(false);
   const [showParallelValidate, setShowParallelValidate] = useState(false);
+  const [showVarianceModal, setShowVarianceModal] = useState(false);
   const moreActionsRef = useRef<HTMLDivElement>(null);
   const pcbInputRef = useRef<HTMLInputElement>(null);
 
@@ -558,6 +560,18 @@ export function PayrollDetail() {
                     <GitCompare className="w-4 h-4 shrink-0 text-[var(--muted-foreground)]" aria-hidden="true" />
                     <span className="truncate">{t('payroll.parallelValidate.button')}</span>
                   </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setShowMoreActions(false);
+                      setShowVarianceModal(true);
+                    }}
+                    className="flex items-center gap-2.5 w-full min-h-11 sm:min-h-9 px-3.5 py-2 text-[13px] text-[var(--foreground)] hover:bg-[var(--surface-subtle)] transition-colors text-left"
+                  >
+                    <TrendingUp className="w-4 h-4 shrink-0 text-[var(--muted-foreground)]" aria-hidden="true" />
+                    <span className="truncate">{t('payroll.intelligence.varianceButton')}</span>
+                  </button>
                   {canPay && canDownloadPayslips(run.status) && (
                     <button
                       type="button"
@@ -929,6 +943,11 @@ export function PayrollDetail() {
         runId={id!}
         open={showParallelValidate}
         onClose={() => setShowParallelValidate(false)}
+      />
+      <PayrollVarianceModal
+        runId={id!}
+        open={showVarianceModal}
+        onClose={() => setShowVarianceModal(false)}
       />
     </div>
   );

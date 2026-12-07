@@ -9,4 +9,4 @@ mod files;
 mod import;
 
 pub use export::export_company;
-pub use import::{import_company, import_company_with_job};
+pub use import::{import_company, import_company_with_job, import_company_with_job_fenced};

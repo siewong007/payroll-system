@@ -1,0 +1,130 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH bal AS (\n            SELECT\n                e.full_name AS employee_name,\n                e.employee_number,\n                e.department,\n                e.gender::text AS gender,\n                e.marital_status::text AS marital_status,\n                e.num_children,\n                lt.name AS leave_type_name,\n                lb.entitled_days,\n                lb.taken_days,\n                lb.pending_days,\n                CASE\n                    WHEN lb.carry_forward_expires_at IS NULL OR lb.carry_forward_expires_at >= $3::date\n                        THEN lb.carried_forward\n                    ELSE LEAST(\n                        lb.carried_forward,\n                        COALESCE((\n                            SELECT SUM(\n                                LEAST(\n                                    COALESCE((lr.year_allocations->>lb.year::text)::numeric, lr.days),\n                                    GREATEST(\n                                        0::numeric,\n                                        (lb.carry_forward_expires_at - GREATEST(lr.start_date, make_date(lb.year, 1, 1)) + 1)::numeric\n                                    )\n                                )\n                            )\n                            FROM leave_requests lr\n                            WHERE lr.employee_id = lb.employee_id\n                              AND lr.leave_type_id = lb.leave_type_id\n                              AND lr.status IN ('approved', 'pending')\n                              AND lr.start_date <= lb.carry_forward_expires_at\n                              AND lr.end_date >= make_date(lb.year, 1, 1)\n                        ), 0::numeric)\n                    )\n                END AS effective_carried\n            FROM leave_balances lb\n            JOIN employees e ON lb.employee_id = e.id\n            JOIN leave_types lt ON lb.leave_type_id = lt.id\n            WHERE e.company_id = $1 AND lb.year = $2\n              AND e.is_active = TRUE AND e.deleted_at IS NULL AND e.archived_at IS NULL\n              AND lt.is_active = TRUE\n        )\n        SELECT\n            employee_name AS \"employee_name!\",\n            employee_number AS \"employee_number!\",\n            department,\n            gender,\n            marital_status,\n            num_children,\n            leave_type_name AS \"leave_type_name!\",\n            (entitled_days + effective_carried) AS \"entitled_days!\",\n            taken_days AS \"taken_days!\",\n            pending_days AS \"pending_days!\",\n            (entitled_days + effective_carried - taken_days - pending_days) AS \"balance!\"\n        FROM bal\n        ORDER BY employee_name, leave_type_name",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "employee_name!",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "full_name"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "employee_number!",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "employee_number"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "department",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "department"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "gender",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "marital_status",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "num_children",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "employees",
+            "name": "num_children"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "leave_type_name!",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "leave_types",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "entitled_days!",
+        "type_info": "Numeric",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 8,
+        "name": "taken_days!",
+        "type_info": "Numeric",
+        "origin": {
+          "Table": {
+            "table": "leave_balances",
+            "name": "taken_days"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "pending_days!",
+        "type_info": "Numeric",
+        "origin": {
+          "Table": {
+            "table": "leave_balances",
+            "name": "pending_days"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "balance!",
+        "type_info": "Numeric",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int4",
+        "Date"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      null,
+      null,
+      true,
+      false,
+      null,
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "0aaefed5136e461ddcad80595d2d316b6cdc09d0b28a9a6599ab1c8203ae58f0"
+}

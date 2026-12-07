@@ -373,6 +373,32 @@ pub fn employee_letter_variables(
     )
 }
 
+/// Ensure the caller holds permissions required to render/send sensitive
+/// employee placeholders (`{{basic_salary}}` requires payroll privileges;
+/// `{{ic_number}}` requires `ManageEmployees` or payroll privileges).
+pub fn ensure_letter_variable_permissions(
+    subject: &str,
+    body_html: &str,
+    allow_payroll: bool,
+    allow_personal: bool,
+) -> AppResult<()> {
+    let uses_salary =
+        subject.contains("{{basic_salary}}") || body_html.contains("{{basic_salary}}");
+    if uses_salary && !allow_payroll {
+        return Err(AppError::Forbidden(
+            "Payroll permission is required to include employee salary variables in letters".into(),
+        ));
+    }
+    let uses_ic = subject.contains("{{ic_number}}") || body_html.contains("{{ic_number}}");
+    if uses_ic && !allow_personal {
+        return Err(AppError::Forbidden(
+            "Employee management or payroll permission is required to include IC/passport variables in letters"
+                .into(),
+        ));
+    }
+    Ok(())
+}
+
 /// Replace all 13 template variables using a single-pass scan.
 pub fn substitute_letter_variables(template: &str, vars: &LetterVariables<'_>) -> String {
     let mut out = String::with_capacity(template.len());

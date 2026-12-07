@@ -283,15 +283,57 @@ pub async fn deactivate_unlinked_logins(
 
 pub async fn existing_user_ids(
     executor: impl Executor<'_, Database = Postgres>,
+    company_id: Uuid,
     ids: &[Uuid],
 ) -> AppResult<HashSet<Uuid>> {
     if ids.is_empty() {
         return Ok(HashSet::new());
     }
-    let found = sqlx::query_scalar!("SELECT id FROM users WHERE id = ANY($1)", ids)
-        .fetch_all(executor)
-        .await?;
+    let found = sqlx::query_scalar!(
+        r#"SELECT id FROM users
+           WHERE id = ANY($1)
+             AND is_active = TRUE
+             AND deleted_at IS NULL
+             AND archived_at IS NULL
+             AND (
+                 company_id = $2
+                 OR 'super_admin' = ANY(roles)
+                 OR EXISTS (
+                     SELECT 1 FROM user_companies uc
+                     WHERE uc.user_id = users.id AND uc.company_id = $2
+                 )
+             )"#,
+        ids,
+        company_id,
+    )
+    .fetch_all(executor)
+    .await?;
     Ok(found.into_iter().collect())
+}
+
+pub async fn update_employee_managers(
+    executor: impl Executor<'_, Database = Postgres>,
+    company_id: Uuid,
+    pairs: &[(Uuid, Uuid)],
+) -> AppResult<()> {
+    if pairs.is_empty() {
+        return Ok(());
+    }
+    let emp_ids: Vec<Uuid> = pairs.iter().map(|(e, _)| *e).collect();
+    let mgr_ids: Vec<Uuid> = pairs.iter().map(|(_, m)| *m).collect();
+    sqlx::query!(
+        r#"UPDATE employees
+           SET manager_id = v.manager_id
+           FROM UNNEST($2::uuid[], $3::uuid[]) AS v(id, manager_id)
+           WHERE employees.id = v.id
+             AND employees.company_id = $1"#,
+        company_id,
+        &emp_ids,
+        &mgr_ids,
+    )
+    .execute(executor)
+    .await?;
+    Ok(())
 }
 
 pub async fn set_merit_items_inactive(

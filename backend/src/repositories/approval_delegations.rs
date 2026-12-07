@@ -11,6 +11,7 @@ pub async fn list_for_company(
     executor: impl Executor<'_, Database = Postgres>,
     company_id: Uuid,
     delegator_filter: Option<Uuid>,
+    hide_privileged: bool,
 ) -> AppResult<Vec<ApprovalDelegation>> {
     let rows = sqlx::query_as!(
         ApprovalDelegation,
@@ -24,9 +25,19 @@ pub async fn list_for_company(
            JOIN users u2 ON u2.id = d.delegate_user_id
            WHERE d.company_id = $1
              AND ($2::uuid IS NULL OR d.delegator_user_id = $2 OR d.delegate_user_id = $2)
+             AND (
+                 $3::bool IS NOT TRUE
+                 OR (
+                     u1.deleted_at IS NULL AND u1.archived_at IS NULL
+                     AND u2.deleted_at IS NULL AND u2.archived_at IS NULL
+                     AND NOT (u1.roles && ARRAY['admin', 'super_admin']::varchar[])
+                     AND NOT (u2.roles && ARRAY['admin', 'super_admin']::varchar[])
+                 )
+             )
            ORDER BY d.starts_at DESC, d.created_at DESC"#,
         company_id,
         delegator_filter,
+        hide_privileged,
     )
     .fetch_all(executor)
     .await?;

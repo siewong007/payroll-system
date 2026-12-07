@@ -39,7 +39,7 @@
       "ytd_eis": 0,
       "ytd_zakat": 0,
       "bonus_amount": 0,
-      "expected_pcb": 18305
+      "expected_pcb": 18310
     },
     {
       "name": "january-rm5000-full-headroom",
@@ -59,7 +59,7 @@
       "ytd_eis": 0,
       "ytd_zakat": 0,
       "bonus_amount": 0,
-      "expected_pcb": 12770
+      "expected_pcb": 12775
     },
     {
       "name": "november-with-ytd-history",
@@ -99,7 +99,7 @@
       "ytd_eis": 0,
       "ytd_zakat": 0,
       "bonus_amount": 500000,
-      "expected_pcb": 64340
+      "expected_pcb": 64320
     }
   ]
 }

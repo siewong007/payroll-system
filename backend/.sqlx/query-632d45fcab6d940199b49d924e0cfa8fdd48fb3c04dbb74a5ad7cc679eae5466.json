@@ -266,6 +266,17 @@
             "name": "level1_review_notes"
           }
         }
+      },
+      {
+        "ordinal": 24,
+        "name": "escalate_role_snapshot",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "overtime_applications",
+            "name": "escalate_role_snapshot"
+          }
+        }
       }
     ],
     "parameters": {
@@ -295,6 +306,7 @@
       true,
       false,
       false,
+      true,
       true,
       true,
       true

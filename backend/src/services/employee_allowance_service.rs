@@ -7,7 +7,7 @@ use crate::models::employee::{
     CreateEmployeeAllowanceRequest, EmployeeAllowance, UpdateEmployeeAllowanceRequest,
 };
 use crate::models::payroll::MAX_MONEY_SEN;
-use crate::repositories::{employee_allowances, employees, pay_components};
+use crate::repositories::{employee_allowances, employees, pay_components, users};
 use crate::services::audit_service::{self, AuditRequestMeta};
 
 fn validate_allowance_fields(
@@ -65,11 +65,13 @@ pub async fn list(
     employee_allowances::list_for_employee(pool, company_id, employee_id).await
 }
 
+#[allow(clippy::too_many_arguments)]
 pub async fn create(
     pool: &PgPool,
     company_id: Uuid,
     employee_id: Uuid,
     actor_id: Uuid,
+    actor_is_super_admin: bool,
     hide_archived: bool,
     req: CreateEmployeeAllowanceRequest,
     audit_meta: Option<&AuditRequestMeta>,
@@ -79,6 +81,13 @@ pub async fn create(
         employees::name_and_number_visible(&mut *tx, employee_id, company_id, hide_archived)
             .await?
             .ok_or_else(|| AppError::NotFound("Employee not found".into()))?;
+    let is_self_target =
+        users::is_employee_owned_by_user(&mut *tx, actor_id, employee_id, company_id).await?;
+    if is_self_target && !actor_is_super_admin {
+        return Err(AppError::Forbidden(
+            "You cannot modify your own recurring allowances or deductions".into(),
+        ));
+    }
 
     let mut category = req
         .category
@@ -156,6 +165,16 @@ pub async fn create(
         .await?
         .ok_or_else(|| AppError::Internal("Created employee allowance not found".into()))?;
 
+    let mut audit_new = serde_json::to_value(&created).unwrap_or_default();
+    if is_self_target
+        && actor_is_super_admin
+        && let Some(obj) = audit_new.as_object_mut()
+    {
+        obj.insert(
+            "self_allowance_override".into(),
+            serde_json::Value::Bool(true),
+        );
+    }
     audit_service::log_action_with_metadata(
         &mut *tx,
         Some(company_id),
@@ -164,7 +183,7 @@ pub async fn create(
         "employee_allowance",
         Some(created.id),
         None,
-        Some(serde_json::to_value(&created).unwrap_or_default()),
+        Some(audit_new),
         Some(&format!(
             "Created recurring {} '{}' ({} sen) for {} {}",
             created.category, created.name, created.amount, emp_no, emp_name
@@ -184,6 +203,7 @@ pub async fn update(
     employee_id: Uuid,
     allowance_id: Uuid,
     actor_id: Uuid,
+    actor_is_super_admin: bool,
     hide_archived: bool,
     req: UpdateEmployeeAllowanceRequest,
     audit_meta: Option<&AuditRequestMeta>,
@@ -209,6 +229,13 @@ pub async fn update(
         employees::name_and_number_visible(&mut *tx, employee_id, company_id, hide_archived)
             .await?
             .ok_or_else(|| AppError::NotFound("Employee not found".into()))?;
+    let is_self_target =
+        users::is_employee_owned_by_user(&mut *tx, actor_id, employee_id, company_id).await?;
+    if is_self_target && !actor_is_super_admin {
+        return Err(AppError::Forbidden(
+            "You cannot modify your own recurring allowances or deductions".into(),
+        ));
+    }
 
     let existing = employee_allowances::find_by_id(&mut *tx, allowance_id, employee_id, company_id)
         .await?
@@ -311,6 +338,16 @@ pub async fn update(
         .await?
         .ok_or_else(|| AppError::NotFound("Employee allowance not found".into()))?;
 
+    let mut audit_new = serde_json::to_value(&updated).unwrap_or_default();
+    if is_self_target
+        && actor_is_super_admin
+        && let Some(obj) = audit_new.as_object_mut()
+    {
+        obj.insert(
+            "self_allowance_override".into(),
+            serde_json::Value::Bool(true),
+        );
+    }
     audit_service::log_action_with_metadata(
         &mut *tx,
         Some(company_id),
@@ -319,7 +356,7 @@ pub async fn update(
         "employee_allowance",
         Some(updated.id),
         Some(serde_json::to_value(&existing).unwrap_or_default()),
-        Some(serde_json::to_value(&updated).unwrap_or_default()),
+        Some(audit_new),
         Some(&format!(
             "Updated recurring {} '{}' ({} sen) for {} {}",
             updated.category, updated.name, updated.amount, emp_no, emp_name
@@ -332,12 +369,14 @@ pub async fn update(
     Ok(updated)
 }
 
+#[allow(clippy::too_many_arguments)]
 pub async fn delete(
     pool: &PgPool,
     company_id: Uuid,
     employee_id: Uuid,
     allowance_id: Uuid,
     actor_id: Uuid,
+    actor_is_super_admin: bool,
     hide_archived: bool,
     audit_meta: Option<&AuditRequestMeta>,
 ) -> AppResult<()> {
@@ -346,6 +385,13 @@ pub async fn delete(
         employees::name_and_number_visible(&mut *tx, employee_id, company_id, hide_archived)
             .await?
             .ok_or_else(|| AppError::NotFound("Employee not found".into()))?;
+    let is_self_target =
+        users::is_employee_owned_by_user(&mut *tx, actor_id, employee_id, company_id).await?;
+    if is_self_target && !actor_is_super_admin {
+        return Err(AppError::Forbidden(
+            "You cannot modify your own recurring allowances or deductions".into(),
+        ));
+    }
 
     let existing = employee_allowances::find_by_id(&mut *tx, allowance_id, employee_id, company_id)
         .await?
@@ -353,6 +399,8 @@ pub async fn delete(
 
     employee_allowances::delete(&mut *tx, allowance_id, employee_id, company_id).await?;
 
+    let audit_new = (is_self_target && actor_is_super_admin)
+        .then(|| serde_json::json!({ "self_allowance_override": true }));
     audit_service::log_action_with_metadata(
         &mut *tx,
         Some(company_id),
@@ -361,7 +409,7 @@ pub async fn delete(
         "employee_allowance",
         Some(allowance_id),
         Some(serde_json::to_value(&existing).unwrap_or_default()),
-        None,
+        audit_new,
         Some(&format!(
             "Deleted recurring {} '{}' for {} {}",
             existing.category, existing.name, emp_no, emp_name

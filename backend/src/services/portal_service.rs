@@ -144,13 +144,20 @@ pub async fn create_leave_request(
         Some(actor_user_id),
     )
     .await?;
-    let required_levels = crate::services::approval_routing_service::evaluate_required_levels(
-        &mut *tx, company_id, "leave", 0, req.days,
-    )
-    .await?;
-    if required_levels > 1 {
-        leave_requests::set_required_levels(&mut *tx, leave.id, company_id, required_levels)
-            .await?;
+    let (required_levels, escalate_role_snapshot) =
+        crate::services::approval_routing_service::evaluate_routing(
+            &mut *tx, company_id, "leave", 0, req.days,
+        )
+        .await?;
+    if required_levels > 1 || escalate_role_snapshot.is_some() {
+        leave_requests::set_required_levels(
+            &mut *tx,
+            leave.id,
+            company_id,
+            required_levels,
+            escalate_role_snapshot.as_deref(),
+        )
+        .await?;
         leave.required_approval_levels = required_levels;
     }
 
@@ -394,16 +401,24 @@ pub async fn submit_claim(pool: &PgPool, employee_id: Uuid, claim_id: Uuid) -> A
     let mut claim = claims::mark_submitted(pool, claim_id, employee_id)
         .await?
         .ok_or_else(|| AppError::BadRequest("Claim not found or already submitted".into()))?;
-    let required_levels = crate::services::approval_routing_service::evaluate_required_levels(
-        pool,
-        claim.company_id,
-        "claim",
-        claim.amount,
-        rust_decimal::Decimal::ZERO,
-    )
-    .await?;
-    if required_levels > 1 {
-        claims::set_required_levels(pool, claim.id, claim.company_id, required_levels).await?;
+    let (required_levels, escalate_role_snapshot) =
+        crate::services::approval_routing_service::evaluate_routing(
+            pool,
+            claim.company_id,
+            "claim",
+            claim.amount,
+            rust_decimal::Decimal::ZERO,
+        )
+        .await?;
+    if required_levels > 1 || escalate_role_snapshot.is_some() {
+        claims::set_required_levels(
+            pool,
+            claim.id,
+            claim.company_id,
+            required_levels,
+            escalate_role_snapshot.as_deref(),
+        )
+        .await?;
         claim.required_approval_levels = required_levels;
     }
 
@@ -561,13 +576,20 @@ pub async fn create_overtime_application(
         actor_user_id,
     )
     .await?;
-    let required_levels = crate::services::approval_routing_service::evaluate_required_levels(
-        &mut *tx, company_id, "overtime", 0, req.hours,
-    )
-    .await?;
-    if required_levels > 1 {
-        overtime_applications::set_required_levels(&mut *tx, app.id, company_id, required_levels)
-            .await?;
+    let (required_levels, escalate_role_snapshot) =
+        crate::services::approval_routing_service::evaluate_routing(
+            &mut *tx, company_id, "overtime", 0, req.hours,
+        )
+        .await?;
+    if required_levels > 1 || escalate_role_snapshot.is_some() {
+        overtime_applications::set_required_levels(
+            &mut *tx,
+            app.id,
+            company_id,
+            required_levels,
+            escalate_role_snapshot.as_deref(),
+        )
+        .await?;
         app.required_approval_levels = required_levels;
     }
     tx.commit().await?;

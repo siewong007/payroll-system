@@ -26,6 +26,17 @@ const NETWORK_MODES: [&str; 4] = ["none", "learn", "warn", "enforce"];
 pub(super) const ATTENDANCE_METHODS: [&str; 3] = ["qr_code", "face_id", "qr_and_face_id"];
 const DEVICE_MODES: [&str; 3] = ["none", "warn", "enforce"];
 const PHOTO_MODES: [&str; 3] = ["none", "optional", "required"];
+const PAYSLIP_PDF_PASSWORD_MODES: [&str; 2] = ["none", "ic_last6"];
+const FESTIVE_THEMES: [&str; 8] = [
+    "inherit",
+    "none",
+    "auto",
+    "christmas",
+    "new_year",
+    "chinese_new_year",
+    "hari_raya",
+    "deepavali",
+];
 
 /// The canonical spelling of `value` if it is one of `allowed`, else `None`.
 ///
@@ -146,6 +157,39 @@ pub(super) fn sanitize_attendance_config(backup: &mut CompanyBackup, warnings: &
         company.attendance_photo_retention_days = Some(30);
     }
 
+    if let Some(stored) = company.payslip_pdf_password_mode.as_deref()
+        && sanitize_choice(stored, &PAYSLIP_PDF_PASSWORD_MODES).is_none()
+    {
+        warnings.push(format!(
+            "Backup payslip PDF password mode \"{stored}\" is invalid; reset to none."
+        ));
+        company.payslip_pdf_password_mode = Some("none".to_owned());
+    }
+
+    if let Some(stored) = company.festive_theme.as_deref()
+        && sanitize_choice(stored, &FESTIVE_THEMES).is_none()
+    {
+        warnings.push(format!(
+            "Backup festive theme \"{stored}\" is invalid; reset to inherit."
+        ));
+        company.festive_theme = Some("inherit".to_owned());
+    }
+
+    if let Some(url) = company.logo_url.as_deref()
+        && !url.is_empty()
+    {
+        let valid_upload = url
+            .strip_prefix("/api/uploads/")
+            .is_some_and(|rest| !rest.is_empty() && !rest.contains('/'));
+        let valid_https = url.len() > 8 && url[..8].eq_ignore_ascii_case("https://");
+        if url.contains("..") || url.contains('\\') || (!valid_upload && !valid_https) {
+            warnings.push(
+                "Backup company logo_url failed scheme/path validation and was cleared.".to_owned(),
+            );
+            company.logo_url = None;
+        }
+    }
+
     for schedule in &mut backup.company_work_schedules {
         if timezone::parse(&schedule.timezone).is_none() {
             warnings.push(format!(
@@ -263,6 +307,17 @@ pub(super) fn validate_backup_row_caps(backup: &CompanyBackup) -> AppResult<()> 
         (
             "user_group_permissions",
             backup.user_group_permissions.len(),
+        ),
+        ("approval_rules", backup.approval_rules.len()),
+        ("approval_delegations", backup.approval_delegations.len()),
+        (
+            "employee_change_requests",
+            backup.employee_change_requests.len(),
+        ),
+        ("shift_swaps", backup.shift_swaps.len()),
+        (
+            "attendance_anomaly_dismissals",
+            backup.attendance_anomaly_dismissals.len(),
         ),
     ] {
         if len > MAX_TABLE_ROWS {

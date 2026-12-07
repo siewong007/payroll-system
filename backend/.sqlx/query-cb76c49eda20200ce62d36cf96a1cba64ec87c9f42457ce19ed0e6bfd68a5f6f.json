@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE employees\n           SET manager_id = v.manager_id\n           FROM UNNEST($2::uuid[], $3::uuid[]) AS v(id, manager_id)\n           WHERE employees.id = v.id\n             AND employees.company_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "UuidArray",
+        "UuidArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "cb76c49eda20200ce62d36cf96a1cba64ec87c9f42457ce19ed0e6bfd68a5f6f"
+}

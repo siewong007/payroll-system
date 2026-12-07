@@ -129,6 +129,60 @@ pub async fn preview_payroll_with_options(
     contribution_year: Option<i32>,
     contribution_month: Option<i32>,
 ) -> AppResult<PayrollPreview> {
+    preview_payroll_with_replay_options(
+        pool,
+        company_id,
+        payroll_group_id,
+        year,
+        month,
+        run_type,
+        selected_employee_ids,
+        pay_date,
+        tax_year,
+        contribution_year,
+        contribution_month,
+        None,
+    )
+    .await
+}
+
+pub async fn preview_payroll_for_validation(
+    pool: &PgPool,
+    company_id: Uuid,
+    run: &PayrollRun,
+) -> AppResult<PayrollPreview> {
+    preview_payroll_with_replay_options(
+        pool,
+        company_id,
+        run.payroll_group_id,
+        run.period_year,
+        run.period_month,
+        &run.run_type,
+        run.employee_ids.as_deref(),
+        run.pay_date,
+        Some(run.tax_year),
+        Some(run.contribution_year),
+        Some(run.contribution_month),
+        Some(run.id),
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn preview_payroll_with_replay_options(
+    pool: &PgPool,
+    company_id: Uuid,
+    payroll_group_id: Uuid,
+    year: i32,
+    month: i32,
+    run_type: &str,
+    selected_employee_ids: Option<&[Uuid]>,
+    pay_date: Date,
+    tax_year: Option<i32>,
+    contribution_year: Option<i32>,
+    contribution_month: Option<i32>,
+    replay_run_id: Option<Uuid>,
+) -> AppResult<PayrollPreview> {
     let run_type = normalize_run_type(run_type)?;
     let period = RunPeriod::resolve_with_dimensions_and_type(
         year,
@@ -141,7 +195,8 @@ pub async fn preview_payroll_with_options(
     )?;
     let mut blocking = Vec::new();
 
-    if run_type == "regular"
+    if replay_run_id.is_none()
+        && run_type == "regular"
         && payroll_runs::count_active_for_period(pool, company_id, payroll_group_id, year, month)
             .await?
             > 0
@@ -214,6 +269,7 @@ pub async fn preview_payroll_with_options(
         &period,
         selected_employee_ids,
         false,
+        replay_run_id,
     )
     .await?;
 
@@ -259,7 +315,7 @@ pub async fn preview_payroll_with_options(
             company_id,
             year,
             month,
-            None,
+            replay_run_id,
         )
         .await?
         {
@@ -881,6 +937,46 @@ pub(crate) async fn process_payroll_inner_with_options(
     audit_meta: Option<&AuditRequestMeta>,
     progress: Option<&crate::services::job_service::JobProgress>,
 ) -> AppResult<PayrollRun> {
+    process_payroll_inner_with_options_fenced(
+        pool,
+        company_id,
+        payroll_group_id,
+        year,
+        month,
+        run_type,
+        selected_employee_ids,
+        pay_date,
+        tax_year,
+        contribution_year,
+        contribution_month,
+        processed_by,
+        notes,
+        audit_meta,
+        progress,
+        None,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn process_payroll_inner_with_options_fenced(
+    pool: &PgPool,
+    company_id: Uuid,
+    payroll_group_id: Uuid,
+    year: i32,
+    month: i32,
+    run_type: &str,
+    selected_employee_ids: Option<&[Uuid]>,
+    pay_date: Date,
+    tax_year: Option<i32>,
+    contribution_year: Option<i32>,
+    contribution_month: Option<i32>,
+    processed_by: Uuid,
+    notes: Option<String>,
+    audit_meta: Option<&AuditRequestMeta>,
+    progress: Option<&crate::services::job_service::JobProgress>,
+    lease_fence: Option<crate::services::job_service::LeaseFence>,
+) -> AppResult<PayrollRun> {
     let run_type = normalize_run_type(run_type)?;
     // Check for existing regular run
     if run_type == "regular" {
@@ -943,6 +1039,17 @@ pub(crate) async fn process_payroll_inner_with_options(
         )));
     }
 
+    if crate::repositories::payroll_groups::find_by_id_in_company(
+        &mut *tx,
+        payroll_group_id,
+        company_id,
+    )
+    .await?
+    .is_none()
+    {
+        return Err(AppError::NotFound("Payroll group not found".into()));
+    }
+
     // Create payroll run
     let run_id = Uuid::now_v7();
     tracing::Span::current().record("run_id", tracing::field::display(run_id));
@@ -994,6 +1101,7 @@ pub(crate) async fn process_payroll_inner_with_options(
         &period,
         selected_employee_ids,
         true,
+        None,
     )
     .await?;
     let RunInputs {
@@ -1235,6 +1343,10 @@ pub(crate) async fn process_payroll_inner_with_options(
         audit_meta,
     )
     .await?;
+
+    if let Some(fence) = lease_fence {
+        fence.verify_in_tx(&mut tx).await?;
+    }
 
     tx.commit().await?;
 

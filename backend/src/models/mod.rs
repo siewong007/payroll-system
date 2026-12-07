@@ -24,6 +24,7 @@ pub mod pagination;
 pub mod passkey;
 pub mod pay_component;
 pub mod payroll;
+pub mod payroll_intelligence;
 pub mod payslip;
 pub mod portal;
 pub mod report;

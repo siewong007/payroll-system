@@ -115,13 +115,20 @@ pub async fn create_leave_request_admin(
         Some(actor_id),
     )
     .await?;
-    let required_levels = crate::services::approval_routing_service::evaluate_required_levels(
-        &mut *tx, company_id, "leave", 0, req.days,
-    )
-    .await?;
-    if required_levels > 1 {
-        leave_requests::set_required_levels(&mut *tx, leave.id, company_id, required_levels)
-            .await?;
+    let (required_levels, escalate_role_snapshot) =
+        crate::services::approval_routing_service::evaluate_routing(
+            &mut *tx, company_id, "leave", 0, req.days,
+        )
+        .await?;
+    if required_levels > 1 || escalate_role_snapshot.is_some() {
+        leave_requests::set_required_levels(
+            &mut *tx,
+            leave.id,
+            company_id,
+            required_levels,
+            escalate_role_snapshot.as_deref(),
+        )
+        .await?;
         leave.required_approval_levels = required_levels;
     }
 
@@ -343,26 +350,31 @@ pub async fn update_leave_request_admin(
         )
     })?;
 
-    let required_levels = crate::services::approval_routing_service::evaluate_required_levels(
-        &mut *tx,
-        company_id,
-        "leave",
-        0,
-        updated.days,
-    )
-    .await?;
+    let (required_levels, escalate_role_snapshot) =
+        crate::services::approval_routing_service::evaluate_routing(
+            &mut *tx,
+            company_id,
+            "leave",
+            0,
+            updated.days,
+        )
+        .await?;
     let reset_level1 = updated.employee_id != current.employee_id
         || updated.leave_type_id != current.leave_type_id
         || updated.start_date != current.start_date
         || updated.end_date != current.end_date
         || updated.days != current.days
         || updated.required_approval_levels != required_levels;
-    if updated.required_approval_levels != required_levels || reset_level1 {
+    if updated.required_approval_levels != required_levels
+        || reset_level1
+        || escalate_role_snapshot.is_some()
+    {
         leave_requests::update_approval_levels_and_reset(
             &mut *tx,
             updated.id,
             company_id,
             required_levels,
+            escalate_role_snapshot.as_deref(),
             reset_level1,
         )
         .await?;
@@ -832,6 +844,23 @@ pub async fn approve_leave_with_mailer(
     notes: Option<&str>,
     audit_meta: Option<&AuditRequestMeta>,
 ) -> AppResult<LeaveRequest> {
+    approve_leave_with_mailer_checked(
+        pool, mailer, company_id, request_id, reviewer, true, notes, audit_meta,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+pub async fn approve_leave_with_mailer_checked(
+    pool: &PgPool,
+    mailer: &email_service::SharedMailer,
+    company_id: Uuid,
+    request_id: Uuid,
+    reviewer: Reviewer,
+    can_l1: bool,
+    notes: Option<&str>,
+    audit_meta: Option<&AuditRequestMeta>,
+) -> AppResult<LeaveRequest> {
     let reviewer_id = reviewer.user_id;
 
     // Everything this approval writes has to commit together — the state
@@ -851,6 +880,12 @@ pub async fn approve_leave_with_mailer(
     let preview = leave_requests::get_pending_with_type(pool, request_id, company_id)
         .await?
         .ok_or_else(|| AppError::BadRequest("Leave request not found or not pending".into()))?;
+
+    if !can_l1 && preview.current_approval_level < preview.required_approval_levels {
+        return Err(AppError::Forbidden(
+            "You do not have permission to perform Level 1 approvals".into(),
+        ));
+    }
 
     if preview.current_approval_level < preview.required_approval_levels {
         let mut tx = pool.begin().await?;
@@ -939,12 +974,19 @@ pub async fn approve_leave_with_mailer(
         &lr.editor_ids,
         "leave request",
     )?;
+    if lr.required_approval_levels == 1 && !can_l1 {
+        return Err(AppError::Forbidden(
+            "You do not have permission to approve single-level leave requests".into(),
+        ));
+    }
     if lr.required_approval_levels == 2 {
         ensure_level2_authorized(
             &mut tx,
             company_id,
             &reviewer,
+            can_l1,
             "leave",
+            lr.id,
             0,
             lr.days,
             lr.level1_reviewed_by,

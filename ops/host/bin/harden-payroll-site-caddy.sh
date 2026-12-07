@@ -94,12 +94,22 @@ for cf in "${matches[@]}"; do
       }
       return 0
     }
-    function header_name(line,    s) {
+    function header_name(line, in_hdr,    s) {
       s = strip_comment(line)
       sub(/^[ \t]+/, "", s)
+      if (in_hdr) {
+        if (s ~ /^\}/ || s == "") return ""
+        sub(/^[+?]/, "", s)
+        if (s ~ /^[A-Za-z0-9-]+([ \t]|$)/) {
+          sub(/[ \t].*$/, "", s)
+          return tolower(s)
+        }
+        return ""
+      }
       if (s !~ /^header[ \t]+/) return ""
       sub(/^header[ \t]+/, "", s)
-      sub(/^\?/, "", s)
+      if (s ~ /^\{/) return ""
+      sub(/^[+?]/, "", s)
       if (s ~ /^[A-Za-z0-9-]+([ \t]|$)/) {
         sub(/[ \t].*$/, "", s)
         return tolower(s)
@@ -107,22 +117,29 @@ for cf in "${matches[@]}"; do
       return ""
     }
     function is_hardened_csp(line) {
-      return (index(line, sq "wasm-unsafe-eval" sq) > 0 && index(line, sq "unsafe-eval" sq) == 0)
+      return (index(line, sq "wasm-unsafe-eval" sq) > 0 && index(line, sq "unsafe-eval" sq) == 0 && index(line, "sha256-DlTXsejZP+LgYiwCB//PPGKoT/lcq5MWK1RV4bXN3wM=") > 0)
     }
     function leading_ws(line) {
       if (match(line, /^[ \t]+/)) return substr(line, RSTART, RLENGTH)
       return ""
     }
-    function flush_site_block(    i, pad, seen_xfo, seen_csp, seen_coop, seen_corp, seen_xcto, seen_rp, seen_pp, hname, csp_ok, line_pad) {
+    function flush_site_block(    i, pad, seen_xfo, seen_csp, seen_coop, seen_corp, seen_xcto, seen_rp, seen_pp, hname, csp_ok, line_pad, in_hdr, hdr_depth, clean_l) {
       seen_xfo = 0; seen_csp = 0; seen_coop = 0; seen_corp = 0
       seen_xcto = 0; seen_rp = 0; seen_pp = 0
       csp_ok = 0
       pad = ""
+      in_hdr = 0; hdr_depth = 0
       for (i = 1; i <= blk_n; i++) {
         if (pad == "" && blk[i] ~ /^[ \t]+[^ \t}]/) {
           pad = leading_ws(blk[i])
         }
-        hname = header_name(blk[i])
+        clean_l = strip_comment(blk[i])
+        if (!in_hdr && clean_l ~ /^[ \t]*header([ \t]+[^ \t{]+)?[ \t]*\{[ \t]*$/) {
+          in_hdr = 1
+          hdr_depth = brace_delta(blk[i])
+          continue
+        }
+        hname = header_name(blk[i], in_hdr)
         if (hname == "x-frame-options") seen_xfo = 1
         else if (hname == "content-security-policy") {
           seen_csp = 1
@@ -132,11 +149,18 @@ for cf in "${matches[@]}"; do
         else if (hname == "x-content-type-options") seen_xcto = 1
         else if (hname == "referrer-policy") seen_rp = 1
         else if (hname == "permissions-policy") seen_pp = 1
+        if (in_hdr) {
+          hdr_depth += brace_delta(blk[i])
+          if (hdr_depth <= 0) {
+            in_hdr = 0
+            hdr_depth = 0
+          }
+        }
       }
       if (pad == "") pad = open_indent "    "
 
       print open_line
-      if (csp_ok) {
+      if (csp_ok && seen_xfo && seen_coop && seen_corp && seen_xcto && seen_rp && seen_pp) {
         for (i = 1; i <= blk_n; i++) print blk[i]
         return
       }
@@ -151,14 +175,33 @@ for cf in "${matches[@]}"; do
       if (!seen_rp) print pad "header Referrer-Policy \"strict-origin-when-cross-origin\""
       if (!seen_pp) print pad "header Permissions-Policy \"camera=(self), geolocation=(self), microphone=()\""
 
+      in_hdr = 0; hdr_depth = 0
       for (i = 1; i <= blk_n; i++) {
-        hname = header_name(blk[i])
+        clean_l = strip_comment(blk[i])
+        if (!in_hdr && clean_l ~ /^[ \t]*header([ \t]+[^ \t{]+)?[ \t]*\{[ \t]*$/) {
+          in_hdr = 1
+          hdr_depth = brace_delta(blk[i])
+          print blk[i]
+          continue
+        }
+        hname = header_name(blk[i], in_hdr)
         if (hname == "content-security-policy" && !is_hardened_csp(blk[i])) {
           line_pad = leading_ws(blk[i])
           if (line_pad == "") line_pad = pad
-          print line_pad "header Content-Security-Policy \"" csp "\""
+          if (in_hdr) {
+            print line_pad "Content-Security-Policy \"" csp "\""
+          } else {
+            print line_pad "header Content-Security-Policy \"" csp "\""
+          }
         } else {
           print blk[i]
+        }
+        if (in_hdr) {
+          hdr_depth += brace_delta(blk[i])
+          if (hdr_depth <= 0) {
+            in_hdr = 0
+            hdr_depth = 0
+          }
         }
       }
     }

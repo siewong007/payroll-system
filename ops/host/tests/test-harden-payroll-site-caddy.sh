@@ -111,6 +111,24 @@ out4=$(bash "$here/bin/harden-payroll-site-caddy.sh")
 grep -Fq 'caddy site hardening: enabled WASM-safe CSP and security headers in payrollmy.Caddyfile' <<<"$out4"
 grep -Fq "'wasm-unsafe-eval'" "$CADDY_DIR/payrollmy.Caddyfile"
 
+# 4b. Multi-line header { ... } block with CSP missing sibling headers adds only missing headers & upgrades CSP hash
+cat >"$CADDY_DIR/payrollmy.Caddyfile" <<'EOF'
+payrollmy.com {
+    header {
+        X-Frame-Options "DENY"
+        Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'"
+    }
+    root * /opt/payrollmy-site
+}
+EOF
+: > "$TEST_CALL_LOG"
+out4b=$(bash "$here/bin/harden-payroll-site-caddy.sh")
+grep -Fq 'caddy site hardening: enabled WASM-safe CSP and security headers in payrollmy.Caddyfile' <<<"$out4b"
+[[ "$(grep -c 'X-Frame-Options' "$CADDY_DIR/payrollmy.Caddyfile")" -eq 1 ]]
+[[ "$(grep -c 'Content-Security-Policy' "$CADDY_DIR/payrollmy.Caddyfile")" -eq 1 ]]
+grep -Fq 'sha256-DlTXsejZP+LgYiwCB//PPGKoT/lcq5MWK1RV4bXN3wM=' "$CADDY_DIR/payrollmy.Caddyfile"
+grep -Fq 'header X-Content-Type-Options "nosniff"' "$CADDY_DIR/payrollmy.Caddyfile"
+
 # 5. Validation failure reverts verbatim and skips reload
 cat >"$CADDY_DIR/payrollmy.Caddyfile" <<'EOF'
 payrollmy.com {

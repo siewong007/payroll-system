@@ -50,6 +50,8 @@ pub struct Cp22EmployeeContext {
     pub date_resigned: Option<Date>,
     pub resignation_reason: Option<String>,
     pub basic_salary: i64,
+    pub bik_monthly_sen: i64,
+    pub vola_monthly_sen: i64,
 }
 
 #[derive(Debug, Clone, Serialize, sqlx::FromRow)]
@@ -119,7 +121,9 @@ pub async fn get_employee_cp22_context(
             date_joined,
             date_resigned,
             resignation_reason,
-            basic_salary
+            basic_salary,
+            bik_monthly_sen,
+            vola_monthly_sen
         FROM employees
         WHERE id = $1
           AND company_id = $2

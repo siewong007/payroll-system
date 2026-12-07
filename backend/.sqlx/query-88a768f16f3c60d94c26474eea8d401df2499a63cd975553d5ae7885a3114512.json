@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE leave_balances lb\n           SET taken_days = lb.taken_days + LEAST(\n                   $4::numeric,\n                   GREATEST(0::numeric, lb.entitled_days + lb.carried_forward - lb.taken_days - lb.pending_days)\n               ),\n               updated_at = NOW()\n           WHERE lb.id = (\n               SELECT lb2.id\n               FROM leave_balances lb2\n               JOIN leave_types lt2 ON lt2.id = lb2.leave_type_id\n               WHERE lt2.company_id = $1\n                 AND lb2.employee_id = $2\n                 AND lb2.year = $3\n                 AND lt2.name ILIKE 'Annual%'\n               ORDER BY lt2.is_system DESC, lt2.created_at ASC\n               LIMIT 1\n           )\n             AND (lb.entitled_days + lb.carried_forward - lb.taken_days - lb.pending_days) > 0",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Int4",
+        "Numeric"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "88a768f16f3c60d94c26474eea8d401df2499a63cd975553d5ae7885a3114512"
+}

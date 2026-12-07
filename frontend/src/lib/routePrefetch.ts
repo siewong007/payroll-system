@@ -30,6 +30,7 @@ const ROUTE_LOADERS: ReadonlyArray<{ prefix: string; exact?: boolean; load: () =
   { prefix: '/payroll/runs', exact: true, load: () => import('@/pages/payroll/PayrollList') },
   { prefix: '/payroll/process', exact: true, load: () => import('@/pages/payroll/PayrollProcess') },
   { prefix: '/payroll/opening-balances', exact: true, load: () => import('@/pages/payroll/OpeningBalancesPage') },
+  { prefix: '/payroll/simulator', exact: true, load: () => import('@/pages/payroll/PayrollSimulatorPage') },
   { prefix: '/payroll/', load: () => import('@/pages/payroll/PayrollDetail') },
   { prefix: '/payroll', exact: true, load: () => import('@/pages/payroll/PayrollOverview') },
   { prefix: '/teams', load: () => import('@/pages/teams/TeamsPage') },

@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE overtime_applications SET required_approval_levels = $3, escalate_role_snapshot = $4 WHERE id = $1 AND company_id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Int4",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "18c52fc3d4cd9f125b1b5144bd2ae7aa8e4003f7cd3d2d04babafe25ddec248a"
+}

@@ -78,6 +78,10 @@ pub async fn list_filtered_scoped(
                     SELECT 1 FROM employees ae
                     WHERE ae.id = al.target_employee_id AND ae.archived_at IS NOT NULL
                 ))
+                OR (al.old_target_employee_id IS NOT NULL AND EXISTS (
+                    SELECT 1 FROM employees ae
+                    WHERE ae.id = al.old_target_employee_id AND ae.archived_at IS NOT NULL
+                ))
                 OR (al.entity_id IS NOT NULL AND EXISTS (
                     SELECT 1 FROM employees ae
                     WHERE ae.id = al.entity_id AND ae.archived_at IS NOT NULL
@@ -144,12 +148,12 @@ pub async fn list_filtered_with_scope(
         AND ($7::timestamptz IS NULL OR al.created_at >= $7)
         AND ($8::timestamptz IS NULL OR al.created_at < $8)
         AND ($9::text IS NULL OR (
-            COALESCE(al.description, '') ILIKE $9 ESCAPE '\'
+            al.description ILIKE $9 ESCAPE '\'
             OR al.action ILIKE $9 ESCAPE '\'
             OR al.entity_type ILIKE $9 ESCAPE '\'
-            OR COALESCE(u.email, '') ILIKE $9 ESCAPE '\'
-            OR COALESCE(u.full_name, '') ILIKE $9 ESCAPE '\'
-            OR COALESCE(al.ip_address, '') ILIKE $9 ESCAPE '\'
+            OR u.email ILIKE $9 ESCAPE '\'
+            OR u.full_name ILIKE $9 ESCAPE '\'
+            OR al.ip_address ILIKE $9 ESCAPE '\'
         ))
         AND ($13::timestamptz IS NULL OR $14::uuid IS NULL OR (al.created_at, al.id) < ($13, $14))
         AND NOT (
@@ -160,6 +164,10 @@ pub async fn list_filtered_with_scope(
                 OR (al.target_employee_id IS NOT NULL AND EXISTS (
                     SELECT 1 FROM employees ae
                     WHERE ae.id = al.target_employee_id AND ae.archived_at IS NOT NULL
+                ))
+                OR (al.old_target_employee_id IS NOT NULL AND EXISTS (
+                    SELECT 1 FROM employees ae
+                    WHERE ae.id = al.old_target_employee_id AND ae.archived_at IS NOT NULL
                 ))
                 OR (al.entity_id IS NOT NULL AND EXISTS (
                     SELECT 1 FROM employees ae
@@ -259,6 +267,10 @@ pub async fn distinct_entity_types(
                            SELECT 1 FROM employees ae
                            WHERE ae.id = al.target_employee_id AND ae.archived_at IS NOT NULL
                        ))
+                       OR (al.old_target_employee_id IS NOT NULL AND EXISTS (
+                           SELECT 1 FROM employees ae
+                           WHERE ae.id = al.old_target_employee_id AND ae.archived_at IS NOT NULL
+                       ))
                        OR (al.entity_id IS NOT NULL AND EXISTS (
                            SELECT 1 FROM employees ae
                            WHERE ae.id = al.entity_id AND ae.archived_at IS NOT NULL
@@ -283,6 +295,10 @@ pub async fn distinct_entity_types(
                               OR (al.target_employee_id IS NOT NULL AND EXISTS (
                                   SELECT 1 FROM employees ae
                                   WHERE ae.id = al.target_employee_id AND ae.archived_at IS NOT NULL
+                              ))
+                              OR (al.old_target_employee_id IS NOT NULL AND EXISTS (
+                                  SELECT 1 FROM employees ae
+                                  WHERE ae.id = al.old_target_employee_id AND ae.archived_at IS NOT NULL
                               ))
                               OR (al.entity_id IS NOT NULL AND EXISTS (
                                   SELECT 1 FROM employees ae
@@ -366,6 +382,10 @@ pub async fn distinct_actions(
                            SELECT 1 FROM employees ae
                            WHERE ae.id = al.target_employee_id AND ae.archived_at IS NOT NULL
                        ))
+                       OR (al.old_target_employee_id IS NOT NULL AND EXISTS (
+                           SELECT 1 FROM employees ae
+                           WHERE ae.id = al.old_target_employee_id AND ae.archived_at IS NOT NULL
+                       ))
                        OR (al.entity_id IS NOT NULL AND EXISTS (
                            SELECT 1 FROM employees ae
                            WHERE ae.id = al.entity_id AND ae.archived_at IS NOT NULL
@@ -390,6 +410,10 @@ pub async fn distinct_actions(
                               OR (al.target_employee_id IS NOT NULL AND EXISTS (
                                   SELECT 1 FROM employees ae
                                   WHERE ae.id = al.target_employee_id AND ae.archived_at IS NOT NULL
+                              ))
+                              OR (al.old_target_employee_id IS NOT NULL AND EXISTS (
+                                  SELECT 1 FROM employees ae
+                                  WHERE ae.id = al.old_target_employee_id AND ae.archived_at IS NOT NULL
                               ))
                               OR (al.entity_id IS NOT NULL AND EXISTS (
                                   SELECT 1 FROM employees ae

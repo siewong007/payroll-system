@@ -443,7 +443,7 @@ pub async fn delete_company_data_excluding_job(
     .execute(&mut *conn)
     .await?;
     sqlx::query!(
-        "DELETE FROM background_jobs WHERE company_id = $1 AND ($2::uuid IS NULL OR id <> $2)",
+        "DELETE FROM background_jobs WHERE (company_id = $1 OR target_company_id = $1) AND ($2::uuid IS NULL OR id <> $2)",
         company_id,
         exclude_job_id,
     )
@@ -634,6 +634,21 @@ pub async fn delete_company_data_excluding_job(
     )
     .execute(&mut *conn)
     .await?;
+    sqlx::query!(
+        "DELETE FROM attendance_anomaly_dismissals WHERE company_id = $1",
+        company_id,
+    )
+    .execute(&mut *conn)
+    .await?;
+    sqlx::query!("DELETE FROM shift_swaps WHERE company_id = $1", company_id)
+        .execute(&mut *conn)
+        .await?;
+    sqlx::query!(
+        "DELETE FROM employee_change_requests WHERE company_id = $1",
+        company_id,
+    )
+    .execute(&mut *conn)
+    .await?;
     sqlx::query!("DELETE FROM employees WHERE company_id = $1", company_id)
         .execute(&mut *conn)
         .await?;
@@ -668,6 +683,12 @@ pub async fn delete_company_data_excluding_job(
     .await?;
     sqlx::query!(
         "DELETE FROM attendance_network_dismissals WHERE company_id = $1",
+        company_id,
+    )
+    .execute(&mut *conn)
+    .await?;
+    sqlx::query!(
+        "DELETE FROM attendance_network_observations WHERE company_id = $1",
         company_id,
     )
     .execute(&mut *conn)

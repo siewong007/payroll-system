@@ -326,6 +326,7 @@ async fn wave5b_hierarchy_routing_delegations_salary_approval_and_change_request
         },
         mgr_user,
         false,
+        false,
         None,
     )
     .await
@@ -578,6 +579,8 @@ async fn wave5b_hierarchy_routing_delegations_salary_approval_and_change_request
         ess_req.id,
         hr_user,
         false,
+        false,
+        true,
         Some("Verified bank letter"),
         None,
     )

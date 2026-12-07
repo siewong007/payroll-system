@@ -297,12 +297,14 @@ pub async fn set_required_levels(
     claim_id: Uuid,
     company_id: Uuid,
     required_levels: i32,
+    escalate_role_snapshot: Option<&str>,
 ) -> AppResult<()> {
     sqlx::query!(
-        "UPDATE claims SET required_approval_levels = $3 WHERE id = $1 AND company_id = $2",
+        "UPDATE claims SET required_approval_levels = $3, escalate_role_snapshot = $4 WHERE id = $1 AND company_id = $2",
         claim_id,
         company_id,
         required_levels,
+        escalate_role_snapshot,
     )
     .execute(executor)
     .await?;
@@ -314,19 +316,22 @@ pub async fn update_approval_levels_and_reset(
     claim_id: Uuid,
     company_id: Uuid,
     required_levels: i32,
+    escalate_role_snapshot: Option<&str>,
     reset_level1: bool,
 ) -> AppResult<()> {
     sqlx::query!(
         r#"UPDATE claims
         SET required_approval_levels = $3,
-            current_approval_level = CASE WHEN $4 AND status = 'pending' THEN 1 ELSE current_approval_level END,
-            level1_reviewed_by = CASE WHEN $4 AND status = 'pending' THEN NULL ELSE level1_reviewed_by END,
-            level1_reviewed_at = CASE WHEN $4 AND status = 'pending' THEN NULL ELSE level1_reviewed_at END,
-            level1_review_notes = CASE WHEN $4 AND status = 'pending' THEN NULL ELSE level1_review_notes END
+            escalate_role_snapshot = $4,
+            current_approval_level = CASE WHEN $5 AND status = 'pending' THEN 1 ELSE current_approval_level END,
+            level1_reviewed_by = CASE WHEN $5 AND status = 'pending' THEN NULL ELSE level1_reviewed_by END,
+            level1_reviewed_at = CASE WHEN $5 AND status = 'pending' THEN NULL ELSE level1_reviewed_at END,
+            level1_review_notes = CASE WHEN $5 AND status = 'pending' THEN NULL ELSE level1_review_notes END
         WHERE id = $1 AND company_id = $2"#,
         claim_id,
         company_id,
         required_levels,
+        escalate_role_snapshot,
         reset_level1,
     )
     .execute(executor)

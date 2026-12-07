@@ -4,7 +4,7 @@ use axum::{
     Json,
     extract::{Path, Query, State},
     http::HeaderMap,
-    response::Response,
+    response::{IntoResponse, Response},
 };
 
 use crate::core::app_state::AppState;
@@ -20,6 +20,9 @@ fn is_payroll_category(category: &str) -> bool {
     category == "payroll" || category == "statutory"
 }
 
+const KNOWN_SETTING_CATEGORIES: &[&str] =
+    &["payroll", "statutory", "system", "notifications", "email"];
+
 pub async fn list(
     State(state): State<AppState>,
     auth: AuthUser,
@@ -28,36 +31,40 @@ pub async fn list(
 ) -> AppResult<Response> {
     let company_id = auth.authorize(Permission::ManageCompanySettings)?;
     let payroll_priv = auth.is_payroll_privileged();
-    let key = format!(
-        "settings:{company_id}:{}:{payroll_priv}",
-        query.category.as_deref().unwrap_or("")
-    );
-
-    let entry = match state.cache.get(&key) {
-        Some(cached) => cached,
-        None => {
-            let mut settings = settings_service::get_all_settings(
-                &state.pool,
-                company_id,
-                query.category.as_deref(),
-            )
-            .await?;
-
-            if !payroll_priv {
-                settings.retain(|s| s.category != "payroll" && s.category != "statutory");
-            }
-
-            state.cache.put_json(
-                key,
-                Some(company_id),
-                "settings",
-                &settings,
-                Duration::from_secs(300),
-            )?
+    let cache_key = match query.category.as_deref().map(str::trim) {
+        None => Some(format!("settings:{company_id}::{payroll_priv}")),
+        Some(cat) if KNOWN_SETTING_CATEGORIES.contains(&cat) => {
+            Some(format!("settings:{company_id}:{cat}:{payroll_priv}"))
         }
+        Some(_) => None,
     };
 
-    Ok(cached_json_response(&headers, &entry, "private, no-cache"))
+    if let Some(ref key) = cache_key
+        && let Some(cached) = state.cache.get(key)
+    {
+        return Ok(cached_json_response(&headers, &cached, "private, no-cache"));
+    }
+
+    let mut settings =
+        settings_service::get_all_settings(&state.pool, company_id, query.category.as_deref())
+            .await?;
+
+    if !payroll_priv {
+        settings.retain(|s| s.category != "payroll" && s.category != "statutory");
+    }
+
+    if let Some(key) = cache_key {
+        let entry = state.cache.put_json(
+            key,
+            Some(company_id),
+            "settings",
+            &settings,
+            Duration::from_secs(300),
+        )?;
+        return Ok(cached_json_response(&headers, &entry, "private, no-cache"));
+    }
+
+    Ok(Json(settings).into_response())
 }
 
 pub async fn get(

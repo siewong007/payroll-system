@@ -283,6 +283,7 @@ pub async fn import_company_async(
         .ok_or_else(|| AppError::Forbidden("No active company context for job polling".into()))?;
     let job = job_service::submit_backup_import(
         &state.pool,
+        state.cache.clone(),
         job_company_id,
         parsed.user_id,
         parsed.backup,

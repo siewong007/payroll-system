@@ -35,6 +35,7 @@ pub async fn list_for_company(
     executor: impl Executor<'_, Database = Postgres>,
     company_id: Uuid,
     status: Option<&str>,
+    hide_privileged: bool,
 ) -> AppResult<Vec<EmployeeChangeRequest>> {
     let rows = sqlx::query_as!(
         EmployeeChangeRequest,
@@ -45,12 +46,26 @@ pub async fn list_for_company(
                e.full_name AS "employee_name?",
                e.employee_number AS "employee_number?"
            FROM employee_change_requests r
-           JOIN employees e ON e.id = r.employee_id AND e.deleted_at IS NULL AND e.archived_at IS NULL
+           JOIN employees e ON e.id = r.employee_id
            WHERE r.company_id = $1
              AND ($2::text IS NULL OR r.status = $2)
+             AND (
+                 $3::bool IS NOT TRUE
+                 OR (
+                     e.deleted_at IS NULL
+                     AND e.archived_at IS NULL
+                     AND NOT EXISTS (
+                         SELECT 1 FROM users u
+                         WHERE u.employee_id = e.id
+                           AND u.deleted_at IS NULL
+                           AND u.roles && ARRAY['admin', 'super_admin']::varchar[]
+                     )
+                 )
+             )
            ORDER BY r.created_at DESC"#,
         company_id,
         status,
+        hide_privileged,
     )
     .fetch_all(executor)
     .await?;
@@ -121,6 +136,7 @@ pub async fn get_pending_locked(
     executor: impl Executor<'_, Database = Postgres>,
     id: Uuid,
     company_id: Uuid,
+    hide_privileged: bool,
 ) -> AppResult<Option<EmployeeChangeRequest>> {
     let row = sqlx::query_as!(
         EmployeeChangeRequest,
@@ -133,9 +149,23 @@ pub async fn get_pending_locked(
            FROM employee_change_requests r
            JOIN employees e ON e.id = r.employee_id
            WHERE r.id = $1 AND r.company_id = $2 AND r.status = 'pending'
+             AND (
+                 $3::bool IS NOT TRUE
+                 OR (
+                     e.deleted_at IS NULL
+                     AND e.archived_at IS NULL
+                     AND NOT EXISTS (
+                         SELECT 1 FROM users u
+                         WHERE u.employee_id = e.id
+                           AND u.deleted_at IS NULL
+                           AND u.roles && ARRAY['admin', 'super_admin']::varchar[]
+                     )
+                 )
+             )
            FOR UPDATE OF r"#,
         id,
         company_id,
+        hide_privileged,
     )
     .fetch_optional(executor)
     .await?;
