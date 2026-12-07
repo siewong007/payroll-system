@@ -31,7 +31,7 @@ EXTERNAL_UNITS=(
   online-shopping-backup.service online-shopping-backup-health.service
   online-shopping-disk-usage.service
 )
-OUR_TIMERS=(check graceride-backup offsite restore-drill prune security)
+OUR_TIMERS=(check graceride-backup offsite restore-drill security)
 
 [[ $EUID -eq 0 ]] || { echo "must run as root" >&2; exit 1; }
 [[ -d "$BUNDLE/bin" && -d "$BUNDLE/systemd" && -d "$BUNDLE/conf" ]] || { echo "bad bundle" >&2; exit 1; }
@@ -415,6 +415,9 @@ for u in "${units[@]}"; do
 done
 systemctl daemon-reload
 for t in "${OUR_TIMERS[@]}"; do systemctl enable --now "host-ops-$t.timer" >/dev/null; done
+if systemctl list-unit-files --no-legend host-ops-prune.timer 2>/dev/null | grep -q host-ops-prune.timer; then
+  systemctl disable --now host-ops-prune.timer >/dev/null 2>&1 || true
+fi
 say "timers enabled: ${OUR_TIMERS[*]}"
 say "heartbeat+mail hook on ${#hooked[@]} existing job(s): ${hooked[*]}"
 has HC_PING_KEY && say "healthchecks.io: configured" || say "healthchecks.io: not configured (HC_PING_KEY)"
