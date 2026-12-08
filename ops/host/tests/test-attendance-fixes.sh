@@ -40,3 +40,9 @@ src=$(cat "$here/bin/attendance-fixes.sh")
 ! grep -Eiq 'full_name|ic_number|bank_account|password|token_hash|email|ip_address' <<<"$src"
 
 echo 'attendance-fixes tests passed'
+
+# Next-run preview is a pure SELECT mirroring the job's enrolment gate and payroll lock.
+nr=$(af_next_absence_sql)
+af_sql_is_read_only "$nr"
+grep -Fq "public.attendance_enrolled(e.id)" <<<"$nr"
+grep -Fq "attendance_period_locked" <<<"$nr"

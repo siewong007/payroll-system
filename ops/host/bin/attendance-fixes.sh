@@ -74,6 +74,99 @@ ph AS (
 SQL
 }
 
+# SELECT form of the auto-absent insert in mark_absent_returning (company
+# branch, backend/src/repositories/attendance_records.rs): same enrolment gate,
+# payroll lock, shift/calendar, holiday, leave, open-session and punch rules, but
+# only counts. Placeholders: @TZ@ @DATE@ @CID@ @CUTOFF@.
+af_next_absence_sql() {
+  cat <<'SQL'
+SELECT count(*)::text FROM (
+SELECT 1
+                   FROM employees e
+                   LEFT JOIN working_day_config wdc
+                       ON wdc.company_id = e.company_id
+                       AND wdc.day_of_week = EXTRACT(DOW FROM '@DATE@'::date)::int
+                   LEFT JOIN company_work_schedules ws
+                       ON ws.company_id = e.company_id
+                       AND ws.is_default = TRUE
+                   LEFT JOIN LATERAL effective_employee_shift(e.id, '@DATE@'::date) ews ON TRUE
+                   WHERE e.company_id = '@CID@'::uuid
+                     AND e.is_active = TRUE
+                     AND e.deleted_at IS NULL
+                     AND e.date_joined <= '@DATE@'::date
+                     AND (e.date_resigned IS NULL OR e.date_resigned >= '@DATE@'::date)
+                     AND public.attendance_enrolled(e.id)
+                     AND NOT public.attendance_period_locked(e.id, '@DATE@'::date)
+                     AND CASE
+                           WHEN ews.is_active IS TRUE
+                               THEN NOT ews.is_day_off AND NOT ews.is_open AND ews.start_time < '@CUTOFF@'::time
+                           WHEN (
+                               SELECT COUNT(*) = 7 AND bool_and(is_working_day)
+                               FROM working_day_config w
+                               WHERE w.company_id = e.company_id
+                           ) THEN FALSE
+                           WHEN EXISTS (
+                               SELECT 1 FROM working_day_config w
+                               WHERE w.company_id = e.company_id
+                           ) THEN COALESCE(wdc.is_working_day, FALSE) AND COALESCE(ws.start_time, TIME '09:00') < '@CUTOFF@'::time
+                           ELSE EXTRACT(DOW FROM '@DATE@'::date)::int BETWEEN 1 AND 5 AND COALESCE(ws.start_time, TIME '09:00') < '@CUTOFF@'::time
+                         END
+                     AND (
+                         COALESCE(ews.has_date_override, FALSE) = TRUE
+                         OR NOT EXISTS (
+                             SELECT 1 FROM holidays h
+                             WHERE h.company_id = e.company_id
+                               AND (
+                                   EXISTS (
+                                       SELECT 1 FROM holiday_exceptions he
+                                       WHERE he.holiday_id = h.id
+                                         AND he.company_id = h.company_id
+                                         AND he.override_date = '@DATE@'::date
+                                   )
+                                   OR (
+                                       NOT EXISTS (
+                                           SELECT 1 FROM holiday_exceptions he
+                                           WHERE he.holiday_id = h.id
+                                             AND he.company_id = h.company_id
+                                             AND he.occurrence_year = EXTRACT(YEAR FROM '@DATE@'::date)::int
+                                             AND (he.override_date IS NULL OR he.override_date <> '@DATE@'::date)
+                                       )
+                                       AND (
+                                           h.date = '@DATE@'::date
+                                           OR (
+                                               h.is_recurring
+                                               AND h.date <= '@DATE@'::date
+                                               AND EXTRACT(MONTH FROM h.date)::int = EXTRACT(MONTH FROM '@DATE@'::date)::int
+                                               AND EXTRACT(DAY FROM h.date)::int = EXTRACT(DAY FROM '@DATE@'::date)::int
+                                           )
+                                       )
+                                   )
+                               )
+                         )
+                     )
+                     AND NOT EXISTS (
+                         SELECT 1 FROM leave_requests lr
+                         WHERE lr.employee_id = e.id
+                           AND lr.status = 'approved'
+                           AND '@DATE@'::date BETWEEN lr.start_date AND lr.end_date
+                     )
+                     AND NOT EXISTS (
+                         SELECT 1 FROM attendance_records open_ar
+                         WHERE open_ar.employee_id = e.id
+                           AND open_ar.check_out_at IS NULL
+                           AND open_ar.check_in_at > (('@DATE@'::date)::timestamp AT TIME ZONE '@TZ@') - INTERVAL '24 hours'
+                           AND open_ar.check_in_at < ('@DATE@'::date + 1)::timestamp AT TIME ZONE '@TZ@'
+                     )
+                     AND NOT EXISTS (
+                         SELECT 1 FROM attendance_records ar
+                         WHERE ar.employee_id = e.id
+                           AND ar.check_in_at >= ('@DATE@'::date)::timestamp AT TIME ZONE '@TZ@'
+                           AND ar.check_in_at < ('@DATE@'::date + 1)::timestamp AT TIME ZONE '@TZ@'
+                     )
+) would_mark
+SQL
+}
+
 af_sql_is_read_only() {
   local s=$1
   [[ "$s" =~ ^[[:space:]]*(WITH|SELECT|SHOW)[[:space:]] ]] || return 1
@@ -306,5 +399,50 @@ JOIN payroll_items pi ON pi.payroll_run_id = r.id
 JOIN co ON co.lbl = 'Salim Inn'
 JOIN attendance_records ar ON ar.employee_id = pi.employee_id AND ar.company_id = co.id
  AND (ar.check_in_at AT TIME ZONE co.tz)::date BETWEEN r.period_start AND r.period_end"
+
+# Rows kept in each ops_backup placeholder backup table, per company label.
+printf 'backup_rows|table|company|rows|locked|staged\n' >&3
+bt_list=$(psql_run "SELECT table_name FROM information_schema.tables WHERE table_schema = 'ops_backup' AND table_name LIKE 'attendance_placeholders_%' ORDER BY 1" 2>/dev/null || true)
+if [[ -z "$bt_list" ]]; then
+  printf 'backup_rows|(none)\n' >&3
+else
+  while IFS= read -r bt; do
+    [[ "$bt" =~ ^attendance_placeholders_[0-9]{8}t[0-9]{6}$ ]] || continue
+    check backup_rows "SELECT '${bt}', backup_company_label, count(*)::text,
+       (count(*) FILTER (WHERE backup_locked))::text, (count(*) FILTER (WHERE backup_staged))::text
+FROM ops_backup.${bt} GROUP BY backup_company_label ORDER BY 2"
+  done <<<"$bt_list"
+fi
+
+# Next scheduled absence run (daily 12:30 company-local + startup pass): per
+# company, the dates it will cover and how many staff it would mark if nobody
+# punches in first. Late-shift (overnight) marking is not included.
+printf 'next_absence_run|company|enrolled_staff|from|to|would_mark_total\n' >&3
+nr_rows=$(psql_run "WITH $(af_co_cte)
+SELECT co.id::text, co.lbl, co.tz,
+       (SELECT count(*) FROM employees e WHERE e.company_id = co.id AND e.is_active AND e.deleted_at IS NULL
+          AND public.attendance_enrolled(e.id))::text,
+       ((now() AT TIME ZONE co.tz)::date + CASE WHEN (now() AT TIME ZONE co.tz)::time < TIME '12:30' THEN 0 ELSE 1 END)::text,
+       COALESCE(c.auto_absent_last_run_date::text, '')
+FROM co JOIN companies c ON c.id = co.id ORDER BY co.lbl" 2>/dev/null || true)
+while IFS='|' read -r nr_id nr_lbl nr_tz nr_enrolled nr_to nr_book; do
+  [[ -n "$nr_id" ]] || continue
+  [[ "$nr_id" =~ ^[0-9a-f-]{36}$ && "$nr_to" =~ ^[0-9-]{10}$ && "$nr_tz" =~ ^[A-Za-z0-9_/+-]+$ ]] || continue
+  nr_from=$nr_to
+  if [[ "$nr_book" =~ ^[0-9-]{10}$ ]]; then
+    nr_from=$(date -u -d "$nr_book + 1 day" +%F)
+    nr_floor=$(date -u -d "$nr_to - 14 day" +%F)
+    [[ "$nr_from" < "$nr_floor" ]] && nr_from=$nr_floor
+  fi
+  total=0 d=$nr_from n=0
+  while [[ ! "$d" > "$nr_to" ]] && (( n < 16 )); do
+    sql=$(af_next_absence_sql | sed -e "s|@TZ@|${nr_tz}|g" -e "s|@DATE@|${d}|g" -e "s|@CID@|${nr_id}|g" -e "s|@CUTOFF@|12:30:00|g")
+    c=$(psql_run "$sql" 2>/dev/null || true)
+    [[ "$c" =~ ^[0-9]+$ ]] || { total=ERROR; break; }
+    total=$(( total + c ))
+    d=$(date -u -d "$d + 1 day" +%F); n=$(( n + 1 ))
+  done
+  printf 'next_absence_run|%s|%s|%s|%s|%s\n' "$nr_lbl" "$nr_enrolled" "$nr_from" "$nr_to" "$total" >&3
+done <<<"$nr_rows"
 
 printf '# done\n' >&3
