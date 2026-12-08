@@ -25,7 +25,7 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: 'install = (re)apply ops/host and secrets; report = read-only status; mail-test = send one HTML test email; staging-stop / staging-start = pause or resume staging.saliminn.my (data kept); sandbox-plan (read-only) / sandbox-retire = back up and permanently remove the retired Ekoway HitPay sandbox; *-status = read-only; kiosk-salim-inn = one-off: ensure an active Salim Inn Front Desk QR kiosk (no product deploy); kiosk-access = read-only kiosk totals; attendance-roweslee = read-only late reconstruction for employee roweslee (public totals only; details mailed); ekoway-users = read-only Ekoway login inventory (public totals only; details mailed); ekoway-test-passwords = one-off apply of pre-hashed Ekoway test-account passwords from the EKOWAY_TEST_PASSWORD_HASHES secret (public totals only); smtp-status = read-only app SMTP mailer check (set/unset and non-secret host/from only; never prints passwords); smtp-install = one-off write of Gmail SMTP settings into secrets.env and backend recreate (password never printed); smtp-test-send = one-off test email to the configured From address; smtp-reset-rurin = one-off resend of a 1-hour forgot-password email for the unique rurin match (token/link never printed; salim-inn-working-days-status = read-only Salim Inn weekday flags and weekend attendance totals (no names); salim-inn-working-days-apply = one-off: set Salim Inn company working days to all 7 days, Ekoway untouched, no attendance records changed; salim-inn-auto-absent-preview = read-only: how many Salim Inn staff the weekend auto-absent job would mark (totals only); data-audit = read-only production data audit, attendance first (counts only))'
+        description: 'install = (re)apply ops/host and secrets; report = read-only status; mail-test = send one HTML test email; staging-stop / staging-start = pause or resume staging.saliminn.my (data kept); sandbox-plan (read-only) / sandbox-retire = back up and permanently remove the retired Ekoway HitPay sandbox; *-status = read-only; kiosk-salim-inn = one-off: ensure an active Salim Inn Front Desk QR kiosk (no product deploy); kiosk-access = read-only kiosk totals; attendance-roweslee = read-only late reconstruction for employee roweslee (public totals only; details mailed); ekoway-users = read-only Ekoway login inventory (public totals only; details mailed); ekoway-test-passwords = one-off apply of pre-hashed Ekoway test-account passwords from the EKOWAY_TEST_PASSWORD_HASHES secret (public totals only); smtp-status = read-only app SMTP mailer check (set/unset and non-secret host/from only; never prints passwords); smtp-install = one-off write of Gmail SMTP settings into secrets.env and backend recreate (password never printed); smtp-test-send = one-off test email to the configured From address; smtp-reset-rurin = one-off resend of a 1-hour forgot-password email for the unique rurin match (token/link never printed; salim-inn-working-days-status = read-only Salim Inn weekday flags and weekend attendance totals (no names); salim-inn-working-days-apply = one-off: set Salim Inn company working days to all 7 days, Ekoway untouched, no attendance records changed; salim-inn-auto-absent-preview = read-only: how many Salim Inn staff the weekend auto-absent job would mark (totals only); data-audit = read-only production data audit, attendance first (counts only); attendance-fixes-preview = read-only: enrolment gate, placeholder absences, auto-closed check-ins, early leave and job run log (counts only); attendance-fixes-apply = one-off: back up (ops_backup table + pg_dump) then delete auto-generated placeholder absences outside processed payroll periods and not staged (counts only))'
         type: choice
         options:
           [
@@ -52,6 +52,8 @@ on:
             salim-inn-working-days-apply,
             salim-inn-auto-absent-preview,
             data-audit,
+            attendance-fixes-preview,
+            attendance-fixes-apply,
           ]
         default: report
       run_drill:
@@ -119,7 +121,7 @@ jobs:
         run: |
           set -euo pipefail
           case "$MODE" in
-            report|audit|install|mail-test|staging-status|staging-stop|staging-start|sandbox-status|sandbox-plan|sandbox-retire|kiosk-salim-inn|kiosk-access|attendance-roweslee|ekoway-users|ekoway-test-passwords|smtp-status|smtp-install|smtp-test-send|smtp-reset-rurin|salim-inn-working-days-status|salim-inn-working-days-apply|salim-inn-auto-absent-preview|data-audit) ;;
+            report|audit|install|mail-test|staging-status|staging-stop|staging-start|sandbox-status|sandbox-plan|sandbox-retire|kiosk-salim-inn|kiosk-access|attendance-roweslee|ekoway-users|ekoway-test-passwords|smtp-status|smtp-install|smtp-test-send|smtp-reset-rurin|salim-inn-working-days-status|salim-inn-working-days-apply|salim-inn-auto-absent-preview|data-audit|attendance-fixes-preview|attendance-fixes-apply) ;;
             *) echo "ERROR: invalid MODE '$MODE'" >&2; exit 1 ;;
           esac
           [[ "$RUN_DRILL_NOW" =~ ^(true|false)$ ]] || { echo "ERROR: invalid RUN_DRILL_NOW" >&2; exit 1; }
