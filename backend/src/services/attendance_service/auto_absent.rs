@@ -5,7 +5,7 @@ use super::settings::get_company_timezone;
 use crate::core::error::{AppError, AppResult};
 use crate::core::timezone;
 use crate::repositories::reads::attendance as attendance_reads;
-use crate::repositories::{attendance_records, clock, companies};
+use crate::repositories::{attendance_job_runs, attendance_records, clock, companies};
 
 // ─── Auto-Absent Marking ───
 
@@ -176,6 +176,7 @@ pub async fn run_auto_absent_catchup_with_health(pool: &PgPool) -> AppResult<(i6
             // ended (see `mark_absent_late_shift_returning`). Idempotent, so
             // re-running a date after a failure is harmless.
             let late_date = date - time::Duration::days(1);
+            let late_started = time::OffsetDateTime::now_utc();
             match attendance_records::mark_absent_late_shift_returning(
                 pool,
                 zone_name,
@@ -187,6 +188,16 @@ pub async fn run_auto_absent_catchup_with_health(pool: &PgPool) -> AppResult<(i6
                 Ok(rows) if !rows.is_empty() => {
                     let emp_ids: Vec<Uuid> = rows.into_iter().map(|(_, emp_id)| emp_id).collect();
                     total += emp_ids.len() as i64;
+                    log_run(
+                        pool,
+                        attendance_job_runs::JOB_AUTO_ABSENT_LATE_SHIFT,
+                        target.company_id,
+                        late_date,
+                        late_started,
+                        emp_ids.len() as i64,
+                        None,
+                    )
+                    .await;
                     let _ = crate::services::notification_service::notify_auto_absent(
                         pool,
                         target.company_id,
@@ -209,12 +220,23 @@ pub async fn run_auto_absent_catchup_with_health(pool: &PgPool) -> AppResult<(i6
                         error = %e,
                         "auto-absent: late-shift run failed; bookmark not advanced"
                     );
+                    log_run(
+                        pool,
+                        attendance_job_runs::JOB_AUTO_ABSENT_LATE_SHIFT,
+                        target.company_id,
+                        late_date,
+                        late_started,
+                        0,
+                        Some("late-shift absence run failed"),
+                    )
+                    .await;
                     failures += 1;
                     break;
                 }
             }
 
             // Pass the canonical zone name, not the raw column value.
+            let started = time::OffsetDateTime::now_utc();
             let outcome = attendance_records::mark_absent_returning(
                 pool,
                 zone_name,
@@ -232,11 +254,31 @@ pub async fn run_auto_absent_catchup_with_health(pool: &PgPool) -> AppResult<(i6
                         error = %e,
                         "auto-absent: company run failed; bookmark not advanced"
                     );
+                    log_run(
+                        pool,
+                        attendance_job_runs::JOB_AUTO_ABSENT,
+                        target.company_id,
+                        date,
+                        started,
+                        0,
+                        Some("absence run failed"),
+                    )
+                    .await;
                     failures += 1;
                     break;
                 }
             };
             let marked = inserted.len() as i64;
+            log_run(
+                pool,
+                attendance_job_runs::JOB_AUTO_ABSENT,
+                target.company_id,
+                date,
+                started,
+                marked,
+                None,
+            )
+            .await;
 
             // Advance the bookmark per date, so a failure part-way through does
             // not re-run the dates already completed on the next attempt.
@@ -281,4 +323,31 @@ pub async fn run_auto_absent_catchup_with_health(pool: &PgPool) -> AppResult<(i6
         "auto-absent: catch-up complete"
     );
     Ok((total, failures))
+}
+
+/// Best-effort write to the attendance job run log. A failed log write is
+/// reported but never fails the job itself.
+pub(super) async fn log_run(
+    pool: &PgPool,
+    job: &str,
+    company_id: Uuid,
+    date: time::Date,
+    started: time::OffsetDateTime,
+    affected: i64,
+    error: Option<&str>,
+) {
+    if let Err(e) = attendance_job_runs::insert(
+        pool,
+        job,
+        Some(company_id),
+        Some(date),
+        started,
+        affected,
+        error.is_none(),
+        error,
+    )
+    .await
+    {
+        tracing::warn!(company_id = %company_id, job, error = %e, "attendance job run log write failed");
+    }
 }

@@ -87,6 +87,7 @@ pub(super) async fn purge_company_children_batch(
         "DELETE FROM attendance_personal_qr_tokens WHERE company_id = ANY($1)",
         "DELETE FROM employee_attendance_devices WHERE company_id = ANY($1)",
         "DELETE FROM attendance_anomaly_dismissals WHERE company_id = ANY($1)",
+        "DELETE FROM attendance_job_runs WHERE company_id = ANY($1)",
         "DELETE FROM attendance_breaks WHERE company_id = ANY($1)",
         "DELETE FROM attendance_records WHERE company_id = ANY($1)",
         "DELETE FROM attendance_qr_tokens WHERE company_id = ANY($1)",

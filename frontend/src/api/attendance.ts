@@ -87,6 +87,10 @@ export interface AttendanceRecord {
   check_out_user_agent?: string | null;
   is_untrusted_device?: boolean | null;
   anomaly_flags: string[];
+  /** Set when the nightly closer ended a stale open session; needs HR review. */
+  auto_closed_at?: string | null;
+  /** Minutes left before the effective shift end, beyond grace. */
+  early_leave_minutes?: number | null;
   check_in_photo_url?: string | null;
   check_out_photo_url?: string | null;
   check_in_photo_purged_at?: string | null;
@@ -119,6 +123,10 @@ export interface AttendanceListQuery {
   offsite_network_only?: boolean;
   /** Only records carrying one or more anomaly flags */
   flagged_only?: boolean;
+  /** Only sessions the nightly closer auto-closed — HR review queue */
+  auto_closed_only?: boolean;
+  /** Only sessions that ended early */
+  early_leave_only?: boolean;
   has_photo?: boolean;
   page?: number;
   per_page?: number;
@@ -318,6 +326,8 @@ export interface AttendanceSummaryItem {
   total_hours: string;
   overtime_hours: string;
   unchecked_out_days: number;
+  early_leave_days: number;
+  auto_closed_days: number;
 }
 
 export interface AttendanceSummaryQuery {

@@ -85,6 +85,8 @@ export const SERVER_ERROR_KEYS: Record<string, string> = {
   'Attendance check-in and check-out times cannot be in the future': 'serverErrors.attendanceCheckInAndCheckOutTimesCannot',
   'Attendance device not found': 'serverErrors.attendanceDeviceNotFound',
   'Attendance device not found or already revoked': 'serverErrors.attendanceDeviceNotFoundOrAlreadyRevoked',
+  'Attendance is locked for this date because a payroll run covering it has been processed. Cancel or reverse that payroll run before adding attendance.': 'serverErrors.attendanceIsLockedForThisDateBecauseA',
+  'Attendance is locked for this date because a payroll run covering it has been processed. Cancel or reverse that payroll run before changing this record.': 'serverErrors.attendanceIsLockedForThisDateBecauseA2',
   'Attendance photo exceeds maximum size (512 KB)': 'serverErrors.attendancePhotoExceedsMaximumSize512Kb',
   'Attendance photo is empty': 'serverErrors.attendancePhotoIsEmpty',
   'Attendance photo must be a JPEG, PNG, or WebP image': 'serverErrors.attendancePhotoMustBeAJpegPngOr',

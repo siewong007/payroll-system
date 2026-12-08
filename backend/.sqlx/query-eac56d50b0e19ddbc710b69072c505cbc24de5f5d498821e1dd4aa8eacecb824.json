@@ -1,0 +1,477 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH open_record AS (\n               SELECT $1::uuid AS id,\n                      $4::uuid AS company_id,\n                      $16::uuid AS employee_id,\n                      $17::date AS local_date,\n                      $18::numeric AS elapsed_hours\n           ),\n           logged_breaks AS (\n               SELECT open_record.id AS record_id,\n                      COALESCE(\n                          SUM(\n                              EXTRACT(EPOCH FROM (ab.ended_at - ab.started_at)) / 3600.0\n                          ) FILTER (WHERE ab.ended_at IS NOT NULL),\n                          0::numeric\n                      ) AS logged_break_hours\n               FROM open_record\n               LEFT JOIN attendance_breaks ab\n                 ON ab.attendance_record_id = open_record.id\n                AND ab.company_id = open_record.company_id\n               GROUP BY open_record.id\n           ),\n           prior_day AS (\n               SELECT COALESCE(c.allow_split_shifts, FALSE) AS allow_split_shifts,\n                      COALESCE(SUM(ar_prev.hours_worked), 0::numeric) AS prior_net_hours,\n                      COALESCE(SUM(ar_prev.overtime_hours), 0::numeric) AS prior_ot_hours\n               FROM open_record\n               JOIN companies c ON c.id = open_record.company_id\n               LEFT JOIN attendance_records ar_prev\n                 ON ar_prev.company_id = open_record.company_id\n                AND ar_prev.employee_id = open_record.employee_id\n                AND ar_prev.id <> open_record.id\n                AND ar_prev.check_out_at IS NOT NULL\n                AND ar_prev.status <> 'absent'\n                AND ar_prev.check_in_at >= (open_record.local_date::timestamp AT TIME ZONE $15)\n                AND ar_prev.check_in_at < ((open_record.local_date + 1)::timestamp AT TIME ZONE $15)\n               GROUP BY c.allow_split_shifts\n           ),\n           src AS (\n               SELECT open_record.id,\n                      GREATEST(\n                          0::numeric,\n                          ROUND(open_record.elapsed_hours - COALESCE(lb.logged_break_hours, 0::numeric), 2)\n                      ) AS net_worked_hours,\n                      COALESCE(pd.allow_split_shifts, FALSE) AS allow_split_shifts,\n                      COALESCE(pd.prior_net_hours, 0::numeric) AS prior_net_hours,\n                      COALESCE(ews.is_active, FALSE) AND COALESCE(ews.is_day_off, FALSE) AS is_day_off,\n                      COALESCE(ews.is_open, FALSE) AS is_open,\n                      ws.half_day_hours,\n                      LEAST(\n                          GREATEST(\n                              0::numeric,\n                              ROUND(open_record.elapsed_hours - COALESCE(lb.logged_break_hours, 0::numeric), 2)\n                          ),\n                          GREATEST(\n                              0::numeric,\n                              CASE\n                                  WHEN COALESCE(ews.is_active, FALSE) AND COALESCE(ews.is_day_off, FALSE) THEN\n                                      CASE\n                                          WHEN COALESCE(pd.allow_split_shifts, FALSE) AND COALESCE(pd.prior_net_hours, 0::numeric) > 0::numeric THEN\n                                              ROUND(\n                                                  COALESCE(pd.prior_net_hours, 0::numeric)\n                                                  + GREATEST(0::numeric, open_record.elapsed_hours - COALESCE(lb.logged_break_hours, 0::numeric))\n                                                  - COALESCE(pd.prior_ot_hours, 0::numeric),\n                                                  2\n                                              )\n                                          ELSE\n                                              ROUND(GREATEST(0::numeric, open_record.elapsed_hours - COALESCE(lb.logged_break_hours, 0::numeric)), 2)\n                                      END\n                                  WHEN COALESCE(pd.allow_split_shifts, FALSE) AND COALESCE(pd.prior_net_hours, 0::numeric) > 0::numeric THEN\n                                      ROUND(\n                                          GREATEST(\n                                              0::numeric,\n                                              (\n                                                  COALESCE(pd.prior_net_hours, 0::numeric)\n                                                  + GREATEST(0::numeric, open_record.elapsed_hours - COALESCE(lb.logged_break_hours, 0::numeric))\n                                              )\n                                              - GREATEST(0::numeric, sched.shift_span_hours - sched.break_hours)\n                                          ) - COALESCE(pd.prior_ot_hours, 0::numeric),\n                                          2\n                                      )\n                                  ELSE\n                                      ROUND(\n                                          GREATEST(\n                                              0::numeric,\n                                              open_record.elapsed_hours - GREATEST(sched.break_hours, COALESCE(lb.logged_break_hours, 0::numeric))\n                                          )\n                                          - GREATEST(0::numeric, sched.shift_span_hours - sched.break_hours),\n                                          2\n                                      )\n                              END\n                          )\n                      ) AS overtime_hours\n               FROM open_record\n               CROSS JOIN prior_day pd\n               LEFT JOIN logged_breaks lb ON lb.record_id = open_record.id\n               LEFT JOIN LATERAL effective_employee_shift(open_record.employee_id, open_record.local_date) ews ON TRUE\n               LEFT JOIN shift_templates st ON st.id = ews.shift_template_id\n               LEFT JOIN LATERAL (\n                   SELECT ws.unpaid_break_minutes, ws.start_time, ws.end_time, ws.half_day_hours\n                   FROM company_work_schedules ws\n                   WHERE ws.company_id = open_record.company_id AND ws.is_default = TRUE\n                   LIMIT 1\n               ) ws ON TRUE\n               LEFT JOIN LATERAL (\n                   SELECT\n                       COALESCE(st.unpaid_break_minutes, ws.unpaid_break_minutes, 0)::numeric / 60.0 AS break_hours,\n                       CASE\n                           WHEN COALESCE(ews.is_active, FALSE) AND COALESCE(ews.is_day_off, FALSE) THEN 0::numeric\n                           WHEN COALESCE(ews.is_active, FALSE) AND NOT COALESCE(ews.is_open, FALSE) THEN\n                               MOD(EXTRACT(EPOCH FROM (ews.end_time - ews.start_time))::numeric + 86400, 86400) / 3600.0\n                           ELSE\n                               COALESCE(MOD(EXTRACT(EPOCH FROM (ws.end_time - ws.start_time))::numeric + 86400, 86400) / 3600.0, 9::numeric)\n                       END AS shift_span_hours\n               ) sched ON TRUE\n           )\n           UPDATE attendance_records ar\n           SET check_out_at = NOW(),\n               checkout_latitude = $2,\n               checkout_longitude = $3,\n               is_outside_geofence = (COALESCE(ar.is_outside_geofence, FALSE) OR $5),\n               is_offsite_network = CASE\n                   WHEN $6 THEN TRUE\n                   ELSE ar.is_offsite_network\n               END,\n               check_out_session_id = $8,\n               check_out_device_id = $9,\n               check_out_cookie_id = $10,\n               check_out_user_agent = $11,\n               is_untrusted_device = CASE\n                   WHEN $12 THEN TRUE\n                   ELSE ar.is_untrusted_device\n               END,\n               anomaly_flags = ARRAY(\n                   SELECT DISTINCT f\n                   FROM unnest(\n                       ar.anomaly_flags\n                       || $13::text[]\n                       || CASE\n                           WHEN src.overtime_hours > $7 THEN ARRAY['overtime_exceeded_daily_cap']::text[]\n                           ELSE ARRAY[]::text[]\n                       END\n                   ) AS f\n                   ORDER BY f\n               ),\n               check_out_photo_url = COALESCE($14, ar.check_out_photo_url),\n               hours_worked = src.net_worked_hours,\n               status = CASE\n                   WHEN ar.status = 'present'\n                     AND NOT COALESCE(src.is_day_off, FALSE)\n                     AND NOT COALESCE(src.is_open, FALSE)\n                     AND COALESCE(src.half_day_hours, 0::numeric) > 0::numeric\n                     AND (\n                         CASE\n                             WHEN src.allow_split_shifts THEN src.prior_net_hours + src.net_worked_hours\n                             ELSE src.net_worked_hours\n                         END\n                     ) < src.half_day_hours\n                   THEN 'half_day'\n                   ELSE ar.status\n               END,\n               overtime_hours = CASE\n                   WHEN (COALESCE(ar.is_outside_geofence, FALSE) OR $5)\n                     OR (COALESCE(ar.is_offsite_network, FALSE) OR $6)\n                     OR src.overtime_hours > $7 THEN NULL\n                   ELSE src.overtime_hours\n               END,\n               updated_at = NOW()\n           FROM src\n           WHERE ar.id = src.id AND ar.check_out_at IS NULL\n           RETURNING ar.id, ar.company_id, ar.employee_id, ar.check_in_at, ar.check_out_at,\n                     ar.method, ar.status, ar.latitude, ar.longitude, ar.checkout_latitude,\n                     ar.checkout_longitude, ar.notes, ar.qr_token_id, ar.created_by,\n                     ar.hours_worked, ar.overtime_hours, ar.is_outside_geofence,\n                     ar.is_offsite_network,\n                     ar.check_in_session_id, ar.check_out_session_id, ar.check_in_device_id, ar.check_out_device_id,\n                     ar.check_in_cookie_id, ar.check_out_cookie_id, ar.check_in_passkey_id,\n                     ar.check_in_user_agent, ar.check_out_user_agent, ar.is_untrusted_device, ar.anomaly_flags,\n                     ar.check_in_photo_url, ar.check_out_photo_url, ar.check_in_photo_purged_at, ar.check_out_photo_purged_at,\n                     ar.auto_closed_at, ar.early_leave_minutes,\n                     ar.created_at, ar.updated_at",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "attendance_records",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "company_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "attendance_records",
+            "name": "company_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "employee_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "attendance_records",
+            "name": "employee_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "check_in_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "attendance_records",
+            "name": "check_in_at"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "check_out_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "attendance_records",
+            "name": "check_out_at"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "method",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "attendance_records",
+            "name": "method"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "status",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "attendance_records",
+            "name": "status"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "latitude",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "attendance_records",
+            "name": "latitude"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "longitude",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "attendance_records",
+            "name": "longitude"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "checkout_latitude",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "attendance_records",
+            "name": "checkout_latitude"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "checkout_longitude",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "attendance_records",
+            "name": "checkout_longitude"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "notes",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "attendance_records",
+            "name": "notes"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "qr_token_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "attendance_records",
+            "name": "qr_token_id"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "created_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "attendance_records",
+            "name": "created_by"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "hours_worked",
+        "type_info": "Numeric",
+        "origin": {
+          "Table": {
+            "table": "attendance_records",
+            "name": "hours_worked"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "overtime_hours",
+        "type_info": "Numeric",
+        "origin": {
+          "Table": {
+            "table": "attendance_records",
+            "name": "overtime_hours"
+          }
+        }
+      },
+      {
+        "ordinal": 16,
+        "name": "is_outside_geofence",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "attendance_records",
+            "name": "is_outside_geofence"
+          }
+        }
+      },
+      {
+        "ordinal": 17,
+        "name": "is_offsite_network",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "attendance_records",
+            "name": "is_offsite_network"
+          }
+        }
+      },
+      {
+        "ordinal": 18,
+        "name": "check_in_session_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "attendance_records",
+            "name": "check_in_session_id"
+          }
+        }
+      },
+      {
+        "ordinal": 19,
+        "name": "check_out_session_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "attendance_records",
+            "name": "check_out_session_id"
+          }
+        }
+      },
+      {
+        "ordinal": 20,
+        "name": "check_in_device_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "attendance_records",
+            "name": "check_in_device_id"
+          }
+        }
+      },
+      {
+        "ordinal": 21,
+        "name": "check_out_device_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "attendance_records",
+            "name": "check_out_device_id"
+          }
+        }
+      },
+      {
+        "ordinal": 22,
+        "name": "check_in_cookie_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "attendance_records",
+            "name": "check_in_cookie_id"
+          }
+        }
+      },
+      {
+        "ordinal": 23,
+        "name": "check_out_cookie_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "attendance_records",
+            "name": "check_out_cookie_id"
+          }
+        }
+      },
+      {
+        "ordinal": 24,
+        "name": "check_in_passkey_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "attendance_records",
+            "name": "check_in_passkey_id"
+          }
+        }
+      },
+      {
+        "ordinal": 25,
+        "name": "check_in_user_agent",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "attendance_records",
+            "name": "check_in_user_agent"
+          }
+        }
+      },
+      {
+        "ordinal": 26,
+        "name": "check_out_user_agent",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "attendance_records",
+            "name": "check_out_user_agent"
+          }
+        }
+      },
+      {
+        "ordinal": 27,
+        "name": "is_untrusted_device",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "attendance_records",
+            "name": "is_untrusted_device"
+          }
+        }
+      },
+      {
+        "ordinal": 28,
+        "name": "anomaly_flags",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "attendance_records",
+            "name": "anomaly_flags"
+          }
+        }
+      },
+      {
+        "ordinal": 29,
+        "name": "check_in_photo_url",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "attendance_records",
+            "name": "check_in_photo_url"
+          }
+        }
+      },
+      {
+        "ordinal": 30,
+        "name": "check_out_photo_url",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "attendance_records",
+            "name": "check_out_photo_url"
+          }
+        }
+      },
+      {
+        "ordinal": 31,
+        "name": "check_in_photo_purged_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "attendance_records",
+            "name": "check_in_photo_purged_at"
+          }
+        }
+      },
+      {
+        "ordinal": 32,
+        "name": "check_out_photo_purged_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "attendance_records",
+            "name": "check_out_photo_purged_at"
+          }
+        }
+      },
+      {
+        "ordinal": 33,
+        "name": "auto_closed_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "attendance_records",
+            "name": "auto_closed_at"
+          }
+        }
+      },
+      {
+        "ordinal": 34,
+        "name": "early_leave_minutes",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "attendance_records",
+            "name": "early_leave_minutes"
+          }
+        }
+      },
+      {
+        "ordinal": 35,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "attendance_records",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 36,
+        "name": "updated_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "attendance_records",
+            "name": "updated_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Float8",
+        "Float8",
+        "Uuid",
+        "Bool",
+        "Bool",
+        "Numeric",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Varchar",
+        "Bool",
+        "TextArray",
+        "Text",
+        "Text",
+        "Uuid",
+        "Date",
+        "Numeric"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "eac56d50b0e19ddbc710b69072c505cbc24de5f5d498821e1dd4aa8eacecb824"
+}

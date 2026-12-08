@@ -14,6 +14,7 @@ pub mod approval_rules;
 pub mod attendance_anomaly_dismissals;
 pub mod attendance_breaks;
 pub mod attendance_device_challenges;
+pub mod attendance_job_runs;
 pub mod attendance_kiosk_credentials;
 pub mod attendance_network_observations;
 pub mod attendance_personal_qr_tokens;

@@ -158,6 +158,7 @@ function SummaryCard({ item: i }: { item: AttendanceSummaryItem }) {
   const counts = [
     { label: t('attendance.stats.present'), value: i.present_days, color: 'text-emerald-700 dark:text-emerald-300' },
     { label: t('attendance.stats.late'), value: i.late_days, color: 'text-amber-700 dark:text-amber-300' },
+    { label: t('attendance.stats.earlyLeave'), value: i.early_leave_days, color: 'text-orange-700 dark:text-orange-300' },
     { label: attStatusLabel('absent'), value: i.absent_days, color: 'text-red-700 dark:text-red-300' },
     { label: t('attendance.stats.half'), value: i.half_days, color: 'text-blue-700 dark:text-blue-300' },
   ];
@@ -181,9 +182,18 @@ function SummaryCard({ item: i }: { item: AttendanceSummaryItem }) {
             {t('attendance.summary.openDays', { count: i.unchecked_out_days })}
           </span>
         )}
+        {i.auto_closed_days > 0 && (
+          <span
+            title={t('attendance.summary.autoClosedHint')}
+            className="badge badge-danger shrink-0 tabular-nums"
+          >
+            <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" />
+            {t('attendance.summary.autoClosedDays', { count: i.auto_closed_days })}
+          </span>
+        )}
       </div>
 
-      <div className="mt-3 grid grid-cols-4 gap-2">
+      <div className="mt-3 grid grid-cols-3 sm:grid-cols-5 gap-2">
         {counts.map((c) => (
           <div key={c.label} className="rounded-lg bg-[var(--surface-subtle)] px-2 py-1.5 text-center">
             <p className={`text-base font-semibold tabular-nums ${c.color}`}>{c.value}</p>
@@ -329,11 +339,13 @@ export function SummaryTab({
                     t('common.department'),
                     t('attendance.stats.present'),
                     t('attendance.stats.late'),
+                    t('attendance.stats.earlyLeave'),
                     attStatusLabel('absent'),
                     t('attendance.stats.half'),
                     t('attendance.summary.hours'),
                     t('attendance.summary.overtime'),
                     t('attendance.summary.open'),
+                    t('attendance.summary.autoClosed'),
                   ].map((h) => (
                     <th key={h}>
                       {h}
@@ -353,6 +365,7 @@ export function SummaryTab({
                     </td>
                     <td className="tabular-nums text-emerald-700 dark:text-emerald-300">{i.present_days}</td>
                     <td className="tabular-nums text-amber-700 dark:text-amber-300">{i.late_days}</td>
+                    <td className="tabular-nums text-orange-700 dark:text-orange-300">{i.early_leave_days}</td>
                     <td className="tabular-nums text-red-700 dark:text-red-300">{i.absent_days}</td>
                     <td className="tabular-nums text-blue-700 dark:text-blue-300">{i.half_days}</td>
                     <td className="tabular-nums text-[var(--foreground)]/90">
@@ -366,6 +379,19 @@ export function SummaryTab({
                         <span className="inline-flex items-center gap-1 text-amber-600 dark:text-amber-400 font-medium">
                           <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" />
                           {i.unchecked_out_days}
+                        </span>
+                      ) : (
+                        <span className="text-[var(--subtle-foreground)]">—</span>
+                      )}
+                    </td>
+                    <td className="tabular-nums">
+                      {i.auto_closed_days > 0 ? (
+                        <span
+                          title={t('attendance.summary.autoClosedHint')}
+                          className="inline-flex items-center gap-1 text-red-600 dark:text-red-400 font-medium"
+                        >
+                          <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" />
+                          {i.auto_closed_days}
                         </span>
                       ) : (
                         <span className="text-[var(--subtle-foreground)]">—</span>

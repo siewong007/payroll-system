@@ -162,6 +162,30 @@ pub(super) async fn seed_wave4_and_wave5(
     .execute(pool)
     .await?;
 
+    // 7b. attendance_job_runs (1065): one auto-absent and one closer run.
+    for (key, job, affected) in [
+        ("ajr:kl-auto-absent", "auto_absent", 1_i32),
+        ("ajr:kl-auto-close", "auto_close_stale", 0_i32),
+    ] {
+        sqlx::query(
+            r#"
+            INSERT INTO attendance_job_runs (
+                id, job, company_id, target_date, started_at, finished_at, affected, succeeded
+            )
+            VALUES ($1, $2, $3, $4, $5, $5 + INTERVAL '2 seconds', $6, TRUE)
+            ON CONFLICT DO NOTHING
+            "#,
+        )
+        .bind(det_id(key))
+        .bind(job)
+        .bind(c_kl)
+        .bind(ymd(2026, 12, 1).unwrap())
+        .bind(kl_cin)
+        .bind(affected)
+        .execute(pool)
+        .await?;
+    }
+
     // 8. attendance_anomaly_dismissals (1058)
     let (pair_a, pair_b) = if emp_std < emp_married_zakat {
         (emp_std, emp_married_zakat)

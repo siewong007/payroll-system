@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE attendance_records ar\n           SET check_out_at = GREATEST(\n                   ar.check_in_at,\n                   COALESCE((\n                       SELECT MAX(GREATEST(ab.started_at, COALESCE(ab.ended_at, ab.started_at)))\n                       FROM attendance_breaks ab\n                       WHERE ab.attendance_record_id = ar.id AND ab.company_id = ar.company_id\n                   ), ar.check_in_at)\n               ),\n               hours_worked = 0,\n               overtime_hours = 0,\n               early_leave_minutes = NULL,\n               auto_closed_at = NOW(),\n               anomaly_flags = ARRAY(\n                   SELECT DISTINCT f FROM unnest(ar.anomaly_flags || ARRAY['auto_closed']::text[]) AS f\n                   ORDER BY f\n               ),\n               updated_at = NOW()\n           WHERE ar.company_id = $1\n             AND ar.id = ANY($2)\n             AND ar.check_out_at IS NULL\n           RETURNING ar.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "attendance_records",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "c6f8a624deae5e66ad88929d5d65f901326a404add9c0b65bcfaed78c0e805de"
+}

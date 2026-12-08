@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT ar.employee_id AS \"employee_id!\",\n                  e.employee_number AS \"employee_number!\",\n                  e.full_name AS \"full_name!\",\n                  e.department,\n                  e.basic_salary AS \"basic_salary!\",\n                  (ar.check_in_at AT TIME ZONE $4)::date AS \"absent_date!\"\n           FROM attendance_records ar\n           JOIN employees e ON e.id = ar.employee_id\n           WHERE ar.company_id = $1\n             AND ar.status::text = 'absent'\n             AND ar.check_in_at >= $2\n             AND ar.check_in_at < $3\n             AND e.company_id = $1\n             AND e.is_active = TRUE\n             AND e.deleted_at IS NULL\n             AND e.archived_at IS NULL\n             AND NOT EXISTS (\n                 SELECT 1 FROM leave_requests lr\n                 WHERE lr.company_id = $1\n                   AND lr.employee_id = ar.employee_id\n                   AND lr.status::text = 'approved'\n                   AND (ar.check_in_at AT TIME ZONE $4)::date BETWEEN lr.start_date AND lr.end_date\n             )\n           ORDER BY e.full_name, ar.check_in_at",
+  "query": "SELECT ar.employee_id AS \"employee_id!\",\n                  e.employee_number AS \"employee_number!\",\n                  e.full_name AS \"full_name!\",\n                  e.department,\n                  e.basic_salary AS \"basic_salary!\",\n                  (ar.check_in_at AT TIME ZONE $4)::date AS \"absent_date!\"\n           FROM attendance_records ar\n           JOIN employees e ON e.id = ar.employee_id\n           WHERE ar.company_id = $1\n             AND ar.status::text = 'absent'\n             AND ar.check_in_at >= $2\n             AND ar.check_in_at < $3\n             AND e.company_id = $1\n             AND e.is_active = TRUE\n             AND e.deleted_at IS NULL\n             AND e.archived_at IS NULL\n             -- Placeholders written by the auto-absent job are not evidence of an\n             -- unpaid absence; only HR-recorded absences are staged as deductions.\n             AND NOT (\n                 ar.method = 'manual'\n                 AND ar.created_by IS NULL\n                 AND ar.notes IS NOT DISTINCT FROM 'Auto-marked absent (no check-in recorded)'\n             )\n             AND NOT EXISTS (\n                 SELECT 1 FROM leave_requests lr\n                 WHERE lr.company_id = $1\n                   AND lr.employee_id = ar.employee_id\n                   AND lr.status::text = 'approved'\n                   AND (ar.check_in_at AT TIME ZONE $4)::date BETWEEN lr.start_date AND lr.end_date\n             )\n           ORDER BY e.full_name, ar.check_in_at",
   "describe": {
     "columns": [
       {
@@ -82,5 +82,5 @@
       null
     ]
   },
-  "hash": "148cae1ea67fbde66f24b59a8a20b939da4f2ad2b5c7caf8e4dc775be0f262d6"
+  "hash": "256993738d3bb910cdf0947ffd682376bada16940686098ddea7c30d746e1039"
 }

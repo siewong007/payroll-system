@@ -54,6 +54,7 @@ type AttendanceTab = 'records' | 'summary' | 'anomalies' | 'shifts' | 'settings'
 const NO_FILTERS = {
   date_from: '', date_to: '', status: '', method: '', employee_id: '',
   open_only: false, outside_geofence_only: false, offsite_network_only: false, flagged_only: false, has_photo: false,
+  auto_closed_only: false, early_leave_only: false,
 };
 
 export function AttendancePage() {
@@ -149,6 +150,8 @@ export function AttendancePage() {
       offsite_network_only: filters.offsite_network_only || undefined,
       flagged_only: filters.flagged_only || undefined,
       has_photo: filters.has_photo || undefined,
+      auto_closed_only: filters.auto_closed_only || undefined,
+      early_leave_only: filters.early_leave_only || undefined,
       page,
       per_page:  perPage,
     }),
@@ -214,6 +217,8 @@ export function AttendancePage() {
     filters.offsite_network_only,
     filters.flagged_only,
     filters.has_photo,
+    filters.auto_closed_only,
+    filters.early_leave_only,
   ].filter(Boolean).length;
   const hasFilters = activeFilterCount > 0;
 
@@ -532,6 +537,8 @@ export function AttendancePage() {
                       ['offsite_network_only', 'attendance.page.offsiteNetworkOnly'],
                       ['flagged_only', 'attendance.page.flaggedOnly'],
                       ['has_photo', 'attendance.page.withPhotos'],
+                      ['auto_closed_only', 'attendance.page.autoClosedOnly'],
+                      ['early_leave_only', 'attendance.page.earlyLeaveOnly'],
                     ] as const
                   ).map(([key, labelKey]) => {
                     const active = filters[key];
@@ -713,6 +720,24 @@ export function AttendancePage() {
                     className="w-4 h-4 rounded border-[var(--border-strong)] accent-[var(--accent-1)]"
                   />
                   {t('attendance.page.withPhotos')}
+                </label>
+                <label className="min-h-11 sm:min-h-9 flex w-full sm:w-auto items-center gap-2 text-sm text-[var(--muted-foreground)] cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={filters.auto_closed_only}
+                    onChange={e => updateFilter('auto_closed_only', e.target.checked)}
+                    className="w-4 h-4 rounded border-[var(--border-strong)] accent-[var(--accent-1)]"
+                  />
+                  {t('attendance.page.autoClosedOnly')}
+                </label>
+                <label className="min-h-11 sm:min-h-9 flex w-full sm:w-auto items-center gap-2 text-sm text-[var(--muted-foreground)] cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={filters.early_leave_only}
+                    onChange={e => updateFilter('early_leave_only', e.target.checked)}
+                    className="w-4 h-4 rounded border-[var(--border-strong)] accent-[var(--accent-1)]"
+                  />
+                  {t('attendance.page.earlyLeaveOnly')}
                 </label>
                 {hasFilters && (
                   <button

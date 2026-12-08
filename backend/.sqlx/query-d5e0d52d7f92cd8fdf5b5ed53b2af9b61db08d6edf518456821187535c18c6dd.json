@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "INSERT INTO attendance_records\n           (company_id, employee_id, check_in_at, check_out_at, method, status, notes, created_by,\n            hours_worked, overtime_hours)\n           SELECT\n               $1, $2, $3, $4, 'manual', $5::varchar, $6, $7,\n               CASE\n                   WHEN $4::timestamptz IS NULL OR $5::varchar = 'absent' THEN NULL\n                   ELSE ROUND(EXTRACT(EPOCH FROM ($4::timestamptz - $3::timestamptz)) / 3600.0, 2)\n               END,\n               CASE\n                   WHEN $4::timestamptz IS NULL THEN NULL\n                   WHEN $5::varchar = 'absent' THEN 0\n                   ELSE GREATEST(0,\n                       GREATEST(0,\n                           ROUND(EXTRACT(EPOCH FROM ($4::timestamptz - $3::timestamptz)) / 3600.0, 2)\n                           - COALESCE(st.unpaid_break_minutes, ws.unpaid_break_minutes, 0)::numeric / 60.0\n                       )\n                       - CASE\n                           WHEN COALESCE(ews.is_active, FALSE) AND COALESCE(ews.is_day_off, FALSE) THEN 0::numeric\n                           WHEN COALESCE(ews.is_active, FALSE) AND NOT COALESCE(ews.is_open, FALSE) THEN\n                               GREATEST(0,\n                                   MOD(EXTRACT(EPOCH FROM (ews.end_time - ews.start_time))::numeric + 86400, 86400) / 3600.0\n                                   - COALESCE(st.unpaid_break_minutes, ws.unpaid_break_minutes, 0)::numeric / 60.0\n                               )\n                           ELSE\n                               GREATEST(0,\n                                   COALESCE(MOD(EXTRACT(EPOCH FROM (ws.end_time - ws.start_time))::numeric + 86400, 86400) / 3600.0, 9::numeric)\n                                   - COALESCE(st.unpaid_break_minutes, ws.unpaid_break_minutes, 0)::numeric / 60.0\n                               )\n                         END\n                   )\n               END\n           FROM (SELECT $1::uuid AS cid, $2::uuid AS eid, DATE($3::timestamptz AT TIME ZONE $8) AS local_date) AS _scope\n           LEFT JOIN LATERAL effective_employee_shift(_scope.eid, _scope.local_date) ews ON TRUE\n           LEFT JOIN shift_templates st ON st.id = ews.shift_template_id\n           LEFT JOIN company_work_schedules ws\n             ON ws.company_id = _scope.cid AND ws.is_default = TRUE\n           RETURNING id, company_id, employee_id, check_in_at, check_out_at, method, status,\n                     latitude, longitude, checkout_latitude, checkout_longitude, notes, qr_token_id,\n                     created_by, hours_worked, overtime_hours, is_outside_geofence, is_offsite_network,\n                     check_in_session_id, check_out_session_id, check_in_device_id, check_out_device_id,\n                     check_in_cookie_id, check_out_cookie_id, check_in_passkey_id,\n                     check_in_user_agent, check_out_user_agent, is_untrusted_device, anomaly_flags,\n                     check_in_photo_url, check_out_photo_url, check_in_photo_purged_at, check_out_photo_purged_at,\n                created_at, updated_at",
+  "query": "SELECT id, company_id, employee_id, check_in_at, check_out_at, method, status,\n                latitude, longitude, checkout_latitude, checkout_longitude, notes, qr_token_id,\n                created_by, hours_worked, overtime_hours, is_outside_geofence, is_offsite_network,\n                check_in_session_id, check_out_session_id, check_in_device_id, check_out_device_id,\n                check_in_cookie_id, check_out_cookie_id, check_in_passkey_id,\n                check_in_user_agent, check_out_user_agent, is_untrusted_device, anomaly_flags,\n                check_in_photo_url, check_out_photo_url, check_in_photo_purged_at, check_out_photo_purged_at,\n                  auto_closed_at, early_leave_minutes,\n                created_at, updated_at\n         FROM attendance_records WHERE id = $1 AND company_id = $2",
   "describe": {
     "columns": [
       {
@@ -368,6 +368,28 @@
       },
       {
         "ordinal": 33,
+        "name": "auto_closed_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "attendance_records",
+            "name": "auto_closed_at"
+          }
+        }
+      },
+      {
+        "ordinal": 34,
+        "name": "early_leave_minutes",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "attendance_records",
+            "name": "early_leave_minutes"
+          }
+        }
+      },
+      {
+        "ordinal": 35,
         "name": "created_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -378,7 +400,7 @@
         }
       },
       {
-        "ordinal": 34,
+        "ordinal": 36,
         "name": "updated_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -392,13 +414,7 @@
     "parameters": {
       "Left": [
         "Uuid",
-        "Uuid",
-        "Timestamptz",
-        "Timestamptz",
-        "Varchar",
-        "Text",
-        "Uuid",
-        "Text"
+        "Uuid"
       ]
     },
     "nullable": [
@@ -435,9 +451,11 @@
       true,
       true,
       true,
+      true,
+      true,
       false,
       false
     ]
   },
-  "hash": "e5fa2730b5eeb3aff184dff06b9218faafd81ffb2135808a934a850b268ea124"
+  "hash": "d5e0d52d7f92cd8fdf5b5ed53b2af9b61db08d6edf518456821187535c18c6dd"
 }

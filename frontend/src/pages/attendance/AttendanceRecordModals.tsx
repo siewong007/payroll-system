@@ -478,11 +478,16 @@ export function RecordCard({
         )}
       </div>
 
-      {(statusCfg || r.is_outside_geofence || r.is_offsite_network || (r.anomaly_flags?.length ?? 0) > 0) && (
+      {(statusCfg || r.is_outside_geofence || r.is_offsite_network || (r.early_leave_minutes ?? 0) > 0 || (r.anomaly_flags?.length ?? 0) > 0) && (
         <div className="mt-2 flex flex-wrap items-center gap-1.5">
           {statusCfg && (
             <span className={`px-2.5 py-0.5 rounded-full text-xs font-medium ${statusCfg}`}>
               {attStatusLabel(r.status)}
+            </span>
+          )}
+          {r.early_leave_minutes != null && r.early_leave_minutes > 0 && (
+            <span className="px-2.5 py-0.5 rounded-full text-xs font-medium bg-orange-50 text-orange-700 dark:bg-orange-500/15 dark:text-orange-300">
+              {t('attendance.records.earlyLeave', { minutes: r.early_leave_minutes })}
             </span>
           )}
           {r.is_outside_geofence && (

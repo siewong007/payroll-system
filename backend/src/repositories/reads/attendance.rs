@@ -131,6 +131,12 @@ fn push_list_filters(qb: &mut QueryBuilder<Postgres>, tz: &str, q: &AttendanceLi
     if q.flagged_only.unwrap_or(false) {
         qb.push(" AND cardinality(ar.anomaly_flags) > 0");
     }
+    if q.auto_closed_only.unwrap_or(false) {
+        qb.push(" AND ar.auto_closed_at IS NOT NULL");
+    }
+    if q.early_leave_only.unwrap_or(false) {
+        qb.push(" AND ar.early_leave_minutes IS NOT NULL");
+    }
     if let Some(has_photo) = q.has_photo {
         if has_photo {
             qb.push(
@@ -160,6 +166,7 @@ const RECORD_WITH_EMPLOYEE_COLUMNS: &str = r#"
             ar.is_untrusted_device, ar.anomaly_flags,
             ar.check_in_photo_url, ar.check_out_photo_url,
             ar.check_in_photo_purged_at, ar.check_out_photo_purged_at,
+            ar.auto_closed_at, ar.early_leave_minutes,
             ar.created_at"#;
 
 /// Admin attendance list (joined with employee details), with optional filters + paging.
@@ -250,7 +257,8 @@ pub async fn list_for_employee(
                 ar.check_in_passkey_id, ar.check_in_user_agent, ar.check_out_user_agent, \
                 ar.is_untrusted_device, ar.anomaly_flags, ar.check_in_photo_url, \
                 ar.check_out_photo_url, ar.check_in_photo_purged_at, \
-                ar.check_out_photo_purged_at, ar.created_at, ar.updated_at \
+                ar.check_out_photo_purged_at, ar.auto_closed_at, ar.early_leave_minutes, \
+                ar.created_at, ar.updated_at \
          FROM attendance_records ar WHERE ar.employee_id = ",
     );
     data_qb.push_bind(employee_id);
@@ -301,7 +309,9 @@ pub async fn summary(
                COUNT(*) FILTER (WHERE d.day_status = 'half_day') AS half_days,
                COALESCE(SUM(d.hours_worked),    0)::NUMERIC(10,2) AS total_hours,
                COALESCE(SUM(d.overtime_hours),  0)::NUMERIC(10,2) AS overtime_hours,
-               COUNT(*) FILTER (WHERE d.has_open) AS unchecked_out_days
+               COUNT(*) FILTER (WHERE d.has_open) AS unchecked_out_days,
+               COUNT(*) FILTER (WHERE d.has_early_leave) AS early_leave_days,
+               COUNT(*) FILTER (WHERE d.has_auto_closed) AS auto_closed_days
            FROM employees e
            LEFT JOIN (
                SELECT
@@ -319,7 +329,9 @@ pub async fn summary(
                    END AS day_status,
                    SUM(ar.hours_worked)   AS hours_worked,
                    SUM(ar.overtime_hours) AS overtime_hours,
-                   BOOL_OR(ar.check_out_at IS NULL AND ar.status <> 'absent') AS has_open
+                   BOOL_OR(ar.check_out_at IS NULL AND ar.status <> 'absent') AS has_open,
+                   BOOL_OR(ar.early_leave_minutes IS NOT NULL) AS has_early_leave,
+                   BOOL_OR(ar.auto_closed_at IS NOT NULL) AS has_auto_closed
                FROM attendance_records ar
                WHERE ar.company_id = "#,
     );
@@ -383,6 +395,8 @@ pub async fn export_rows(
         offsite_network_only: q.offsite_network_only,
         flagged_only: q.flagged_only,
         has_photo: q.has_photo,
+        auto_closed_only: None,
+        early_leave_only: None,
         page: None,
         per_page: None,
     };
@@ -740,6 +754,13 @@ pub async fn absent_records_without_leave(
              AND e.is_active = TRUE
              AND e.deleted_at IS NULL
              AND e.archived_at IS NULL
+             -- Placeholders written by the auto-absent job are not evidence of an
+             -- unpaid absence; only HR-recorded absences are staged as deductions.
+             AND NOT (
+                 ar.method = 'manual'
+                 AND ar.created_by IS NULL
+                 AND ar.notes IS NOT DISTINCT FROM 'Auto-marked absent (no check-in recorded)'
+             )
              AND NOT EXISTS (
                  SELECT 1 FROM leave_requests lr
                  WHERE lr.company_id = $1

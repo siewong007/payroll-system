@@ -1,4 +1,5 @@
 mod auto_absent;
+mod auto_close;
 mod checkin;
 mod photo;
 mod qr_kiosk;
@@ -15,6 +16,9 @@ use crate::models::attendance::DeviceProofRequest;
 pub use auto_absent::{
     mark_absent_for_company_date, mark_absent_for_date, run_auto_absent_catchup,
     run_auto_absent_catchup_with_health,
+};
+pub use auto_close::{
+    SHIFT_END_BUFFER_HOURS, STALE_OPEN_HOURS, close_for_company, run_stale_checkin_closer,
 };
 #[cfg(test)]
 pub(crate) use checkin::determine_checkin_status;

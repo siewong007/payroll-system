@@ -221,6 +221,11 @@ export function AttendanceRecordsSection({
                                     {attStatusLabel(r.status)}
                                   </span>
                                 )}
+                                {r.early_leave_minutes != null && r.early_leave_minutes > 0 && (
+                                  <span className="px-2.5 py-0.5 rounded-full text-xs font-medium bg-orange-50 text-orange-700 dark:bg-orange-500/15 dark:text-orange-300">
+                                    {t('attendance.records.earlyLeave', { minutes: r.early_leave_minutes })}
+                                  </span>
+                                )}
                                 {r.is_outside_geofence && (
                                   <span title={t('attendance.records.outsideGeofence')} className="text-amber-500 dark:text-amber-400">
                                     <AlertTriangle className="w-3.5 h-3.5" aria-label={t('attendance.records.outsideGeofence')} />
