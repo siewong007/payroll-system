@@ -1,0 +1,98 @@
+//! Nightly closer for stale open check-ins.
+//!
+//! A session left open blocks the employee's next check-in (one open session
+//! per employee) and, after 24 hours, can no longer be checked out by the
+//! employee. The closer ends such sessions without inventing hours: the row is
+//! closed at its last known activity with zero hours worked and zero overtime,
+//! flagged `auto_closed_at`, and left for HR to correct with the real check-out.
+
+use sqlx::PgPool;
+use uuid::Uuid;
+
+use super::auto_absent::log_run;
+use crate::core::error::AppResult;
+use crate::core::timezone;
+use crate::repositories::reads::attendance as attendance_reads;
+use crate::repositories::{attendance_job_runs, attendance_records};
+
+/// A session open longer than this is closed whatever its shift says.
+pub const STALE_OPEN_HOURS: i32 = 16;
+/// A session is also closed once its shift ended this long ago.
+pub const SHIFT_END_BUFFER_HOURS: i32 = 4;
+
+/// Close stale open sessions in every active company. Returns the number of
+/// sessions closed and the number of companies whose run failed. One failing
+/// company never stops the others; every company gets a run-log row.
+pub async fn run_stale_checkin_closer(pool: &PgPool) -> AppResult<(i64, usize)> {
+    let targets = attendance_reads::auto_absent_targets(pool).await?;
+    let mut total = 0i64;
+    let mut failures = 0usize;
+    for target in &targets {
+        let zone_name = timezone::parse(&target.timezone)
+            .and_then(|z| z.iana_name().map(str::to_owned))
+            .unwrap_or_else(|| timezone::DEFAULT_TIMEZONE.to_owned());
+        let started = time::OffsetDateTime::now_utc();
+        let local_today = timezone::local_date(
+            started,
+            &timezone::parse(&zone_name).unwrap_or_else(timezone::default_zone),
+        );
+        match close_for_company(pool, target.company_id, &zone_name).await {
+            Ok(closed) => {
+                total += closed.len() as i64;
+                if !closed.is_empty() {
+                    tracing::info!(
+                        company_id = %target.company_id,
+                        closed = closed.len(),
+                        "stale check-in closer: auto-closed open sessions"
+                    );
+                }
+                log_run(
+                    pool,
+                    attendance_job_runs::JOB_AUTO_CLOSE_STALE,
+                    target.company_id,
+                    local_today,
+                    started,
+                    closed.len() as i64,
+                    None,
+                )
+                .await;
+            }
+            Err(e) => {
+                failures += 1;
+                tracing::error!(
+                    company_id = %target.company_id,
+                    error = %e,
+                    "stale check-in closer: company run failed"
+                );
+                log_run(
+                    pool,
+                    attendance_job_runs::JOB_AUTO_CLOSE_STALE,
+                    target.company_id,
+                    local_today,
+                    started,
+                    0,
+                    Some("stale check-in close failed"),
+                )
+                .await;
+            }
+        }
+    }
+    Ok((total, failures))
+}
+
+/// Close one company's stale sessions in a single transaction.
+pub async fn close_for_company(pool: &PgPool, company_id: Uuid, tz: &str) -> AppResult<Vec<Uuid>> {
+    let mut tx = pool.begin().await?;
+    let candidates = attendance_records::find_stale_open_for_close(
+        &mut tx,
+        company_id,
+        tz,
+        STALE_OPEN_HOURS,
+        SHIFT_END_BUFFER_HOURS,
+    )
+    .await?;
+    let ids: Vec<Uuid> = candidates.into_iter().map(|(id, _)| id).collect();
+    let closed = attendance_records::auto_close_sessions(&mut tx, company_id, &ids).await?;
+    tx.commit().await?;
+    Ok(closed)
+}

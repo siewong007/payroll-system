@@ -3192,9 +3192,14 @@ async fn auto_absent_respects_day_offs_weekend_shifts_and_defers_night_shifts() 
     let emp_weekend = seed_employee(&pool, company_id, None, 300_000).await;
     let emp_date_off = seed_employee(&pool, company_id, None, 300_000).await;
     let emp_night_off = seed_employee(&pool, company_id, None, 300_000).await;
+    // No personal shift and no attendance history: not enrolled, never marked.
+    let emp_unenrolled = seed_employee(&pool, company_id, None, 300_000).await;
     let epoch = d(1970, 1, 1);
     let wed = d(2026, 6, 3);
     let sat = d(2026, 6, 6);
+    // emp_default has no personal shift but has punched before, which enrols
+    // them; they are judged against the company default.
+    insert_real_punch(&pool, company_id, emp_default, d(2026, 5, 4)).await;
 
     insert_shift_row(
         &pool, company_id, emp_off, 3, epoch, true, true, "00:00", "00:00",
@@ -3271,6 +3276,7 @@ async fn auto_absent_respects_day_offs_weekend_shifts_and_defers_night_shifts() 
     let mut expected = vec![emp_default, emp_weekend];
     expected.sort();
     assert_eq!(absent_on(wed).await, expected);
+    assert!(!absent_on(wed).await.contains(&emp_unenrolled));
 
     // Late-shift pass for Wednesday (run the next day): the no-show night
     // worker is absent; the one who checked in at 00:30 Thursday is not.
@@ -3347,15 +3353,18 @@ async fn auto_absent_on_a_seven_day_calendar_still_honours_staff_day_off() {
     );
 }
 
-/// A Mon–Fri company (Ekoway-shaped) still auto-marks unscheduled staff on a
-/// weekday, and still skips the weekend. The 7-day skip must not leak here.
+/// A Mon–Fri company (Ekoway-shaped) only auto-marks staff enrolled in
+/// attendance. Unscheduled staff who have never punched are skipped; an
+/// unscheduled employee with a real punch is judged on the company calendar
+/// (absent mid-week, not at the weekend).
 #[tokio::test]
-async fn weekday_company_still_auto_absents_staff_without_a_personal_shift() {
+async fn weekday_company_auto_absents_only_enrolled_staff() {
     let _absent_guard = GLOBAL_ABSENT_TEST_LOCK.lock().await;
     let Some(pool) = skip_if_no_db().await else {
         return;
     };
-    let (company_id, emp) = seed_company_and_employee(&pool).await;
+    let (company_id, never_punched) = seed_company_and_employee(&pool).await;
+    let has_punched = seed_employee(&pool, company_id, None, 300_000).await;
     // Explicit Mon–Fri, matching a stored weekdays_mon_fri company calendar.
     sqlx::query(
         "INSERT INTO working_day_config (company_id, day_of_week, is_working_day)
@@ -3365,6 +3374,7 @@ async fn weekday_company_still_auto_absents_staff_without_a_personal_shift() {
     .execute(&pool)
     .await
     .expect("insert mon-fri working_day_config");
+    insert_real_punch(&pool, company_id, has_punched, d(2026, 6, 1)).await;
 
     let wed = d(2026, 6, 3);
     let sat = d(2026, 6, 6);
@@ -3375,34 +3385,399 @@ async fn weekday_company_still_auto_absents_staff_without_a_personal_shift() {
         .await
         .expect("saturday pass");
 
-    let weekday: Vec<uuid::Uuid> = sqlx::query_scalar(
-        "SELECT employee_id FROM attendance_records
-         WHERE company_id = $1 AND status = 'absent' AND created_by IS NULL
-           AND (check_in_at AT TIME ZONE 'Asia/Kuala_Lumpur')::date = $2",
-    )
-    .bind(company_id)
-    .bind(wed)
-    .fetch_all(&pool)
-    .await
-    .expect("query wednesday");
-    let weekend: Vec<uuid::Uuid> = sqlx::query_scalar(
-        "SELECT employee_id FROM attendance_records
-         WHERE company_id = $1 AND status = 'absent' AND created_by IS NULL
-           AND (check_in_at AT TIME ZONE 'Asia/Kuala_Lumpur')::date = $2",
-    )
-    .bind(company_id)
-    .bind(sat)
-    .fetch_all(&pool)
-    .await
-    .expect("query saturday");
+    let weekday = auto_absent_ids_on(&pool, company_id, wed).await;
+    let weekend = auto_absent_ids_on(&pool, company_id, sat).await;
     assert_eq!(
         weekday,
-        vec![emp],
-        "Mon–Fri unscheduled staff are absent mid-week"
+        vec![has_punched],
+        "only the enrolled (has punched) employee is absent mid-week"
+    );
+    assert!(
+        !weekday.contains(&never_punched),
+        "never-scheduled, never-punched staff are not auto-absent"
     );
     assert!(
         weekend.is_empty(),
         "Mon–Fri unscheduled staff are not absent at the weekend"
+    );
+}
+
+async fn insert_real_punch(
+    pool: &sqlx::PgPool,
+    company_id: uuid::Uuid,
+    employee_id: uuid::Uuid,
+    date: Date,
+) {
+    sqlx::query(
+        r#"INSERT INTO attendance_records
+           (company_id, employee_id, check_in_at, check_out_at, method, status)
+           VALUES ($1, $2, ($3::date + TIME '09:00')::timestamp AT TIME ZONE 'Asia/Kuala_Lumpur',
+                   ($3::date + TIME '18:00')::timestamp AT TIME ZONE 'Asia/Kuala_Lumpur',
+                   'manual', 'present')"#,
+    )
+    .bind(company_id)
+    .bind(employee_id)
+    .bind(date)
+    .execute(pool)
+    .await
+    .expect("insert real punch");
+}
+
+async fn auto_absent_ids_on(
+    pool: &sqlx::PgPool,
+    company_id: uuid::Uuid,
+    date: Date,
+) -> Vec<uuid::Uuid> {
+    let mut ids: Vec<uuid::Uuid> = sqlx::query_scalar(
+        "SELECT employee_id FROM attendance_records
+         WHERE company_id = $1 AND status = 'absent' AND created_by IS NULL
+           AND (check_in_at AT TIME ZONE 'Asia/Kuala_Lumpur')::date = $2",
+    )
+    .bind(company_id)
+    .bind(date)
+    .fetch_all(pool)
+    .await
+    .expect("query absent rows");
+    ids.sort();
+    ids
+}
+
+/// Seed a payroll run in `status` covering `start..=end` that paid `employee_id`.
+async fn seed_payroll_run_covering(
+    pool: &sqlx::PgPool,
+    company_id: uuid::Uuid,
+    employee_id: uuid::Uuid,
+    start: Date,
+    end: Date,
+    status: &str,
+) -> uuid::Uuid {
+    let group_id = crate::tests::support::seed_payroll_group(pool, company_id).await;
+    let admin = seed_user(pool, company_id, "payroll_admin").await;
+    let run_id = uuid::Uuid::new_v4();
+    let cancelled = status == "cancelled";
+    sqlx::query(
+        r#"INSERT INTO payroll_runs (
+               id, company_id, payroll_group_id, period_year, period_month,
+               period_start, period_end, pay_date, status, processed_by, employee_count,
+               cancelled_at
+           ) VALUES (
+               $1, $2, $3, EXTRACT(YEAR FROM $4::date)::int, EXTRACT(MONTH FROM $4::date)::int,
+               $4, $5, $5, $6::payroll_status, $7, 1,
+               CASE WHEN $8 THEN NOW() END
+           )"#,
+    )
+    .bind(run_id)
+    .bind(company_id)
+    .bind(group_id)
+    .bind(start)
+    .bind(end)
+    .bind(status)
+    .bind(admin)
+    .bind(cancelled)
+    .execute(pool)
+    .await
+    .expect("insert payroll run");
+    sqlx::query(
+        "INSERT INTO payroll_items (id, payroll_run_id, employee_id, basic_salary, gross_salary, net_salary)
+         VALUES ($1, $2, $3, 300000, 300000, 280000)",
+    )
+    .bind(uuid::Uuid::new_v4())
+    .bind(run_id)
+    .bind(employee_id)
+    .execute(pool)
+    .await
+    .expect("insert payroll item");
+    run_id
+}
+
+/// Once a payroll run that paid an employee is processed, neither the absence
+/// job nor the HR API may write attendance for that employee in its period.
+/// A cancelled run does not lock.
+#[tokio::test]
+async fn processed_payroll_locks_attendance_for_jobs_and_api() {
+    let _absent_guard = GLOBAL_ABSENT_TEST_LOCK.lock().await;
+    let Some(pool) = skip_if_no_db().await else {
+        return;
+    };
+    let (company_id, locked_emp) = seed_company_and_employee(&pool).await;
+    let open_emp = seed_employee(&pool, company_id, None, 300_000).await;
+    seed_default_schedule(&pool, company_id, KL).await;
+    for emp in [locked_emp, open_emp] {
+        insert_real_punch(&pool, company_id, emp, d(2026, 5, 4)).await;
+    }
+    let june_start = d(2026, 6, 1);
+    let june_end = d(2026, 6, 30);
+    seed_payroll_run_covering(
+        &pool,
+        company_id,
+        locked_emp,
+        june_start,
+        june_end,
+        "processed",
+    )
+    .await;
+    seed_payroll_run_covering(
+        &pool,
+        company_id,
+        open_emp,
+        june_start,
+        june_end,
+        "cancelled",
+    )
+    .await;
+
+    let wed = d(2026, 6, 3);
+    attendance_service::mark_absent_for_date(&pool, KL, wed, Some(company_id))
+        .await
+        .expect("absence pass");
+    assert_eq!(
+        auto_absent_ids_on(&pool, company_id, wed).await,
+        vec![open_emp],
+        "the job never writes into a locked period; a cancelled run does not lock"
+    );
+
+    let hr = seed_user(&pool, company_id, "hr_manager").await;
+    let check_in = crate::core::datetime::ymd(2026, 6, 4)
+        .unwrap()
+        .with_time(Time::from_hms(1, 0, 0).unwrap())
+        .assume_utc();
+    let err = attendance_service::manual_attendance(
+        &pool,
+        company_id,
+        ManualAttendanceRequest {
+            employee_id: locked_emp,
+            check_in_at: check_in,
+            check_out_at: Some(check_in + Duration::hours(8)),
+            status: Some("present".into()),
+            notes: None,
+        },
+        hr,
+        None,
+    )
+    .await
+    .expect_err("manual attendance in a locked period is refused");
+    assert!(
+        err.to_string()
+            .contains("Attendance is locked for this date"),
+        "clear lock message, got: {err}"
+    );
+}
+
+type ClosedRow = (
+    OffsetDateTime,
+    Option<OffsetDateTime>,
+    Option<Decimal>,
+    Option<Decimal>,
+    Option<OffsetDateTime>,
+    Vec<String>,
+);
+
+/// The closer ends stale open sessions without inventing hours, flags them,
+/// frees the one-open-session slot, and leaves recent sessions alone. An HR
+/// correction with the real check-out clears the flag and recomputes hours.
+#[tokio::test]
+async fn stale_open_checkins_are_auto_closed_flagged_and_unblock_the_next_checkin() {
+    let Some(pool) = skip_if_no_db().await else {
+        return;
+    };
+    let (company_id, stale_emp) = seed_company_and_employee(&pool).await;
+    let fresh_emp = seed_employee(&pool, company_id, None, 300_000).await;
+    seed_default_schedule(&pool, company_id, KL).await;
+
+    let insert_open = |emp: uuid::Uuid, hours_ago: i64| {
+        let pool = pool.clone();
+        async move {
+            sqlx::query_scalar::<_, uuid::Uuid>(
+                r#"INSERT INTO attendance_records
+                   (company_id, employee_id, check_in_at, method, status)
+                   VALUES ($1, $2, NOW() - make_interval(hours => $3), 'qr_code', 'present')
+                   RETURNING id"#,
+            )
+            .bind(company_id)
+            .bind(emp)
+            .bind(hours_ago as i32)
+            .fetch_one(&pool)
+            .await
+            .expect("insert open session")
+        }
+    };
+    let stale_id = insert_open(stale_emp, 20).await;
+    let fresh_id = insert_open(fresh_emp, 1).await;
+
+    let closed = attendance_service::close_for_company(&pool, company_id, KL)
+        .await
+        .expect("closer runs");
+    assert_eq!(closed, vec![stale_id], "only the stale session is closed");
+
+    let (check_in, check_out, hours, ot, auto_closed, flags): ClosedRow = sqlx::query_as(
+        "SELECT check_in_at, check_out_at, hours_worked, overtime_hours, auto_closed_at, anomaly_flags
+         FROM attendance_records WHERE id = $1",
+    )
+    .bind(stale_id)
+    .fetch_one(&pool)
+    .await
+    .expect("read closed row");
+    assert_eq!(check_out, Some(check_in), "no hours invented");
+    assert_eq!(hours, Some(Decimal::ZERO));
+    assert_eq!(ot, Some(Decimal::ZERO));
+    assert!(auto_closed.is_some(), "flagged for review");
+    assert!(flags.iter().any(|f| f == "auto_closed"));
+
+    let fresh_open: bool =
+        sqlx::query_scalar("SELECT check_out_at IS NULL FROM attendance_records WHERE id = $1")
+            .bind(fresh_id)
+            .fetch_one(&pool)
+            .await
+            .expect("read fresh row");
+    assert!(fresh_open, "a session open for an hour is left alone");
+
+    // The one-open-session slot is free again.
+    insert_open(stale_emp, 0).await;
+
+    // A run-log row was not required for close_for_company (the job writes it),
+    // but the whole-company runner must log one per company.
+    attendance_service::run_stale_checkin_closer(&pool)
+        .await
+        .expect("full closer run");
+    let logged: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM attendance_job_runs WHERE company_id = $1 AND job = 'auto_close_stale'",
+    )
+    .bind(company_id)
+    .fetch_one(&pool)
+    .await
+    .expect("count run log");
+    assert!(logged >= 1, "the closer logs a run per company");
+
+    // HR supplies the real check-out: flag cleared, hours recomputed.
+    let hr = seed_user(&pool, company_id, "hr_manager").await;
+    let fixed = attendance_service::update_attendance_record(
+        &pool,
+        company_id,
+        stale_id,
+        &UpdateAttendanceRecordRequest {
+            check_in_at: None,
+            check_out_at: Some(check_in + Duration::hours(8)),
+            clear_check_out: None,
+            status: None,
+            notes: None,
+            clear_notes: None,
+            reason: "Forgot to check out; confirmed with supervisor".into(),
+        },
+        hr,
+        None,
+    )
+    .await
+    .expect("HR correction");
+    assert!(fixed.auto_closed_at.is_none(), "correction clears the flag");
+    assert!(fixed.hours_worked.unwrap_or_default() > Decimal::ZERO);
+}
+
+/// Early leave is flagged when a present/late session ends before the
+/// effective schedule end minus grace, and not within the grace period.
+#[tokio::test]
+async fn early_leave_is_flagged_beyond_grace_from_the_effective_schedule() {
+    let Some(pool) = skip_if_no_db().await else {
+        return;
+    };
+    let (company_id, emp) = seed_company_and_employee(&pool).await;
+    // Default 09:00–18:00, 15 minutes grace, Monday–Friday (no calendar rows).
+    seed_default_schedule(&pool, company_id, KL).await;
+    let hr = seed_user(&pool, company_id, "hr_manager").await;
+    let at = |date: Date, h: u8, m: u8| {
+        let local = date.with_time(Time::from_hms(h, m, 0).unwrap());
+        local.assume_offset(time::UtcOffset::from_hms(8, 0, 0).unwrap())
+    };
+    let manual = |check_in: OffsetDateTime, check_out: OffsetDateTime| {
+        let pool = pool.clone();
+        async move {
+            attendance_service::manual_attendance(
+                &pool,
+                company_id,
+                ManualAttendanceRequest {
+                    employee_id: emp,
+                    check_in_at: check_in,
+                    check_out_at: Some(check_out),
+                    status: Some("present".into()),
+                    notes: None,
+                },
+                hr,
+                None,
+            )
+            .await
+            .expect("manual attendance")
+        }
+    };
+    let mon = d(2026, 6, 1);
+    let tue = d(2026, 6, 2);
+    let early = manual(at(mon, 9, 0), at(mon, 16, 0)).await;
+    assert_eq!(early.early_leave_minutes, Some(120));
+    let within_grace = manual(at(tue, 9, 0), at(tue, 17, 50)).await;
+    assert_eq!(within_grace.early_leave_minutes, None);
+
+    let summary = attendance_service::get_attendance_summary(
+        &pool,
+        company_id,
+        &AttendanceSummaryQuery {
+            date_from: mon,
+            date_to: tue,
+            employee_id: Some(emp),
+            department: None,
+        },
+    )
+    .await
+    .expect("summary");
+    assert_eq!(summary[0].early_leave_days, 1);
+}
+
+/// Auto-generated placeholders are never staged as unpaid-absence deductions;
+/// absences HR recorded still are.
+#[tokio::test]
+async fn deduction_staging_ignores_auto_absent_placeholders() {
+    let _absent_guard = GLOBAL_ABSENT_TEST_LOCK.lock().await;
+    let Some(pool) = skip_if_no_db().await else {
+        return;
+    };
+    let (company_id, emp) = seed_company_and_employee(&pool).await;
+    insert_real_punch(&pool, company_id, emp, d(2026, 6, 1)).await;
+    attendance_service::mark_absent_for_date(&pool, KL, d(2026, 6, 3), Some(company_id))
+        .await
+        .expect("absence pass");
+    assert_eq!(
+        auto_absent_ids_on(&pool, company_id, d(2026, 6, 3)).await,
+        vec![emp]
+    );
+    let hr = seed_user(&pool, company_id, "hr_manager").await;
+    sqlx::query(
+        r#"INSERT INTO attendance_records
+           (company_id, employee_id, check_in_at, check_out_at, method, status, created_by, notes)
+           VALUES ($1, $2, (DATE '2026-06-04' + TIME '00:00')::timestamp AT TIME ZONE 'Asia/Kuala_Lumpur',
+                   (DATE '2026-06-04' + TIME '00:00')::timestamp AT TIME ZONE 'Asia/Kuala_Lumpur',
+                   'manual', 'absent', $3, 'No-show confirmed by HR')"#,
+    )
+    .bind(company_id)
+    .bind(emp)
+    .bind(hr)
+    .execute(&pool)
+    .await
+    .expect("insert HR absence");
+
+    let tz_start = d(2026, 6, 1)
+        .with_time(Time::MIDNIGHT)
+        .assume_offset(time::UtcOffset::from_hms(8, 0, 0).unwrap());
+    let rows = attendance_reads::absent_records_without_leave(
+        &pool,
+        company_id,
+        tz_start,
+        tz_start + Duration::days(30),
+        KL,
+    )
+    .await
+    .expect("staging rows");
+    let dates: Vec<Date> = rows.iter().map(|r| r.absent_date).collect();
+    assert_eq!(
+        dates,
+        vec![d(2026, 6, 4)],
+        "only the HR-recorded absence is staged"
     );
 }
 

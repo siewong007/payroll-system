@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE attendance_breaks\n           SET ended_at = started_at\n           WHERE company_id = $1\n             AND attendance_record_id = ANY($2)\n             AND ended_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "UuidArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "25ff910c38b8a46a9f9d05fbccb6cc61102b88597c7bbe08154898ca15e53ede"
+}

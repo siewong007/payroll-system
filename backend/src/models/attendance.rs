@@ -87,6 +87,12 @@ pub struct AttendanceRecord {
     pub check_in_photo_purged_at: Option<OffsetDateTime>,
     #[serde(default, with = "crate::core::datetime::serde_rfc3339::option")]
     pub check_out_photo_purged_at: Option<OffsetDateTime>,
+    /// Set when the nightly closer ended a stale open session. No hours were
+    /// recorded for it; HR must supply the real check-out.
+    #[serde(default, with = "crate::core::datetime::serde_rfc3339::option")]
+    pub auto_closed_at: Option<OffsetDateTime>,
+    /// Minutes the session ended before the effective shift end, beyond grace.
+    pub early_leave_minutes: Option<i32>,
     #[serde(with = "crate::core::datetime::serde_rfc3339")]
     pub created_at: OffsetDateTime,
     #[serde(with = "crate::core::datetime::serde_rfc3339")]
@@ -145,6 +151,12 @@ pub struct AttendanceRecordWithEmployee {
     pub check_in_photo_purged_at: Option<OffsetDateTime>,
     #[serde(default, with = "crate::core::datetime::serde_rfc3339::option")]
     pub check_out_photo_purged_at: Option<OffsetDateTime>,
+    /// Set when the nightly closer ended a stale open session. No hours were
+    /// recorded for it; HR must supply the real check-out.
+    #[serde(default, with = "crate::core::datetime::serde_rfc3339::option")]
+    pub auto_closed_at: Option<OffsetDateTime>,
+    /// Minutes the session ended before the effective shift end, beyond grace.
+    pub early_leave_minutes: Option<i32>,
     #[serde(with = "crate::core::datetime::serde_rfc3339")]
     pub created_at: OffsetDateTime,
 }
@@ -250,6 +262,10 @@ pub struct AttendanceListQuery {
     pub flagged_only: Option<bool>,
     /// Filter records by whether an attendance verification photo was attached.
     pub has_photo: Option<bool>,
+    /// Only sessions the nightly closer ended, awaiting an HR check-out fix.
+    pub auto_closed_only: Option<bool>,
+    /// Only sessions that ended before the shift end (beyond grace).
+    pub early_leave_only: Option<bool>,
     /// Page number (1-based, default 1)
     pub page: Option<i64>,
     /// Items per page (default 50, max 200)
@@ -363,6 +379,10 @@ pub struct AttendanceSummaryItem {
     pub total_hours: rust_decimal::Decimal,
     pub overtime_hours: rust_decimal::Decimal,
     pub unchecked_out_days: i64,
+    /// Days with at least one session that ended early (beyond grace).
+    pub early_leave_days: i64,
+    /// Days with a session the nightly closer ended; awaiting HR review.
+    pub auto_closed_days: i64,
 }
 
 // ─── Export ───

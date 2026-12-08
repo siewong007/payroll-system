@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO attendance_job_runs\n           (job, company_id, target_date, started_at, finished_at, affected, succeeded, error)\n           VALUES ($1, $2, $3, $4, GREATEST($4, NOW()), $5, $6, $7)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Uuid",
+        "Date",
+        "Timestamptz",
+        "Int4",
+        "Bool",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5531e8cbf4b7e2b8159c0e8106f689a7c6289e21d1299ac404b460a583114d67"
+}

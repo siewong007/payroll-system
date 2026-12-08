@@ -10,10 +10,11 @@ use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
 use crate::repositories::{
-    attendance_device_challenges, attendance_network_observations, attendance_personal_qr_tokens,
-    attendance_qr_tokens, audit_logs, background_jobs, bulk_import_sessions, email_logs,
-    employee_attendance_devices, mfa_challenges, notifications, oauth2_states, passkey_challenges,
-    password_reset_requests, push_outbox, push_subscriptions, refresh_tokens, user_sessions,
+    attendance_device_challenges, attendance_job_runs, attendance_network_observations,
+    attendance_personal_qr_tokens, attendance_qr_tokens, audit_logs, background_jobs,
+    bulk_import_sessions, email_logs, employee_attendance_devices, mfa_challenges, notifications,
+    oauth2_states, passkey_challenges, password_reset_requests, push_outbox, push_subscriptions,
+    refresh_tokens, user_sessions,
 };
 use crate::services::job_health_service::{
     self, JOB_AUTO_ABSENT, JOB_COMPLIANCE_ALERTS, JOB_EMAIL_OUTBOX, JOB_ORPHAN_UPLOAD_SWEEP,
@@ -41,11 +42,13 @@ const PUSH_SUBSCRIPTION_INACTIVE_RETENTION_DAYS: i32 = 180;
 const PUSH_OUTBOX_RETENTION_DAYS: i32 = 30;
 const REVOKED_DEVICE_RETENTION_DAYS: i32 = 90;
 const PENDING_DEVICE_RETENTION_DAYS: i32 = 30;
+const ATTENDANCE_JOB_RUN_RETENTION_DAYS: i32 = 400;
 
 pub struct BackgroundWorkers {
     cleanup: JoinHandle<()>,
     orphan_upload: JoinHandle<()>,
     absent: JoinHandle<()>,
+    stale_checkin_closer: JoinHandle<()>,
     compliance_alerts: JoinHandle<()>,
     outbox: JoinHandle<()>,
     push: JoinHandle<()>,
@@ -59,6 +62,7 @@ impl BackgroundWorkers {
                 self.cleanup,
                 self.orphan_upload,
                 self.absent,
+                self.stale_checkin_closer,
                 self.compliance_alerts,
                 self.outbox,
                 self.push,
@@ -82,6 +86,7 @@ pub fn spawn_all(
     BackgroundWorkers {
         cleanup: spawn_retention_cleanup(pool.clone(), shutdown_rx.clone()),
         absent: spawn_auto_absent(pool.clone(), shutdown_rx.clone()),
+        stale_checkin_closer: spawn_stale_checkin_closer(pool.clone(), shutdown_rx.clone()),
         compliance_alerts: spawn_compliance_alerts(pool.clone(), shutdown_rx.clone()),
         outbox: spawn_email_outbox(pool.clone(), mailer.clone(), shutdown_rx.clone()),
         push: spawn_push_outbox(pool.clone(), push.clone(), shutdown_rx.clone()),
@@ -279,6 +284,22 @@ fn spawn_retention_cleanup(
                 Err(e) => {
                     tracing::error!("Failed to clean up expired MFA challenges: {}", e);
                     cleanup_errors.push(format!("mfa_challenges: {e}"));
+                }
+            }
+
+            match attendance_job_runs::purge_older_than_days(
+                &cleanup_pool,
+                ATTENDANCE_JOB_RUN_RETENTION_DAYS,
+            )
+            .await
+            {
+                Ok(rows) => {
+                    cleanup_processed += rows;
+                    tracing::info!(rows, "attendance job run log retention: completed");
+                }
+                Err(e) => {
+                    tracing::error!("Failed to purge old attendance job runs: {}", e);
+                    cleanup_errors.push(format!("attendance_job_runs: {e}"));
                 }
             }
 
@@ -535,6 +556,55 @@ fn spawn_auto_absent(
             } else {
                 tracing::info!("auto-absent: another instance holds lock; skipping tick");
             }
+        }
+    })
+}
+
+/// Nightly (03:00 MYT / 19:00 UTC) closer for stale open check-ins, plus one
+/// pass shortly after startup so a deploy also clears the backlog.
+fn spawn_stale_checkin_closer(
+    closer_pool: PgPool,
+    mut closer_shutdown: watch::Receiver<bool>,
+) -> JoinHandle<()> {
+    tokio::spawn(async move {
+        const STALE_CLOSER_LOCK_KEY: i64 = 7_492_026_110;
+        const DAILY_HOUR_UTC: u32 = 19;
+        const DAILY_MINUTE_UTC: u32 = 0;
+
+        if !stagger_wait(&mut closer_shutdown, 30).await {
+            return;
+        }
+        let mut first = true;
+        loop {
+            if !first {
+                use crate::core::schedule::next_daily_run_utc;
+                let now = time::OffsetDateTime::now_utc();
+                let next = next_daily_run_utc(now, DAILY_HOUR_UTC, DAILY_MINUTE_UTC);
+                let delay = std::time::Duration::try_from(next - now)
+                    .unwrap_or(std::time::Duration::from_secs(60))
+                    .max(std::time::Duration::from_secs(60));
+                tokio::select! {
+                    _ = closer_shutdown.changed() => break,
+                    _ = tokio::time::sleep(delay) => {}
+                }
+            }
+            first = false;
+
+            let Some(lock_guard) =
+                try_advisory_lock_guard(&closer_pool, STALE_CLOSER_LOCK_KEY).await
+            else {
+                tracing::info!("stale check-in closer: another instance holds lock; skipping");
+                continue;
+            };
+            match attendance_service::run_stale_checkin_closer(&closer_pool).await {
+                Ok((closed, failures)) => {
+                    tracing::info!(closed, failures, "stale check-in closer: pass complete");
+                }
+                Err(e) => {
+                    tracing::error!("stale check-in closer failed: {}", e);
+                }
+            }
+            lock_guard.release().await;
         }
     })
 }

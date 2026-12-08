@@ -1210,6 +1210,8 @@ async fn wave2_week_roster_ics_kiosk_pin_split_shifts_and_photo_filter() {
             offsite_network_only: None,
             flagged_only: None,
             has_photo: Some(true),
+            auto_closed_only: None,
+            early_leave_only: None,
             page: Some(1),
             per_page: Some(50),
         },

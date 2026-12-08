@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE attendance_records ar\n           SET early_leave_minutes = CASE\n                   WHEN ar.auto_closed_at IS NULL THEN public.attendance_early_leave_minutes(\n                       ar.employee_id, ar.company_id, ar.check_in_at, ar.check_out_at, ar.status, $2)\n                   ELSE NULL\n               END\n           WHERE ar.id = $1\n           RETURNING ar.early_leave_minutes",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "early_leave_minutes",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "attendance_records",
+            "name": "early_leave_minutes"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "5efe517c4415d0f95847ad442d7524f93ef369c368e58aa28efb23a1e8635a44"
+}

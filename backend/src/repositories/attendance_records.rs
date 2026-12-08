@@ -49,6 +49,7 @@ pub async fn insert_checked_in(
                      check_in_cookie_id, check_out_cookie_id, check_in_passkey_id,
                      check_in_user_agent, check_out_user_agent, is_untrusted_device, anomaly_flags,
                      check_in_photo_url, check_out_photo_url, check_in_photo_purged_at, check_out_photo_purged_at,
+                  auto_closed_at, early_leave_minutes,
                      created_at, updated_at"#,
         params.company_id,
         params.employee_id,
@@ -447,6 +448,7 @@ pub async fn check_out_with_context(
                      ar.check_in_cookie_id, ar.check_out_cookie_id, ar.check_in_passkey_id,
                      ar.check_in_user_agent, ar.check_out_user_agent, ar.is_untrusted_device, ar.anomaly_flags,
                      ar.check_in_photo_url, ar.check_out_photo_url, ar.check_in_photo_purged_at, ar.check_out_photo_purged_at,
+                     ar.auto_closed_at, ar.early_leave_minutes,
                      ar.created_at, ar.updated_at"#,
         open.id,
         params.latitude,
@@ -488,6 +490,7 @@ pub async fn find_latest_open_24h(
                   check_in_cookie_id, check_out_cookie_id, check_in_passkey_id,
                   check_in_user_agent, check_out_user_agent, is_untrusted_device, anomaly_flags,
                   check_in_photo_url, check_out_photo_url, check_in_photo_purged_at, check_out_photo_purged_at,
+                  auto_closed_at, early_leave_minutes,
                   created_at, updated_at
            FROM attendance_records
            WHERE employee_id = $1
@@ -679,6 +682,7 @@ pub async fn find_open_with_local_date(
                   check_in_cookie_id, check_out_cookie_id, check_in_passkey_id,
                   check_in_user_agent, check_out_user_agent, is_untrusted_device, anomaly_flags,
                   check_in_photo_url, check_out_photo_url, check_in_photo_purged_at, check_out_photo_purged_at,
+                  auto_closed_at, early_leave_minutes,
                   created_at, updated_at,
                   DATE(check_in_at AT TIME ZONE $2) AS "local_date!",
                   (DATE(check_in_at AT TIME ZONE $2) = DATE(NOW() AT TIME ZONE $2)) AS "is_today!"
@@ -727,6 +731,8 @@ pub async fn find_open_with_local_date(
                 check_out_photo_url: r.check_out_photo_url,
                 check_in_photo_purged_at: r.check_in_photo_purged_at,
                 check_out_photo_purged_at: r.check_out_photo_purged_at,
+                auto_closed_at: r.auto_closed_at,
+                early_leave_minutes: r.early_leave_minutes,
                 created_at: r.created_at,
                 updated_at: r.updated_at,
             },
@@ -824,6 +830,7 @@ pub async fn get_today(
                 check_in_cookie_id, check_out_cookie_id, check_in_passkey_id,
                 check_in_user_agent, check_out_user_agent, is_untrusted_device, anomaly_flags,
                 check_in_photo_url, check_out_photo_url, check_in_photo_purged_at, check_out_photo_purged_at,
+                  auto_closed_at, early_leave_minutes,
                 created_at, updated_at
          FROM attendance_records
          WHERE employee_id = $1
@@ -853,6 +860,7 @@ pub async fn get_by_id(
                 check_in_cookie_id, check_out_cookie_id, check_in_passkey_id,
                 check_in_user_agent, check_out_user_agent, is_untrusted_device, anomaly_flags,
                 check_in_photo_url, check_out_photo_url, check_in_photo_purged_at, check_out_photo_purged_at,
+                  auto_closed_at, early_leave_minutes,
                 created_at, updated_at
          FROM attendance_records WHERE id = $1 AND company_id = $2",
         record_id,
@@ -877,6 +885,7 @@ pub async fn get_by_id_locked(
                 check_in_cookie_id, check_out_cookie_id, check_in_passkey_id,
                 check_in_user_agent, check_out_user_agent, is_untrusted_device, anomaly_flags,
                 check_in_photo_url, check_out_photo_url, check_in_photo_purged_at, check_out_photo_purged_at,
+                  auto_closed_at, early_leave_minutes,
                 created_at, updated_at
          FROM attendance_records WHERE id = $1 AND company_id = $2
          FOR UPDATE",
@@ -946,6 +955,7 @@ pub async fn insert_manual(
                      check_in_cookie_id, check_out_cookie_id, check_in_passkey_id,
                      check_in_user_agent, check_out_user_agent, is_untrusted_device, anomaly_flags,
                      check_in_photo_url, check_out_photo_url, check_in_photo_purged_at, check_out_photo_purged_at,
+                  auto_closed_at, early_leave_minutes,
                 created_at, updated_at"#,
         company_id,
         employee_id,
@@ -1114,6 +1124,12 @@ pub async fn update(
                        )
                    )
                END,
+               -- A correction that supplies (or clears) the check-out resolves an
+               -- auto-closed session; editing anything else keeps the flag.
+               auto_closed_at = CASE
+                   WHEN $4::timestamptz IS DISTINCT FROM ar.check_out_at THEN NULL
+                   ELSE ar.auto_closed_at
+               END,
                updated_at = NOW()
            FROM target t
            LEFT JOIN logged_breaks lb ON lb.record_id = t.id
@@ -1126,6 +1142,7 @@ pub async fn update(
                      ar.check_in_cookie_id, ar.check_out_cookie_id, ar.check_in_passkey_id,
                      ar.check_in_user_agent, ar.check_out_user_agent, ar.is_untrusted_device, ar.anomaly_flags,
                      ar.check_in_photo_url, ar.check_out_photo_url, ar.check_in_photo_purged_at, ar.check_out_photo_purged_at,
+                     ar.auto_closed_at, ar.early_leave_minutes,
                      ar.created_at, ar.updated_at"#,
         record_id,
         company_id,
@@ -1270,6 +1287,10 @@ pub async fn mark_absent_returning(
                      AND e.deleted_at IS NULL
                      AND e.date_joined <= $2::date
                      AND (e.date_resigned IS NULL OR e.date_resigned >= $2::date)
+                     -- Only staff enrolled in attendance (a personal shift or a real punch).
+                     AND public.attendance_enrolled(e.id)
+                     -- Never write into a period a payroll run has already used.
+                     AND NOT public.attendance_period_locked(e.id, $2::date)
                      AND CASE
                            -- Own shift in force: rest day never absent; a shift
                            -- starting at/after the daily cutoff is judged by
@@ -1388,6 +1409,10 @@ pub async fn mark_absent_returning(
                      AND e.deleted_at IS NULL
                      AND e.date_joined <= $2::date
                      AND (e.date_resigned IS NULL OR e.date_resigned >= $2::date)
+                     -- Only staff enrolled in attendance (a personal shift or a real punch).
+                     AND public.attendance_enrolled(e.id)
+                     -- Never write into a period a payroll run has already used.
+                     AND NOT public.attendance_period_locked(e.id, $2::date)
                      AND CASE
                            -- Own shift in force: rest day never absent; a shift
                            -- starting at/after the daily cutoff is judged by
@@ -1547,6 +1572,10 @@ pub async fn mark_absent_late_shift_returning(
              AND e.deleted_at IS NULL
              AND e.date_joined <= $2::date
              AND (e.date_resigned IS NULL OR e.date_resigned >= $2::date)
+             -- Only staff enrolled in attendance (a personal shift or a real punch).
+             AND public.attendance_enrolled(e.id)
+             -- Never write into a period a payroll run has already used.
+             AND NOT public.attendance_period_locked(e.id, $2::date)
              AND (
                  COALESCE(ews.has_date_override, FALSE) = TRUE
                  OR NOT EXISTS (
@@ -1626,4 +1655,127 @@ pub async fn mark_absent_late_shift_returning(
         .into_iter()
         .map(|row| (row.company_id, row.employee_id))
         .collect())
+}
+
+/// Recompute `early_leave_minutes` for one record from its effective shift
+/// (personal shift, else the company default schedule on a working day).
+/// Auto-closed sessions carry no early-leave value: their check-out is not real.
+pub async fn refresh_early_leave(
+    executor: impl Executor<'_, Database = Postgres>,
+    record_id: Uuid,
+    tz: &str,
+) -> AppResult<Option<i32>> {
+    let value = sqlx::query_scalar!(
+        r#"UPDATE attendance_records ar
+           SET early_leave_minutes = CASE
+                   WHEN ar.auto_closed_at IS NULL THEN public.attendance_early_leave_minutes(
+                       ar.employee_id, ar.company_id, ar.check_in_at, ar.check_out_at, ar.status, $2)
+                   ELSE NULL
+               END
+           WHERE ar.id = $1
+           RETURNING ar.early_leave_minutes"#,
+        record_id,
+        tz,
+    )
+    .fetch_optional(executor)
+    .await?;
+    Ok(value.flatten())
+}
+
+/// Open sessions the nightly closer should end for one company: open for more
+/// than `stale_hours`, or past the end of the shift they started in plus
+/// `buffer_hours`. The shift-end rule only applies when the check-in came
+/// before that shift's end, so an off-schedule (e.g. night) session is judged
+/// by the age rule alone. Sessions inside a locked payroll period are skipped.
+pub async fn find_stale_open_for_close(
+    conn: &mut sqlx::PgConnection,
+    company_id: Uuid,
+    tz: &str,
+    stale_hours: i32,
+    buffer_hours: i32,
+) -> AppResult<Vec<(Uuid, Uuid)>> {
+    let rows = sqlx::query!(
+        r#"SELECT ar.id, ar.employee_id
+           FROM attendance_records ar
+           LEFT JOIN LATERAL public.attendance_session_shift(
+               ar.employee_id, ar.company_id, ar.check_in_at, $2) s ON TRUE
+           WHERE ar.company_id = $1
+             AND ar.check_out_at IS NULL
+             AND ar.status <> 'absent'
+             AND ar.check_in_at <= NOW()
+             AND (
+                 ar.check_in_at < NOW() - make_interval(hours => $3)
+                 OR (
+                     s.ends_at IS NOT NULL
+                     AND ar.check_in_at < s.ends_at
+                     AND NOW() > s.ends_at + make_interval(hours => $4)
+                 )
+             )
+             AND NOT public.attendance_period_locked(
+                 ar.employee_id, (ar.check_in_at AT TIME ZONE $2)::date)
+           ORDER BY ar.check_in_at
+           FOR UPDATE OF ar SKIP LOCKED"#,
+        company_id,
+        tz,
+        stale_hours,
+        buffer_hours,
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+    Ok(rows.into_iter().map(|r| (r.id, r.employee_id)).collect())
+}
+
+/// End the given open sessions without inventing hours: any open break is
+/// closed at its own start, the check-out is set to the last known activity
+/// (the check-in, or the latest break bound), hours and overtime are zero, and
+/// the row is flagged `auto_closed_at` for HR review. Returns the ids closed.
+pub async fn auto_close_sessions(
+    conn: &mut sqlx::PgConnection,
+    company_id: Uuid,
+    record_ids: &[Uuid],
+) -> AppResult<Vec<Uuid>> {
+    if record_ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    sqlx::query!(
+        r#"UPDATE attendance_breaks
+           SET ended_at = started_at
+           WHERE company_id = $1
+             AND attendance_record_id = ANY($2)
+             AND ended_at IS NULL"#,
+        company_id,
+        record_ids,
+    )
+    .execute(&mut *conn)
+    .await?;
+
+    let closed = sqlx::query_scalar!(
+        r#"UPDATE attendance_records ar
+           SET check_out_at = GREATEST(
+                   ar.check_in_at,
+                   COALESCE((
+                       SELECT MAX(GREATEST(ab.started_at, COALESCE(ab.ended_at, ab.started_at)))
+                       FROM attendance_breaks ab
+                       WHERE ab.attendance_record_id = ar.id AND ab.company_id = ar.company_id
+                   ), ar.check_in_at)
+               ),
+               hours_worked = 0,
+               overtime_hours = 0,
+               early_leave_minutes = NULL,
+               auto_closed_at = NOW(),
+               anomaly_flags = ARRAY(
+                   SELECT DISTINCT f FROM unnest(ar.anomaly_flags || ARRAY['auto_closed']::text[]) AS f
+                   ORDER BY f
+               ),
+               updated_at = NOW()
+           WHERE ar.company_id = $1
+             AND ar.id = ANY($2)
+             AND ar.check_out_at IS NULL
+           RETURNING ar.id"#,
+        company_id,
+        record_ids,
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+    Ok(closed)
 }

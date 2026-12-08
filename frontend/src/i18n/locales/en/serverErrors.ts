@@ -656,6 +656,8 @@ export const enServerErrors = {
     "attendanceCheckInAndCheckOutTimesCannot": 'Attendance check-in and check-out times cannot be in the future',
     "attendanceDeviceNotFound": 'Attendance device not found',
     "attendanceDeviceNotFoundOrAlreadyRevoked": 'Attendance device not found or already revoked',
+    "attendanceIsLockedForThisDateBecauseA": 'Attendance is locked for this date because a payroll run covering it has been processed. Cancel or reverse that payroll run before adding attendance.',
+    "attendanceIsLockedForThisDateBecauseA2": 'Attendance is locked for this date because a payroll run covering it has been processed. Cancel or reverse that payroll run before changing this record.',
     "attendancePhotoExceedsMaximumSize512Kb": 'Attendance photo exceeds maximum size (512 KB)',
     "attendancePhotoIsEmpty": 'Attendance photo is empty',
     "attendancePhotoMustBeAJpegPngOr": 'Attendance photo must be a JPEG, PNG, or WebP image',

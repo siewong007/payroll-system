@@ -658,6 +658,8 @@ export const zhCNServerErrors: typeof enServerErrors = {
     "attendanceCheckInAndCheckOutTimesCannot": '考勤打卡和签退时间不能晚于当前时间',
     "attendanceDeviceNotFound": '未找到考勤设备',
     "attendanceDeviceNotFoundOrAlreadyRevoked": '未找到考勤设备或该设备已被撤销',
+    "attendanceIsLockedForThisDateBecauseA": '该日期的考勤已锁定，因为涵盖该日期的薪资批次已处理。请先取消或冲销该薪资批次，再添加考勤。',
+    "attendanceIsLockedForThisDateBecauseA2": '该日期的考勤已锁定，因为涵盖该日期的薪资批次已处理。请先取消或冲销该薪资批次，再修改此记录。',
     "attendancePhotoExceedsMaximumSize512Kb": '考勤照片超过最大限制（512 KB）',
     "attendancePhotoIsEmpty": '考勤照片不能为空',
     "attendancePhotoMustBeAJpegPngOr": '考勤照片必须为 JPEG、PNG 或 WebP 格式图像',

@@ -199,7 +199,7 @@ pub async fn manual_attendance(
     .await?
     {
         return Err(AppError::BadRequest(
-            "Manual attendance cannot be added for a date covered by a submitted or finalized payroll run"
+            "Attendance is locked for this date because a payroll run covering it has been processed. Cancel or reverse that payroll run before adding attendance."
                 .into(),
         ));
     }
@@ -227,6 +227,9 @@ pub async fn manual_attendance(
         }
         Err(e) => return Err(e),
     };
+    let mut record = record;
+    record.early_leave_minutes =
+        attendance_records::refresh_early_leave(pool, record.id, &tz_str).await?;
 
     let _ = audit_service::log_action_with_metadata(
         pool,
@@ -407,7 +410,7 @@ pub async fn update_attendance_record(
         .await?
     {
         return Err(AppError::BadRequest(
-            "Attendance record cannot be modified for a date covered by a submitted or finalized payroll run"
+            "Attendance is locked for this date because a payroll run covering it has been processed. Cancel or reverse that payroll run before changing this record."
                 .into(),
         ));
     }
@@ -449,6 +452,9 @@ pub async fn update_attendance_record(
         }
         Err(e) => return Err(e),
     };
+    let mut record = record;
+    record.early_leave_minutes =
+        attendance_records::refresh_early_leave(&mut *tx, record.id, &tz_str).await?;
 
     let old_vals = serde_json::json!({
         "check_in_at": crate::core::datetime::format_rfc3339(existing.check_in_at),
@@ -551,6 +557,8 @@ pub(super) fn write_attendance_csv_rows(
         "Offsite Network",
         "Anomaly Flags",
         "Notes",
+        "Early Leave Minutes",
+        "Auto Closed",
     ])
     .map_err(|e| AppError::Internal(format!("CSV error: {e}")))?;
 
@@ -573,6 +581,15 @@ pub(super) fn write_attendance_csv_rows(
         let employee_number = csv_helpers::neutralize_formula(&r.employee_number);
         let method = csv_helpers::neutralize_formula(&r.method);
         let status = csv_helpers::neutralize_formula(&r.status);
+        let early_leave = r
+            .early_leave_minutes
+            .map(|m| m.to_string())
+            .unwrap_or_default();
+        let auto_closed = if r.auto_closed_at.is_some() {
+            "Yes"
+        } else {
+            "No"
+        };
 
         wtr.write_record([
             date.as_str(),
@@ -589,6 +606,8 @@ pub(super) fn write_attendance_csv_rows(
             offsite_net,
             anomaly_flags.as_str(),
             notes.as_str(),
+            early_leave.as_str(),
+            auto_closed,
         ])
         .map_err(|e| AppError::Internal(format!("CSV error: {e}")))?;
     }

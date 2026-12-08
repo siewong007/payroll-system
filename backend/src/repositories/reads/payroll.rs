@@ -252,6 +252,8 @@ pub async fn attendance_ot_hours(
                  AND ar.overtime_hours IS NOT NULL
                  AND ar.overtime_hours > 0
                  AND ar.overtime_hours <= $6
+                 -- An auto-closed session has no real check-out: never pay OT on it.
+                 AND ar.auto_closed_at IS NULL
            ),
            emp_dates AS (
                SELECT DISTINCT employee_id, local_date FROM raw_records

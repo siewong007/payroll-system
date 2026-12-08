@@ -127,6 +127,8 @@ fn dummy_export_row(
         check_out_photo_url: None,
         check_in_photo_purged_at: None,
         check_out_photo_purged_at: None,
+        auto_closed_at: None,
+        early_leave_minutes: None,
         created_at: instant("2026-06-10T01:00:00Z"),
     }
 }

@@ -658,6 +658,8 @@ export const msServerErrors: typeof enServerErrors = {
     "attendanceCheckInAndCheckOutTimesCannot": 'Masa daftar masuk dan daftar keluar kehadiran tidak boleh pada masa hadapan',
     "attendanceDeviceNotFound": 'Peranti kehadiran tidak ditemui',
     "attendanceDeviceNotFoundOrAlreadyRevoked": 'Peranti kehadiran tidak ditemui atau sudah dibatalkan',
+    "attendanceIsLockedForThisDateBecauseA": 'Kehadiran dikunci untuk tarikh ini kerana larian gaji yang meliputinya telah diproses. Batalkan atau terbalikkan larian gaji itu sebelum menambah kehadiran.',
+    "attendanceIsLockedForThisDateBecauseA2": 'Kehadiran dikunci untuk tarikh ini kerana larian gaji yang meliputinya telah diproses. Batalkan atau terbalikkan larian gaji itu sebelum mengubah rekod ini.',
     "attendancePhotoExceedsMaximumSize512Kb": 'Foto kehadiran melebihi saiz maksimum (512 KB)',
     "attendancePhotoIsEmpty": 'Foto kehadiran adalah kosong',
     "attendancePhotoMustBeAJpegPngOr": 'Foto kehadiran mestilah imej JPEG, PNG atau WebP',

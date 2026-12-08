@@ -735,7 +735,9 @@ pub async fn check_out_with_context(
         )
         .await?;
 
-        if let Some(record) = updated {
+        if let Some(mut record) = updated {
+            record.early_leave_minutes =
+                attendance_records::refresh_early_leave(&mut *tx, record.id, &tz).await?;
             if !shared_other_ids.is_empty() {
                 attendance_records::append_anomaly_flag(
                     &mut *tx,

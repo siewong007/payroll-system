@@ -658,6 +658,8 @@ export const zhTWServerErrors: typeof enServerErrors = {
     "attendanceCheckInAndCheckOutTimesCannot": '出勤打卡與簽退時間不能晚於目前時間',
     "attendanceDeviceNotFound": '找不到出勤裝置',
     "attendanceDeviceNotFoundOrAlreadyRevoked": '找不到出勤裝置或該裝置已被撤銷',
+    "attendanceIsLockedForThisDateBecauseA": '該日期的出勤已鎖定，因為涵蓋該日期的薪資批次已處理。請先取消或沖銷該薪資批次，再新增出勤。',
+    "attendanceIsLockedForThisDateBecauseA2": '該日期的出勤已鎖定，因為涵蓋該日期的薪資批次已處理。請先取消或沖銷該薪資批次，再修改此紀錄。',
     "attendancePhotoExceedsMaximumSize512Kb": '出勤照片超過最大限制（512 KB）',
     "attendancePhotoIsEmpty": '出勤照片不能為空',
     "attendancePhotoMustBeAJpegPngOr": '出勤照片必須為 JPEG、PNG 或 WebP 格式影像',
