@@ -119,7 +119,7 @@ jobs:
         run: |
           set -euo pipefail
           case "$MODE" in
-            report|audit|install|mail-test|staging-status|staging-stop|staging-start|sandbox-status|sandbox-plan|sandbox-retire|kiosk-salim-inn|kiosk-access|attendance-roweslee|ekoway-users|ekoway-test-passwords|smtp-status|smtp-install|smtp-test-send|smtp-reset-rurin|salim-inn-working-days-status|salim-inn-working-days-apply|salim-inn-auto-absent-preview) ;;
+            report|audit|install|mail-test|staging-status|staging-stop|staging-start|sandbox-status|sandbox-plan|sandbox-retire|kiosk-salim-inn|kiosk-access|attendance-roweslee|ekoway-users|ekoway-test-passwords|smtp-status|smtp-install|smtp-test-send|smtp-reset-rurin|salim-inn-working-days-status|salim-inn-working-days-apply|salim-inn-auto-absent-preview|data-audit) ;;
             *) echo "ERROR: invalid MODE '$MODE'" >&2; exit 1 ;;
           esac
           [[ "$RUN_DRILL_NOW" =~ ^(true|false)$ ]] || { echo "ERROR: invalid RUN_DRILL_NOW" >&2; exit 1; }
