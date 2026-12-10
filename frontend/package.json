@@ -32,7 +32,7 @@
   "devDependencies": {
     "@babel/core": "^8.0.1",
     "@babel/eslint-parser": "^8.1.2",
-    "@babel/plugin-syntax-jsx": "^8.0.1",
+    "@babel/plugin-syntax-jsx": "^8.1.5",
     "@babel/preset-typescript": "^8.0.1",
     "@eslint/js": "^10.0.1",
     "@playwright/test": "^1.65.2",
