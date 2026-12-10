@@ -108,7 +108,7 @@ base64 = "0.23.0"
 url = "2.5.9"
 
 [dev-dependencies]
-lopdf = { version = "0.47.0", default-features = false }
+lopdf = { version = "0.48.0", default-features = false }
 proptest = "1"
 rust_decimal_macros = "1"
 

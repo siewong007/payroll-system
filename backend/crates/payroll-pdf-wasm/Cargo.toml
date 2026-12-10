@@ -14,7 +14,7 @@ wasm-bindgen = "0.2"
 js-sys = "0.3"
 
 [dev-dependencies]
-lopdf = { version = "0.47.0", default-features = false, features = ["wasm_js"] }
+lopdf = { version = "0.48.0", default-features = false, features = ["wasm_js"] }
 zip = { version = "9", default-features = false, features = ["deflate"] }
 wasm-bindgen-test = "0.3"
 

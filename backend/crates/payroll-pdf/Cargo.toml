@@ -7,7 +7,7 @@ publish = false
 [dependencies]
 allsorts-azul = { version = "0.17.4", default-features = false, features = ["flate2_rust"] }
 flate2 = { version = "1.1", default-features = false, features = ["rust_backend"] }
-lopdf = { version = "0.47.0", default-features = false }
+lopdf = { version = "0.48.0", default-features = false }
 png = { version = "0.18.1", default-features = false }
 zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
 getrandom = "0.4"
