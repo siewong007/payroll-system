@@ -11,7 +11,6 @@ import {
 import { totpStatus } from '@/api/totp';
 import { FormField } from '@/components/ui/FormField';
 import { getErrorMessage } from '@/lib/utils';
-import { turnstileEnabled } from '@/lib/turnstile';
 import { useTurnstileWaiter } from '@/hooks/useTurnstileWaiter';
 import { GoogleIcon } from '@/components/ui/GoogleIcon';
 import { Modal } from '@/components/ui/Modal';
@@ -33,8 +32,13 @@ export function LinkedAccounts() {
     handleVerify: handleTurnstileVerify,
     handleExpire: handleTurnstileExpire,
     handleError: handleTurnstileError,
-    resetWidget: resetTurnstileWidget,
-  } = useTurnstileWaiter();
+  } = useTurnstileWaiter({
+    onVerified: () => {
+      setError((prev) =>
+        prev === t('auth.verificationSlow') || prev === t('auth.verificationFailed') ? '' : prev,
+      );
+    },
+  });
 
   const { data: accounts = [], isLoading } = useQuery({
     queryKey: ['oauth2-accounts'],
@@ -85,26 +89,31 @@ export function LinkedAccounts() {
       } catch {
         // Ignore restricted storage.
       }
-      const token = await waitForTurnstileToken();
-      if (turnstileEnabled() && !token) {
+      const verification = await waitForTurnstileToken();
+      if (verification.kind !== 'verified' && verification.kind !== 'disabled') {
         try {
           sessionStorage.removeItem('oauth2_link_return');
         } catch {
           // Ignore restricted storage.
         }
-        resetTurnstileWidget();
         setLinking(false);
-        setError(t('auth.verificationSlow'));
+        if (verification.kind === 'timeout') {
+          setError(t('auth.verificationSlow'));
+        } else if (verification.kind === 'failed') {
+          setError(t('auth.verificationFailed'));
+        }
         return;
       }
-      window.location.href = await getGoogleAuthorizeUrl('link', token);
+      window.location.href = await getGoogleAuthorizeUrl(
+        'link',
+        verification.kind === 'verified' ? verification.token : undefined,
+      );
     } catch (err) {
       try {
         sessionStorage.removeItem('oauth2_link_return');
       } catch {
         // Ignore restricted storage.
       }
-      resetTurnstileWidget();
       setLinking(false);
       setError(getErrorMessage(err, t('auth.googleUnavailable')));
     }
@@ -176,7 +185,7 @@ export function LinkedAccounts() {
           </button>
         ) : (
           googleEnabled && (
-            <div className="flex flex-col items-start sm:items-end gap-2 max-w-full overflow-hidden">
+            <div className="w-full sm:w-[300px] flex flex-col items-start sm:items-end gap-2 max-w-full overflow-hidden">
               <TurnstileWidget
                 ref={turnstileRef}
                 action="oauth2_google"

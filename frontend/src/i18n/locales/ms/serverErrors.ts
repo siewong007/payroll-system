@@ -539,6 +539,7 @@ export const msServerErrors: typeof enServerErrors = {
     "youHaveACheckInFromXThat": 'Anda mempunyai daftar masuk daripada {{local_date}} yang tidak pernah didaftar keluar. Daftar keluar daripada sesi itu, atau minta pentadbir membetulkannya, sebelum mendaftar masuk hari ini.',
     "youHaveAlreadyCheckedInTodayPleaseCheck": 'Anda sudah mendaftar masuk hari ini. Sila daftar keluar dahulu.',
     "yourSessionFromXIsMoreThan24": 'Sesi anda daripada {{local_date}} berumur lebih daripada 24 jam dan tidak boleh lagi ditutup di sini. Minta pentadbir membetulkannya.',
+    "yourPreviousCheckInSessionWasAlreadyClosed": 'Sesi daftar masuk anda sebelum ini telah ditutup. Muat semula kehadiran untuk melihat status terkini anda.',
     "youreNotOnAnApprovedOfficeNetworkConnect": 'Anda tidak berada pada rangkaian pejabat yang diluluskan. Sambung ke Wi-Fi pejabat dan cuba lagi — jika anda sudah berada padanya, minta pentadbir menyemak rangkaian yang diluluskan.',
     "youreSignedInToXThisCodeIs": 'Anda log masuk ke {{company_name}}. Kod ini adalah untuk tempat kerja lain, jadi imbas kiosk tempat kerja anda sendiri.',
     "twoFaSetupStateChangedWhileConfirming": 'Keadaan persediaan 2FA berubah semasa pengesahan. Mulakan semula persediaan 2FA dan cuba lagi.',

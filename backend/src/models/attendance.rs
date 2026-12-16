@@ -225,6 +225,8 @@ pub struct CheckOutRequest {
     pub device_proof: Option<DeviceProofRequest>,
     #[serde(default)]
     pub photo_base64: Option<String>,
+    #[serde(default)]
+    pub expected_record_id: Option<Uuid>,
 }
 
 #[derive(Debug, Deserialize)]

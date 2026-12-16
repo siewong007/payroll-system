@@ -144,9 +144,13 @@ describe('classifyCheckInError', () => {
       .toBe('already-checked-in');
   });
 
-  it('recognises a stale open session', () => {
+  it('recognises a stale open session and ignores inactive checkout errors', () => {
     expect(classifyCheckInError('You have a check-in from 2026-07-26 that was never checked out. Check out from that session, or ask an administrator to correct it, before checking in today.'))
       .toBe('stale-session');
+    expect(classifyCheckInError('Your session from 2026-07-26 is more than 24 hours old and can no longer be closed here. Ask an administrator to correct it.'))
+      .toBe('stale-session');
+    expect(classifyCheckInError('No active check-in found. Please check in before checking out.'))
+      .toBe('generic');
   });
 
   it('recognises a dead QR code and a missing passkey', () => {
@@ -585,7 +589,9 @@ describe('CheckInCard', () => {
     // server-side, so an accidental check-out strands the employee.
     expect(checkOut).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole('button', { name: /tap again to confirm/i }));
-    await waitFor(() => expect(checkOut).toHaveBeenCalledTimes(1));
+    await waitFor(() =>
+      expect(checkOut).toHaveBeenCalledWith(undefined, undefined, { expected_record_id: baseRecord.id }),
+    );
   });
 
   it('sends coordinates when the company enforces a geofence', async () => {
@@ -628,6 +634,40 @@ describe('CheckInCard', () => {
     expect(await screen.findByText(/isn't linked to an employee profile/i)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /check in/i })).not.toBeInTheDocument();
   });
+
+  it.each(['claimQrToken', 'checkInQr'] as const)(
+    'closes the scanner, refreshes attendance, and links to history when %s hits a stale open session',
+    async (failingCall) => {
+      setMethod('qr_code');
+      const staleMsg =
+        'You have a check-in from 2026-12-14 that was never checked out. Check out from that session, or ask an administrator to correct it, before checking in today.';
+      if (failingCall === 'claimQrToken') {
+        vi.mocked(claimQrToken).mockRejectedValue({
+          response: { data: { error: staleMsg } },
+        });
+      } else {
+        vi.mocked(checkInQr).mockRejectedValue({
+          response: { data: { error: staleMsg } },
+        });
+      }
+
+      renderCard();
+      await userEvent.click(await screen.findByRole('button', { name: /^check in$/i }));
+      await waitFor(() => expect(camera.onScan).not.toBeNull());
+      const todayCallsBefore = todayMock.mock.calls.length;
+
+      await act(async () => {
+        camera.onScan?.('https://payroll.example/attendance/scan#token=staletoken000000');
+      });
+
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+      const alert = await screen.findByRole('alert');
+      expect(alert).toHaveTextContent(/check-in from 2026-12-14 that was never checked out/i);
+      const historyLink = screen.getByRole('link', { name: /view history/i });
+      expect(historyLink).toHaveAttribute('href', '/portal/attendance#attendance-history');
+      await waitFor(() => expect(todayMock.mock.calls.length).toBeGreaterThan(todayCallsBefore));
+    },
+  );
 
   it('offers split-shift check-in after checkout only when allow_split_shifts is true', async () => {
     const checkedOutRecord: AttendanceRecord = {

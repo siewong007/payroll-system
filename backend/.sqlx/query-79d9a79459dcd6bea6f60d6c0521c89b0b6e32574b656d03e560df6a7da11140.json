@@ -1,0 +1,43 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT ar.id, ar.employee_id\n           FROM attendance_records ar\n           LEFT JOIN LATERAL (\n               WITH today_plan AS (\n                   SELECT COALESCE(ews0.is_active, FALSE) AND COALESCE(ews0.is_open, FALSE) AS is_open_today\n                   FROM (SELECT 1) AS _\n                   LEFT JOIN LATERAL public.effective_employee_shift(\n                       ar.employee_id, (ar.check_in_at AT TIME ZONE $2)::date\n                   ) ews0 ON TRUE\n               ),\n               d AS (\n                   SELECT (ar.check_in_at AT TIME ZONE $2)::date - v.k AS day, v.k\n                   FROM (VALUES (-1), (0), (1)) v(k)\n               ),\n               plan AS (\n                   SELECT d.day, d.k,\n                          CASE\n                              WHEN ews.is_active IS TRUE THEN NOT ews.is_day_off AND NOT ews.is_open\n                              ELSE ws.start_time IS NOT NULL\n                                   AND COALESCE(\n                                       wdc.is_working_day,\n                                       NOT EXISTS (SELECT 1 FROM public.working_day_config w WHERE w.company_id = ar.company_id)\n                                           AND EXTRACT(DOW FROM d.day)::int BETWEEN 1 AND 5\n                                   )\n                          END AS has_plan,\n                          CASE WHEN ews.is_active IS TRUE THEN ews.start_time ELSE ws.start_time END AS st,\n                          CASE WHEN ews.is_active IS TRUE THEN ews.end_time ELSE ws.end_time END AS en,\n                          COALESCE(CASE WHEN ews.is_active IS TRUE THEN ews.grace_minutes ELSE ws.grace_minutes END, 0) AS gr\n                   FROM d\n                   CROSS JOIN today_plan tp\n                   LEFT JOIN LATERAL public.effective_employee_shift(ar.employee_id, d.day) ews ON TRUE\n                   LEFT JOIN public.company_work_schedules ws\n                          ON ws.company_id = ar.company_id AND ws.is_default = TRUE\n                   LEFT JOIN public.working_day_config wdc\n                          ON wdc.company_id = ar.company_id AND wdc.day_of_week = EXTRACT(DOW FROM d.day)::int\n                   WHERE NOT tp.is_open_today\n               ),\n               windows AS (\n                   SELECT p.k,\n                          (p.day + p.st) AT TIME ZONE $2 AS starts_at,\n                          ((p.day + p.st) AT TIME ZONE $2) + make_interval(mins => GREATEST(p.gr, 0)) AS late_after,\n                          ((p.day + p.st)\n                           + CASE WHEN p.en > p.st THEN p.en - p.st ELSE p.en - p.st + INTERVAL '1 day' END\n                          ) AT TIME ZONE $2 AS ends_at\n                   FROM plan p\n                   WHERE p.has_plan AND p.st IS NOT NULL AND p.en IS NOT NULL\n               ),\n               ranked AS (\n                   SELECT w.k, w.ends_at,\n                          CASE\n                              WHEN ar.check_in_at >= w.starts_at - INTERVAL '6 hours'\n                               AND ar.check_in_at <= w.late_after THEN 1\n                              WHEN ar.check_in_at > w.late_after\n                               AND ar.check_in_at < w.ends_at THEN 2\n                              WHEN w.k = 0 THEN 3\n                              ELSE 9\n                          END AS tier\n                   FROM windows w\n               )\n               SELECT ranked.ends_at\n               FROM ranked\n               WHERE ranked.tier <= 3\n               ORDER BY ranked.tier ASC, ranked.k ASC, ranked.ends_at DESC\n               LIMIT 1\n           ) s ON TRUE\n           CROSS JOIN LATERAL (\n               SELECT GREATEST(\n                   ar.check_in_at,\n                   COALESCE((\n                       SELECT MAX(GREATEST(ab.started_at, COALESCE(ab.ended_at, ab.started_at)))\n                       FROM attendance_breaks ab\n                       WHERE ab.attendance_record_id = ar.id AND ab.company_id = ar.company_id\n                   ), ar.check_in_at)\n               ) AS synthetic_check_out_at\n           ) b\n           WHERE ar.company_id = $1\n             AND ar.check_out_at IS NULL\n             AND ar.status <> 'absent'\n             AND ar.check_in_at <= NOW()\n             AND (\n                 (\n                     s.ends_at IS NOT NULL\n                     AND ar.check_in_at < s.ends_at\n                     AND (\n                         NOW() > s.ends_at + make_interval(hours => $4)\n                         OR ar.check_in_at < NOW() - INTERVAL '24 hours'\n                     )\n                 )\n                 OR (\n                     (s.ends_at IS NULL OR ar.check_in_at >= s.ends_at)\n                     AND ar.check_in_at < NOW() - make_interval(hours => $3)\n                 )\n             )\n             AND NOT EXISTS (\n                 SELECT 1\n                 FROM public.payroll_runs pr\n                 JOIN public.payroll_items pi ON pi.payroll_run_id = pr.id\n                 WHERE pr.company_id = ar.company_id\n                   AND pi.employee_id = ar.employee_id\n                   AND pr.status IN ('processing', 'processed', 'pending_approval', 'approved', 'paid')\n                   AND pr.period_start <= (b.synthetic_check_out_at AT TIME ZONE $2)::date\n                   AND pr.period_end >= (ar.check_in_at AT TIME ZONE $2)::date\n             )\n           ORDER BY ar.check_in_at\n           FOR UPDATE OF ar SKIP LOCKED",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "attendance_records",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "employee_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "attendance_records",
+            "name": "employee_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Int4",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "79d9a79459dcd6bea6f60d6c0521c89b0b6e32574b656d03e560df6a7da11140"
+}

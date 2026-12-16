@@ -58,6 +58,7 @@ export interface DeviceProofRequest {
 export interface AttendanceCheckOptions {
   device_proof?: DeviceProofRequest;
   photo_base64?: string;
+  expected_record_id?: string;
 }
 
 export interface AttendanceRecord {
@@ -180,6 +181,7 @@ function withAttendanceOptions<T extends Record<string, unknown>>(
   const body: T & AttendanceCheckOptions = { ...base };
   if (options.device_proof) body.device_proof = options.device_proof;
   if (options.photo_base64) body.photo_base64 = options.photo_base64;
+  if (options.expected_record_id) body.expected_record_id = options.expected_record_id;
   return body;
 }
 

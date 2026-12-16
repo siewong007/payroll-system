@@ -19,6 +19,7 @@ pub use auto_absent::{
 };
 pub use auto_close::{
     SHIFT_END_BUFFER_HOURS, STALE_OPEN_HOURS, close_for_company, run_stale_checkin_closer,
+    run_stale_checkin_closer_with_options,
 };
 #[cfg(test)]
 pub(crate) use checkin::determine_checkin_status;
@@ -71,6 +72,7 @@ pub struct CheckInContext {
     pub passkey_is_synced: bool,
     pub device_proof: Option<DeviceProofRequest>,
     pub photo_base64: Option<String>,
+    pub expected_record_id: Option<Uuid>,
 }
 
 #[derive(Debug, Clone, Copy)]

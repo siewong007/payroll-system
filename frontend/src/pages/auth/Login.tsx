@@ -18,7 +18,6 @@ import { TwoFactorPrompt } from '@/components/security/TwoFactorPrompt';
 import { GoogleIcon } from '@/components/ui/GoogleIcon';
 import { getGoogleAuthorizeUrl, getOAuth2Providers } from '@/api/oauth2';
 import { TurnstileWidget } from '@/components/security/TurnstileWidget';
-import { turnstileEnabled } from '@/lib/turnstile';
 import { useTurnstileWaiter } from '@/hooks/useTurnstileWaiter';
 
 export function Login() {
@@ -54,8 +53,32 @@ export function Login() {
     handleExpire: handleTurnstileExpire,
     handleError: handleTurnstileError,
     resetWidget: resetTurnstileWidget,
-  } = useTurnstileWaiter();
+  } = useTurnstileWaiter({
+    onVerified: () => {
+      setError((prev) =>
+        prev === t('auth.verificationSlow') || prev === t('auth.verificationFailed') ? '' : prev,
+      );
+    },
+  });
   const anySubmitting = loading || passkeyLoading || googleLoading;
+
+  const resolveTurnstileToken = async (): Promise<{ ok: true; token?: string } | { ok: false }> => {
+    const result = await waitForTurnstileToken();
+    switch (result.kind) {
+      case 'verified':
+        return { ok: true, token: result.token };
+      case 'disabled':
+        return { ok: true, token: undefined };
+      case 'timeout':
+        setError(t('auth.verificationSlow'));
+        return { ok: false };
+      case 'failed':
+        setError(t('auth.verificationFailed'));
+        return { ok: false };
+      case 'cancelled':
+        return { ok: false };
+    }
+  };
 
   const { data: providers, isPending: providersPending } = useQuery({
     queryKey: ['oauth2-providers'],
@@ -85,12 +108,11 @@ export function Login() {
     setError('');
     setLoading(true);
     try {
-      const token = await waitForTurnstileToken();
-      if (turnstileEnabled() && !token) {
-        setError(t('auth.verificationSlow'));
+      const verification = await resolveTurnstileToken();
+      if (!verification.ok) {
         return;
       }
-      const result = await login(email, password, token);
+      const result = await login(email, password, verification.token);
       if (result.status === 'mfa_required') {
         setMfaToken(result.mfaToken);
       } else {
@@ -107,12 +129,11 @@ export function Login() {
     setError('');
     setPasskeyLoading(true);
     try {
-      const token = await waitForTurnstileToken();
-      if (turnstileEnabled() && !token) {
-        setError(t('auth.verificationSlow'));
+      const verification = await resolveTurnstileToken();
+      if (!verification.ok) {
         return;
       }
-      const { challenge_id, options } = await passkeyDiscoverableBegin(token);
+      const { challenge_id, options } = await passkeyDiscoverableBegin(verification.token);
       const credential = await getPasskeyCredential(options.publicKey);
       const response = await passkeyDiscoverableComplete(challenge_id, credential);
 
@@ -133,9 +154,8 @@ export function Login() {
     setError('');
     setGoogleLoading(true);
     try {
-      const token = await waitForTurnstileToken();
-      if (turnstileEnabled() && !token) {
-        setError(t('auth.verificationSlow'));
+      const verification = await resolveTurnstileToken();
+      if (!verification.ok) {
         return;
       }
       if (redirectTo) {
@@ -143,7 +163,7 @@ export function Login() {
       } else {
         sessionStorage.removeItem('oauth2_login_redirect');
       }
-      const authorizeUrl = await getGoogleAuthorizeUrl(undefined, token);
+      const authorizeUrl = await getGoogleAuthorizeUrl(undefined, verification.token);
       window.location.assign(authorizeUrl);
     } catch {
       sessionStorage.removeItem('oauth2_login_redirect');
@@ -161,12 +181,11 @@ export function Login() {
     setError('');
     setLoading(true);
     try {
-      const token = await waitForTurnstileToken();
-      if (turnstileEnabled() && !token) {
-        setError(t('auth.verificationSlow'));
+      const verification = await resolveTurnstileToken();
+      if (!verification.ok) {
         return;
       }
-      const data = await codeLogin(email, codeValue.trim(), token);
+      const data = await codeLogin(email, codeValue.trim(), verification.token);
       setSession(data.token, data.user);
       goPostLogin(data.user);
     } catch (err: unknown) {
@@ -278,7 +297,7 @@ export function Login() {
                   />
                 </div>
 
-                <div className="flex justify-center">{turnstile}</div>
+                <div className="w-full flex justify-center">{turnstile}</div>
 
                 <button
                   type="submit"
@@ -416,7 +435,7 @@ export function Login() {
                     </div>
                   </div>
 
-                  <div className="flex justify-center">{turnstile}</div>
+                  <div className="w-full flex justify-center">{turnstile}</div>
 
                   <button
                     type="submit"

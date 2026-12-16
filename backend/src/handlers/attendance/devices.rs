@@ -196,6 +196,7 @@ pub async fn create_personal_qr(
         passkey_is_synced: false,
         device_proof: None,
         photo_base64: None,
+        expected_record_id: None,
     };
     let resp = attendance_service::create_personal_qr_token(
         &state.pool,

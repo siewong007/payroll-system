@@ -539,6 +539,7 @@ export const zhCNServerErrors: typeof enServerErrors = {
     "youHaveACheckInFromXThat": '您有一条来自 {{local_date}} 的打卡记录从未签退。请从该会话签退，或让管理员更正，然后再在今天打卡。',
     "youHaveAlreadyCheckedInTodayPleaseCheck": '您今天已打卡。请先签退。',
     "yourSessionFromXIsMoreThan24": '您来自 {{local_date}} 的会话已超过 24 小时，无法在此关闭。请让管理员更正。',
+    "yourPreviousCheckInSessionWasAlreadyClosed": '您先前的打卡会话已关闭。请刷新考勤页面查看当前状态。',
     "youreNotOnAnApprovedOfficeNetworkConnect": '您不在已批准的办公网络上。请连接办公 Wi-Fi 后重试 — 如果您已在办公网络上，请让管理员检查已批准的网络。',
     "youreSignedInToXThisCodeIs": '您当前登录的是{{company_name}}。此二维码属于其他工作场所，请扫描您自己工作场所的 kiosk。',
     "twoFaSetupStateChangedWhileConfirming": '确认期间 2FA 设置状态已更改。请重新开始 2FA 设置并重试。',

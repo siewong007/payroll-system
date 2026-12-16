@@ -218,6 +218,7 @@ export const msAdmin: typeof enAdmin = {
       jobPushOutbox: 'Pengumpul Peti Keluar Push Web',
       jobOrphanUploadSweep: 'Pembersihan Muat Naik Terbiar',
       jobComplianceAlerts: 'Makluman Pematuhan',
+      jobStaleCheckinCloser: 'Penutup Daftar Masuk Lapuk',
       healthy: 'Sihat',
       stale: 'Lapuk',
       failed: 'Gagal',

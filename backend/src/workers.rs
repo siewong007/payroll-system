@@ -18,7 +18,7 @@ use crate::repositories::{
 };
 use crate::services::job_health_service::{
     self, JOB_AUTO_ABSENT, JOB_COMPLIANCE_ALERTS, JOB_EMAIL_OUTBOX, JOB_ORPHAN_UPLOAD_SWEEP,
-    JOB_PUSH_OUTBOX, JOB_RETENTION_CLEANUP,
+    JOB_PUSH_OUTBOX, JOB_RETENTION_CLEANUP, JOB_STALE_CHECKIN_CLOSER,
 };
 use crate::services::{
     attendance_network_service, attendance_service, dashboard_service, email_service, job_service,
@@ -560,16 +560,15 @@ fn spawn_auto_absent(
     })
 }
 
-/// Nightly (03:00 MYT / 19:00 UTC) closer for stale open check-ins, plus one
-/// pass shortly after startup so a deploy also clears the backlog.
+/// Hourly (`:15` UTC) closer for stale open check-ins, plus one pass shortly
+/// after startup so a deploy clears any backlog without waiting until 03:00 MYT.
 fn spawn_stale_checkin_closer(
     closer_pool: PgPool,
     mut closer_shutdown: watch::Receiver<bool>,
 ) -> JoinHandle<()> {
     tokio::spawn(async move {
         const STALE_CLOSER_LOCK_KEY: i64 = 7_492_026_110;
-        const DAILY_HOUR_UTC: u32 = 19;
-        const DAILY_MINUTE_UTC: u32 = 0;
+        const HOURLY_MINUTE_UTC: u32 = 15;
 
         if !stagger_wait(&mut closer_shutdown, 30).await {
             return;
@@ -577,9 +576,9 @@ fn spawn_stale_checkin_closer(
         let mut first = true;
         loop {
             if !first {
-                use crate::core::schedule::next_daily_run_utc;
+                use crate::core::schedule::next_hourly_run_utc;
                 let now = time::OffsetDateTime::now_utc();
-                let next = next_daily_run_utc(now, DAILY_HOUR_UTC, DAILY_MINUTE_UTC);
+                let next = next_hourly_run_utc(now, HOURLY_MINUTE_UTC);
                 let delay = std::time::Duration::try_from(next - now)
                     .unwrap_or(std::time::Duration::from_secs(60))
                     .max(std::time::Duration::from_secs(60));
@@ -588,6 +587,7 @@ fn spawn_stale_checkin_closer(
                     _ = tokio::time::sleep(delay) => {}
                 }
             }
+            let is_startup = first;
             first = false;
 
             let Some(lock_guard) =
@@ -596,12 +596,54 @@ fn spawn_stale_checkin_closer(
                 tracing::info!("stale check-in closer: another instance holds lock; skipping");
                 continue;
             };
-            match attendance_service::run_stale_checkin_closer(&closer_pool).await {
+            let utc_hour = time::OffsetDateTime::now_utc()
+                .to_offset(time::UtcOffset::UTC)
+                .hour();
+            let log_zero_runs = is_startup || utc_hour == 19;
+            match attendance_service::run_stale_checkin_closer_with_options(
+                &closer_pool,
+                log_zero_runs,
+            )
+            .await
+            {
+                Ok((closed, 0)) => {
+                    tracing::info!(closed, "stale check-in closer: pass complete");
+                    job_health_service::record_job_run(
+                        &closer_pool,
+                        JOB_STALE_CHECKIN_CLOSER,
+                        true,
+                        closed.max(0) as u64,
+                        None,
+                    )
+                    .await;
+                }
                 Ok((closed, failures)) => {
-                    tracing::info!(closed, failures, "stale check-in closer: pass complete");
+                    let msg = format!("{failures} company stale-closer run(s) failed");
+                    tracing::warn!(
+                        closed,
+                        failures,
+                        "stale check-in closer: completed with errors"
+                    );
+                    job_health_service::record_job_run(
+                        &closer_pool,
+                        JOB_STALE_CHECKIN_CLOSER,
+                        false,
+                        closed.max(0) as u64,
+                        Some(&msg),
+                    )
+                    .await;
                 }
                 Err(e) => {
-                    tracing::error!("stale check-in closer failed: {}", e);
+                    let msg = e.to_string();
+                    tracing::error!("stale check-in closer failed: {}", msg);
+                    job_health_service::record_job_run(
+                        &closer_pool,
+                        JOB_STALE_CHECKIN_CLOSER,
+                        false,
+                        0,
+                        Some(&msg),
+                    )
+                    .await;
                 }
             }
             lock_guard.release().await;

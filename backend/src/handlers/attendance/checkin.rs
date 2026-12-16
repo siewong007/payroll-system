@@ -141,6 +141,7 @@ pub async fn check_in_qr(
         passkey_is_synced: false,
         device_proof: req.device_proof,
         photo_base64: req.photo_base64,
+        expected_record_id: None,
     };
 
     let mut record = attendance_service::check_in_qr_with_context(
@@ -237,6 +238,7 @@ pub async fn check_in_face_id(
         passkey_is_synced: face_id_info.is_synced,
         device_proof: req.device_proof,
         photo_base64: req.photo_base64,
+        expected_record_id: None,
     };
 
     let mut record = attendance_service::check_in_face_id_with_context(
@@ -319,6 +321,7 @@ pub async fn check_in_qr_face_id(
         passkey_is_synced: face_id_info.is_synced,
         device_proof: req.device_proof,
         photo_base64: req.photo_base64,
+        expected_record_id: None,
     };
 
     let mut record = attendance_service::check_in_qr_face_id(
@@ -374,6 +377,7 @@ pub async fn check_out(
         passkey_is_synced: false,
         device_proof: req.device_proof,
         photo_base64: req.photo_base64,
+        expected_record_id: req.expected_record_id,
     };
 
     let mut record = attendance_service::check_out_with_context(

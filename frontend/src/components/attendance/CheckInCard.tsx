@@ -23,7 +23,7 @@ type PendingPhotoAction =
   | { kind: 'qr'; token: string }
   | { kind: 'face_id'; challengeId: string; credential: AuthenticationResponseJSON }
   | { kind: 'qr_face_id'; token: string; challengeId: string; credential: AuthenticationResponseJSON }
-  | { kind: 'check_out' };
+  | { kind: 'check_out'; expectedRecordId?: string };
 
 /**
  * The employee's whole attendance interaction, in one tap.
@@ -99,7 +99,10 @@ export function CheckInCard() {
   const showWifiHint = method?.network_mode === 'enforce' || method?.network_mode === 'warn';
   const record = today?.record ?? null;
   const state = deriveTodayState(record);
-  const historyHref = location.pathname.startsWith('/portal') ? '/portal/attendance' : '/my/attendance';
+  const historyBasePath = location.pathname.startsWith('/portal') ? '/portal/attendance' : '/my/attendance';
+  const historyHref = `${historyBasePath}#attendance-history`;
+  const onMyAttendancePage =
+    location.pathname === '/portal/attendance' || location.pathname === '/my/attendance';
   const profileSecurityHref = location.pathname.startsWith('/portal') ? '/portal/profile?section=security' : '/account';
 
   useEffect(() => {
@@ -119,6 +122,16 @@ export function CheckInCard() {
     void queryClient.invalidateQueries({ queryKey: ['attendance-my'] });
     void queryClient.invalidateQueries({ queryKey: ['attendance-my-devices'] });
   }, [queryClient]);
+
+  const closeScanner = useCallback(() => {
+    activeQrScanRef.current = null;
+    setScanning(false);
+    setScanErrorText('');
+    setScanErrorKind(null);
+    setClaiming(false);
+    warmCoordsRef.current = null;
+    warmOptionsRef.current = null;
+  }, []);
 
   const succeed = useCallback((text: string) => {
     buzz([18, 40, 18]);
@@ -203,7 +216,11 @@ export function CheckInCard() {
   }, [needsLocation]);
 
   const buildCheckOptions = useCallback(
-    async (purpose: 'check_in' | 'check_out', photoBase64?: string | null): Promise<AttendanceCheckOptions | undefined> => {
+    async (
+      purpose: 'check_in' | 'check_out',
+      photoBase64?: string | null,
+      expectedRecordId?: string | null,
+    ): Promise<AttendanceCheckOptions | undefined> => {
       let activeDeviceId = localDeviceId;
       if (
         !activeDeviceId &&
@@ -238,10 +255,11 @@ export function CheckInCard() {
         }
       }
 
-      if (!deviceProof && !photoBase64) return undefined;
+      if (!deviceProof && !photoBase64 && !expectedRecordId) return undefined;
       return {
         ...(deviceProof ? { device_proof: deviceProof } : {}),
         ...(photoBase64 ? { photo_base64: photoBase64 } : {}),
+        ...(expectedRecordId ? { expected_record_id: expectedRecordId } : {}),
       };
     },
     [deviceMode, localDeviceId, method?.device_auto_approve_first, myDevices, refetchMyDevices, scopeKey],
@@ -301,21 +319,22 @@ export function CheckInCard() {
       setScanErrorKind(null);
       succeed(t('attendance.checkin.checkedInAt', { time: formatZonedTime(rec.check_in_at, tz) }));
     },
-    onError: (err) => {
+    onError: (err, variables) => {
       setPendingPhoto(null);
+      if (variables.scan && activeQrScanRef.current !== variables.scan) return;
       buzz(120);
       const detail = explain(err, t('attendance.scan.checkInFailed'));
       const rawMsg =
         typeof err === 'object' && err !== null && 'response' in err
           ? ((err as { response?: { data?: { error?: string } } }).response?.data?.error ?? '')
           : '';
-      if (detail.tone === 'info') {
-        setScanning(false);
-        setScanErrorText('');
-        setScanErrorKind(null);
+      const kind = classifyCheckInError(rawMsg || detail.text);
+      if (detail.tone === 'info' || kind === 'stale-session') {
+        closeScanner();
         setFeedback(detail);
+        refreshAttendance();
       } else {
-        setScanErrorKind(classifyCheckInError(rawMsg || detail.text));
+        setScanErrorKind(kind);
         setScanErrorText(detail.text);
         setFeedback(detail);
       }
@@ -361,10 +380,10 @@ export function CheckInCard() {
   });
 
   const checkOutMut = useMutation({
-    mutationFn: async (photoBase64?: string | null) => {
+    mutationFn: async (params: { photoBase64?: string | null; expectedRecordId?: string | null }) => {
       const [coords, opts] = await Promise.all([
         resolveCoords(false),
-        buildCheckOptions('check_out', photoBase64),
+        buildCheckOptions('check_out', params.photoBase64, params.expectedRecordId),
       ]);
       return opts
         ? checkOut(coords?.latitude, coords?.longitude, opts)
@@ -431,7 +450,7 @@ export function CheckInCard() {
         photoBase64,
       });
     } else if (pendingPhoto.kind === 'check_out') {
-      checkOutMut.mutate(photoBase64);
+      checkOutMut.mutate({ photoBase64, expectedRecordId: pendingPhoto.expectedRecordId });
     }
   };
 
@@ -463,15 +482,16 @@ export function CheckInCard() {
   const [rotateMenuOpen, setRotateMenuOpen] = useState(false);
 
   const handleCheckOutClick = () => {
+    const expectedRecordId = record?.id;
     if (photoMode !== 'none') {
-      setPendingPhoto({ kind: 'check_out' });
+      setPendingPhoto({ kind: 'check_out', expectedRecordId });
       return;
     }
     if (!confirmingOut) {
       setConfirmingOut(true);
       return;
     }
-    checkOutMut.mutate(null);
+    checkOutMut.mutate({ photoBase64: null, expectedRecordId });
   };
 
   // ── Blocking states ────────────────────────────────────────────────────────
@@ -566,6 +586,11 @@ export function CheckInCard() {
               {feedback.href && (
                 <Link
                   to={feedback.href}
+                  onClick={() => {
+                    if (onMyAttendancePage && typeof document !== 'undefined') {
+                      document.getElementById('attendance-history')?.scrollIntoView({ behavior: 'smooth' });
+                    }
+                  }}
                   className="inline-flex min-h-11 sm:min-h-0 items-center mt-1 font-semibold text-white underline underline-offset-2"
                 >
                   {feedback.hrefLabel}
@@ -810,15 +835,7 @@ export function CheckInCard() {
             setScanErrorText('');
             setScanErrorKind(null);
           }}
-          onClose={() => {
-            activeQrScanRef.current = null;
-            setScanning(false);
-            setScanErrorText('');
-            setScanErrorKind(null);
-            setClaiming(false);
-            warmCoordsRef.current = null;
-            warmOptionsRef.current = null;
-          }}
+          onClose={closeScanner}
           onCameraReady={() => {
             if (needsLocation && !warmCoordsRef.current) {
               warmCoordsRef.current = getGeolocationResult(true);
@@ -844,9 +861,16 @@ export function CheckInCard() {
                   typeof err === 'object' && err !== null && 'response' in err
                     ? ((err as { response?: { data?: { error?: string } } }).response?.data?.error ?? '')
                     : '';
-                setScanErrorKind(classifyCheckInError(raw || detail.text));
-                setScanErrorText(detail.text);
-                setFeedback(detail);
+                const kind = classifyCheckInError(raw || detail.text);
+                if (detail.tone === 'info' || kind === 'stale-session') {
+                  closeScanner();
+                  setFeedback(detail);
+                  refreshAttendance();
+                } else {
+                  setScanErrorKind(kind);
+                  setScanErrorText(detail.text);
+                  setFeedback(detail);
+                }
                 return;
               } finally {
                 if (activeQrScanRef.current === scan) setClaiming(false);

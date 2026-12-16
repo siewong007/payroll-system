@@ -537,6 +537,7 @@ export const enServerErrors = {
     "youHaveACheckInFromXThat": 'You have a check-in from {{local_date}} that was never checked out. Check out from that session, or ask an administrator to correct it, before checking in today.',
     "youHaveAlreadyCheckedInTodayPleaseCheck": 'You have already checked in today. Please check out first.',
     "yourSessionFromXIsMoreThan24": 'Your session from {{local_date}} is more than 24 hours old and can no longer be closed here. Ask an administrator to correct it.',
+    "yourPreviousCheckInSessionWasAlreadyClosed": 'Your previous check-in session was already closed. Refresh attendance to see your current status.',
     "youreNotOnAnApprovedOfficeNetworkConnect": 'You\'re not on an approved office network. Connect to the office Wi-Fi and try again — if you\'re already on it, ask an administrator to check the approved networks.',
     "youreSignedInToXThisCodeIs": 'You\'re signed in to {{company_name}}. This code is for a different workplace, so scan your own workplace\'s kiosk.',
     "twoFaSetupStateChangedWhileConfirming": '2FA setup state changed while confirming. Restart 2FA setup and try again.',

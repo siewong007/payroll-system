@@ -22,8 +22,16 @@ pub const SHIFT_END_BUFFER_HOURS: i32 = 4;
 
 /// Close stale open sessions in every active company. Returns the number of
 /// sessions closed and the number of companies whose run failed. One failing
-/// company never stops the others; every company gets a run-log row.
+/// company never stops the others; every company gets a run-log row when
+/// `log_zero_runs` is true or when rows were affected / an error occurred.
 pub async fn run_stale_checkin_closer(pool: &PgPool) -> AppResult<(i64, usize)> {
+    run_stale_checkin_closer_with_options(pool, true).await
+}
+
+pub async fn run_stale_checkin_closer_with_options(
+    pool: &PgPool,
+    log_zero_runs: bool,
+) -> AppResult<(i64, usize)> {
     let targets = attendance_reads::auto_absent_targets(pool).await?;
     let mut total = 0i64;
     let mut failures = 0usize;
@@ -46,16 +54,18 @@ pub async fn run_stale_checkin_closer(pool: &PgPool) -> AppResult<(i64, usize)> 
                         "stale check-in closer: auto-closed open sessions"
                     );
                 }
-                log_run(
-                    pool,
-                    attendance_job_runs::JOB_AUTO_CLOSE_STALE,
-                    target.company_id,
-                    local_today,
-                    started,
-                    closed.len() as i64,
-                    None,
-                )
-                .await;
+                if log_zero_runs || !closed.is_empty() {
+                    log_run(
+                        pool,
+                        attendance_job_runs::JOB_AUTO_CLOSE_STALE,
+                        target.company_id,
+                        local_today,
+                        started,
+                        closed.len() as i64,
+                        None,
+                    )
+                    .await;
+                }
             }
             Err(e) => {
                 failures += 1;
@@ -80,6 +90,33 @@ pub async fn run_stale_checkin_closer(pool: &PgPool) -> AppResult<(i64, usize)> 
     Ok((total, failures))
 }
 
+/// Close an employee's eligible stale prior-day open session inside an active
+/// check-in transaction (after locking the employee row). Returns the closed
+/// record id if one was closed.
+pub(super) async fn close_stale_for_employee_in_tx(
+    conn: &mut sqlx::PgConnection,
+    company_id: Uuid,
+    employee_id: Uuid,
+    tz: &str,
+) -> AppResult<Option<Uuid>> {
+    let Some(stale_id) = attendance_records::find_stale_open_for_employee_checkin(
+        &mut *conn,
+        company_id,
+        employee_id,
+        tz,
+        STALE_OPEN_HOURS,
+        SHIFT_END_BUFFER_HOURS,
+    )
+    .await?
+    else {
+        return Ok(None);
+    };
+
+    let closed =
+        attendance_records::auto_close_sessions(&mut *conn, company_id, &[stale_id], tz).await?;
+    Ok(closed.into_iter().next())
+}
+
 /// Close one company's stale sessions in a single transaction.
 pub async fn close_for_company(pool: &PgPool, company_id: Uuid, tz: &str) -> AppResult<Vec<Uuid>> {
     let mut tx = pool.begin().await?;
@@ -92,7 +129,7 @@ pub async fn close_for_company(pool: &PgPool, company_id: Uuid, tz: &str) -> App
     )
     .await?;
     let ids: Vec<Uuid> = candidates.into_iter().map(|(id, _)| id).collect();
-    let closed = attendance_records::auto_close_sessions(&mut tx, company_id, &ids).await?;
+    let closed = attendance_records::auto_close_sessions(&mut tx, company_id, &ids, tz).await?;
     tx.commit().await?;
     Ok(closed)
 }

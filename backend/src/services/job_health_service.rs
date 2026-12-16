@@ -11,6 +11,7 @@ pub const JOB_EMAIL_OUTBOX: &str = "job_health_email_outbox";
 pub const JOB_PUSH_OUTBOX: &str = "job_health_push_outbox";
 pub const JOB_ORPHAN_UPLOAD_SWEEP: &str = "job_health_orphan_upload_sweep";
 pub const JOB_COMPLIANCE_ALERTS: &str = "job_health_compliance_alerts";
+pub const JOB_STALE_CHECKIN_CLOSER: &str = "job_health_stale_checkin_closer";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct JobHeartbeatRecord {
@@ -47,6 +48,7 @@ pub struct PublicJobsStatus {
     pub push_outbox: PublicJobHealth,
     pub orphan_upload_sweep: PublicJobHealth,
     pub compliance_alerts: PublicJobHealth,
+    pub stale_checkin_closer: PublicJobHealth,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -57,6 +59,7 @@ pub struct AdminJobsStatus {
     pub push_outbox: AdminJobHealth,
     pub orphan_upload_sweep: AdminJobHealth,
     pub compliance_alerts: AdminJobHealth,
+    pub stale_checkin_closer: AdminJobHealth,
 }
 
 impl PublicJobsStatus {
@@ -68,6 +71,7 @@ impl PublicJobsStatus {
             &self.push_outbox,
             &self.orphan_upload_sweep,
             &self.compliance_alerts,
+            &self.stale_checkin_closer,
         ]
         .into_iter()
         .any(|j| j.stale || j.ok == Some(false))
@@ -153,6 +157,7 @@ pub async fn read_admin_job_health(pool: &PgPool) -> AppResult<AdminJobsStatus> 
             JOB_PUSH_OUTBOX,
             JOB_ORPHAN_UPLOAD_SWEEP,
             JOB_COMPLIANCE_ALERTS,
+            JOB_STALE_CHECKIN_CLOSER,
         ],
     )
     .await?;
@@ -175,6 +180,11 @@ pub async fn read_admin_job_health(pool: &PgPool) -> AppResult<AdminJobsStatus> 
             now,
         ),
         compliance_alerts: eval_admin_health(find(JOB_COMPLIANCE_ALERTS), Duration::hours(36), now),
+        stale_checkin_closer: eval_admin_health(
+            find(JOB_STALE_CHECKIN_CLOSER),
+            Duration::hours(3),
+            now,
+        ),
     })
 }
 
@@ -187,5 +197,6 @@ pub async fn read_public_job_health(pool: &PgPool) -> AppResult<PublicJobsStatus
         push_outbox: to_public(admin.push_outbox),
         orphan_upload_sweep: to_public(admin.orphan_upload_sweep),
         compliance_alerts: to_public(admin.compliance_alerts),
+        stale_checkin_closer: to_public(admin.stale_checkin_closer),
     })
 }

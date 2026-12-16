@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id,\n                  DATE(check_in_at AT TIME ZONE $3) AS \"local_date!\",\n                  ROUND(EXTRACT(EPOCH FROM (NOW() - check_in_at)) / 3600.0, 2) AS \"elapsed_hours!\"\n           FROM attendance_records\n           WHERE employee_id = $1\n             AND company_id = $2\n             AND check_out_at IS NULL\n             AND check_in_at > NOW() - INTERVAL '24 hours'\n             AND check_in_at <= NOW()\n           ORDER BY check_in_at DESC\n           LIMIT 1\n           FOR UPDATE",
+  "query": "SELECT id,\n                  DATE(check_in_at AT TIME ZONE $3) AS \"local_date!\",\n                  ROUND(EXTRACT(EPOCH FROM (NOW() - check_in_at)) / 3600.0, 2) AS \"elapsed_hours!\"\n           FROM attendance_records\n           WHERE employee_id = $1\n             AND company_id = $2\n             AND ($4::uuid IS NULL OR id = $4)\n             AND check_out_at IS NULL\n             AND check_in_at > NOW() - INTERVAL '24 hours'\n             AND check_in_at <= NOW()\n           ORDER BY check_in_at DESC\n           LIMIT 1\n           FOR UPDATE",
   "describe": {
     "columns": [
       {
@@ -31,7 +31,8 @@
       "Left": [
         "Uuid",
         "Uuid",
-        "Text"
+        "Text",
+        "Uuid"
       ]
     },
     "nullable": [
@@ -40,5 +41,5 @@
       null
     ]
   },
-  "hash": "0a31f0810b9e0423adddeac555d23df1d07331fb5d9a9dfdcad7b70c8cfa9c9f"
+  "hash": "47b5520b1ffbde8066fdb73ce63c95a15e2dfdd49fb818d8efacd6388368ab47"
 }

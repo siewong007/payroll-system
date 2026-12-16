@@ -1203,6 +1203,7 @@ async fn ready_and_admin_platform_health_surface_revision_and_job_state() {
     assert!(ready_json["jobs"]["auto_absent"].is_object());
     assert!(ready_json["jobs"]["email_outbox"].is_object());
     assert!(ready_json["jobs"]["push_outbox"].is_object());
+    assert!(ready_json["jobs"]["stale_checkin_closer"].is_object());
 
     for (role, token) in [("admin", &admin_token), ("employee", &emp_token)] {
         let resp = app
@@ -1235,6 +1236,7 @@ async fn ready_and_admin_platform_health_surface_revision_and_job_state() {
     assert!(ok_json["latest_migration_version"].is_i64());
     assert!(ok_json["jobs"]["email_outbox"].is_object());
     assert!(ok_json["jobs"]["push_outbox"].is_object());
+    assert!(ok_json["jobs"]["stale_checkin_closer"].is_object());
     assert!(ok_json["queues"]["email_outbox_pending"].is_i64());
     assert!(ok_json["queues"]["push_outbox_pending"].is_i64());
 }

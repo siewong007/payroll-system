@@ -3601,7 +3601,7 @@ async fn stale_open_checkins_are_auto_closed_flagged_and_unblock_the_next_checki
             .expect("insert open session")
         }
     };
-    let stale_id = insert_open(stale_emp, 20).await;
+    let stale_id = insert_open(stale_emp, 25).await;
     let fresh_id = insert_open(fresh_emp, 1).await;
 
     let closed = attendance_service::close_for_company(&pool, company_id, KL)
@@ -4346,4 +4346,853 @@ async fn roster_import_publishes_settings_and_applies_only_the_selected_scope() 
         following.employees[0].template_name.as_deref(),
         Some("Night")
     );
+}
+
+#[tokio::test]
+async fn close_for_company_respects_shift_end_buffer_and_protects_long_active_shifts() {
+    let Some(pool) = skip_if_no_db().await else {
+        return;
+    };
+    let (company_id, emp_elapsed) = seed_company_and_employee(&pool).await;
+    let emp_in_buffer = seed_employee(&pool, company_id, None, 300_000).await;
+    let emp_long_active = seed_employee(&pool, company_id, None, 300_000).await;
+    let emp_unscheduled = seed_employee(&pool, company_id, None, 300_000).await;
+
+    let seed_rel_shift = |emp: Uuid, start_offset_hours: i32, end_offset_hours: i32| {
+        let pool = pool.clone();
+        async move {
+            let epoch = d(1970, 1, 1);
+            for dow in 0..7i16 {
+                sqlx::query(
+                    r#"INSERT INTO employee_work_schedules
+                       (employee_id, company_id, day_of_week, effective_from, is_active, is_day_off,
+                        start_time, end_time, grace_minutes)
+                       VALUES (
+                           $1, $2, $3, $4, TRUE, FALSE,
+                           ((NOW() AT TIME ZONE 'Asia/Kuala_Lumpur') + make_interval(hours => $5))::time,
+                           ((NOW() AT TIME ZONE 'Asia/Kuala_Lumpur') + make_interval(hours => $6))::time,
+                           15
+                       )"#,
+                )
+                .bind(emp)
+                .bind(company_id)
+                .bind(dow)
+                .bind(epoch)
+                .bind(start_offset_hours)
+                .bind(end_offset_hours)
+                .execute(&pool)
+                .await
+                .expect("insert relative personal shift");
+            }
+        }
+    };
+
+    // Ended 5h ago (> 4h buffer), checked in 14h ago (< 16h) -> closes promptly.
+    seed_rel_shift(emp_elapsed, -14, -5).await;
+    let id_elapsed = insert_open_record(&pool, company_id, emp_elapsed, 14).await;
+
+    // Ended 2h ago (< 4h buffer), checked in 12h ago -> stays open.
+    seed_rel_shift(emp_in_buffer, -12, -2).await;
+    let id_in_buffer = insert_open_record(&pool, company_id, emp_in_buffer, 12).await;
+
+    // 19h scheduled shift still active (ends in 2h), checked in 17h ago (> 16h) -> stays open.
+    seed_rel_shift(emp_long_active, -17, 2).await;
+    let id_long_active = insert_open_record(&pool, company_id, emp_long_active, 17).await;
+
+    // Unscheduled session open for 17h (> 16h) -> closes.
+    let id_unscheduled = insert_open_record(&pool, company_id, emp_unscheduled, 17).await;
+
+    let mut closed = attendance_service::close_for_company(&pool, company_id, KL)
+        .await
+        .expect("closer succeeds");
+    closed.sort();
+    let mut expected = vec![id_elapsed, id_unscheduled];
+    expected.sort();
+    assert_eq!(closed, expected);
+
+    let still_open = |id: Uuid| {
+        let pool = pool.clone();
+        async move {
+            sqlx::query_scalar::<_, bool>(
+                "SELECT check_out_at IS NULL FROM attendance_records WHERE id = $1",
+            )
+            .bind(id)
+            .fetch_one(&pool)
+            .await
+            .expect("query open state")
+        }
+    };
+    assert!(!still_open(id_elapsed).await);
+    assert!(!still_open(id_unscheduled).await);
+    assert!(
+        still_open(id_in_buffer).await,
+        "shift within 4h end buffer stays open"
+    );
+    assert!(
+        still_open(id_long_active).await,
+        "active >16h shift stays open before end+buffer"
+    );
+}
+
+#[tokio::test]
+async fn checkin_qr_and_kiosk_auto_close_prior_day_stale_session_with_audit() {
+    let Some(pool) = skip_if_no_db().await else {
+        return;
+    };
+    let (company_id, emp_qr, user_qr) = {
+        let company_id = seed_company(&pool).await;
+        let (emp, user) = seed_employee_with_user(&pool, company_id).await;
+        (company_id, emp, user)
+    };
+    let (emp_kiosk, user_kiosk) = seed_employee_with_user(&pool, company_id).await;
+    let admin_id = seed_user(&pool, company_id, "admin").await;
+
+    let insert_prior_day_stale = |emp: Uuid| {
+        let pool = pool.clone();
+        async move {
+            let stale_id: Uuid = sqlx::query_scalar(
+                r#"INSERT INTO attendance_records
+                   (company_id, employee_id, check_in_at, method, status)
+                   VALUES (
+                       $1, $2,
+                       LEAST(
+                           NOW() - INTERVAL '17 hours',
+                           (date_trunc('day', NOW() AT TIME ZONE 'Asia/Kuala_Lumpur') AT TIME ZONE 'Asia/Kuala_Lumpur') - INTERVAL '1 hour'
+                       ),
+                       'qr_code', 'present'
+                   )
+                   RETURNING id"#,
+            )
+            .bind(company_id)
+            .bind(emp)
+            .fetch_one(&pool)
+            .await
+            .expect("insert prior day stale check-in");
+
+            // Open break whose started_at is after check_in_at -> becomes synthetic check-out.
+            sqlx::query(
+                r#"INSERT INTO attendance_breaks
+                   (company_id, attendance_record_id, employee_id, break_type, started_at)
+                   VALUES (
+                       $1, $2, $3, 'lunch',
+                       (SELECT check_in_at + INTERVAL '30 minutes' FROM attendance_records WHERE id = $2)
+                   )"#,
+            )
+            .bind(company_id)
+            .bind(stale_id)
+            .bind(emp)
+            .execute(&pool)
+            .await
+            .expect("insert open break");
+            stale_id
+        }
+    };
+
+    // 1. Live QR check-in closes prior-day stale session atomically and creates today's session.
+    let stale_qr_id = insert_prior_day_stale(emp_qr).await;
+    let qr = attendance_service::generate_qr_token(&pool, company_id, "https://app.example", None)
+        .await
+        .expect("generate qr");
+    let new_qr_rec = attendance_service::check_in_qr_with_context(
+        &pool,
+        emp_qr,
+        company_id,
+        &qr.token,
+        None,
+        None,
+        None,
+        &CheckInContext {
+            user_id: Some(user_qr),
+            ..Default::default()
+        },
+    )
+    .await
+    .expect("today QR check-in unblocked after auto-closing prior-day session");
+    assert!(new_qr_rec.check_out_at.is_none());
+
+    let (_, _, hours, ot, auto_closed, flags): ClosedRow = sqlx::query_as(
+        "SELECT check_in_at, check_out_at, hours_worked, overtime_hours, auto_closed_at, anomaly_flags
+         FROM attendance_records WHERE id = $1",
+    )
+    .bind(stale_qr_id)
+    .fetch_one(&pool)
+    .await
+    .expect("load closed row");
+    assert_eq!(hours, Some(Decimal::ZERO));
+    assert_eq!(ot, Some(Decimal::ZERO));
+    assert!(auto_closed.is_some());
+    assert!(flags.iter().any(|f| f == "auto_closed"));
+
+    let closed_break: bool = sqlx::query_scalar(
+        "SELECT ended_at = started_at FROM attendance_breaks WHERE attendance_record_id = $1",
+    )
+    .bind(stale_qr_id)
+    .fetch_one(&pool)
+    .await
+    .expect("open break closed at start");
+    assert!(closed_break);
+
+    let audit_count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM audit_logs WHERE entity_id = $1 AND action = 'auto_close'",
+    )
+    .bind(stale_qr_id)
+    .fetch_one(&pool)
+    .await
+    .expect("auto_close audit row");
+    assert_eq!(audit_count, 1);
+
+    // 2. Kiosk camera check-in also auto-closes prior-day stale session atomically.
+    let stale_kiosk_id = insert_prior_day_stale(emp_kiosk).await;
+    attendance_device_service::update_security_settings(
+        &pool,
+        company_id,
+        &UpdateAttendanceSecuritySettingsRequest {
+            device_mode: Some("none".into()),
+            device_auto_approve_first: None,
+            photo_mode: Some("required".into()),
+            photo_retention_days: Some(7),
+            allow_split_shifts: None,
+        },
+        admin_id,
+        None,
+    )
+    .await
+    .expect("enable kiosk photo check-in");
+    let (_cred, kiosk_secret) = attendance_service::create_kiosk_credential(
+        &pool,
+        company_id,
+        "Front Kiosk",
+        admin_id,
+        None,
+    )
+    .await
+    .expect("create kiosk credential");
+    let pass = attendance_service::create_personal_qr_token(
+        &pool,
+        company_id,
+        emp_kiosk,
+        user_kiosk,
+        &CreatePersonalQrRequest {
+            action: Some("check_in".into()),
+            device_proof: None,
+        },
+        &CheckInContext {
+            user_id: Some(user_kiosk),
+            ..Default::default()
+        },
+    )
+    .await
+    .expect("personal check-in QR");
+    let tiny_png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+    let kiosk_resp = attendance_service::kiosk_camera_check_in(
+        &pool,
+        &kiosk_secret,
+        &KioskCheckInRequest {
+            personal_token: pass.qr_payload,
+            photo_base64: Some(tiny_png.into()),
+        },
+        None,
+        None,
+    )
+    .await
+    .expect("kiosk camera check-in auto-closes prior-day session");
+    assert_eq!(kiosk_resp.action, "check_in");
+
+    let kiosk_stale_closed: bool = sqlx::query_scalar(
+        "SELECT auto_closed_at IS NOT NULL AND check_out_at IS NOT NULL FROM attendance_records WHERE id = $1",
+    )
+    .bind(stale_kiosk_id)
+    .fetch_one(&pool)
+    .await
+    .expect("kiosk stale session auto-closed");
+    assert!(kiosk_stale_closed);
+}
+
+#[tokio::test]
+async fn same_day_open_session_is_not_auto_closed_on_checkin() {
+    let Some(pool) = skip_if_no_db().await else {
+        return;
+    };
+    let company_id = seed_company(&pool).await;
+    let (emp_id, user_id) = seed_employee_with_user(&pool, company_id).await;
+
+    let same_day_id: Uuid = sqlx::query_scalar(
+        r#"INSERT INTO attendance_records
+           (company_id, employee_id, check_in_at, method, status)
+           VALUES (
+               $1, $2,
+               GREATEST(
+                   NOW() - INTERVAL '30 minutes',
+                   date_trunc('day', NOW() AT TIME ZONE 'Asia/Kuala_Lumpur') AT TIME ZONE 'Asia/Kuala_Lumpur'
+               ),
+               'qr_code', 'present'
+           )
+           RETURNING id"#,
+    )
+    .bind(company_id)
+    .bind(emp_id)
+    .fetch_one(&pool)
+    .await
+    .expect("insert same-day open record");
+
+    let mut conn = pool.acquire().await.expect("acquire");
+    let candidate = attendance_records::find_stale_open_for_employee_checkin(
+        &mut conn, company_id, emp_id, KL, 16, 4,
+    )
+    .await
+    .expect("query candidate");
+    assert_eq!(
+        candidate, None,
+        "same-day session must never auto-close on check-in"
+    );
+
+    let qr = attendance_service::generate_qr_token(&pool, company_id, "https://app.example", None)
+        .await
+        .expect("generate qr");
+    let err = attendance_service::check_in_qr_with_context(
+        &pool,
+        emp_id,
+        company_id,
+        &qr.token,
+        None,
+        None,
+        None,
+        &CheckInContext {
+            user_id: Some(user_id),
+            ..Default::default()
+        },
+    )
+    .await
+    .expect_err("duplicate same-day check-in rejected");
+    assert!(matches!(err, AppError::BadRequest(_)));
+
+    let still_open: bool = sqlx::query_scalar(
+        "SELECT check_out_at IS NULL AND auto_closed_at IS NULL FROM attendance_records WHERE id = $1",
+    )
+    .bind(same_day_id)
+    .fetch_one(&pool)
+    .await
+    .expect("read same-day record");
+    assert!(still_open);
+}
+
+#[tokio::test]
+async fn payroll_locked_stale_sessions_skip_auto_close_and_return_24h_admin_message() {
+    let Some(pool) = skip_if_no_db().await else {
+        return;
+    };
+    let company_id = seed_company(&pool).await;
+    let (emp_checkin_locked, user_a) = seed_employee_with_user(&pool, company_id).await;
+    let (emp_break_locked, user_b) = seed_employee_with_user(&pool, company_id).await;
+
+    let (today_kl, _) = local_now(&pool, KL).await;
+    let day_minus_2 = today_kl - Duration::days(2);
+    let day_minus_1 = today_kl - Duration::days(1);
+
+    // 1. Payroll run covers check-in day (day_minus_2).
+    let id_a = insert_open_record(&pool, company_id, emp_checkin_locked, 30).await;
+    seed_payroll_run_covering(
+        &pool,
+        company_id,
+        emp_checkin_locked,
+        today_kl - Duration::days(5),
+        today_kl - Duration::days(1),
+        "processed",
+    )
+    .await;
+
+    // 2. Check-in is on day_minus_2 (23:00 MYT, ~38h ago), but completed break ended on day_minus_1 (02:00 MYT)
+    // and payroll lock starts on day_minus_1 (leaving day_minus_2 outside period_start).
+    let id_b: Uuid = sqlx::query_scalar(
+        r#"INSERT INTO attendance_records
+           (company_id, employee_id, check_in_at, method, status)
+           VALUES ($1, $2, ($3::date + TIME '23:00')::timestamp AT TIME ZONE 'Asia/Kuala_Lumpur', 'qr_code', 'present')
+           RETURNING id"#,
+    )
+    .bind(company_id)
+    .bind(emp_break_locked)
+    .bind(day_minus_2)
+    .fetch_one(&pool)
+    .await
+    .expect("insert day_minus_2 check-in");
+    sqlx::query(
+        r#"INSERT INTO attendance_breaks
+           (company_id, attendance_record_id, employee_id, break_type, started_at, ended_at)
+           VALUES (
+               $1, $2, $3, 'rest',
+               ($4::date + TIME '01:00')::timestamp AT TIME ZONE 'Asia/Kuala_Lumpur',
+               ($4::date + TIME '02:00')::timestamp AT TIME ZONE 'Asia/Kuala_Lumpur'
+           )"#,
+    )
+    .bind(company_id)
+    .bind(id_b)
+    .bind(emp_break_locked)
+    .bind(day_minus_1)
+    .execute(&pool)
+    .await
+    .expect("insert next-day break");
+    seed_payroll_run_covering(
+        &pool,
+        company_id,
+        emp_break_locked,
+        day_minus_1,
+        today_kl,
+        "processed",
+    )
+    .await;
+
+    let closed = attendance_service::close_for_company(&pool, company_id, KL)
+        .await
+        .expect("closer succeeds");
+    assert!(
+        closed.is_empty(),
+        "neither payroll-locked session may be auto-closed"
+    );
+
+    for (emp_id, user_id, rec_id) in [
+        (emp_checkin_locked, user_a, id_a),
+        (emp_break_locked, user_b, id_b),
+    ] {
+        let qr =
+            attendance_service::generate_qr_token(&pool, company_id, "https://app.example", None)
+                .await
+                .expect("generate qr");
+        let err = attendance_service::check_in_qr_with_context(
+            &pool,
+            emp_id,
+            company_id,
+            &qr.token,
+            None,
+            None,
+            None,
+            &CheckInContext {
+                user_id: Some(user_id),
+                ..Default::default()
+            },
+        )
+        .await
+        .expect_err("locked >24h session blocks check-in");
+        let msg = format!("{err:?}");
+        assert!(
+            msg.contains("more than 24 hours old"),
+            "expected >24h admin message, got: {msg}"
+        );
+        assert!(
+            !msg.contains("Check out from that session"),
+            "must not give impossible checkout guidance: {msg}"
+        );
+
+        let still_open: bool = sqlx::query_scalar(
+            "SELECT check_out_at IS NULL AND auto_closed_at IS NULL FROM attendance_records WHERE id = $1",
+        )
+        .bind(rec_id)
+        .fetch_one(&pool)
+        .await
+        .expect("record remains untouched");
+        assert!(still_open);
+    }
+}
+
+#[tokio::test]
+async fn notes_only_update_on_auto_closed_record_preserves_zero_hours_while_real_checkout_recomputes()
+ {
+    let Some(pool) = skip_if_no_db().await else {
+        return;
+    };
+    let (company_id, emp_id) = seed_company_and_employee(&pool).await;
+    seed_default_schedule(&pool, company_id, KL).await;
+    let hr = seed_user(&pool, company_id, "hr_manager").await;
+
+    let rec_id = insert_open_record(&pool, company_id, emp_id, 25).await;
+    sqlx::query(
+        r#"INSERT INTO attendance_breaks
+           (company_id, attendance_record_id, employee_id, break_type, started_at, ended_at)
+           SELECT company_id, id, employee_id, 'lunch', check_in_at + INTERVAL '4 hours', check_in_at + INTERVAL '5 hours'
+           FROM attendance_records WHERE id = $1"#,
+    )
+    .bind(rec_id)
+    .execute(&pool)
+    .await
+    .expect("insert completed break");
+
+    attendance_service::close_for_company(&pool, company_id, KL)
+        .await
+        .expect("auto-close record");
+
+    let notes_edited = attendance_service::update_attendance_record(
+        &pool,
+        company_id,
+        rec_id,
+        &UpdateAttendanceRecordRequest {
+            check_in_at: None,
+            check_out_at: None,
+            clear_check_out: None,
+            status: None,
+            notes: Some("Staff forgot to punch out".into()),
+            clear_notes: None,
+            reason: "Added supervisor note while awaiting check-out confirmation".into(),
+        },
+        hr,
+        None,
+    )
+    .await
+    .expect("notes-only update succeeds");
+    assert!(notes_edited.auto_closed_at.is_some());
+    assert_eq!(notes_edited.hours_worked, Some(Decimal::ZERO));
+    assert_eq!(notes_edited.overtime_hours, Some(Decimal::ZERO));
+
+    let fixed = attendance_service::update_attendance_record(
+        &pool,
+        company_id,
+        rec_id,
+        &UpdateAttendanceRecordRequest {
+            check_in_at: None,
+            check_out_at: Some(notes_edited.check_in_at + Duration::hours(9)),
+            clear_check_out: None,
+            status: None,
+            notes: None,
+            clear_notes: None,
+            reason: "Confirmed actual departure time".into(),
+        },
+        hr,
+        None,
+    )
+    .await
+    .expect("real check_out_at resolves auto_closed");
+    assert!(fixed.auto_closed_at.is_none());
+    assert_eq!(fixed.hours_worked, Some(Decimal::new(800, 2)));
+}
+
+#[tokio::test]
+async fn delayed_checkout_bound_to_old_record_does_not_close_new_session_and_today_matches_24h() {
+    let Some(pool) = skip_if_no_db().await else {
+        return;
+    };
+    let (company_id, emp_id) = seed_company_and_employee(&pool).await;
+
+    // 1. Open session at >24h: `get_today_checkin` excludes it, matching `check_out`.
+    let old_stale_id = insert_open_record(&pool, company_id, emp_id, 25).await;
+    let today_rec = attendance_service::get_today_checkin(&pool, emp_id, company_id)
+        .await
+        .expect("get_today_checkin succeeds");
+    assert_eq!(
+        today_rec.map(|r| r.id),
+        None,
+        "sessions >= 24h must not appear as active for checkout"
+    );
+
+    // Auto-close old_stale_id and open a new session Y today.
+    let closed = attendance_service::close_for_company(&pool, company_id, KL)
+        .await
+        .expect("auto close stale");
+    assert_eq!(closed, vec![old_stale_id]);
+    let new_open_id = insert_open_record(&pool, company_id, emp_id, 0).await;
+
+    // Delayed repo check_out bound to expected_record_id = Some(old_stale_id) must match 0 rows
+    // and leave Y completely open.
+    let mut tx = pool.begin().await.expect("begin");
+    let matched = attendance_records::check_out_with_context(
+        &mut tx,
+        &attendance_records::CheckOutUpdateParams {
+            employee_id: emp_id,
+            expected_record_id: Some(old_stale_id),
+            latitude: None,
+            longitude: None,
+            company_id,
+            tz: KL,
+            outside_geofence: false,
+            offsite_network: false,
+            max_overtime_hours: Decimal::new(400, 2),
+            session_id: None,
+            device_id: None,
+            cookie_id: None,
+            user_agent: None,
+            untrusted_device: false,
+            anomaly_flags: &[],
+            photo_url: None,
+        },
+    )
+    .await
+    .expect("conditional checkout query");
+    assert!(
+        matched.is_none(),
+        "expected_record_id must reject closed old session"
+    );
+    tx.commit().await.expect("commit");
+
+    let new_still_open: bool =
+        sqlx::query_scalar("SELECT check_out_at IS NULL FROM attendance_records WHERE id = $1")
+            .bind(new_open_id)
+            .fetch_one(&pool)
+            .await
+            .expect("new session stays open");
+    assert!(new_still_open);
+}
+
+#[tokio::test]
+async fn close_for_company_prefers_early_arrival_next_shift_over_ended_prior_overnight_shift() {
+    let Some(pool) = skip_if_no_db().await else {
+        return;
+    };
+    let (company_id, emp_id) = seed_company_and_employee(&pool).await;
+
+    // Anchor prev_end >4h ago and check_in = prev_end - 10m on the same local date
+    // (guaranteed at every time of day), with yesterday's overnight shift ending at
+    // prev_end and the next fixed shift starting 2h after check_in (within the 6h
+    // early arrival window) and ending 10h after check_in (still active NOW).
+    let (prev_date, prev_end_time, next_date, next_start_time, next_end_time, check_in_at): (
+        Date,
+        Time,
+        Date,
+        Time,
+        Time,
+        OffsetDateTime,
+    ) = sqlx::query_as(
+        r#"WITH anchor AS (
+               SELECT CASE
+                   WHEN ((NOW() - INTERVAL '5 hours') AT TIME ZONE 'Asia/Kuala_Lumpur')::time >= TIME '00:15'
+                    AND ((NOW() - INTERVAL '5 hours') AT TIME ZONE 'Asia/Kuala_Lumpur')::time < TIME '23:55'
+                       THEN NOW() - INTERVAL '5 hours'
+                   ELSE NOW() - INTERVAL '4 hours 30 minutes'
+               END AS prev_end
+           ),
+           pts AS (
+               SELECT prev_end,
+                      prev_end - INTERVAL '10 minutes' AS ci,
+                      prev_end - INTERVAL '10 minutes' + INTERVAL '2 hours' AS ns,
+                      prev_end - INTERVAL '10 minutes' + INTERVAL '10 hours' AS ne
+               FROM anchor
+           )
+           SELECT
+               ((ci AT TIME ZONE 'Asia/Kuala_Lumpur')::date - 1),
+               (prev_end AT TIME ZONE 'Asia/Kuala_Lumpur')::time,
+               (ns AT TIME ZONE 'Asia/Kuala_Lumpur')::date,
+               (ns AT TIME ZONE 'Asia/Kuala_Lumpur')::time,
+               (ne AT TIME ZONE 'Asia/Kuala_Lumpur')::time,
+               ci
+           FROM pts"#,
+    )
+    .fetch_one(&pool)
+    .await
+    .expect("compute anchored shift times");
+
+    sqlx::query(
+        r#"INSERT INTO employee_dated_shifts
+           (company_id, employee_id, work_date, is_active, is_open, start_time, end_time, grace_minutes)
+           VALUES
+               ($1, $2, $3, TRUE, FALSE, TIME '23:59', $4, 15),
+               ($1, $2, $5, TRUE, FALSE, $6, $7, 15)"#,
+    )
+    .bind(company_id)
+    .bind(emp_id)
+    .bind(prev_date)
+    .bind(prev_end_time)
+    .bind(next_date)
+    .bind(next_start_time)
+    .bind(next_end_time)
+    .execute(&pool)
+    .await
+    .expect("insert back-to-back shifts");
+
+    let rec_id: Uuid = sqlx::query_scalar(
+        r#"INSERT INTO attendance_records
+           (company_id, employee_id, check_in_at, method, status)
+           VALUES ($1, $2, $3, 'qr_code', 'present')
+           RETURNING id"#,
+    )
+    .bind(company_id)
+    .bind(emp_id)
+    .bind(check_in_at)
+    .fetch_one(&pool)
+    .await
+    .expect("insert early-arrival check-in");
+
+    let closed = attendance_service::close_for_company(&pool, company_id, KL)
+        .await
+        .expect("closer succeeds");
+    assert!(
+        closed.is_empty(),
+        "early arrival inside 6h window of active next shift must not be closed via yesterday's overnight shift"
+    );
+
+    let still_open: bool =
+        sqlx::query_scalar("SELECT check_out_at IS NULL FROM attendance_records WHERE id = $1")
+            .bind(rec_id)
+            .fetch_one(&pool)
+            .await
+            .expect("read record");
+    assert!(still_open);
+}
+
+#[tokio::test]
+async fn auto_close_revalidates_payroll_lock_and_end_break_serializes() {
+    let Some(pool) = skip_if_no_db().await else {
+        return;
+    };
+    let company_id = seed_company(&pool).await;
+    let (emp_id, _user_id) = seed_employee_with_user(&pool, company_id).await;
+    let (today_kl, _) = local_now(&pool, KL).await;
+    let day_minus_2 = today_kl - Duration::days(2);
+    let day_minus_1 = today_kl - Duration::days(1);
+
+    let rec_id: Uuid = sqlx::query_scalar(
+        r#"INSERT INTO attendance_records
+           (company_id, employee_id, check_in_at, method, status)
+           VALUES ($1, $2, ($3::date + TIME '23:00')::timestamp AT TIME ZONE 'Asia/Kuala_Lumpur', 'qr_code', 'present')
+           RETURNING id"#,
+    )
+    .bind(company_id)
+    .bind(emp_id)
+    .bind(day_minus_2)
+    .fetch_one(&pool)
+    .await
+    .expect("insert open record");
+
+    // Start break safely using an explicit ended break on day_minus_1 + payroll lock on day_minus_1..=today_kl,
+    // plus test live end_break serialization on a fresh in-window record.
+    sqlx::query(
+        r#"INSERT INTO attendance_breaks
+           (company_id, attendance_record_id, employee_id, break_type, started_at, ended_at)
+           VALUES (
+               $1, $2, $3, 'lunch',
+               ($4::date + TIME '01:00')::timestamp AT TIME ZONE 'Asia/Kuala_Lumpur',
+               ($4::date + TIME '02:00')::timestamp AT TIME ZONE 'Asia/Kuala_Lumpur'
+           )"#,
+    )
+    .bind(company_id)
+    .bind(rec_id)
+    .bind(emp_id)
+    .bind(day_minus_1)
+    .execute(&pool)
+    .await
+    .expect("insert completed break");
+    seed_payroll_run_covering(
+        &pool,
+        company_id,
+        emp_id,
+        day_minus_1,
+        today_kl,
+        "processed",
+    )
+    .await;
+
+    // Even if auto_close_sessions is handed a candidate ID directly, its internal payroll-lock
+    // revalidation must refuse to close the locked row.
+    let mut tx = pool.begin().await.expect("begin");
+    let closed = attendance_records::auto_close_sessions(&mut tx, company_id, &[rec_id], KL)
+        .await
+        .expect("revalidation runs");
+    assert!(closed.is_empty());
+    tx.commit().await.expect("commit");
+
+    // Verify end_break canonical locking works cleanly on an in-window active break.
+    let emp_live = seed_employee(&pool, company_id, None, 300_000).await;
+    insert_open_record(&pool, company_id, emp_live, 2).await;
+    crate::services::attendance_break_service::start_break(
+        &pool,
+        company_id,
+        emp_live,
+        crate::models::attendance::StartBreakRequest {
+            break_type: Some("rest".into()),
+            notes: None,
+        },
+    )
+    .await
+    .expect("start break");
+    let ended = crate::services::attendance_break_service::end_break(&pool, company_id, emp_live)
+        .await
+        .expect("end break succeeds under canonical locks");
+    assert!(ended.ended_at.is_some());
+}
+
+#[tokio::test]
+async fn delayed_checkout_intent_and_old_kiosk_checkout_qr_reject_replacement_session() {
+    let Some(pool) = skip_if_no_db().await else {
+        return;
+    };
+    let company_id = seed_company(&pool).await;
+    let (emp_id, user_id) = seed_employee_with_user(&pool, company_id).await;
+    let admin_id = seed_user(&pool, company_id, "admin").await;
+
+    // Enable optional split shifts or leave off? With two different days or closing prior session X
+    // and checking into session Y:
+    let old_id = insert_open_record(&pool, company_id, emp_id, 2).await;
+    let (_cred, kiosk_secret) = attendance_service::create_kiosk_credential(
+        &pool,
+        company_id,
+        "Checkout Scanner",
+        admin_id,
+        None,
+    )
+    .await
+    .expect("kiosk credential");
+    let old_pass = attendance_service::create_personal_qr_token(
+        &pool,
+        company_id,
+        emp_id,
+        user_id,
+        &CreatePersonalQrRequest {
+            action: Some("check_out".into()),
+            device_proof: None,
+        },
+        &CheckInContext {
+            user_id: Some(user_id),
+            ..Default::default()
+        },
+    )
+    .await
+    .expect("personal checkout QR issued for old_id");
+
+    // End old_id so a replacement session new_id can start strictly after old_pass.created_at.
+    attendance_service::check_out(&pool, emp_id, company_id, None, None, None)
+        .await
+        .expect("close old_id");
+    tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    let new_id = insert_open_record(&pool, company_id, emp_id, 0).await;
+
+    // 1. Web/API check-out carrying expected_record_id = Some(old_id) gets 409 Conflict
+    // and leaves new_id untouched.
+    let err = attendance_service::check_out_with_context(
+        &pool,
+        emp_id,
+        company_id,
+        None,
+        None,
+        None,
+        &CheckInContext {
+            user_id: Some(user_id),
+            expected_record_id: Some(old_id),
+            ..Default::default()
+        },
+    )
+    .await
+    .expect_err("stale expected_record_id must conflict instead of closing replacement session");
+    assert!(matches!(err, AppError::Conflict(_)), "got {err:?}");
+
+    // 2. Old personal checkout QR pass minted before new_id checked in also returns 409 Conflict
+    // and leaves new_id open.
+    let kiosk_err = attendance_service::kiosk_camera_check_in(
+        &pool,
+        &kiosk_secret,
+        &KioskCheckInRequest {
+            personal_token: old_pass.qr_payload,
+            photo_base64: None,
+        },
+        None,
+        None,
+    )
+    .await
+    .expect_err("old personal checkout QR must not close replacement session");
+    assert!(
+        matches!(kiosk_err, AppError::Conflict(_)),
+        "got {kiosk_err:?}"
+    );
+
+    let new_still_open: bool =
+        sqlx::query_scalar("SELECT check_out_at IS NULL FROM attendance_records WHERE id = $1")
+            .bind(new_id)
+            .fetch_one(&pool)
+            .await
+            .expect("replacement session remains open");
+    assert!(new_still_open);
 }

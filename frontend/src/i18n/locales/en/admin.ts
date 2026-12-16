@@ -216,6 +216,7 @@ export const enAdmin = {
       jobPushOutbox: 'Web Push Outbox Poller',
       jobOrphanUploadSweep: 'Orphan Upload Sweep',
       jobComplianceAlerts: 'Compliance Alerts',
+      jobStaleCheckinCloser: 'Stale Check-In Closer',
       healthy: 'Healthy',
       stale: 'Stale',
       failed: 'Failed',

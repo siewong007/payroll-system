@@ -226,9 +226,11 @@ export function EditAttendanceModal({
   const { t } = useTranslation();
   const formId = useId();
   const queryClient = useQueryClient();
+  const initialCheckIn = toZonedDateTimeLocalValue(record.check_in_at, timeZone);
+  const initialCheckOut = record.check_out_at ? toZonedDateTimeLocalValue(record.check_out_at, timeZone) : '';
   const [form, setForm] = useState({
-    check_in_at: toZonedDateTimeLocalValue(record.check_in_at, timeZone),
-    check_out_at: record.check_out_at ? toZonedDateTimeLocalValue(record.check_out_at, timeZone) : '',
+    check_in_at: initialCheckIn,
+    check_out_at: initialCheckOut,
     status: record.status,
     notes: record.notes ?? '',
     reason: '',
@@ -240,19 +242,22 @@ export function EditAttendanceModal({
 
   const mutation = useMutation({
     mutationFn: () => {
-      const checkInIso = zonedDateTimeLocalToIso(form.check_in_at, timeZone);
-      if (!checkInIso) {
+      const checkInChanged = form.check_in_at !== initialCheckIn;
+      const checkOutChanged = form.check_out_at !== initialCheckOut;
+      const checkInIso = checkInChanged ? zonedDateTimeLocalToIso(form.check_in_at, timeZone) : undefined;
+      if (checkInChanged && !checkInIso) {
         return Promise.reject(new Error(t('attendance.edit.checkInRequired')));
       }
-      const checkOutIso = form.check_out_at
-        ? zonedDateTimeLocalToIso(form.check_out_at, timeZone)
-        : undefined;
-      if (form.check_out_at && !checkOutIso) {
+      const checkOutIso =
+        checkOutChanged && form.check_out_at
+          ? zonedDateTimeLocalToIso(form.check_out_at, timeZone)
+          : undefined;
+      if (checkOutChanged && form.check_out_at && !checkOutIso) {
         return Promise.reject(new Error(t('attendance.edit.updateFailed')));
       }
       return updateAttendanceRecord(record.id, {
-        check_in_at: checkInIso,
-        check_out_at: checkOutIso ?? undefined,
+        ...(checkInChanged ? { check_in_at: checkInIso ?? undefined } : {}),
+        ...(checkOutChanged && form.check_out_at ? { check_out_at: checkOutIso ?? undefined } : {}),
         status: form.status,
         notes: form.notes || undefined,
         clear_check_out: hadCheckOut && !form.check_out_at ? true : undefined,

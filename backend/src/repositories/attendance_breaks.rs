@@ -117,6 +117,27 @@ pub async fn insert_open(
     Ok(row)
 }
 
+pub async fn lock_open_record_for_employee(
+    executor: impl Executor<'_, Database = Postgres>,
+    company_id: Uuid,
+    employee_id: Uuid,
+) -> AppResult<Option<Uuid>> {
+    let id = sqlx::query_scalar!(
+        r#"SELECT id FROM attendance_records
+           WHERE employee_id = $1
+             AND company_id = $2
+             AND check_out_at IS NULL
+           ORDER BY check_in_at DESC
+           LIMIT 1
+           FOR UPDATE"#,
+        employee_id,
+        company_id,
+    )
+    .fetch_optional(executor)
+    .await?;
+    Ok(id)
+}
+
 pub async fn close_open_for_employee(
     executor: impl Executor<'_, Database = Postgres>,
     company_id: Uuid,

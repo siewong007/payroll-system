@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH locked_rows AS (\n               SELECT ar.id, ar.company_id, ar.employee_id, ar.check_in_at\n               FROM attendance_records ar\n               WHERE ar.company_id = $1\n                 AND ar.id = ANY($2)\n                 AND ar.check_out_at IS NULL\n               ORDER BY ar.id\n               FOR UPDATE\n           ),\n           bounds AS (\n               SELECT lr.id, lr.company_id, lr.employee_id, lr.check_in_at,\n                      GREATEST(\n                          lr.check_in_at,\n                          COALESCE((\n                              SELECT MAX(GREATEST(ab.started_at, COALESCE(ab.ended_at, ab.started_at)))\n                              FROM attendance_breaks ab\n                              WHERE ab.attendance_record_id = lr.id\n                                AND ab.company_id = lr.company_id\n                          ), lr.check_in_at)\n                      ) AS synthetic_check_out_at\n               FROM locked_rows lr\n           )\n           SELECT b.id\n           FROM bounds b\n           WHERE NOT EXISTS (\n               SELECT 1\n               FROM public.payroll_runs pr\n               JOIN public.payroll_items pi ON pi.payroll_run_id = pr.id\n               WHERE pr.company_id = b.company_id\n                 AND pi.employee_id = b.employee_id\n                 AND pr.status IN ('processing', 'processed', 'pending_approval', 'approved', 'paid')\n                 AND pr.period_start <= (b.synthetic_check_out_at AT TIME ZONE $3)::date\n                 AND pr.period_end >= (b.check_in_at AT TIME ZONE $3)::date\n           )\n           ORDER BY b.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "attendance_records",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "UuidArray",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "b1ea6bf2a58f3e7c54c431efa0102255999290544b8d487abdddf29e78798263"
+}

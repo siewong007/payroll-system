@@ -9,6 +9,7 @@ use webauthn_rs::prelude::{PasskeyAuthentication, PublicKeyCredential};
 use super::CheckInContext;
 use super::FaceIdVerification;
 use super::MAX_ATTENDANCE_PHOTOS_PER_EMPLOYEE_PER_DAY;
+use super::auto_close;
 use super::photo::{cleanup_stored_photo, store_attendance_photo};
 use super::qr_kiosk::{
     classify_qr_checkin_reject_reason, log_qr_rejection, mark_qr_token_consumed, qr_token_prefix,
@@ -23,8 +24,8 @@ use crate::repositories::{
 };
 use crate::services::attendance_device_service::DeviceVerificationOutcome;
 use crate::services::{
-    attendance_device_service, attendance_network_service, geofence_service, passkey_service,
-    settings_service, shift_rules, shift_schedule_service,
+    attendance_device_service, attendance_network_service, audit_service, geofence_service,
+    passkey_service, settings_service, shift_rules, shift_schedule_service,
 };
 
 // ─── Face-ID Check-in Ceremony ───
@@ -286,6 +287,13 @@ pub(super) async fn record_checkin_with_security(
     let insert_res = insert_checkin(pool, employee_id, &tz, || async {
         let mut tx = pool.begin().await?;
         employees::lock_for_update(&mut *tx, employee_id, company_id).await?;
+        let closed_prior_id = auto_close::close_stale_for_employee_in_tx(
+            &mut tx,
+            company_id,
+            employee_id,
+            &tz,
+        )
+        .await?;
         if !security.allow_split_shifts
             && attendance_records::exists_completed_checkin_today(&mut *tx, employee_id, &tz).await?
         {
@@ -344,12 +352,38 @@ pub(super) async fn record_checkin_with_security(
             mark_qr_token_consumed(&mut *tx, company_id, token_id, employee_id).await?;
         }
         tx.commit().await?;
-        Ok(record)
+        Ok((record, closed_prior_id))
     })
     .await;
 
     let record = match insert_res {
-        Ok(record) => {
+        Ok((record, closed_prior_id)) => {
+            if let Some(closed_id) = closed_prior_id {
+                tracing::info!(
+                    company_id = %company_id,
+                    employee_id = %employee_id,
+                    closed_record_id = %closed_id,
+                    new_record_id = %record.id,
+                    "auto-closed stale prior-day session on new check-in"
+                );
+                let _ = audit_service::log_action_with_metadata(
+                    pool,
+                    Some(company_id),
+                    ctx.user_id,
+                    "auto_close",
+                    "attendance_record",
+                    Some(closed_id),
+                    None,
+                    Some(serde_json::json!({
+                        "employee_id": employee_id,
+                        "auto_closed": true,
+                        "replaced_by_record_id": record.id,
+                    })),
+                    Some("Auto-closed stale prior-day attendance session on new check-in"),
+                    None,
+                )
+                .await;
+            }
             if let Some((ref stored_name, ref expected_url)) = saved_photo
                 && record.check_in_photo_url.as_deref() != Some(expected_url.as_str())
             {
@@ -554,20 +588,20 @@ pub async fn check_in_qr_face_id(
     }
 }
 
-/// Run a check-in insert closure, translating the one-open-session unique
-/// violation into the shared conflict resolution.
+/// Run a check-in insert closure, translating the one-open-session and QR replay
+/// unique violations into domain-specific errors.
 pub(super) async fn insert_checkin<F, Fut>(
     pool: &PgPool,
     employee_id: Uuid,
     tz: &str,
     insert: F,
-) -> AppResult<AttendanceRecord>
+) -> AppResult<(AttendanceRecord, Option<Uuid>)>
 where
     F: FnOnce() -> Fut,
-    Fut: Future<Output = AppResult<AttendanceRecord>>,
+    Fut: Future<Output = AppResult<(AttendanceRecord, Option<Uuid>)>>,
 {
     match insert().await {
-        Ok(record) => Ok(record),
+        Ok(res) => Ok(res),
         Err(AppError::Database(sqlx::Error::Database(db_err)))
             if db_err.code().as_deref() == Some("23505") =>
         {
@@ -576,7 +610,13 @@ where
                     "This QR code has already been used for check-in.".into(),
                 ));
             }
-            resolve_open_checkin_conflict(pool, employee_id, tz).await
+            if db_err.constraint() == Some("attendance_one_open_per_employee") {
+                return Ok((
+                    resolve_open_checkin_conflict(pool, employee_id, tz).await?,
+                    None,
+                ));
+            }
+            Err(AppError::Database(sqlx::Error::Database(db_err)))
         }
         Err(e) => Err(e),
     }
@@ -626,6 +666,38 @@ pub async fn check_out_with_context(
     let tz = get_company_timezone(pool, company_id).await;
 
     let open_row = attendance_records::find_latest_open_24h(pool, employee_id, company_id).await?;
+    let Some(open) = open_row else {
+        return match attendance_records::find_open_with_local_date(pool, employee_id, &tz).await? {
+            Some(info)
+                if info.record.company_id == company_id
+                    && ctx
+                        .expected_record_id
+                        .is_none_or(|expected| expected == info.record.id) =>
+            {
+                Err(AppError::BadRequest(format!(
+                    "Your session from {} is more than 24 hours old and can no longer be closed here. Ask an administrator to correct it.",
+                    info.local_date
+                )))
+            }
+            Some(_) if ctx.expected_record_id.is_some() => Err(AppError::Conflict(
+                "Your previous check-in session was already closed. Refresh attendance to see your current status."
+                    .into(),
+            )),
+            _ => Err(AppError::BadRequest(
+                "No active check-in found. Please check in before checking out.".into(),
+            )),
+        };
+    };
+    if let Some(expected_id) = ctx.expected_record_id
+        && open.id != expected_id
+    {
+        return Err(AppError::Conflict(
+            "Your previous check-in session was already closed. Refresh attendance to see your current status."
+                .into(),
+        ));
+    }
+    let target_record_id = ctx.expected_record_id.unwrap_or(open.id);
+
     let device_outcome = if let Some(user_id) = ctx.user_id {
         attendance_device_service::verify_device_for_action_with_session(
             pool,
@@ -654,21 +726,19 @@ pub async fn check_out_with_context(
     if device_outcome.cookie_changed {
         push_unique_flag(&mut checkout_flags, "device_cookie_changed");
     }
-    if let Some(ref open) = open_row {
-        if let Some(in_dev) = open.check_in_device_id {
-            if device_outcome.verified_device_id != Some(in_dev) {
-                push_unique_flag(&mut checkout_flags, "device_mismatch");
-            }
-        } else if let (Some(in_cookie), Some(out_cookie)) =
-            (open.check_in_cookie_id, ctx.cookie_device_id)
-            && in_cookie != out_cookie
-        {
+    if let Some(in_dev) = open.check_in_device_id {
+        if device_outcome.verified_device_id != Some(in_dev) {
             push_unique_flag(&mut checkout_flags, "device_mismatch");
         }
+    } else if let (Some(in_cookie), Some(out_cookie)) =
+        (open.check_in_cookie_id, ctx.cookie_device_id)
+        && in_cookie != out_cookie
+    {
+        push_unique_flag(&mut checkout_flags, "device_mismatch");
     }
 
     let security = attendance_device_service::get_security_settings(pool, company_id).await?;
-    let raw_photo = if open_row.is_none() || security.photo_mode == "none" {
+    let raw_photo = if security.photo_mode == "none" {
         None
     } else {
         ctx.photo_base64
@@ -717,6 +787,7 @@ pub async fn check_out_with_context(
             &mut tx,
             &CheckOutUpdateParams {
                 employee_id,
+                expected_record_id: Some(target_record_id),
                 latitude,
                 longitude,
                 company_id,
@@ -778,13 +849,15 @@ pub async fn check_out_with_context(
 
     let tz = get_company_timezone(pool, company_id).await;
     match attendance_records::find_open_with_local_date(pool, employee_id, &tz).await? {
-        Some((record, local_date, _)) if record.company_id == company_id => {
+        Some(info) if info.record.id == target_record_id && info.record.company_id == company_id => {
             Err(AppError::BadRequest(format!(
-                "Your session from {local_date} is more than 24 hours old and can no longer be closed here. Ask an administrator to correct it."
+                "Your session from {} is more than 24 hours old and can no longer be closed here. Ask an administrator to correct it.",
+                info.local_date
             )))
         }
-        _ => Err(AppError::BadRequest(
-            "No active check-in found. Please check in before checking out.".into(),
+        _ => Err(AppError::Conflict(
+            "Your previous check-in session was already closed. Refresh attendance to see your current status."
+                .into(),
         )),
     }
 }
@@ -795,26 +868,32 @@ pub async fn check_out_with_context(
 /// A same-day double-tap is a genuine race, so returning the existing record is
 /// right. An open record left over from an earlier day is not: the pre-check
 /// `ensure_no_active_checkin` only looks at *today*, so that stale row silently
-/// blocks today's INSERT. Returning it would report success while no record
-/// exists for today — the auto-absent cron then marks the employee absent, and
-/// check-out fails too once the row is more than 24 hours old. Surface it
-/// instead so it can be closed or corrected.
+/// blocks today's INSERT. Distinguish a session still inside the 24-hour
+/// employee checkout window from one that is already `>= 24 hours` old so the
+/// employee never receives an impossible checkout instruction.
 pub(super) async fn resolve_open_checkin_conflict(
     pool: &PgPool,
     employee_id: Uuid,
     tz: &str,
 ) -> AppResult<AttendanceRecord> {
-    let (record, local_date, is_today) =
-        attendance_records::find_open_with_local_date(pool, employee_id, tz)
-            .await?
-            .ok_or_else(|| AppError::BadRequest("You already have an active check-in.".into()))?;
+    let info = attendance_records::find_open_with_local_date(pool, employee_id, tz)
+        .await?
+        .ok_or_else(|| AppError::BadRequest("You already have an active check-in.".into()))?;
 
-    if is_today {
-        return Ok(record);
+    if info.is_today {
+        return Ok(info.record);
+    }
+
+    if info.is_older_than_24h {
+        return Err(AppError::BadRequest(format!(
+            "Your session from {} is more than 24 hours old and can no longer be closed here. Ask an administrator to correct it.",
+            info.local_date
+        )));
     }
 
     Err(AppError::BadRequest(format!(
-        "You have a check-in from {local_date} that was never checked out. Check out from that session, or ask an administrator to correct it, before checking in today."
+        "You have a check-in from {} that was never checked out. Check out from that session, or ask an administrator to correct it, before checking in today.",
+        info.local_date
     )))
 }
 

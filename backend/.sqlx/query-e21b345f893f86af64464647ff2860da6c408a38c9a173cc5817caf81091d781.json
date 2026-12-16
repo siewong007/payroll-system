@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, company_id, employee_id, check_in_at, check_out_at, method, status,\n                  latitude, longitude, checkout_latitude, checkout_longitude, notes, qr_token_id,\n                  created_by, hours_worked, overtime_hours, is_outside_geofence,\n                  is_offsite_network,\n                  check_in_session_id, check_out_session_id, check_in_device_id, check_out_device_id,\n                  check_in_cookie_id, check_out_cookie_id, check_in_passkey_id,\n                  check_in_user_agent, check_out_user_agent, is_untrusted_device, anomaly_flags,\n                  check_in_photo_url, check_out_photo_url, check_in_photo_purged_at, check_out_photo_purged_at,\n                  auto_closed_at, early_leave_minutes,\n                  created_at, updated_at,\n                  DATE(check_in_at AT TIME ZONE $2) AS \"local_date!\",\n                  (DATE(check_in_at AT TIME ZONE $2) = DATE(NOW() AT TIME ZONE $2)) AS \"is_today!\"\n           FROM attendance_records\n           WHERE employee_id = $1 AND check_out_at IS NULL\n           LIMIT 1",
+  "query": "SELECT id, company_id, employee_id, check_in_at, check_out_at, method, status,\n                  latitude, longitude, checkout_latitude, checkout_longitude, notes, qr_token_id,\n                  created_by, hours_worked, overtime_hours, is_outside_geofence,\n                  is_offsite_network,\n                  check_in_session_id, check_out_session_id, check_in_device_id, check_out_device_id,\n                  check_in_cookie_id, check_out_cookie_id, check_in_passkey_id,\n                  check_in_user_agent, check_out_user_agent, is_untrusted_device, anomaly_flags,\n                  check_in_photo_url, check_out_photo_url, check_in_photo_purged_at, check_out_photo_purged_at,\n                  auto_closed_at, early_leave_minutes,\n                  created_at, updated_at,\n                  DATE(check_in_at AT TIME ZONE $2) AS \"local_date!\",\n                  (DATE(check_in_at AT TIME ZONE $2) = DATE(NOW() AT TIME ZONE $2)) AS \"is_today!\",\n                  (check_in_at <= NOW() - INTERVAL '24 hours') AS \"is_older_than_24h!\"\n           FROM attendance_records\n           WHERE employee_id = $1 AND check_out_at IS NULL\n           LIMIT 1",
   "describe": {
     "columns": [
       {
@@ -421,6 +421,12 @@
         "name": "is_today!",
         "type_info": "Bool",
         "origin": "Expression"
+      },
+      {
+        "ordinal": 39,
+        "name": "is_older_than_24h!",
+        "type_info": "Bool",
+        "origin": "Expression"
       }
     ],
     "parameters": {
@@ -468,8 +474,9 @@
       false,
       false,
       null,
+      null,
       null
     ]
   },
-  "hash": "97fe60f6b5d1e196dc808847dfcaadfe02e389dad6195a926ce3399930751e64"
+  "hash": "e21b345f893f86af64464647ff2860da6c408a38c9a173cc5817caf81091d781"
 }

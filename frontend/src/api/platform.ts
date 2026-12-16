@@ -29,6 +29,7 @@ export interface AdminJobsStatus {
   push_outbox: AdminJobHealth;
   orphan_upload_sweep: AdminJobHealth;
   compliance_alerts: AdminJobHealth;
+  stale_checkin_closer?: AdminJobHealth;
 }
 
 export interface OperationalQueueCounts {

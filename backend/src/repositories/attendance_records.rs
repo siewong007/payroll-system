@@ -149,6 +149,7 @@ pub async fn insert_face(
 
 pub struct CheckOutUpdateParams<'a> {
     pub employee_id: Uuid,
+    pub expected_record_id: Option<Uuid>,
     pub latitude: Option<f64>,
     pub longitude: Option<f64>,
     pub company_id: Uuid,
@@ -209,6 +210,7 @@ pub async fn check_out(
         conn,
         &CheckOutUpdateParams {
             employee_id,
+            expected_record_id: None,
             latitude,
             longitude,
             company_id,
@@ -239,6 +241,7 @@ pub async fn check_out_with_context(
            FROM attendance_records
            WHERE employee_id = $1
              AND company_id = $2
+             AND ($4::uuid IS NULL OR id = $4)
              AND check_out_at IS NULL
              AND check_in_at > NOW() - INTERVAL '24 hours'
              AND check_in_at <= NOW()
@@ -248,6 +251,7 @@ pub async fn check_out_with_context(
         params.employee_id,
         params.company_id,
         params.tz,
+        params.expected_record_id,
     )
     .fetch_optional(&mut *conn)
     .await?;
@@ -665,14 +669,21 @@ pub async fn purge_expired_photos(
     Ok(names)
 }
 
-/// Whether the employee has an open check-in for the current local day in `tz`.
-/// The employee's open record together with its local calendar date, so a caller
-/// can tell a same-day double-tap from a session left open on an earlier day.
+pub struct OpenAttendanceInfo {
+    pub record: AttendanceRecord,
+    pub local_date: time::Date,
+    pub is_today: bool,
+    pub is_older_than_24h: bool,
+}
+
+/// The employee's open record together with its local calendar date and DB-clock
+/// age flags, so callers can tell a same-day double-tap from a prior-day session
+/// still inside vs outside the 24-hour checkout window.
 pub async fn find_open_with_local_date(
     executor: impl Executor<'_, Database = Postgres>,
     employee_id: Uuid,
     tz: &str,
-) -> AppResult<Option<(AttendanceRecord, time::Date, bool)>> {
+) -> AppResult<Option<OpenAttendanceInfo>> {
     let row = sqlx::query!(
         r#"SELECT id, company_id, employee_id, check_in_at, check_out_at, method, status,
                   latitude, longitude, checkout_latitude, checkout_longitude, notes, qr_token_id,
@@ -685,7 +696,8 @@ pub async fn find_open_with_local_date(
                   auto_closed_at, early_leave_minutes,
                   created_at, updated_at,
                   DATE(check_in_at AT TIME ZONE $2) AS "local_date!",
-                  (DATE(check_in_at AT TIME ZONE $2) = DATE(NOW() AT TIME ZONE $2)) AS "is_today!"
+                  (DATE(check_in_at AT TIME ZONE $2) = DATE(NOW() AT TIME ZONE $2)) AS "is_today!",
+                  (check_in_at <= NOW() - INTERVAL '24 hours') AS "is_older_than_24h!"
            FROM attendance_records
            WHERE employee_id = $1 AND check_out_at IS NULL
            LIMIT 1"#,
@@ -695,50 +707,49 @@ pub async fn find_open_with_local_date(
     .fetch_optional(executor)
     .await?;
 
-    Ok(row.map(|r| {
-        (
-            AttendanceRecord {
-                id: r.id,
-                company_id: r.company_id,
-                employee_id: r.employee_id,
-                check_in_at: r.check_in_at,
-                check_out_at: r.check_out_at,
-                method: r.method,
-                status: r.status,
-                latitude: r.latitude,
-                longitude: r.longitude,
-                checkout_latitude: r.checkout_latitude,
-                checkout_longitude: r.checkout_longitude,
-                notes: r.notes,
-                qr_token_id: r.qr_token_id,
-                created_by: r.created_by,
-                hours_worked: r.hours_worked,
-                overtime_hours: r.overtime_hours,
-                is_outside_geofence: r.is_outside_geofence,
-                is_offsite_network: r.is_offsite_network,
-                check_in_session_id: r.check_in_session_id,
-                check_out_session_id: r.check_out_session_id,
-                check_in_device_id: r.check_in_device_id,
-                check_out_device_id: r.check_out_device_id,
-                check_in_cookie_id: r.check_in_cookie_id,
-                check_out_cookie_id: r.check_out_cookie_id,
-                check_in_passkey_id: r.check_in_passkey_id,
-                check_in_user_agent: r.check_in_user_agent,
-                check_out_user_agent: r.check_out_user_agent,
-                is_untrusted_device: r.is_untrusted_device,
-                anomaly_flags: r.anomaly_flags,
-                check_in_photo_url: r.check_in_photo_url,
-                check_out_photo_url: r.check_out_photo_url,
-                check_in_photo_purged_at: r.check_in_photo_purged_at,
-                check_out_photo_purged_at: r.check_out_photo_purged_at,
-                auto_closed_at: r.auto_closed_at,
-                early_leave_minutes: r.early_leave_minutes,
-                created_at: r.created_at,
-                updated_at: r.updated_at,
-            },
-            r.local_date,
-            r.is_today,
-        )
+    Ok(row.map(|r| OpenAttendanceInfo {
+        record: AttendanceRecord {
+            id: r.id,
+            company_id: r.company_id,
+            employee_id: r.employee_id,
+            check_in_at: r.check_in_at,
+            check_out_at: r.check_out_at,
+            method: r.method,
+            status: r.status,
+            latitude: r.latitude,
+            longitude: r.longitude,
+            checkout_latitude: r.checkout_latitude,
+            checkout_longitude: r.checkout_longitude,
+            notes: r.notes,
+            qr_token_id: r.qr_token_id,
+            created_by: r.created_by,
+            hours_worked: r.hours_worked,
+            overtime_hours: r.overtime_hours,
+            is_outside_geofence: r.is_outside_geofence,
+            is_offsite_network: r.is_offsite_network,
+            check_in_session_id: r.check_in_session_id,
+            check_out_session_id: r.check_out_session_id,
+            check_in_device_id: r.check_in_device_id,
+            check_out_device_id: r.check_out_device_id,
+            check_in_cookie_id: r.check_in_cookie_id,
+            check_out_cookie_id: r.check_out_cookie_id,
+            check_in_passkey_id: r.check_in_passkey_id,
+            check_in_user_agent: r.check_in_user_agent,
+            check_out_user_agent: r.check_out_user_agent,
+            is_untrusted_device: r.is_untrusted_device,
+            anomaly_flags: r.anomaly_flags,
+            check_in_photo_url: r.check_in_photo_url,
+            check_out_photo_url: r.check_out_photo_url,
+            check_in_photo_purged_at: r.check_in_photo_purged_at,
+            check_out_photo_purged_at: r.check_out_photo_purged_at,
+            auto_closed_at: r.auto_closed_at,
+            early_leave_minutes: r.early_leave_minutes,
+            created_at: r.created_at,
+            updated_at: r.updated_at,
+        },
+        local_date: r.local_date,
+        is_today: r.is_today,
+        is_older_than_24h: r.is_older_than_24h,
     }))
 }
 
@@ -1077,6 +1088,7 @@ pub async fn update(
            SET check_in_at = $3, check_out_at = $4, status = $5::varchar, notes = $6,
                hours_worked = CASE
                    WHEN $4::timestamptz IS NULL OR $5::varchar = 'absent' THEN NULL
+                   WHEN ar.auto_closed_at IS NOT NULL AND NOT ($4::timestamptz IS DISTINCT FROM ar.check_out_at) THEN 0::numeric
                    ELSE GREATEST(
                        0::numeric,
                        ROUND(
@@ -1089,6 +1101,7 @@ pub async fn update(
                overtime_hours = CASE
                    WHEN $4::timestamptz IS NULL THEN NULL
                    WHEN $5::varchar = 'absent' THEN 0
+                   WHEN ar.auto_closed_at IS NOT NULL AND NOT ($4::timestamptz IS DISTINCT FROM ar.check_out_at) THEN 0::numeric
                    ELSE LEAST(
                        GREATEST(
                            0::numeric,
@@ -1125,7 +1138,7 @@ pub async fn update(
                    )
                END,
                -- A correction that supplies (or clears) the check-out resolves an
-               -- auto-closed session; editing anything else keeps the flag.
+               -- auto-closed session; editing anything else keeps the flag and zero hours.
                auto_closed_at = CASE
                    WHEN $4::timestamptz IS DISTINCT FROM ar.check_out_at THEN NULL
                    ELSE ar.auto_closed_at
@@ -1682,11 +1695,16 @@ pub async fn refresh_early_leave(
     Ok(value.flatten())
 }
 
-/// Open sessions the nightly closer should end for one company: open for more
-/// than `stale_hours`, or past the end of the shift they started in plus
-/// `buffer_hours`. The shift-end rule only applies when the check-in came
-/// before that shift's end, so an off-schedule (e.g. night) session is judged
-/// by the age rule alone. Sessions inside a locked payroll period are skipped.
+/// Open sessions the closer should end for one company:
+/// - Resolves the effective shift using the same arrival-window precedence as
+///   `shift_rules::arrival_status` (`early_from` up to 6h before start beats an
+///   overlapping prior overnight shift; `open` attendance has no shift bound).
+/// - When the check-in started before that shift's end, protect the active
+///   shift until `s.ends_at + buffer_hours` (or once past 24 hours).
+/// - When there is no fixed shift bound, close once older than `stale_hours`.
+///
+/// Sessions whose check-in or synthetic check-out range overlaps a locked payroll
+/// period are skipped.
 pub async fn find_stale_open_for_close(
     conn: &mut sqlx::PgConnection,
     company_id: Uuid,
@@ -1697,22 +1715,107 @@ pub async fn find_stale_open_for_close(
     let rows = sqlx::query!(
         r#"SELECT ar.id, ar.employee_id
            FROM attendance_records ar
-           LEFT JOIN LATERAL public.attendance_session_shift(
-               ar.employee_id, ar.company_id, ar.check_in_at, $2) s ON TRUE
+           LEFT JOIN LATERAL (
+               WITH today_plan AS (
+                   SELECT COALESCE(ews0.is_active, FALSE) AND COALESCE(ews0.is_open, FALSE) AS is_open_today
+                   FROM (SELECT 1) AS _
+                   LEFT JOIN LATERAL public.effective_employee_shift(
+                       ar.employee_id, (ar.check_in_at AT TIME ZONE $2)::date
+                   ) ews0 ON TRUE
+               ),
+               d AS (
+                   SELECT (ar.check_in_at AT TIME ZONE $2)::date - v.k AS day, v.k
+                   FROM (VALUES (-1), (0), (1)) v(k)
+               ),
+               plan AS (
+                   SELECT d.day, d.k,
+                          CASE
+                              WHEN ews.is_active IS TRUE THEN NOT ews.is_day_off AND NOT ews.is_open
+                              ELSE ws.start_time IS NOT NULL
+                                   AND COALESCE(
+                                       wdc.is_working_day,
+                                       NOT EXISTS (SELECT 1 FROM public.working_day_config w WHERE w.company_id = ar.company_id)
+                                           AND EXTRACT(DOW FROM d.day)::int BETWEEN 1 AND 5
+                                   )
+                          END AS has_plan,
+                          CASE WHEN ews.is_active IS TRUE THEN ews.start_time ELSE ws.start_time END AS st,
+                          CASE WHEN ews.is_active IS TRUE THEN ews.end_time ELSE ws.end_time END AS en,
+                          COALESCE(CASE WHEN ews.is_active IS TRUE THEN ews.grace_minutes ELSE ws.grace_minutes END, 0) AS gr
+                   FROM d
+                   CROSS JOIN today_plan tp
+                   LEFT JOIN LATERAL public.effective_employee_shift(ar.employee_id, d.day) ews ON TRUE
+                   LEFT JOIN public.company_work_schedules ws
+                          ON ws.company_id = ar.company_id AND ws.is_default = TRUE
+                   LEFT JOIN public.working_day_config wdc
+                          ON wdc.company_id = ar.company_id AND wdc.day_of_week = EXTRACT(DOW FROM d.day)::int
+                   WHERE NOT tp.is_open_today
+               ),
+               windows AS (
+                   SELECT p.k,
+                          (p.day + p.st) AT TIME ZONE $2 AS starts_at,
+                          ((p.day + p.st) AT TIME ZONE $2) + make_interval(mins => GREATEST(p.gr, 0)) AS late_after,
+                          ((p.day + p.st)
+                           + CASE WHEN p.en > p.st THEN p.en - p.st ELSE p.en - p.st + INTERVAL '1 day' END
+                          ) AT TIME ZONE $2 AS ends_at
+                   FROM plan p
+                   WHERE p.has_plan AND p.st IS NOT NULL AND p.en IS NOT NULL
+               ),
+               ranked AS (
+                   SELECT w.k, w.ends_at,
+                          CASE
+                              WHEN ar.check_in_at >= w.starts_at - INTERVAL '6 hours'
+                               AND ar.check_in_at <= w.late_after THEN 1
+                              WHEN ar.check_in_at > w.late_after
+                               AND ar.check_in_at < w.ends_at THEN 2
+                              WHEN w.k = 0 THEN 3
+                              ELSE 9
+                          END AS tier
+                   FROM windows w
+               )
+               SELECT ranked.ends_at
+               FROM ranked
+               WHERE ranked.tier <= 3
+               ORDER BY ranked.tier ASC, ranked.k ASC, ranked.ends_at DESC
+               LIMIT 1
+           ) s ON TRUE
+           CROSS JOIN LATERAL (
+               SELECT GREATEST(
+                   ar.check_in_at,
+                   COALESCE((
+                       SELECT MAX(GREATEST(ab.started_at, COALESCE(ab.ended_at, ab.started_at)))
+                       FROM attendance_breaks ab
+                       WHERE ab.attendance_record_id = ar.id AND ab.company_id = ar.company_id
+                   ), ar.check_in_at)
+               ) AS synthetic_check_out_at
+           ) b
            WHERE ar.company_id = $1
              AND ar.check_out_at IS NULL
              AND ar.status <> 'absent'
              AND ar.check_in_at <= NOW()
              AND (
-                 ar.check_in_at < NOW() - make_interval(hours => $3)
-                 OR (
+                 (
                      s.ends_at IS NOT NULL
                      AND ar.check_in_at < s.ends_at
-                     AND NOW() > s.ends_at + make_interval(hours => $4)
+                     AND (
+                         NOW() > s.ends_at + make_interval(hours => $4)
+                         OR ar.check_in_at < NOW() - INTERVAL '24 hours'
+                     )
+                 )
+                 OR (
+                     (s.ends_at IS NULL OR ar.check_in_at >= s.ends_at)
+                     AND ar.check_in_at < NOW() - make_interval(hours => $3)
                  )
              )
-             AND NOT public.attendance_period_locked(
-                 ar.employee_id, (ar.check_in_at AT TIME ZONE $2)::date)
+             AND NOT EXISTS (
+                 SELECT 1
+                 FROM public.payroll_runs pr
+                 JOIN public.payroll_items pi ON pi.payroll_run_id = pr.id
+                 WHERE pr.company_id = ar.company_id
+                   AND pi.employee_id = ar.employee_id
+                   AND pr.status IN ('processing', 'processed', 'pending_approval', 'approved', 'paid')
+                   AND pr.period_start <= (b.synthetic_check_out_at AT TIME ZONE $2)::date
+                   AND pr.period_end >= (ar.check_in_at AT TIME ZONE $2)::date
+             )
            ORDER BY ar.check_in_at
            FOR UPDATE OF ar SKIP LOCKED"#,
         company_id,
@@ -1725,18 +1828,197 @@ pub async fn find_stale_open_for_close(
     Ok(rows.into_iter().map(|r| (r.id, r.employee_id)).collect())
 }
 
-/// End the given open sessions without inventing hours: any open break is
-/// closed at its own start, the check-out is set to the last known activity
-/// (the check-in, or the latest break bound), hours and overtime are zero, and
-/// the row is flagged `auto_closed_at` for HR review. Returns the ids closed.
+/// Find and lock a single employee's stale prior-local-day open session during
+/// a live check-in transaction. Uses `FOR UPDATE OF ar` (no `SKIP LOCKED`) so
+/// concurrent writers serialize deterministically.
+pub async fn find_stale_open_for_employee_checkin(
+    conn: &mut sqlx::PgConnection,
+    company_id: Uuid,
+    employee_id: Uuid,
+    tz: &str,
+    stale_hours: i32,
+    buffer_hours: i32,
+) -> AppResult<Option<Uuid>> {
+    let id = sqlx::query_scalar!(
+        r#"SELECT ar.id
+           FROM attendance_records ar
+           LEFT JOIN LATERAL (
+               WITH today_plan AS (
+                   SELECT COALESCE(ews0.is_active, FALSE) AND COALESCE(ews0.is_open, FALSE) AS is_open_today
+                   FROM (SELECT 1) AS _
+                   LEFT JOIN LATERAL public.effective_employee_shift(
+                       ar.employee_id, (ar.check_in_at AT TIME ZONE $3)::date
+                   ) ews0 ON TRUE
+               ),
+               d AS (
+                   SELECT (ar.check_in_at AT TIME ZONE $3)::date - v.k AS day, v.k
+                   FROM (VALUES (-1), (0), (1)) v(k)
+               ),
+               plan AS (
+                   SELECT d.day, d.k,
+                          CASE
+                              WHEN ews.is_active IS TRUE THEN NOT ews.is_day_off AND NOT ews.is_open
+                              ELSE ws.start_time IS NOT NULL
+                                   AND COALESCE(
+                                       wdc.is_working_day,
+                                       NOT EXISTS (SELECT 1 FROM public.working_day_config w WHERE w.company_id = ar.company_id)
+                                           AND EXTRACT(DOW FROM d.day)::int BETWEEN 1 AND 5
+                                   )
+                          END AS has_plan,
+                          CASE WHEN ews.is_active IS TRUE THEN ews.start_time ELSE ws.start_time END AS st,
+                          CASE WHEN ews.is_active IS TRUE THEN ews.end_time ELSE ws.end_time END AS en,
+                          COALESCE(CASE WHEN ews.is_active IS TRUE THEN ews.grace_minutes ELSE ws.grace_minutes END, 0) AS gr
+                   FROM d
+                   CROSS JOIN today_plan tp
+                   LEFT JOIN LATERAL public.effective_employee_shift(ar.employee_id, d.day) ews ON TRUE
+                   LEFT JOIN public.company_work_schedules ws
+                          ON ws.company_id = ar.company_id AND ws.is_default = TRUE
+                   LEFT JOIN public.working_day_config wdc
+                          ON wdc.company_id = ar.company_id AND wdc.day_of_week = EXTRACT(DOW FROM d.day)::int
+                   WHERE NOT tp.is_open_today
+               ),
+               windows AS (
+                   SELECT p.k,
+                          (p.day + p.st) AT TIME ZONE $3 AS starts_at,
+                          ((p.day + p.st) AT TIME ZONE $3) + make_interval(mins => GREATEST(p.gr, 0)) AS late_after,
+                          ((p.day + p.st)
+                           + CASE WHEN p.en > p.st THEN p.en - p.st ELSE p.en - p.st + INTERVAL '1 day' END
+                          ) AT TIME ZONE $3 AS ends_at
+                   FROM plan p
+                   WHERE p.has_plan AND p.st IS NOT NULL AND p.en IS NOT NULL
+               ),
+               ranked AS (
+                   SELECT w.k, w.ends_at,
+                          CASE
+                              WHEN ar.check_in_at >= w.starts_at - INTERVAL '6 hours'
+                               AND ar.check_in_at <= w.late_after THEN 1
+                              WHEN ar.check_in_at > w.late_after
+                               AND ar.check_in_at < w.ends_at THEN 2
+                              WHEN w.k = 0 THEN 3
+                              ELSE 9
+                          END AS tier
+                   FROM windows w
+               )
+               SELECT ranked.ends_at
+               FROM ranked
+               WHERE ranked.tier <= 3
+               ORDER BY ranked.tier ASC, ranked.k ASC, ranked.ends_at DESC
+               LIMIT 1
+           ) s ON TRUE
+           CROSS JOIN LATERAL (
+               SELECT GREATEST(
+                   ar.check_in_at,
+                   COALESCE((
+                       SELECT MAX(GREATEST(ab.started_at, COALESCE(ab.ended_at, ab.started_at)))
+                       FROM attendance_breaks ab
+                       WHERE ab.attendance_record_id = ar.id AND ab.company_id = ar.company_id
+                   ), ar.check_in_at)
+               ) AS synthetic_check_out_at
+           ) b
+           WHERE ar.company_id = $1
+             AND ar.employee_id = $2
+             AND ar.check_out_at IS NULL
+             AND ar.status <> 'absent'
+             AND ar.check_in_at <= NOW()
+             AND (ar.check_in_at AT TIME ZONE $3)::date < (NOW() AT TIME ZONE $3)::date
+             AND (
+                 (
+                     s.ends_at IS NOT NULL
+                     AND ar.check_in_at < s.ends_at
+                     AND (
+                         NOW() > s.ends_at + make_interval(hours => $5)
+                         OR ar.check_in_at < NOW() - INTERVAL '24 hours'
+                     )
+                 )
+                 OR (
+                     (s.ends_at IS NULL OR ar.check_in_at >= s.ends_at)
+                     AND ar.check_in_at < NOW() - make_interval(hours => $4)
+                 )
+             )
+             AND NOT EXISTS (
+                 SELECT 1
+                 FROM public.payroll_runs pr
+                 JOIN public.payroll_items pi ON pi.payroll_run_id = pr.id
+                 WHERE pr.company_id = ar.company_id
+                   AND pi.employee_id = ar.employee_id
+                   AND pr.status IN ('processing', 'processed', 'pending_approval', 'approved', 'paid')
+                   AND pr.period_start <= (b.synthetic_check_out_at AT TIME ZONE $3)::date
+                   AND pr.period_end >= (ar.check_in_at AT TIME ZONE $3)::date
+             )
+           ORDER BY ar.check_in_at
+           LIMIT 1
+           FOR UPDATE OF ar"#,
+        company_id,
+        employee_id,
+        tz,
+        stale_hours,
+        buffer_hours,
+    )
+    .fetch_optional(&mut *conn)
+    .await?;
+    Ok(id)
+}
+
+/// End the given open sessions without inventing hours: re-locks candidate rows
+/// and revalidates the finalized `[check_in_at, synthetic_check_out_at]` range
+/// against processed payroll periods before closing any open break at its own
+/// start, setting hours/overtime to zero, and flagging `auto_closed_at`.
 pub async fn auto_close_sessions(
     conn: &mut sqlx::PgConnection,
     company_id: Uuid,
     record_ids: &[Uuid],
+    tz: &str,
 ) -> AppResult<Vec<Uuid>> {
     if record_ids.is_empty() {
         return Ok(Vec::new());
     }
+    let eligible_ids = sqlx::query_scalar!(
+        r#"WITH locked_rows AS (
+               SELECT ar.id, ar.company_id, ar.employee_id, ar.check_in_at
+               FROM attendance_records ar
+               WHERE ar.company_id = $1
+                 AND ar.id = ANY($2)
+                 AND ar.check_out_at IS NULL
+               ORDER BY ar.id
+               FOR UPDATE
+           ),
+           bounds AS (
+               SELECT lr.id, lr.company_id, lr.employee_id, lr.check_in_at,
+                      GREATEST(
+                          lr.check_in_at,
+                          COALESCE((
+                              SELECT MAX(GREATEST(ab.started_at, COALESCE(ab.ended_at, ab.started_at)))
+                              FROM attendance_breaks ab
+                              WHERE ab.attendance_record_id = lr.id
+                                AND ab.company_id = lr.company_id
+                          ), lr.check_in_at)
+                      ) AS synthetic_check_out_at
+               FROM locked_rows lr
+           )
+           SELECT b.id
+           FROM bounds b
+           WHERE NOT EXISTS (
+               SELECT 1
+               FROM public.payroll_runs pr
+               JOIN public.payroll_items pi ON pi.payroll_run_id = pr.id
+               WHERE pr.company_id = b.company_id
+                 AND pi.employee_id = b.employee_id
+                 AND pr.status IN ('processing', 'processed', 'pending_approval', 'approved', 'paid')
+                 AND pr.period_start <= (b.synthetic_check_out_at AT TIME ZONE $3)::date
+                 AND pr.period_end >= (b.check_in_at AT TIME ZONE $3)::date
+           )
+           ORDER BY b.id"#,
+        company_id,
+        record_ids,
+        tz,
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+
+    if eligible_ids.is_empty() {
+        return Ok(Vec::new());
+    }
+
     sqlx::query!(
         r#"UPDATE attendance_breaks
            SET ended_at = started_at
@@ -1744,7 +2026,7 @@ pub async fn auto_close_sessions(
              AND attendance_record_id = ANY($2)
              AND ended_at IS NULL"#,
         company_id,
-        record_ids,
+        &eligible_ids,
     )
     .execute(&mut *conn)
     .await?;
@@ -1773,7 +2055,7 @@ pub async fn auto_close_sessions(
              AND ar.check_out_at IS NULL
            RETURNING ar.id"#,
         company_id,
-        record_ids,
+        &eligible_ids,
     )
     .fetch_all(&mut *conn)
     .await?;

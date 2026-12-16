@@ -5,6 +5,7 @@ use sqlx::PgPool;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
+use super::auto_close;
 use super::checkin::{
     determine_checkin_status, ensure_no_active_checkin, insert_checkin, observe_network,
     push_unique_flag, redact_attendance_for_audit,
@@ -870,23 +871,39 @@ pub async fn kiosk_camera_check_in(
         let open =
             attendance_records::find_latest_open_24h(pool, personal.employee_id, cred.company_id)
                 .await?;
-        if open.is_none() {
-            match attendance_records::find_open_with_local_date(pool, personal.employee_id, &tz)
-                .await?
+        let Some(open_rec) = open else {
+            return match attendance_records::find_open_with_local_date(
+                pool,
+                personal.employee_id,
+                &tz,
+            )
+            .await?
             {
-                Some((record, local_date, _)) if record.company_id == cred.company_id => {
-                    return Err(AppError::BadRequest(format!(
-                        "Your session from {local_date} is more than 24 hours old and can no longer be closed here. Ask an administrator to correct it."
-                    )));
+                Some(info)
+                    if info.record.company_id == cred.company_id
+                        && info.record.check_in_at <= personal.created_at =>
+                {
+                    Err(AppError::BadRequest(format!(
+                        "Your session from {} is more than 24 hours old and can no longer be closed here. Ask an administrator to correct it.",
+                        info.local_date
+                    )))
                 }
-                _ => {
-                    return Err(AppError::BadRequest(
-                        "No active check-in found. Please check in before checking out.".into(),
-                    ));
-                }
-            }
+                Some(_) => Err(AppError::Conflict(
+                    "Your previous check-in session was already closed. Refresh attendance to see your current status."
+                        .into(),
+                )),
+                _ => Err(AppError::BadRequest(
+                    "No active check-in found. Please check in before checking out.".into(),
+                )),
+            };
+        };
+        if open_rec.check_in_at > personal.created_at {
+            return Err(AppError::Conflict(
+                "Your previous check-in session was already closed. Refresh attendance to see your current status."
+                    .into(),
+            ));
         }
-        open
+        Some(open_rec)
     } else {
         ensure_no_active_checkin(pool, personal.employee_id, &tz).await?;
         if !security.allow_split_shifts
@@ -1011,6 +1028,7 @@ pub async fn kiosk_camera_check_in(
                 &mut check_tx,
                 &CheckOutUpdateParams {
                     employee_id: personal.employee_id,
+                    expected_record_id: preloaded_open.as_ref().map(|r| r.id),
                     latitude: None,
                     longitude: None,
                     company_id: cred.company_id,
@@ -1043,9 +1061,31 @@ pub async fn kiosk_camera_check_in(
                     let st = rec.status.clone();
                     Ok((rec, ts, st))
                 }
-                None => Err(AppError::BadRequest(
-                    "No active check-in found. Please check in before checking out.".into(),
-                )),
+                None => {
+                    match attendance_records::find_open_with_local_date(
+                        pool,
+                        personal.employee_id,
+                        &tz,
+                    )
+                    .await?
+                    {
+                        Some(info)
+                            if preloaded_open
+                                .as_ref()
+                                .is_some_and(|open| open.id == info.record.id)
+                                && info.record.company_id == cred.company_id =>
+                        {
+                            Err(AppError::BadRequest(format!(
+                                "Your session from {} is more than 24 hours old and can no longer be closed here. Ask an administrator to correct it.",
+                                info.local_date
+                            )))
+                        }
+                        _ => Err(AppError::Conflict(
+                            "Your previous check-in session was already closed. Refresh attendance to see your current status."
+                                .into(),
+                        )),
+                    }
+                }
             }
         } else {
             let status =
@@ -1070,10 +1110,17 @@ pub async fn kiosk_camera_check_in(
                 push_unique_flag(&mut flags, "fresh_session");
             }
 
-            let rec = insert_checkin(pool, personal.employee_id, &tz, || async {
+            let (rec, closed_prior_id) = insert_checkin(pool, personal.employee_id, &tz, || async {
                 let mut in_tx = pool.begin().await?;
                 employees::lock_for_update(&mut *in_tx, personal.employee_id, cred.company_id)
                     .await?;
+                let closed_prior_id = auto_close::close_stale_for_employee_in_tx(
+                    &mut in_tx,
+                    cred.company_id,
+                    personal.employee_id,
+                    &tz,
+                )
+                .await?;
                 if !security.allow_split_shifts
                     && attendance_records::exists_completed_checkin_today(
                         &mut *in_tx,
@@ -1142,9 +1189,36 @@ pub async fn kiosk_camera_check_in(
                 )
                 .await?;
                 in_tx.commit().await?;
-                Ok(record)
+                Ok((record, closed_prior_id))
             })
             .await?;
+
+            if let Some(closed_id) = closed_prior_id {
+                tracing::info!(
+                    company_id = %cred.company_id,
+                    employee_id = %personal.employee_id,
+                    closed_record_id = %closed_id,
+                    new_record_id = %rec.id,
+                    "auto-closed stale prior-day session on kiosk camera check-in"
+                );
+                let _ = audit_service::log_action_with_metadata(
+                    pool,
+                    Some(cred.company_id),
+                    Some(personal.user_id),
+                    "auto_close",
+                    "attendance_record",
+                    Some(closed_id),
+                    None,
+                    Some(serde_json::json!({
+                        "employee_id": personal.employee_id,
+                        "auto_closed": true,
+                        "replaced_by_record_id": rec.id,
+                    })),
+                    Some("Auto-closed stale prior-day attendance session on new check-in"),
+                    audit_meta,
+                )
+                .await;
+            }
 
             observe_network(
                 pool,

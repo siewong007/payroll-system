@@ -139,6 +139,7 @@ describe('Statutory Rule-Set Governance Console', () => {
         push_outbox: { last_run_at: null, ok: null, stale: false, last_error: null, processed: null },
         orphan_upload_sweep: { last_run_at: null, ok: null, stale: false, last_error: null, processed: null },
         compliance_alerts: { last_run_at: null, ok: null, stale: false, last_error: null, processed: null },
+        stale_checkin_closer: { last_run_at: null, ok: null, stale: false, last_error: null, processed: null },
       },
       queues: {
         email_outbox_pending: 0,

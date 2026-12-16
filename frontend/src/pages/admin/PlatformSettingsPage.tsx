@@ -182,6 +182,15 @@ export function PlatformSettingsPage() {
           label: t('platformAdmin.health.jobComplianceAlerts'),
           health: healthQuery.data.jobs.compliance_alerts,
         },
+        ...(healthQuery.data.jobs.stale_checkin_closer
+          ? [
+              {
+                key: 'stale-checkin-closer',
+                label: t('platformAdmin.health.jobStaleCheckinCloser'),
+                health: healthQuery.data.jobs.stale_checkin_closer,
+              },
+            ]
+          : []),
       ].filter((row): row is { key: string; label: string; health: AdminJobHealth } => Boolean(row.health))
     : [];
 

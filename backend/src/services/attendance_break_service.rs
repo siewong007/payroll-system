@@ -65,6 +65,9 @@ pub async fn start_break(
     }
 
     let mut tx = pool.begin().await?;
+    // Acquire the canonical employee lock before locking the attendance row so
+    // break punches never deadlock with check-in's on-demand stale closer.
+    employees::lock_for_update(&mut *tx, employee_id, company_id).await?;
     let record_id = attendance_breaks::lock_open_record_in_24h(&mut *tx, company_id, employee_id)
         .await?
         .ok_or_else(|| AppError::BadRequest("No active check-in found to start a break".into()))?;
@@ -103,9 +106,18 @@ pub async fn end_break(
     company_id: Uuid,
     employee_id: Uuid,
 ) -> AppResult<AttendanceBreak> {
-    attendance_breaks::close_open_for_employee(pool, company_id, employee_id)
+    let mut tx = pool.begin().await?;
+    // Acquire employees -> attendance_records -> attendance_breaks in canonical
+    // lock order so ending a break serializes cleanly with stale auto-close.
+    employees::lock_for_update(&mut *tx, employee_id, company_id).await?;
+    attendance_breaks::lock_open_record_for_employee(&mut *tx, company_id, employee_id)
         .await?
-        .ok_or_else(|| AppError::BadRequest("No active break to end".into()))
+        .ok_or_else(|| AppError::BadRequest("No active break to end".into()))?;
+    let ended = attendance_breaks::close_open_for_employee(&mut *tx, company_id, employee_id)
+        .await?
+        .ok_or_else(|| AppError::BadRequest("No active break to end".into()))?;
+    tx.commit().await?;
+    Ok(ended)
 }
 
 pub async fn list_anomaly_dismissals(

@@ -403,7 +403,7 @@ export function MyAttendance() {
       {hasEmployee && hasCompany && <PortalShiftSwapsCard />}
 
       {hasEmployee && (
-        <div className="card !p-0 overflow-hidden">
+        <div id="attendance-history" className="card !p-0 overflow-hidden">
           <div className="px-4 sm:px-5 py-4 border-b border-gray-100 dark:border-slate-800 flex flex-wrap items-center gap-3">
             <div className="flex items-center gap-2">
               <Clock className="w-4 h-4 text-gray-500 dark:text-slate-400" aria-hidden="true" />

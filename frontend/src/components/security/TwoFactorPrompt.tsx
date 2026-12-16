@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Loader2, ShieldCheck } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { TurnstileWidget } from '@/components/security/TurnstileWidget';
-import { turnstileEnabled, useTurnstileWaiter } from '@/hooks/useTurnstileWaiter';
+import { useTurnstileWaiter } from '@/hooks/useTurnstileWaiter';
 import { getErrorMessage } from '@/lib/utils';
 import type { User } from '@/types';
 
@@ -27,25 +27,36 @@ export function TwoFactorPrompt({ mfaToken, onSuccess, onBack }: TwoFactorPrompt
     handleVerify: handleTurnstileVerify,
     handleExpire: handleTurnstileExpire,
     handleError: handleTurnstileError,
-    resetWidget: resetTurnstileWidget,
-  } = useTurnstileWaiter();
+  } = useTurnstileWaiter({
+    onVerified: () => {
+      setError((prev) =>
+        prev === t('auth.verificationSlow') || prev === t('auth.verificationFailed') ? '' : prev,
+      );
+    },
+  });
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
     setLoading(true);
     try {
-      const captcha = await waitForTurnstileToken();
-      if (turnstileEnabled() && !captcha) {
+      const verification = await waitForTurnstileToken();
+      if (verification.kind === 'timeout') {
         setError(t('auth.verificationSlow'));
         return;
       }
-      const user = captcha
-        ? await completeTwoFactorLogin(mfaToken, code.trim(), captcha)
+      if (verification.kind === 'failed') {
+        setError(t('auth.verificationFailed'));
+        return;
+      }
+      if (verification.kind === 'cancelled') {
+        return;
+      }
+      const user = verification.kind === 'verified'
+        ? await completeTwoFactorLogin(mfaToken, code.trim(), verification.token)
         : await completeTwoFactorLogin(mfaToken, code.trim());
       onSuccess(user);
     } catch (err: unknown) {
-      resetTurnstileWidget();
       setError(getErrorMessage(err, t('auth.twoFactor.invalidOrExpired')));
     } finally {
       setLoading(false);
@@ -86,7 +97,7 @@ export function TwoFactorPrompt({ mfaToken, onSuccess, onBack }: TwoFactorPrompt
           required
         />
 
-        <div className="flex justify-center">
+        <div className="w-full flex justify-center">
           <TurnstileWidget
             ref={turnstileRef}
             action="totp_verify"

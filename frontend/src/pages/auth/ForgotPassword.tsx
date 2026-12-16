@@ -6,7 +6,6 @@ import { forgotPassword } from '@/api/admin';
 import { BrandLogo } from '@/components/ui/BrandLogo';
 import { AuthLayout } from '@/components/layout/AuthLayout';
 import { TurnstileWidget } from '@/components/security/TurnstileWidget';
-import { turnstileEnabled } from '@/lib/turnstile';
 import { useTurnstileWaiter } from '@/hooks/useTurnstileWaiter';
 import { getErrorMessage } from '@/lib/utils';
 
@@ -23,23 +22,34 @@ export function ForgotPassword() {
     handleExpire: handleTurnstileExpire,
     handleError: handleTurnstileError,
     resetWidget: resetTurnstileWidget,
-  } = useTurnstileWaiter();
+  } = useTurnstileWaiter({
+    onVerified: () => {
+      setError((prev) =>
+        prev === t('auth.verificationSlow') || prev === t('auth.verificationFailed') ? '' : prev,
+      );
+    },
+  });
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
     setLoading(true);
     try {
-      const token = await waitForTurnstileToken();
-      if (turnstileEnabled() && !token) {
-        resetTurnstileWidget();
+      const verification = await waitForTurnstileToken();
+      if (verification.kind === 'timeout') {
         setError(t('auth.verificationSlow'));
         return;
       }
-      await forgotPassword(email, token);
+      if (verification.kind === 'failed') {
+        setError(t('auth.verificationFailed'));
+        return;
+      }
+      if (verification.kind === 'cancelled') {
+        return;
+      }
+      await forgotPassword(email, verification.kind === 'verified' ? verification.token : undefined);
       setSubmitted(true);
     } catch (err: unknown) {
-      resetTurnstileWidget();
       setError(getErrorMessage(err, t('auth.forgot.failed')));
     } finally {
       setLoading(false);
@@ -111,7 +121,7 @@ export function ForgotPassword() {
               />
             </div>
 
-            <div className="flex justify-center">
+            <div className="w-full flex justify-center">
               <TurnstileWidget
                 ref={turnstileRef}
                 action="forgot_password"

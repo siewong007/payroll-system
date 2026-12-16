@@ -112,20 +112,19 @@ pub async fn get_my_attendance(
 }
 
 /// Get today's check-in for the current employee (if any), falling back to an
-/// open check-in started within the last 24 hours for overnight/night-shift workers.
+/// open check-in started strictly within the last 24 hours (matching checkout
+/// eligibility) for overnight/night-shift workers.
 pub async fn get_today_checkin(
     pool: &PgPool,
     employee_id: Uuid,
     company_id: Uuid,
 ) -> AppResult<Option<AttendanceRecord>> {
-    let tz = get_company_timezone(pool, company_id).await;
-    if let Some((record, _, _)) =
-        attendance_records::find_open_with_local_date(pool, employee_id, &tz).await?
-        && record.company_id == company_id
-        && OffsetDateTime::now_utc() - record.check_in_at <= time::Duration::hours(24)
+    if let Some(open) =
+        attendance_records::find_latest_open_24h(pool, employee_id, company_id).await?
     {
-        return Ok(Some(record));
+        return Ok(Some(open));
     }
+    let tz = get_company_timezone(pool, company_id).await;
     attendance_records::get_today(pool, employee_id, &tz).await
 }
 

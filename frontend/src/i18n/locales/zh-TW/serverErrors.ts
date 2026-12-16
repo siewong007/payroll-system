@@ -539,6 +539,7 @@ export const zhTWServerErrors: typeof enServerErrors = {
     "youHaveACheckInFromXThat": '您有一筆來自 {{local_date}} 的打卡記錄從未簽退。請從該工作階段簽退，或讓管理員更正，然後再在今天打卡。',
     "youHaveAlreadyCheckedInTodayPleaseCheck": '您今天已打卡。請先簽退。',
     "yourSessionFromXIsMoreThan24": '您來自 {{local_date}} 的工作階段已超過 24 小時，無法在此關閉。請讓管理員更正。',
+    "yourPreviousCheckInSessionWasAlreadyClosed": '您先前的打卡工作階段已關閉。請重新整理出勤頁面查看目前狀態。',
     "youreNotOnAnApprovedOfficeNetworkConnect": '您不在已核准的辦公網路上。請連接辦公 Wi-Fi 後重試 — 如果您已在辦公網路上，請讓管理員檢查已核准的網路。',
     "youreSignedInToXThisCodeIs": '您目前登入的是{{company_name}}。此 QR 碼屬於其他工作場所，請掃描您自己工作場所的 kiosk。',
     "twoFaSetupStateChangedWhileConfirming": '確認期間 2FA 設定狀態已變更。請重新開始 2FA 設定並重試。',

@@ -218,6 +218,7 @@ export const zhTWAdmin: typeof enAdmin = {
       jobPushOutbox: 'Web Push 佇列輪詢器',
       jobOrphanUploadSweep: '孤立上傳檔案清理',
       jobComplianceAlerts: '合規到期提醒',
+      jobStaleCheckinCloser: '過期打卡自動關閉',
       healthy: '正常',
       stale: '已過期',
       failed: '失敗',

@@ -8,7 +8,6 @@ import { Skeleton } from '@/components/ui/Skeleton';
 import { AuthLayout } from '@/components/layout/AuthLayout';
 import { TurnstileWidget } from '@/components/security/TurnstileWidget';
 import { PASSWORD_MAX_BYTES, PASSWORD_MIN_LENGTH, passwordPolicyHint, validatePassword } from '@/lib/password';
-import { turnstileEnabled } from '@/lib/turnstile';
 import { useTurnstileWaiter } from '@/hooks/useTurnstileWaiter';
 import { getErrorMessage } from '@/lib/utils';
 
@@ -45,8 +44,13 @@ export function ResetPassword() {
     handleVerify: handleTurnstileVerify,
     handleExpire: handleTurnstileExpire,
     handleError: handleTurnstileError,
-    resetWidget: resetTurnstileWidget,
-  } = useTurnstileWaiter();
+  } = useTurnstileWaiter({
+    onVerified: () => {
+      setError((prev) =>
+        prev === t('auth.verificationSlow') || prev === t('auth.verificationFailed') ? '' : prev,
+      );
+    },
+  });
 
   useEffect(() => {
     if (
@@ -84,16 +88,25 @@ export function ResetPassword() {
 
     setLoading(true);
     try {
-      const captcha = await waitForTurnstileToken();
-      if (turnstileEnabled() && !captcha) {
-        resetTurnstileWidget();
+      const verification = await waitForTurnstileToken();
+      if (verification.kind === 'timeout') {
         setError(t('auth.verificationSlow'));
         return;
       }
-      await resetPassword(token, password, captcha);
+      if (verification.kind === 'failed') {
+        setError(t('auth.verificationFailed'));
+        return;
+      }
+      if (verification.kind === 'cancelled') {
+        return;
+      }
+      await resetPassword(
+        token,
+        password,
+        verification.kind === 'verified' ? verification.token : undefined,
+      );
       setSuccess(true);
     } catch (err: unknown) {
-      resetTurnstileWidget();
       setError(getErrorMessage(err, t('auth.reset.failed')));
     } finally {
       setLoading(false);
@@ -222,7 +235,7 @@ export function ResetPassword() {
               </div>
             </div>
 
-            <div className="flex justify-center">
+            <div className="w-full flex justify-center">
               <TurnstileWidget
                 ref={turnstileRef}
                 action="reset_password"

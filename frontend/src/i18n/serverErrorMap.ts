@@ -747,6 +747,7 @@ export const SERVER_ERROR_KEYS: Record<string, string> = {
   'You do not have permission to approve single-level leave requests': 'serverErrors.youDoNotHavePermissionToApproveSingleLevelLeaveRequests',
   'You do not have permission to approve single-level overtime requests': 'serverErrors.youDoNotHavePermissionToApproveSingleLevelOvertimeRequests',
   'You do not have permission to perform Level 1 approvals': 'serverErrors.youDoNotHavePermissionToPerformLevel1Approvals',
+  'Your previous check-in session was already closed. Refresh attendance to see your current status.': 'serverErrors.yourPreviousCheckInSessionWasAlreadyClosed',
 };
 
 export const SERVER_ERROR_PATTERNS: ServerErrorPattern[] = [
