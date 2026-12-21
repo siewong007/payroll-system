@@ -2,7 +2,7 @@
 # Idempotent installer for the vps-av1w host-ops bundle (monitoring, backups,
 # hardening). Run as root by .github/workflows/host-ops.yml:
 #
-#   install.sh <bundle-dir> [install|report|audit|mail-test|staging-*|sandbox-*|kiosk-salim-inn|kiosk-access|attendance-roweslee|ekoway-users|ekoway-test-passwords|smtp-status|smtp-install|smtp-test-send|smtp-reset-rurin|salim-inn-working-days-status|salim-inn-working-days-apply|salim-inn-auto-absent-preview|data-audit|attendance-fixes-preview|attendance-fixes-apply]
+#   install.sh <bundle-dir> [install|report|audit|mail-test|staging-*|sandbox-*|kiosk-salim-inn|kiosk-access|attendance-roweslee|ekoway-users|ekoway-test-passwords|smtp-status|smtp-install|smtp-test-send|smtp-reset-rurin|salim-inn-working-days-status|salim-inn-working-days-apply|salim-inn-auto-absent-preview|data-audit|attendance-fixes-preview|attendance-fixes-apply|salim-21dec-lookup]
 #
 # <bundle-dir>/secrets/<NAME> holds one GitHub secret per file (0600). Only the
 # names in ALLOWED_SECRETS are accepted; a name that is absent from the bundle
@@ -49,7 +49,8 @@ case "$MODE" in
   salim-inn-auto-absent-preview) exec bash "$BUNDLE/bin/salim-inn-auto-absent-preview.sh" ;;  # read-only: who the weekend auto-absent job would mark
   data-audit) exec bash "$BUNDLE/bin/data-audit.sh" ;;  # read-only: production data audit (counts only)
   attendance-fixes-preview) exec bash "$BUNDLE/bin/attendance-fixes.sh" preview ;;  # read-only: attendance fix counts per company
-  attendance-fixes-apply) exec bash "$BUNDLE/bin/attendance-fixes.sh" apply ;;  # one-off: back up + delete auto placeholder absences outside processed payroll
+  attendance-fixes-apply) exec bash "$BUNDLE/bin/attendance-fixes.sh" apply ;;
+  salim-21dec-lookup) exec bash "$BUNDLE/bin/salim-21dec-lookup.sh" ;;  # read-only: Salim Inn 21 Dec 2026 attendance rows  # one-off: back up + delete auto placeholder absences outside processed payroll
   ekoway-users) export BUNDLE; exec bash "$BUNDLE/bin/ekoway-users.sh" ;;  # read-only: Ekoway login inventory
   ekoway-test-passwords) export BUNDLE; exec bash "$BUNDLE/bin/ekoway-test-passwords.sh" ;;  # one-off: apply pre-hashed test passwords
   smtp-status) exec bash "$BUNDLE/bin/smtp-status.sh" ;;  # read-only: app SMTP mailer config (no secret values)
