@@ -595,6 +595,184 @@ async fn correction_requires_reason_supports_clears_and_writes_scoped_audit() {
     );
 }
 
+async fn link_user_to_employee(pool: &sqlx::PgPool, user_id: uuid::Uuid, employee_id: uuid::Uuid) {
+    sqlx::query("UPDATE users SET employee_id = $1 WHERE id = $2")
+        .bind(employee_id)
+        .bind(user_id)
+        .execute(pool)
+        .await
+        .expect("link user to employee");
+}
+
+async fn insert_closed_attendance_record(
+    pool: &sqlx::PgPool,
+    company_id: uuid::Uuid,
+    employee_id: uuid::Uuid,
+) -> uuid::Uuid {
+    sqlx::query_scalar(
+        r#"INSERT INTO attendance_records
+           (company_id, employee_id, check_in_at, check_out_at, method, status, hours_worked)
+           VALUES ($1, $2, NOW() - INTERVAL '9 hours', NOW() - INTERVAL '1 hour',
+                   'manual', 'present', 8.0)
+           RETURNING id"#,
+    )
+    .bind(company_id)
+    .bind(employee_id)
+    .fetch_one(pool)
+    .await
+    .expect("insert attendance record")
+}
+
+fn own_record_correction(reason: &str) -> UpdateAttendanceRecordRequest {
+    UpdateAttendanceRecordRequest {
+        check_in_at: None,
+        check_out_at: None,
+        status: Some("late".into()),
+        notes: Some("Corrected own clock times".into()),
+        clear_check_out: None,
+        clear_notes: None,
+        reason: reason.into(),
+    }
+}
+
+#[tokio::test]
+async fn admin_and_super_admin_can_correct_their_own_attendance_with_reason_and_audit() {
+    let Some(pool) = skip_if_no_db().await else {
+        return;
+    };
+
+    for role in ["admin", "super_admin"] {
+        let (company_id, employee_id) = seed_company_and_employee(&pool).await;
+        let actor = seed_user(&pool, company_id, role).await;
+        link_user_to_employee(&pool, actor, employee_id).await;
+        let record_id = insert_closed_attendance_record(&pool, company_id, employee_id).await;
+
+        let blank = own_record_correction("   ");
+        let blank_err = attendance_service::update_attendance_record(
+            &pool, company_id, record_id, &blank, actor, None,
+        )
+        .await
+        .expect_err("own-record correction still requires a reason");
+        assert!(matches!(blank_err, AppError::BadRequest(_)));
+
+        let req = own_record_correction("改正出勤時間");
+        let record = attendance_service::update_attendance_record(
+            &pool, company_id, record_id, &req, actor, None,
+        )
+        .await
+        .unwrap_or_else(|err| panic!("{role} should correct own attendance, got {err:?}"));
+        assert_eq!(record.status, "late");
+        assert_eq!(record.notes.as_deref(), Some("Corrected own clock times"));
+
+        let (audit_company, description): (Option<uuid::Uuid>, Option<String>) = sqlx::query_as(
+            r#"SELECT company_id, description FROM audit_logs
+               WHERE entity_type = 'attendance_record' AND action = 'update' AND entity_id = $1
+               ORDER BY created_at DESC LIMIT 1"#,
+        )
+        .bind(record_id)
+        .fetch_one(&pool)
+        .await
+        .expect("correction audit row must exist");
+        assert_eq!(audit_company, Some(company_id));
+        assert!(
+            description.unwrap_or_default().contains("改正出勤時間"),
+            "audit description must carry the correction reason"
+        );
+
+        let override_logged: bool = sqlx::query_scalar(
+            r#"SELECT EXISTS(
+                SELECT 1 FROM audit_logs
+                WHERE company_id = $1
+                  AND entity_id = $2
+                  AND entity_type = 'attendance_record'
+                  AND action = 'self_attendance_override'
+                  AND new_values @> '{"self_target": true, "action": "update_attendance_record"}'::jsonb
+            )"#,
+        )
+        .bind(company_id)
+        .bind(record_id)
+        .fetch_one(&pool)
+        .await
+        .expect("query override audit");
+        assert!(
+            override_logged,
+            "{role} own-record correction must write a self_attendance_override audit row"
+        );
+    }
+}
+
+#[tokio::test]
+async fn hr_manager_cannot_correct_their_own_attendance_record() {
+    let Some(pool) = skip_if_no_db().await else {
+        return;
+    };
+    let (company_id, employee_id) = seed_company_and_employee(&pool).await;
+    let hr_user = seed_user(&pool, company_id, "hr_manager").await;
+    link_user_to_employee(&pool, hr_user, employee_id).await;
+    let record_id = insert_closed_attendance_record(&pool, company_id, employee_id).await;
+
+    let err = attendance_service::update_attendance_record(
+        &pool,
+        company_id,
+        record_id,
+        &own_record_correction("Trying to correct my own punch"),
+        hr_user,
+        None,
+    )
+    .await
+    .expect_err("hr_manager cannot modify their own attendance");
+    assert!(
+        matches!(err, AppError::Forbidden(ref message) if message.contains("cannot modify your own attendance")),
+        "expected self-edit forbidden, got {err:?}"
+    );
+}
+
+#[tokio::test]
+async fn admin_can_create_manual_attendance_for_their_own_employee_record() {
+    let Some(pool) = skip_if_no_db().await else {
+        return;
+    };
+    let (company_id, employee_id) = seed_company_and_employee(&pool).await;
+    let admin = seed_user(&pool, company_id, "admin").await;
+    link_user_to_employee(&pool, admin, employee_id).await;
+
+    let record = attendance_service::manual_attendance(
+        &pool,
+        company_id,
+        ManualAttendanceRequest {
+            employee_id,
+            check_in_at: time::OffsetDateTime::now_utc() - time::Duration::hours(2),
+            check_out_at: None,
+            status: Some("present".into()),
+            notes: None,
+        },
+        admin,
+        None,
+    )
+    .await
+    .expect("admin can create manual attendance for their own employee record");
+    assert_eq!(record.employee_id, employee_id);
+
+    let override_logged: bool = sqlx::query_scalar(
+        r#"SELECT EXISTS(
+            SELECT 1 FROM audit_logs
+            WHERE company_id = $1
+              AND entity_id = $2
+              AND entity_type = 'attendance_record'
+              AND action = 'self_attendance_override'
+        )"#,
+    )
+    .bind(company_id)
+    .bind(record.id)
+    .fetch_one(&pool)
+    .await
+    .expect("query override audit");
+    assert!(
+        override_logged,
+        "admin self manual attendance must be audited"
+    );
+}
+
 #[tokio::test]
 async fn correction_rejects_an_overlong_reason_instead_of_failing_the_transaction() {
     let Some(pool) = skip_if_no_db().await else {

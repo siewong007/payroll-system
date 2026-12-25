@@ -26,6 +26,16 @@ use crate::services::csv_helpers;
 /// a long reason a 400, not a failed transaction.
 const MAX_CORRECTION_REASON_CHARS: usize = 400;
 
+/// Company administrators and platform owners may correct or create their own
+/// attendance. Other roles with `manage_attendance` (HR, manager, or a group
+/// grant) still need a different administrator, so a lone operator cannot
+/// quietly rewrite their own hours.
+pub(super) fn actor_can_override_own_attendance(roles: &[String]) -> bool {
+    roles
+        .iter()
+        .any(|role| role == "super_admin" || role == "admin")
+}
+
 /// Longest span a single corrected session may cover.
 ///
 /// Not an arbitrary number: it is the invariant the rest of the system already
@@ -147,10 +157,10 @@ pub async fn manual_attendance(
 
     let is_self_target =
         users::is_employee_owned_by_user(pool, created_by, req.employee_id, company_id).await?;
-    let actor_is_super_admin = users::get_by_id(pool, created_by)
+    let actor_can_override_own = users::get_by_id(pool, created_by)
         .await?
-        .is_some_and(|u| u.roles.iter().any(|r| r == "super_admin"));
-    if is_self_target && !actor_is_super_admin {
+        .is_some_and(|u| actor_can_override_own_attendance(&u.roles));
+    if is_self_target && !actor_can_override_own {
         return Err(AppError::Forbidden(
             "You cannot create manual attendance records for yourself. Ask another administrator, or a super admin, to record it."
                 .into(),
@@ -244,7 +254,7 @@ pub async fn manual_attendance(
     )
     .await;
 
-    if is_self_target && actor_is_super_admin {
+    if is_self_target && actor_can_override_own {
         let _ = audit_service::log_action_with_metadata(
             pool,
             Some(company_id),
@@ -258,7 +268,9 @@ pub async fn manual_attendance(
                 "action": "manual_attendance",
                 "self_target": true,
             })),
-            Some("Super admin created manual attendance for own employee record (override logged)"),
+            Some(
+                "Administrator created manual attendance for own employee record (override logged)",
+            ),
             audit_meta,
         )
         .await;
@@ -332,10 +344,10 @@ pub async fn update_attendance_record(
     let is_self_target =
         users::is_employee_owned_by_user(&mut *tx, updated_by, existing.employee_id, company_id)
             .await?;
-    let actor_is_super_admin = users::get_by_id(&mut *tx, updated_by)
+    let actor_can_override_own = users::get_by_id(&mut *tx, updated_by)
         .await?
-        .is_some_and(|u| u.roles.iter().any(|r| r == "super_admin"));
-    if is_self_target && !actor_is_super_admin {
+        .is_some_and(|u| actor_can_override_own_attendance(&u.roles));
+    if is_self_target && !actor_can_override_own {
         return Err(AppError::Forbidden(
             "You cannot modify your own attendance record. Ask another administrator, or a super admin, to correct it."
                 .into(),
@@ -484,7 +496,7 @@ pub async fn update_attendance_record(
     )
     .await?;
 
-    if is_self_target && actor_is_super_admin {
+    if is_self_target && actor_can_override_own {
         let override_vals = serde_json::json!({
             "employee_id": record.employee_id,
             "action": "update_attendance_record",
@@ -499,7 +511,7 @@ pub async fn update_attendance_record(
             Some(record_id),
             None,
             Some(override_vals),
-            Some("Super admin modified own attendance record (override logged)"),
+            Some("Administrator modified own attendance record (override logged)"),
             audit_meta.and_then(|meta| meta.ip_address.as_deref()),
             audit_meta.and_then(|meta| meta.user_agent.as_deref()),
         )
