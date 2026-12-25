@@ -1,8 +1,8 @@
 use super::auto_absent::{AUTO_ABSENT_MAX_BACKFILL_DAYS, auto_absent_due_range};
 use super::photo::strip_image_metadata;
 use super::records::{
-    MAX_CORRECTION_SPAN_HOURS, render_local, render_zone, validate_correction_span,
-    write_attendance_csv_rows,
+    MAX_CORRECTION_SPAN_HOURS, actor_can_override_own_attendance, render_local, render_zone,
+    validate_correction_span, write_attendance_csv_rows,
 };
 use crate::core::error::AppError;
 use crate::core::timezone::{self, DEFAULT_TIMEZONE};
@@ -321,4 +321,27 @@ fn strip_image_metadata_removes_png_text_and_exif_chunks() {
     assert!(cleaned.windows(4).any(|w| w == b"IHDR"));
     assert!(cleaned.windows(4).any(|w| w == b"IDAT"));
     assert!(cleaned.windows(4).any(|w| w == b"IEND"));
+}
+
+#[test]
+fn only_admin_and_super_admin_may_override_own_attendance() {
+    assert!(actor_can_override_own_attendance(&["admin".into()]));
+    assert!(actor_can_override_own_attendance(&["super_admin".into()]));
+    assert!(actor_can_override_own_attendance(&[
+        "hr_manager".into(),
+        "admin".into()
+    ]));
+    for role in [
+        "manager",
+        "hr_manager",
+        "payroll_admin",
+        "finance",
+        "exec",
+        "employee",
+    ] {
+        assert!(
+            !actor_can_override_own_attendance(&[role.into()]),
+            "{role} must not override own attendance"
+        );
+    }
 }

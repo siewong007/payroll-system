@@ -95,4 +95,66 @@ describe('EditAttendanceModal', () => {
     expect(payload).not.toHaveProperty('check_in_at');
     expect(payload.check_out_at).toBe('2026-12-14T10:05:00.000Z');
   });
+
+  it('requires a correction reason before saving', async () => {
+    renderModal();
+
+    fireEvent.change(screen.getByLabelText(/reason/i), {
+      target: { value: '   ' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /save changes/i }));
+
+    expect(
+      await screen.findByText(/please give a reason for this correction/i),
+    ).toBeInTheDocument();
+    expect(attendanceApiMocks.updateAttendanceRecord).not.toHaveBeenCalled();
+  });
+
+  it("submits a correction for the signed-in administrator's own attendance record", async () => {
+    const ownRecord: AttendanceRecordWithEmployee = {
+      ...autoClosedRecord,
+      employee_id: 'emp-self',
+      employee_number: 'EMP01',
+      full_name: 'Siow Sing Mee',
+    };
+    const { onClose } = renderModal(ownRecord);
+
+    fireEvent.change(screen.getByLabelText(/reason/i), {
+      target: { value: '改正出勤時間' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /save changes/i }));
+
+    await waitFor(() => expect(attendanceApiMocks.updateAttendanceRecord).toHaveBeenCalledOnce());
+    const [id, payload] = attendanceApiMocks.updateAttendanceRecord.mock.calls[0];
+    expect(id).toBe('rec-auto-1');
+    expect(payload).toMatchObject({
+      status: 'present',
+      reason: '改正出勤時間',
+    });
+    await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+  });
+
+  it('shows the translated self-edit forbidden message when the API still rejects the save', async () => {
+    attendanceApiMocks.updateAttendanceRecord.mockRejectedValue({
+      response: {
+        status: 403,
+        data: {
+          error:
+            'You cannot modify your own attendance record. Ask another administrator, or a super admin, to correct it.',
+        },
+      },
+    });
+    renderModal();
+
+    fireEvent.change(screen.getByLabelText(/reason/i), {
+      target: { value: 'Corrected clock-in' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /save changes/i }));
+
+    expect(
+      await screen.findByRole('alert'),
+    ).toHaveTextContent(
+      'You cannot modify your own attendance record. Ask another administrator, or a super admin, to correct it.',
+    );
+  });
 });
