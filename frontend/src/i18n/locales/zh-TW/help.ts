@@ -71,9 +71,9 @@ export const help = {
       "title": "更正出勤記錄",
       "summary": "更新時間並填寫更正原因。",
       "keywords": "漏打卡，修改，下班",
-      "step1": "開啟「出勤」的「記錄」分頁，依員工和日期篩選。",
+      "step1": "開啟「出勤」的「記錄」分頁，依員工和日期篩選。更正自己的記錄時，也可開啟「$t(portal.myAttendance.title)」的「$t(portal.myAttendance.historyTitle)」。",
       "step2": "在記錄中選擇「$t(attendance.records.editRecord)」，修改時間並填寫更正原因。",
-      "step3": "儲存更正並在記錄中核對時間。",
+      "step3": "儲存更正並核對更新後的時間。",
       "recovery": "若無法編輯，請聯絡具有出勤管理權限的人員。"
     },
     "import-roster": {

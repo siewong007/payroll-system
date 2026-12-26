@@ -71,9 +71,9 @@ export const help = {
       "title": "Betulkan rekod kehadiran",
       "summary": "Kemas kini waktu yang direkodkan dan nyatakan sebabnya.",
       "keywords": "pembetulan, kehadiran, waktu keluar",
-      "step1": "Buka Kehadiran, kemudian Rekod. Tapis mengikut pekerja dan tarikh.",
+      "step1": "Buka Kehadiran, kemudian Rekod, dan tapis mengikut pekerja serta tarikh. Untuk membetulkan rekod sendiri, anda juga boleh membuka $t(portal.myAttendance.title) dan menggunakan $t(portal.myAttendance.historyTitle).",
       "step2": "Pilih $t(attendance.records.editRecord) pada rekod, buat pembetulan dan masukkan sebabnya.",
-      "step3": "Simpan perubahan dan semak waktu baharu dalam Rekod.",
+      "step3": "Simpan perubahan dan semak waktu yang dikemas kini.",
       "recovery": "Jika pilihan Edit tiada, minta bantuan pengguna yang mempunyai kebenaran mengurus kehadiran."
     },
     "import-roster": {

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import {
-  LogIn, LogOut, CheckCircle2, Clock, MapPin, Calendar, AlertTriangle, WifiOff, ChevronLeft, ChevronRight, Download, CalendarClock,
+  LogIn, LogOut, CheckCircle2, Clock, MapPin, Calendar, AlertTriangle, WifiOff, ChevronLeft, ChevronRight, Download, CalendarClock, Pencil,
 } from 'lucide-react';
 import { getAttendanceMethod, getMyAttendance, getMyTodayAttendance, type AttendanceRecord } from '@/api/attendance';
 import { exportMyShiftsIcs, getMyShifts } from '@/api/portal';
@@ -14,9 +14,12 @@ import { HelpArticleLink } from '@/pages/help/HelpArticleLink';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { useAuth } from '@/context/AuthContext';
+import { usePermissions } from '@/hooks/usePermissions';
 import { formatZonedTime, zonedDateKey } from '@/lib/attendance';
+import { canOverrideOwnAttendance } from '@/lib/roles';
 import { getErrorMessage } from '@/lib/utils';
 import { intlLocale } from '@/i18n';
+import { EditAttendanceModal } from '@/pages/attendance/AttendanceRecordModals';
 
 const FALLBACK_TZ = 'Asia/Kuala_Lumpur';
 
@@ -50,8 +53,10 @@ function HistoryList({
   isError,
   error,
   hasFilters,
+  canEdit,
   onClearFilters,
   onRetry,
+  onEdit,
 }: {
   records: AttendanceRecord[];
   activeOpenId: string | null;
@@ -61,8 +66,10 @@ function HistoryList({
   isError: boolean;
   error: unknown;
   hasFilters: boolean;
+  canEdit: boolean;
   onClearFilters: () => void;
   onRetry: () => void;
+  onEdit: (record: AttendanceRecord) => void;
 }) {
   const { t } = useTranslation();
   const [renderedAtMs] = useState(() => Date.now());
@@ -142,9 +149,22 @@ function HistoryList({
                 <p className="text-sm font-medium text-gray-900 dark:text-slate-100 tabular-nums">
                   {formatDate(r.check_in_at, timeZone)}
                 </p>
-                <span className={`sm:hidden px-2 py-0.5 rounded-full text-xs font-medium whitespace-nowrap ${STATUS_STYLE[r.status] ?? 'bg-gray-100 text-gray-600 dark:bg-slate-800 dark:text-slate-300'}`}>
-                  {t(`enums.attendanceStatus.${r.status}`, { defaultValue: r.status })}
-                </span>
+                <div className="flex items-center gap-1 shrink-0">
+                  <span className={`sm:hidden px-2 py-0.5 rounded-full text-xs font-medium whitespace-nowrap ${STATUS_STYLE[r.status] ?? 'bg-gray-100 text-gray-600 dark:bg-slate-800 dark:text-slate-300'}`}>
+                    {t(`enums.attendanceStatus.${r.status}`, { defaultValue: r.status })}
+                  </span>
+                  {canEdit && (
+                    <button
+                      type="button"
+                      onClick={() => onEdit(r)}
+                      className="-mr-1 min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 inline-flex items-center justify-center rounded-lg text-gray-500 dark:text-slate-400 hover:text-gray-900 dark:hover:text-slate-100 hover:bg-gray-100 dark:hover:bg-slate-800 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+                      title={t('attendance.records.editRecord')}
+                      aria-label={`${t('attendance.records.editRecord')} — ${formatDate(r.check_in_at, timeZone)}`}
+                    >
+                      <Pencil className="w-4 h-4" aria-hidden="true" />
+                    </button>
+                  )}
+                </div>
               </div>
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-0.5">
                 {/* An auto-absent placeholder carries a midnight timestamp that
@@ -242,14 +262,19 @@ function HistoryList({
 export function MyAttendance() {
   const { t } = useTranslation();
   const { user } = useAuth();
+  const { can } = usePermissions();
   const [page, setPage] = useState(1);
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
   const [periodPreset, setPeriodPreset] = useState<'all' | 'week' | 'month' | 'custom'>('all');
+  const [editRecord, setEditRecord] = useState<AttendanceRecord | null>(null);
   const perPage = 25;
 
   const hasEmployee = Boolean(user?.employee_id);
   const hasCompany = Boolean(user?.company_id);
+  // Route gate is `manage_attendance`; self-edit is further limited to the
+  // same roles the API allows to override their own record.
+  const canEditOwn = can('manage_attendance') && canOverrideOwnAttendance(user);
 
   const { data: method } = useQuery({
     queryKey: ['attendance-method'],
@@ -504,8 +529,10 @@ export function MyAttendance() {
             isError={historyError}
             error={historyErrorObj}
             hasFilters={hasFilters}
+            canEdit={canEditOwn}
             onClearFilters={() => { setDateFrom(''); setDateTo(''); setPeriodPreset('all'); setPage(1); }}
             onRetry={() => void refetchHistory()}
+            onEdit={setEditRecord}
           />
 
           {totalPages > 1 && (
@@ -543,6 +570,17 @@ export function MyAttendance() {
             </div>
           )}
         </div>
+      )}
+
+      {canEditOwn && editRecord && (
+        <EditAttendanceModal
+          record={{
+            ...editRecord,
+            full_name: user?.full_name,
+          }}
+          timeZone={timeZone}
+          onClose={() => setEditRecord(null)}
+        />
       )}
     </div>
   );
