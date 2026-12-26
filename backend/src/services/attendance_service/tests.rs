@@ -324,21 +324,15 @@ fn strip_image_metadata_removes_png_text_and_exif_chunks() {
 }
 
 #[test]
-fn only_admin_and_super_admin_may_override_own_attendance() {
+fn manager_admin_and_super_admin_may_override_own_attendance() {
     assert!(actor_can_override_own_attendance(&["admin".into()]));
     assert!(actor_can_override_own_attendance(&["super_admin".into()]));
+    assert!(actor_can_override_own_attendance(&["manager".into()]));
     assert!(actor_can_override_own_attendance(&[
         "hr_manager".into(),
         "admin".into()
     ]));
-    for role in [
-        "manager",
-        "hr_manager",
-        "payroll_admin",
-        "finance",
-        "exec",
-        "employee",
-    ] {
+    for role in ["hr_manager", "payroll_admin", "finance", "exec", "employee"] {
         assert!(
             !actor_can_override_own_attendance(&[role.into()]),
             "{role} must not override own attendance"

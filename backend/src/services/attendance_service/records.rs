@@ -26,14 +26,13 @@ use crate::services::csv_helpers;
 /// a long reason a 400, not a failed transaction.
 const MAX_CORRECTION_REASON_CHARS: usize = 400;
 
-/// Company administrators and platform owners may correct or create their own
-/// attendance. Other roles with `manage_attendance` (HR, manager, or a group
-/// grant) still need a different administrator, so a lone operator cannot
-/// quietly rewrite their own hours.
+/// Company managers, administrators, and platform owners may correct or create
+/// their own attendance. Other roles with `manage_attendance` (`hr_manager`,
+/// `payroll_admin`, or a group grant) still need a different administrator.
 pub(super) fn actor_can_override_own_attendance(roles: &[String]) -> bool {
     roles
         .iter()
-        .any(|role| role == "super_admin" || role == "admin")
+        .any(|role| role == "super_admin" || role == "admin" || role == "manager")
 }
 
 /// Longest span a single corrected session may cover.

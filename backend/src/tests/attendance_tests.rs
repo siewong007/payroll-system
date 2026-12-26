@@ -636,12 +636,12 @@ fn own_record_correction(reason: &str) -> UpdateAttendanceRecordRequest {
 }
 
 #[tokio::test]
-async fn admin_and_super_admin_can_correct_their_own_attendance_with_reason_and_audit() {
+async fn manager_admin_and_super_admin_can_correct_their_own_attendance_with_reason_and_audit() {
     let Some(pool) = skip_if_no_db().await else {
         return;
     };
 
-    for role in ["admin", "super_admin"] {
+    for role in ["manager", "admin", "super_admin"] {
         let (company_id, employee_id) = seed_company_and_employee(&pool).await;
         let actor = seed_user(&pool, company_id, role).await;
         link_user_to_employee(&pool, actor, employee_id).await;
@@ -728,49 +728,54 @@ async fn hr_manager_cannot_correct_their_own_attendance_record() {
 }
 
 #[tokio::test]
-async fn admin_can_create_manual_attendance_for_their_own_employee_record() {
+async fn manager_and_admin_can_create_manual_attendance_for_their_own_employee_record() {
     let Some(pool) = skip_if_no_db().await else {
         return;
     };
-    let (company_id, employee_id) = seed_company_and_employee(&pool).await;
-    let admin = seed_user(&pool, company_id, "admin").await;
-    link_user_to_employee(&pool, admin, employee_id).await;
 
-    let record = attendance_service::manual_attendance(
-        &pool,
-        company_id,
-        ManualAttendanceRequest {
-            employee_id,
-            check_in_at: time::OffsetDateTime::now_utc() - time::Duration::hours(2),
-            check_out_at: None,
-            status: Some("present".into()),
-            notes: None,
-        },
-        admin,
-        None,
-    )
-    .await
-    .expect("admin can create manual attendance for their own employee record");
-    assert_eq!(record.employee_id, employee_id);
+    for role in ["manager", "admin"] {
+        let (company_id, employee_id) = seed_company_and_employee(&pool).await;
+        let actor = seed_user(&pool, company_id, role).await;
+        link_user_to_employee(&pool, actor, employee_id).await;
 
-    let override_logged: bool = sqlx::query_scalar(
-        r#"SELECT EXISTS(
-            SELECT 1 FROM audit_logs
-            WHERE company_id = $1
-              AND entity_id = $2
-              AND entity_type = 'attendance_record'
-              AND action = 'self_attendance_override'
-        )"#,
-    )
-    .bind(company_id)
-    .bind(record.id)
-    .fetch_one(&pool)
-    .await
-    .expect("query override audit");
-    assert!(
-        override_logged,
-        "admin self manual attendance must be audited"
-    );
+        let record = attendance_service::manual_attendance(
+            &pool,
+            company_id,
+            ManualAttendanceRequest {
+                employee_id,
+                check_in_at: time::OffsetDateTime::now_utc() - time::Duration::hours(2),
+                check_out_at: None,
+                status: Some("present".into()),
+                notes: None,
+            },
+            actor,
+            None,
+        )
+        .await
+        .unwrap_or_else(|err| {
+            panic!("{role} can create manual attendance for their own employee record, got {err:?}")
+        });
+        assert_eq!(record.employee_id, employee_id);
+
+        let override_logged: bool = sqlx::query_scalar(
+            r#"SELECT EXISTS(
+                SELECT 1 FROM audit_logs
+                WHERE company_id = $1
+                  AND entity_id = $2
+                  AND entity_type = 'attendance_record'
+                  AND action = 'self_attendance_override'
+            )"#,
+        )
+        .bind(company_id)
+        .bind(record.id)
+        .fetch_one(&pool)
+        .await
+        .expect("query override audit");
+        assert!(
+            override_logged,
+            "{role} self manual attendance must be audited"
+        );
+    }
 }
 
 #[tokio::test]
