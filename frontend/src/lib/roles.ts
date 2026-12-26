@@ -120,6 +120,18 @@ export function hasAnyRole(value: MaybeAppRole, allowedRoles: AppRole[]): boolea
   return roleList(value).some((role) => allowedRoles.includes(role));
 }
 
+/**
+ * Roles that may correct or create their own attendance. Mirrors
+ * `actor_can_override_own_attendance` in the attendance service.
+ * `manage_attendance` alone is not enough: `hr_manager` and other holders of
+ * that permission can correct colleagues, but not themselves.
+ */
+export const SELF_ATTENDANCE_OVERRIDE_ROLES: AppRole[] = ['super_admin', 'admin', 'manager'];
+
+export function canOverrideOwnAttendance(value: MaybeAppRole): boolean {
+  return hasAnyRole(value, SELF_ATTENDANCE_OVERRIDE_ROLES);
+}
+
 export function hasOnlyEmployeeRole(value: MaybeAppRole): boolean {
   const roles = roleList(value);
   return roles.length === 1 && roles[0] === 'employee';

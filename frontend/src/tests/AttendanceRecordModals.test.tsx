@@ -134,6 +134,32 @@ describe('EditAttendanceModal', () => {
     await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
   });
 
+  it('opens from a My Attendance history row that has no employee name fields', async () => {
+    const ownHistoryRecord = {
+      id: autoClosedRecord.id,
+      check_in_at: autoClosedRecord.check_in_at,
+      check_out_at: autoClosedRecord.check_out_at,
+      status: autoClosedRecord.status,
+      notes: autoClosedRecord.notes,
+      full_name: 'Salim Manager',
+    };
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <EditAttendanceModal record={ownHistoryRecord} onClose={vi.fn()} timeZone="Asia/Kuala_Lumpur" />
+      </QueryClientProvider>,
+    );
+
+    expect(screen.getByText('Salim Manager')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/reason/i), {
+      target: { value: 'Corrected late clock-out' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /save changes/i }));
+
+    await waitFor(() => expect(attendanceApiMocks.updateAttendanceRecord).toHaveBeenCalledOnce());
+    expect(attendanceApiMocks.updateAttendanceRecord.mock.calls[0][0]).toBe('rec-auto-1');
+  });
+
   it('shows the translated self-edit forbidden message when the API still rejects the save', async () => {
     attendanceApiMocks.updateAttendanceRecord.mockRejectedValue({
       response: {

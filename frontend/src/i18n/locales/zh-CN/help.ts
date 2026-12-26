@@ -71,9 +71,9 @@ export const help = {
       "title": "更正考勤记录",
       "summary": "更新时间并填写更正原因。",
       "keywords": "漏打卡，修改，下班",
-      "step1": "打开“考勤”的“记录”标签页，按员工和日期筛选。",
+      "step1": "打开“考勤”的“记录”标签页，按员工和日期筛选。更正自己的记录时，也可打开“$t(portal.myAttendance.title)”的“$t(portal.myAttendance.historyTitle)”。",
       "step2": "在记录中选择“$t(attendance.records.editRecord)”，修改时间并填写更正原因。",
-      "step3": "保存更正并在记录中核对时间。",
+      "step3": "保存更正并核对更新后的时间。",
       "recovery": "若无法编辑，请联系有考勤管理权限的人员。"
     },
     "import-roster": {

@@ -8,6 +8,7 @@ import {
   REPORT_ROLES,
   canAccessPayrollData,
   canApprovePayroll,
+  canOverrideOwnAttendance,
   canPreparePayroll,
   canUseAdminConsole,
   defaultAdminHome,
@@ -46,6 +47,17 @@ describe('role helpers', () => {
     expect(hasAnyRole(multiRoleUser, PAYROLL_DATA_ROLES)).toBe(true);
     expect(hasAnyRole(multiRoleUser, ['employee'])).toBe(false);
     expect(hasAnyRole(null, ALL_ROLES)).toBe(false);
+  });
+
+  it('allows only manager, admin, and super_admin to override their own attendance', () => {
+    expect(canOverrideOwnAttendance(['manager'])).toBe(true);
+    expect(canOverrideOwnAttendance(['admin'])).toBe(true);
+    expect(canOverrideOwnAttendance(['super_admin'])).toBe(true);
+    expect(canOverrideOwnAttendance(['hr_manager'])).toBe(false);
+    expect(canOverrideOwnAttendance(['payroll_admin'])).toBe(false);
+    expect(canOverrideOwnAttendance(['employee'])).toBe(false);
+    expect(canOverrideOwnAttendance(['hr_manager', 'manager'])).toBe(true);
+    expect(canOverrideOwnAttendance(null)).toBe(false);
   });
 
   it('recognizes only a strictly employee-only identity as employee-only', () => {

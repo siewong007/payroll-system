@@ -71,9 +71,9 @@ export const help = {
       "title": "Correct an attendance record",
       "summary": "Update a recorded time and document the reason.",
       "keywords": "missed punch, amend, check-out",
-      "step1": "Open Attendance, then Records. Use the filters to find the employee and date.",
+      "step1": "Open Attendance, then Records, and filter to the employee and date. To correct your own record, you can also open $t(portal.myAttendance.title) and use $t(portal.myAttendance.historyTitle).",
       "step2": "Select $t(attendance.records.editRecord) for the record, make the correction and enter the $t(attendance.edit.reason).",
-      "step3": "Save the change and check the updated times in Records.",
+      "step3": "Save the change and check the updated times.",
       "recovery": "If Edit is unavailable, ask someone with permission to manage attendance."
     },
     "import-roster": {

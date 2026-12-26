@@ -20,6 +20,7 @@ import {
 import {
   createManualAttendance,
   updateAttendanceRecord,
+  type AttendanceRecord,
   type AttendanceRecordWithEmployee,
 } from '@/api/attendance';
 import { EmployeePicker } from '@/components/employees/EmployeePicker';
@@ -214,12 +215,23 @@ export function ManualEntryModal({
   );
 }
 
+/** Fields the correction form actually reads. My Attendance history returns
+ *  `AttendanceRecord` without employee name/number; the admin Records list
+ *  returns the joined projection. */
+export type AttendanceEditTarget = Pick<
+  AttendanceRecord,
+  'id' | 'check_in_at' | 'check_out_at' | 'status' | 'notes'
+> & {
+  full_name?: string;
+  employee_number?: string;
+};
+
 export function EditAttendanceModal({
   record,
   onClose,
   timeZone = 'Asia/Kuala_Lumpur',
 }: {
-  record: AttendanceRecordWithEmployee;
+  record: AttendanceEditTarget;
   onClose: () => void;
   timeZone?: string;
 }) {
@@ -322,9 +334,14 @@ export function EditAttendanceModal({
         </div>
       }
     >
-      <p className="text-sm text-[var(--muted-foreground)] -mt-2 mb-4">
-        {record.full_name} ({record.employee_number})
-      </p>
+      {(record.full_name || record.employee_number) && (
+        <p className="text-sm text-[var(--muted-foreground)] -mt-2 mb-4">
+          {record.full_name}
+          {record.full_name && record.employee_number
+            ? ` (${record.employee_number})`
+            : record.employee_number}
+        </p>
+      )}
       <form id={formId} onSubmit={handleSubmit} className="space-y-4">
         <FormField label={t('attendance.manual.checkIn')} required>
           {(aria) => (
