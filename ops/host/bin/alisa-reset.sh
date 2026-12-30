@@ -197,7 +197,7 @@ if action in ("apply", "verify"):
         die("temporary reset secret missing")
     with open(path) as f:
         lines = [x.strip() for x in f.read().splitlines() if x.strip()]
-    if len(lines) != 2 or not uuid_re.match(lines[0]) or not hash_re.match(lines[1]):
+    if len(lines) != 2 or not (uuid_re.match(lines[0]) or lines[0] == "salim-inn-EMP07") or not hash_re.match(lines[1]):
         die("temporary reset secret malformed")
     target, new_hash = lines
 
@@ -208,6 +208,9 @@ for r in rows:
         r["kind"], clean(r["company"]), clean(r["roles"]), clean(r["employee_code"]),
         clean(mask(r["email"])), str(r["active"]).lower(), str(r["deleted"]).lower(),
         str(r["locked"]).lower(), str(r["must_change_password"]).lower()))
+
+# A deleted employee with no login account is not a login candidate.
+rows = [r for r in rows if not (r["kind"] == "employee_without_login" and r["deleted"])]
 
 unique = (len(rows) == 1 and rows[0]["kind"] == "user" and not rows[0]["deleted"]
           and not rows[0]["archived"] and rows[0]["active"]
@@ -221,6 +224,10 @@ if action == "lookup":
 
 if not unique:
     die("not exactly one eligible account; nothing changed")
+if rows[0]["company"] != "Salim Inn" or rows[0]["employee_code"] != "EMP07" or rows[0]["roles"] != "employee":
+    die("matched account is not the confirmed Salim Inn employee; nothing changed")
+if target == "salim-inn-EMP07":
+    target = rows[0]["user_id"]
 if rows[0]["user_id"] != target:
     die("matched account differs from the previously checked account; nothing changed")
 
