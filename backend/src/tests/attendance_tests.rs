@@ -5842,4 +5842,26 @@ async fn duty_roster_import_matches_names_lists_skipped_and_remembers_choices() 
             .status,
         "matched"
     );
+    // The downloaded template marks company public holidays and uses short names.
+    sqlx::query("INSERT INTO holidays (company_id, name, date, holiday_type) VALUES ($1, 'Test holiday', $2, 'public_holiday')")
+        .bind(company)
+        .bind(monday + Duration::days(4))
+        .execute(&pool)
+        .await
+        .unwrap();
+    let template = import::download_duty_roster_template(&pool, company, Some(monday))
+        .await
+        .unwrap();
+    let mut workbook: calamine::Xlsx<_> =
+        calamine::open_workbook_from_rs(std::io::Cursor::new(template)).unwrap();
+    let range = calamine::Reader::worksheet_range(&mut workbook, "Duty Roster").unwrap();
+    let values: Vec<String> = range
+        .cells()
+        .map(|(_, _, value)| value.to_string())
+        .filter(|value| !value.is_empty())
+        .collect();
+    assert_eq!(values.iter().filter(|v| v.ends_with(") PH")).count(), 1);
+    assert!(values.iter().any(|v| v == "Morgn"), "{values:?}");
+    assert!(values.iter().any(|v| v == "Siow"), "{values:?}");
+    assert!(values.iter().any(|v| v == "Roweslee"), "{values:?}");
 }

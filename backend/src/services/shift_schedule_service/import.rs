@@ -238,7 +238,7 @@ fn duty_roster_batch(
     })
 }
 
-/// Blank hotel Duty Roster for the week containing `week_of`: dates filled in,
+/// Blank hotel Duty Roster for the week containing the chosen date: dates filled in,
 /// company staff names prefilled in every day block, shift cells empty.
 pub async fn download_duty_roster_template(
     pool: &PgPool,
@@ -247,33 +247,101 @@ pub async fn download_duty_roster_template(
 ) -> AppResult<Vec<u8>> {
     let today = super::company_today(pool, company).await?;
     let start = monday_on_or_before(week_of.unwrap_or(today));
-    let staff = shifts::overview_for_date(pool, company, start, true).await?;
-    let mut names: Vec<String> = staff.into_iter().map(|p| p.full_name).collect();
-    names.sort();
-    names.dedup();
-    tokio::task::spawn_blocking(move || build_duty_roster_workbook(start, &names))
+    let mut staff: Vec<(Uuid, String, String)> =
+        shifts::overview_for_date(pool, company, start, true)
+            .await?
+            .into_iter()
+            .map(|p| (p.employee_id, p.full_name, p.employee_number))
+            .collect();
+    staff.sort_by(|a, b| a.1.cmp(&b.1).then(a.2.cmp(&b.2)));
+    let aliases = crate::repositories::roster_name_aliases::list(pool, company).await?;
+    let names: Vec<String> = staff
+        .iter()
+        .map(|person| short_roster_name(person, &staff, &aliases))
+        .collect();
+    let holidays: HashSet<Date> = crate::repositories::holidays::list_for_range(
+        pool,
+        company,
+        start,
+        start + Duration::days(6),
+    )
+    .await?
+    .into_iter()
+    .filter(|h| matches!(h.holiday_type.as_str(), "public_holiday" | "state_holiday"))
+    .map(|h| h.date)
+    .collect();
+    tokio::task::spawn_blocking(move || build_duty_roster_workbook(start, &names, &holidays))
         .await
         .map_err(|e| AppError::Internal(format!("Duty roster template task failed: {e}")))?
 }
 
-fn build_duty_roster_workbook(start: Date, names: &[String]) -> AppResult<Vec<u8>> {
-    use rust_xlsxwriter::{Color, ConditionalFormatText, ConditionalFormatTextRule};
+/// A short name for the hotel-style template, only when it imports back to the same employee.
+fn short_roster_name(
+    person: &(Uuid, String, String),
+    staff: &[(Uuid, String, String)],
+    aliases: &std::collections::HashMap<String, Uuid>,
+) -> String {
+    use super::duty_roster::{NameMatch, match_name};
+    let mut saved: Vec<&String> = aliases
+        .iter()
+        .filter(|(_, id)| **id == person.0)
+        .map(|(alias, _)| alias)
+        .collect();
+    saved.sort_by_key(|alias| (alias.chars().count(), (*alias).clone()));
+    let mut candidates: Vec<String> = saved
+        .into_iter()
+        .map(|alias| {
+            alias
+                .split_whitespace()
+                .map(|word| {
+                    let mut chars = word.chars();
+                    match chars.next() {
+                        Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
+                        None => String::new(),
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join(" ")
+        })
+        .collect();
+    for word in person.1.split_whitespace() {
+        if !matches!(
+            word.to_lowercase().as_str(),
+            "anak" | "bin" | "binti" | "binte" | "a/l" | "a/p"
+        ) {
+            candidates.push(word.to_owned());
+        }
+    }
+    candidates
+        .into_iter()
+        .find(|candidate| match_name(candidate, staff, aliases) == NameMatch::Matched(person.0))
+        .unwrap_or_else(|| {
+            if match_name(&person.1, staff, aliases) == NameMatch::Matched(person.0) {
+                person.1.clone()
+            } else {
+                person.2.clone()
+            }
+        })
+}
+
+fn build_duty_roster_workbook(
+    start: Date,
+    names: &[String],
+    holidays: &HashSet<Date>,
+) -> AppResult<Vec<u8>> {
+    use rust_xlsxwriter::{Color, ConditionalFormatFormula, FormatAlign, FormatBorder};
     let excel_error = |error: XlsxError| AppError::Internal(error.to_string());
     let mut workbook = Workbook::new();
     let sheet = workbook
         .add_worksheet()
         .set_name("Duty Roster")
         .map_err(excel_error)?;
-    let border = |format: Format| format.set_border(rust_xlsxwriter::FormatBorder::Thin);
-    let title = border(Format::new())
-        .set_bold()
-        .set_font_size(14)
-        .set_align(rust_xlsxwriter::FormatAlign::Center);
-    let day = border(Format::new())
-        .set_bold()
-        .set_align(rust_xlsxwriter::FormatAlign::Center)
-        .set_background_color("#D9E1F2");
-    let plain = border(Format::new());
+    let base = Format::new()
+        .set_font_name("Times New Roman")
+        .set_font_size(12)
+        .set_align(FormatAlign::Center)
+        .set_align(FormatAlign::VerticalCenter);
+    let title = base.clone().set_bold().set_font_size(20);
     let end = start + Duration::days(6);
     sheet
         .merge_range(
@@ -282,64 +350,159 @@ fn build_duty_roster_workbook(start: Date, names: &[String]) -> AppResult<Vec<u8
             0,
             7,
             &format!(
-                "Duty Roster : {} - {}",
+                "✿✿✿  Duty Roster : {} - {}  ✿✿✿",
                 super::duty_roster::dotted(start),
                 super::duty_roster::dotted(end)
             ),
             &title,
         )
         .map_err(excel_error)?;
-    let rows_per_block = names.len().max(8) as u32 + 1;
+    sheet.set_row_height(0, 34).map_err(excel_error)?;
+    let slots = names.len().max(8);
+    let rows_per_block = slots as u32 + 1;
+    let bold = base.clone().set_bold();
+    let holiday = base.clone().set_bold().set_font_color("#0000FF");
     for index in 0..7u32 {
         let date = start + Duration::days(i64::from(index));
         let block_row = 1 + (index / 3) * (rows_per_block + 1);
         let block_col = (index % 3) as u16 * 3;
+        let last = block_row + slots as u32;
+        let cell_format = |row: u32, right: bool| {
+            let edge = |outer: bool| {
+                if outer {
+                    FormatBorder::Medium
+                } else {
+                    FormatBorder::Thin
+                }
+            };
+            let mut format = base
+                .clone()
+                .set_border_top(edge(row == block_row))
+                .set_border_bottom(edge(row == last))
+                .set_border_left(edge(!right))
+                .set_border_right(edge(right))
+                .set_border_color(Color::Black)
+                .set_shrink();
+            if row == block_row {
+                format = format.set_bold();
+            }
+            format
+        };
+        let label = format!(
+            "{} ( {} )",
+            super::duty_roster::month_day(date),
+            super::duty_roster::weekday_label(date)
+        );
+        let header_format = cell_format(block_row, false);
         sheet
             .merge_range(
                 block_row,
                 block_col,
                 block_row,
                 block_col + 1,
-                &format!(
-                    "{} ( {} )",
-                    super::duty_roster::month_day(date),
-                    super::duty_roster::weekday_label(date)
-                ),
-                &day,
+                &label,
+                &header_format,
             )
             .map_err(excel_error)?;
-        for slot in 0..names.len().max(8) {
+        if holidays.contains(&date) {
+            sheet
+                .write_rich_string_with_format(
+                    block_row,
+                    block_col,
+                    &[(&bold, label.as_str()), (&holiday, " PH")],
+                    &header_format,
+                )
+                .map_err(excel_error)?;
+        }
+        sheet
+            .write_blank(block_row, block_col + 1, &cell_format(block_row, true))
+            .map_err(excel_error)?;
+        sheet.set_row_height(block_row, 20).map_err(excel_error)?;
+        for slot in 0..slots {
             let row = block_row + 1 + slot as u32;
             let name = names.get(slot).map(String::as_str).unwrap_or("");
             sheet
-                .write_string_with_format(row, block_col, name, &plain)
+                .write_string_with_format(row, block_col, name, &cell_format(row, false))
                 .map_err(excel_error)?;
             sheet
-                .write_blank(row, block_col + 1, &plain)
+                .write_blank(row, block_col + 1, &cell_format(row, true))
                 .map_err(excel_error)?;
+            sheet.set_row_height(row, 19).map_err(excel_error)?;
         }
-        sheet.set_column_width(block_col, 22).map_err(excel_error)?;
+        if index % 3 == 0 {
+            sheet.set_row_height(last + 1, 12).map_err(excel_error)?;
+        }
+        sheet.set_column_width(block_col, 15).map_err(excel_error)?;
         sheet
-            .set_column_width(block_col + 1, 24)
+            .set_column_width(block_col + 1, 25)
             .map_err(excel_error)?;
         if block_col + 2 < 8 {
             sheet
-                .set_column_width(block_col + 2, 3)
+                .set_column_width(block_col + 2, 8)
                 .map_err(excel_error)?;
         }
-        // Typing OFF, PH or AL colours the row yellow, like the hotel roster.
+        // OFF, Offday, PH and AL colour both cells yellow, like the hotel roster.
         let first = block_row + 1;
-        let last = block_row + names.len().max(8) as u32;
-        let yellow = Format::new().set_background_color(Color::Yellow);
-        for prefix in ["OFF", "PH", "AL", "Off"] {
-            let rule = ConditionalFormatText::new()
-                .set_rule(ConditionalFormatTextRule::BeginsWith(prefix.to_owned()))
-                .set_format(&yellow);
-            sheet
-                .add_conditional_format(first, block_col + 1, last, block_col + 1, &rule)
-                .map_err(excel_error)?;
-        }
+        let shift_col = (b'A' + (block_col + 1) as u8) as char;
+        let value = format!("UPPER(TRIM(${shift_col}{}))", first + 1);
+        let formula = format!(
+            r#"=OR(LEFT({0},3)="OFF",LEFT({0},2)="PH",LEFT({0},2)="AL")"#,
+            value
+        );
+        let rule = ConditionalFormatFormula::new()
+            .set_rule(formula.as_str())
+            .set_format(Format::new().set_background_color("#FFFF00"));
+        sheet
+            .add_conditional_format(first, block_col, last, block_col + 1, &rule)
+            .map_err(excel_error)?;
     }
+
+    // Instructions sit below the last block, separated by a blank row.
+    let note_row = 1 + 3 * (rows_per_block + 1);
+    let instruction = base.clone().set_font_size(10).set_align(FormatAlign::Left);
+    sheet
+        .merge_range(
+            note_row,
+            0,
+            note_row,
+            7,
+            "Shifts: write a time range; put a break in brackets. Rest days: OFF, Offday 26/12, PH 25/12 or AL (the row turns yellow). Leave a shift empty to keep the current one.",
+            &instruction,
+        )
+        .map_err(excel_error)?;
+    let red = base.clone().set_font_size(11).set_font_color("#FF0000");
+    let example = base.clone().set_font_size(11);
+    let example_cell = example
+        .clone()
+        .set_border(FormatBorder::Thin)
+        .set_border_color(Color::Black);
+    sheet
+        .write_string_with_format(
+            note_row + 1,
+            0,
+            "Example:",
+            &instruction.clone().set_align(FormatAlign::Right),
+        )
+        .map_err(excel_error)?;
+    sheet
+        .write_rich_string_with_format(
+            note_row + 1,
+            1,
+            &[(&example, "7am - 2.30pm "), (&red, "(2.30-3)")],
+            &example_cell,
+        )
+        .map_err(excel_error)?;
+
+    sheet.set_screen_gridlines(false);
+    sheet.set_landscape();
+    sheet.set_paper_size(9);
+    sheet.set_print_fit_to_pages(1, 1);
+    sheet.set_print_center_horizontally(true);
+    sheet.set_margins(0.3, 0.3, 0.3, 0.3, 0.1, 0.1);
+    sheet
+        .set_print_area(0, 0, note_row + 1, 7)
+        .map_err(excel_error)?;
+
     let notes = workbook
         .add_worksheet()
         .set_name("Notes")
@@ -1413,7 +1576,16 @@ pub async fn publish_import(
 
 #[cfg(test)]
 pub fn build_duty_roster_workbook_for_test(start: Date, names: &[String]) -> AppResult<Vec<u8>> {
-    build_duty_roster_workbook(start, names)
+    build_duty_roster_workbook(start, names, &HashSet::new())
+}
+
+#[cfg(test)]
+pub fn build_duty_roster_workbook_with_holidays_for_test(
+    start: Date,
+    names: &[String],
+    holidays: &HashSet<Date>,
+) -> AppResult<Vec<u8>> {
+    build_duty_roster_workbook(start, names, holidays)
 }
 
 #[cfg(test)]
