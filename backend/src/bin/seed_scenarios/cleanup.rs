@@ -107,6 +107,7 @@ pub(super) async fn purge_company_children_batch(
         "DELETE FROM approval_rules WHERE company_id = ANY($1)",
         "DELETE FROM approval_delegations WHERE company_id = ANY($1)",
         "DELETE FROM employee_change_requests WHERE company_id = ANY($1)",
+        "DELETE FROM roster_name_aliases WHERE company_id = ANY($1)",
         "DELETE FROM shift_swaps WHERE company_id = ANY($1)",
         "DELETE FROM employees WHERE company_id = ANY($1)",
         "DELETE FROM payroll_groups WHERE company_id = ANY($1)",
