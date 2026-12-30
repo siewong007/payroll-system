@@ -55,6 +55,8 @@ on:
             attendance-fixes-preview,
             attendance-fixes-apply,
             salim-21dec-lookup,
+            alisa-lookup,
+            alisa-reset-apply,
           ]
         default: report
       run_drill:
@@ -122,7 +124,7 @@ jobs:
         run: |
           set -euo pipefail
           case "$MODE" in
-            report|audit|install|mail-test|staging-status|staging-stop|staging-start|sandbox-status|sandbox-plan|sandbox-retire|kiosk-salim-inn|kiosk-access|attendance-roweslee|ekoway-users|ekoway-test-passwords|smtp-status|smtp-install|smtp-test-send|smtp-reset-rurin|salim-inn-working-days-status|salim-inn-working-days-apply|salim-inn-auto-absent-preview|data-audit|attendance-fixes-preview|attendance-fixes-apply|salim-21dec-lookup) ;;
+            report|audit|install|mail-test|staging-status|staging-stop|staging-start|sandbox-status|sandbox-plan|sandbox-retire|kiosk-salim-inn|kiosk-access|attendance-roweslee|ekoway-users|ekoway-test-passwords|smtp-status|smtp-install|smtp-test-send|smtp-reset-rurin|salim-inn-working-days-status|salim-inn-working-days-apply|salim-inn-auto-absent-preview|data-audit|attendance-fixes-preview|attendance-fixes-apply|salim-21dec-lookup|alisa-lookup|alisa-reset-apply) ;;
             *) echo "ERROR: invalid MODE '$MODE'" >&2; exit 1 ;;
           esac
           [[ "$RUN_DRILL_NOW" =~ ^(true|false)$ ]] || { echo "ERROR: invalid RUN_DRILL_NOW" >&2; exit 1; }
@@ -145,6 +147,7 @@ jobs:
           S_CF_ORIGIN_SALIMINN_PEM: ${{ secrets.CF_ORIGIN_SALIMINN_PEM }}
           S_CF_ORIGIN_EKOWAY_PEM: ${{ secrets.CF_ORIGIN_EKOWAY_PEM }}
           S_EKOWAY_TEST_PASSWORD_HASHES: ${{ secrets.EKOWAY_TEST_PASSWORD_HASHES }}
+          S_ALISA_RESET_HASH: ${{ secrets.ALISA_RESET_HASH }}
           S_SMTP_HOST: ${{ secrets.SMTP_HOST }}
           S_SMTP_PORT: ${{ secrets.SMTP_PORT }}
           S_SMTP_USERNAME: ${{ secrets.SMTP_USERNAME }}
@@ -169,6 +172,9 @@ jobs:
               ;;
             smtp-install)
               allowed_secrets=(ALERT_EMAIL SMTP_HOST SMTP_PORT SMTP_USERNAME SMTP_PASSWORD SMTP_FROM_EMAIL SMTP_FROM_NAME)
+              ;;
+            alisa-reset-apply)
+              allowed_secrets=(ALISA_RESET_HASH)
               ;;
             ekoway-test-passwords)
               allowed_secrets=(ALERT_EMAIL EKOWAY_TEST_PASSWORD_HASHES)
