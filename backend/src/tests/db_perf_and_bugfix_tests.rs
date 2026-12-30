@@ -2095,10 +2095,18 @@ async fn shift_bulk_publish_repeat_and_week_only_writes_schedules_and_audits() {
             },
         ],
         settings: vec![],
+        duty_roster: None,
     };
-    let import_prev = import::preview_import(&pool, company_id, roster_batch)
-        .await
-        .expect("preview WeekOnly");
+    let import_prev = import::preview_import(
+        &pool,
+        company_id,
+        roster_batch,
+        crate::services::shift_schedule_service::company_today(&pool, company_id)
+            .await
+            .unwrap(),
+    )
+    .await
+    .expect("preview WeekOnly");
     let import_pub = import::publish_import(
         &pool,
         company_id,

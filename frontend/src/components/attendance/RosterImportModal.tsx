@@ -9,6 +9,7 @@ import {
   publishRosterImport,
   type RosterImportPreview,
   type RosterImportScope,
+  type RosterNameChoice,
   type ShiftDay,
 } from '@/api/shifts';
 import { addDays, mondayOf } from './shiftDraft';
@@ -18,6 +19,13 @@ import { formatDateMedium, weekdayName } from '@/lib/format';
 import { getErrorMessage } from '@/lib/utils';
 
 const week = [1, 2, 3, 4, 5, 6, 0];
+
+function choiceList(choices: Record<string, string>): RosterNameChoice[] | undefined {
+  const list = Object.entries(choices)
+    .filter(([, employeeId]) => employeeId)
+    .map(([name, employee_id]): RosterNameChoice => ({ name, employee_id }));
+  return list.length ? list : undefined;
+}
 type Decision = '' | 'replace' | 'exclude';
 
 export function RosterImportModal({
@@ -41,16 +49,24 @@ export function RosterImportModal({
   const [scope, setScope] = useState<RosterImportScope>('week_only');
   const [review, setReview] = useState<RosterImportPreview>();
   const [decisions, setDecisions] = useState<Record<string, Decision>>({});
+  const [nameChoices, setNameChoices] = useState<Record<string, string>>({});
   useEffect(() => {
     heading.current?.focus();
   }, [stage]);
 
   const download = useMutation({
-    mutationFn: downloadRosterTemplate,
+    mutationFn: (weekOf: string) => downloadRosterTemplate(weekOf),
     onSuccess: (blob) => triggerBlobDownload(blob, 'weekly-roster.xlsx'),
   });
+  const downloadDuty = useMutation({
+    mutationFn: (weekOf: string) => downloadRosterTemplate(weekOf, 'duty_roster'),
+    onSuccess: (blob) => triggerBlobDownload(blob, 'duty-roster.xlsx'),
+  });
   const preview = useMutation({
-    mutationFn: (workbook: File) => previewRosterImport(workbook, effectiveFrom, scope),
+    mutationFn: ({ workbook, choices }: { workbook: File; choices: Record<string, string> }) =>
+      choiceList(choices)
+        ? previewRosterImport(workbook, effectiveFrom, scope, choiceList(choices))
+        : previewRosterImport(workbook, effectiveFrom, scope),
     onSuccess: (result) => {
       setReview(result);
       setDecisions({});
@@ -114,7 +130,8 @@ export function RosterImportModal({
   function validate() {
     if (file && effectiveFrom) {
       publish.reset();
-      preview.mutate(file);
+      setNameChoices({});
+      preview.mutate({ workbook: file, choices: {} });
     }
   }
 
@@ -185,7 +202,15 @@ export function RosterImportModal({
             >
               {t('attendance.shifts.rosterImport.template')}
             </button>
-            {download.isError && (
+            <button
+              type="button"
+              className="btn-secondary min-h-11 sm:ms-2"
+              disabled={downloadDuty.isPending || !effectiveFrom || effectiveFrom < today}
+              onClick={() => downloadDuty.mutate(effectiveFrom)}
+            >
+              {t('attendance.shifts.rosterImport.dutyTemplate')}
+            </button>
+            {(download.isError || downloadDuty.isError) && (
               <p role="alert">{t('attendance.shifts.rosterImport.templateFailed')}</p>
             )}
             <label className="min-w-0">
@@ -231,6 +256,85 @@ export function RosterImportModal({
         {stage === 'review' && (
           <>
             <p>{scopeText}</p>
+            {review?.duty_roster && (
+              <section className="space-y-3 rounded-xl border border-[var(--border)] p-3">
+                <p className="text-sm">
+                  {t('attendance.shifts.rosterImport.dutyDetected', {
+                    start: formatDateMedium(review.duty_roster.week_start),
+                    end: formatDateMedium(review.duty_roster.week_end),
+                  })}
+                </p>
+                {review.duty_roster.names.some((n) => n.status !== 'matched') && (
+                  <div className="space-y-2">
+                    <h4 className="font-medium">{t('attendance.shifts.rosterImport.dutyNames')}</h4>
+                    {review.duty_roster.names
+                      .filter((n) => n.status !== 'matched')
+                      .map((n) => (
+                        <label key={n.name} className="block text-sm">
+                          <strong>{n.name}</strong>
+                          {' · '}
+                          {t(`attendance.shifts.rosterImport.dutyStatus.${n.status}`)}
+                          <select
+                            className="form-input mt-1 min-h-11"
+                            value={nameChoices[n.name] ?? n.employee_id ?? ''}
+                            disabled={busy}
+                            onChange={(event) => {
+                              const next = { ...nameChoices, [n.name]: event.target.value };
+                              setNameChoices(next);
+                              if (file) preview.mutate({ workbook: file, choices: next });
+                            }}
+                          >
+                            <option value="">{t('attendance.shifts.rosterImport.dutyPick')}</option>
+                            {(n.candidates.length
+                              ? review.duty_roster!.staff.filter((p) =>
+                                  n.candidates.includes(p.employee_id),
+                                )
+                              : review.duty_roster!.staff
+                            ).map((p) => (
+                              <option key={p.employee_id} value={p.employee_id}>
+                                {p.full_name} ({p.employee_number})
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      ))}
+                    <p className="text-sm">{t('attendance.shifts.rosterImport.dutyAliasHint')}</p>
+                  </div>
+                )}
+                {review.duty_roster.skipped.length > 0 && (
+                  <div>
+                    <h4 className="font-medium">
+                      {t('attendance.shifts.rosterImport.dutySkipped')}
+                    </h4>
+                    <ul className="list-disc space-y-1 ps-5 text-sm">
+                      {review.duty_roster.skipped.map((item, index) => (
+                        <li key={`${item.name}-${item.date ?? ''}-${index}`}>
+                          {item.name} ·{' '}
+                          {t(`attendance.shifts.rosterImport.dutySkipReason.${item.reason}`, {
+                            defaultValue: item.reason,
+                          })}
+                          {item.date ? ` · ${formatDateMedium(item.date)}` : ''}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                {review.duty_roster.notes.length > 0 && (
+                  <details>
+                    <summary className="min-h-11 py-2 font-medium">
+                      {t('attendance.shifts.rosterImport.dutyNotes')}
+                    </summary>
+                    <ul className="list-disc space-y-1 ps-5 text-sm">
+                      {review.duty_roster.notes.map((note, index) => (
+                        <li key={`${note.name}-${note.date}-${index}`}>
+                          {note.name} · {formatDateMedium(note.date)} · {note.text}
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+                )}
+              </section>
+            )}
             {settings.length > 0 && (
               <section>
                 <h4 className="font-medium">{t('attendance.shifts.rosterImport.settings')}</h4>

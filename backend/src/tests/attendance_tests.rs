@@ -4455,8 +4455,18 @@ async fn roster_import_publishes_settings_and_applies_only_the_selected_scope() 
         scope: RosterScope::WeekOnly,
         rows: vec![row()],
         settings,
+        duty_roster: None,
     };
-    let preview = import::preview_import(&pool, company, batch).await.unwrap();
+    let preview = import::preview_import(
+        &pool,
+        company,
+        batch,
+        crate::services::shift_schedule_service::company_today(&pool, company)
+            .await
+            .unwrap(),
+    )
+    .await
+    .unwrap();
     assert_eq!(preview.setting_changes.len(), 2);
     assert!(
         shifts::list_templates(&pool, company)
@@ -4511,8 +4521,18 @@ async fn roster_import_publishes_settings_and_applies_only_the_selected_scope() 
         effective_from: monday + Duration::days(3),
         settings: vec![],
         rows: vec![row()],
+        duty_roster: None,
     };
-    let preview = import::preview_import(&pool, company, batch).await.unwrap();
+    let preview = import::preview_import(
+        &pool,
+        company,
+        batch,
+        crate::services::shift_schedule_service::company_today(&pool, company)
+            .await
+            .unwrap(),
+    )
+    .await
+    .unwrap();
     let request = PublishRosterImport {
         batch: preview.batch,
         token: preview.preview.token,
@@ -5661,5 +5681,165 @@ async fn checkin_stale_lookup_applies_unscheduled_minimum_open_duration() {
         candidate,
         Some(assigned),
         "assigned prior-day session still closes 4h after its shift end"
+    );
+}
+
+#[tokio::test]
+async fn duty_roster_import_matches_names_lists_skipped_and_remembers_choices() {
+    use crate::models::shift::{DutyNameChoice, PublishRosterImport, RosterScope};
+    use crate::services::shift_schedule_service::{self as shifts, import};
+    use rust_xlsxwriter::Workbook;
+
+    let Some(pool) = skip_if_no_db().await else {
+        return;
+    };
+    let (company, first) = seed_company_and_employee(&pool).await;
+    let actor = seed_user(&pool, company, "admin").await;
+    let second = seed_employee(&pool, company, None, 500_000).await;
+    let third = seed_employee(&pool, company, None, 500_000).await;
+    for (id, number, name) in [
+        (first, "EMP01", "Siow Sing Mee"),
+        (second, "EMP08", "Marshal Morgan Anak Majang"),
+        (third, "EMP03", "Roweslee Anak Ganja"),
+    ] {
+        sqlx::query("UPDATE employees SET employee_number = $2, full_name = $3 WHERE id = $1")
+            .bind(id)
+            .bind(number)
+            .bind(name)
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
+    let today = shifts::company_today(&pool, company).await.unwrap();
+    let monday = today + Duration::days(7 - i64::from(today.weekday().number_days_from_monday()));
+    let sunday = monday + Duration::days(6);
+    let dmy = |d: Date| format!("{:02}.{:02}.{}", d.day(), u8::from(d.month()), d.year());
+    let dm = |d: Date| format!("{:02}/{:02}", d.day(), u8::from(d.month()));
+    let days = ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"];
+
+    let mut workbook = Workbook::new();
+    let sheet = workbook.add_worksheet().set_name("Duty Roster").unwrap();
+    sheet
+        .write_string(
+            0,
+            0,
+            format!("Duty Roster : {} - {}", dmy(monday), dmy(sunday)),
+        )
+        .unwrap();
+    for (index, day) in days.iter().enumerate() {
+        let date = monday + Duration::days(index as i64);
+        let row = 1 + (index as u32 / 3) * 6;
+        let col = (index as u16 % 3) * 3;
+        sheet
+            .write_string(row, col, format!("{} ( {} )", dm(date), day))
+            .unwrap();
+        for (offset, (name, shift)) in [
+            ("Siow", "7am - 2.30pm (2.30-3)"),
+            ("Morgn", "10.30pm- 6am"),
+            ("Rowes", "OFF"),
+            ("Nobody", "3pm - 10.30pm"),
+        ]
+        .iter()
+        .enumerate()
+        {
+            sheet
+                .write_string(row + 1 + offset as u32, col, *name)
+                .unwrap();
+            sheet
+                .write_string(row + 1 + offset as u32, col + 1, *shift)
+                .unwrap();
+        }
+    }
+    let bytes = workbook.save_to_buffer().unwrap();
+    let parse = |bytes: Vec<u8>| {
+        import::parse_roster_workbook(&bytes, today, today, RosterScope::RepeatWeekly).unwrap()
+    };
+
+    let preview = import::preview_import(&pool, company, parse(bytes.clone()), today)
+        .await
+        .unwrap();
+    assert_eq!(preview.batch.scope, RosterScope::WeekOnly);
+    let review = preview.duty_roster.as_ref().expect("duty review");
+    let status = |name: &str| {
+        review
+            .names
+            .iter()
+            .find(|n| n.name == name)
+            .map(|n| n.status.clone())
+            .unwrap()
+    };
+    assert_eq!(status("Siow"), "matched");
+    assert_eq!(status("Rowes"), "matched");
+    assert_eq!(status("Morgn"), "unmatched");
+    assert_eq!(status("Nobody"), "unmatched");
+    assert_eq!(review.skipped.len(), 2, "unmatched names are listed");
+    // Siow and Rowes each change all seven days.
+    assert_eq!(preview.preview.employees.len(), 2);
+    assert!(
+        preview
+            .preview
+            .employees
+            .iter()
+            .all(|e| e.changes.len() == 7)
+    );
+
+    // The admin picks Morgan for "Morgn".
+    let mut batch = parse(bytes.clone());
+    batch.duty_roster.as_mut().unwrap().name_choices = vec![DutyNameChoice {
+        name: "Morgn".into(),
+        employee_id: second,
+    }];
+    let preview = import::preview_import(&pool, company, batch, today)
+        .await
+        .unwrap();
+    let review = preview.duty_roster.as_ref().unwrap();
+    assert_eq!(review.skipped.len(), 1);
+    assert_eq!(review.skipped[0].name, "Nobody");
+    assert_eq!(preview.preview.employees.len(), 3);
+    let request = PublishRosterImport {
+        batch: preview.batch,
+        token: preview.preview.token,
+        replace_ids: vec![],
+        exclude_ids: vec![],
+    };
+    assert_eq!(
+        import::publish_import(&pool, company, &request, actor, None)
+            .await
+            .unwrap()
+            .published,
+        3
+    );
+    let overview = shifts::overview(&pool, company, Some(monday + Duration::days(2)), true)
+        .await
+        .unwrap();
+    let morgan = overview
+        .employees
+        .iter()
+        .find(|e| e.employee_id == second)
+        .unwrap();
+    assert_eq!(
+        morgan.start_time,
+        Some(crate::core::datetime::hms(22, 30, 0).unwrap())
+    );
+    let rowes = overview
+        .employees
+        .iter()
+        .find(|e| e.employee_id == third)
+        .unwrap();
+    assert_eq!(rowes.mode, crate::models::shift::ShiftDayMode::Off);
+
+    // The choice is remembered as an alias for the next import.
+    let preview = import::preview_import(&pool, company, parse(bytes), today)
+        .await
+        .unwrap();
+    let review = preview.duty_roster.as_ref().unwrap();
+    assert_eq!(
+        review
+            .names
+            .iter()
+            .find(|n| n.name == "Morgn")
+            .unwrap()
+            .status,
+        "matched"
     );
 }

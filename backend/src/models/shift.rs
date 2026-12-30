@@ -290,6 +290,69 @@ pub struct RosterImportBatch {
     pub settings: Vec<RosterSetting>,
     pub effective_from: Date,
     pub rows: Vec<RosterImportRow>,
+    /// Present when the workbook uses the hotel Duty Roster layout. Rows then
+    /// carry the roster name in \`employee_number\`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub duty_roster: Option<DutyRosterBatch>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DutyRosterBatch {
+    pub week_start: Date,
+    pub week_end: Date,
+    /// Dates in the roster that are before today and therefore ignored.
+    #[serde(default)]
+    pub past_dates: Vec<Date>,
+    /// Admin choices for roster names, keyed by the name as written.
+    #[serde(default)]
+    pub name_choices: Vec<DutyNameChoice>,
+    /// Break notes and OFF/PH/AL labels, kept for the preview only.
+    #[serde(default)]
+    pub notes: Vec<DutyRosterNote>,
+    /// Cells whose text could not be read as a shift or day off.
+    #[serde(default)]
+    pub unreadable: Vec<DutyRosterNote>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DutyNameChoice {
+    pub name: String,
+    pub employee_id: Uuid,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DutyRosterNote {
+    pub name: String,
+    pub date: Date,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct DutyRosterName {
+    pub name: String,
+    /// matched, ambiguous, unmatched or chosen
+    pub status: String,
+    pub employee_id: Option<Uuid>,
+    pub candidates: Vec<Uuid>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct DutyRosterSkipped {
+    pub name: String,
+    pub reason: String,
+    #[serde(default)]
+    pub date: Option<Date>,
+    pub detail: String,
+}
+
+#[derive(Serialize)]
+pub struct DutyRosterReview {
+    pub week_start: Date,
+    pub week_end: Date,
+    pub names: Vec<DutyRosterName>,
+    pub skipped: Vec<DutyRosterSkipped>,
+    pub notes: Vec<DutyRosterNote>,
+    pub staff: Vec<RosterImportEmployee>,
 }
 
 #[derive(Serialize)]
@@ -298,6 +361,8 @@ pub struct RosterImportPreview {
     pub batch: RosterImportBatch,
     pub preview: BulkShiftPreview,
     pub staff: Vec<RosterImportEmployee>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub duty_roster: Option<DutyRosterReview>,
 }
 
 #[derive(Serialize)]

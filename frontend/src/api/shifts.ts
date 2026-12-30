@@ -335,14 +335,58 @@ export interface RosterImportPreview {
     }[];
     effective_from: string;
     rows: { row: number; employee_number: string; weekdays: string[] }[];
+    duty_roster?: {
+      week_start: string;
+      week_end: string;
+      past_dates: string[];
+      name_choices: RosterNameChoice[];
+      notes: RosterNote[];
+      unreadable: RosterNote[];
+    };
   };
   preview: BulkShiftPreview;
   staff: Pick<EmployeeShiftOverview, 'employee_id' | 'employee_number' | 'full_name'>[];
+  duty_roster?: DutyRosterReview;
 }
 
-export async function downloadRosterTemplate(weekOf: string): Promise<Blob> {
+type RosterStaff = Pick<EmployeeShiftOverview, 'employee_id' | 'employee_number' | 'full_name'>;
+
+export interface RosterNameChoice {
+  name: string;
+  employee_id: string;
+}
+
+export interface RosterNote {
+  name: string;
+  date: string;
+  text: string;
+}
+
+export interface DutyRosterReview {
+  week_start: string;
+  week_end: string;
+  names: {
+    name: string;
+    status: 'matched' | 'ambiguous' | 'unmatched' | 'chosen';
+    employee_id: string | null;
+    candidates: string[];
+  }[];
+  skipped: {
+    name: string;
+    reason: 'ambiguous' | 'unmatched' | 'payroll_locked' | string;
+    date: string | null;
+    detail: string;
+  }[];
+  notes: RosterNote[];
+  staff: RosterStaff[];
+}
+
+export async function downloadRosterTemplate(
+  weekOf: string,
+  layout?: 'duty_roster',
+): Promise<Blob> {
   const { data } = await api.get<Blob>('/employee-shifts/import/template', {
-    params: { week_of: weekOf },
+    params: { week_of: weekOf, ...(layout ? { layout } : {}) },
     responseType: 'blob',
   });
   return data;
@@ -352,9 +396,14 @@ export async function previewRosterImport(
   file: File,
   date: string,
   scope: RosterImportScope,
+  nameChoices?: RosterNameChoice[],
 ): Promise<RosterImportPreview> {
   const { data } = await api.post<RosterImportPreview>('/employee-shifts/import/preview', file, {
-    params: { effective_from: date, scope },
+    params: {
+      effective_from: date,
+      scope,
+      ...(nameChoices?.length ? { name_choices: JSON.stringify(nameChoices) } : {}),
+    },
     headers: {
       'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     },
