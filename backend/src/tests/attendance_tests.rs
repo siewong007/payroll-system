@@ -4820,7 +4820,7 @@ async fn same_day_open_session_is_not_auto_closed_on_checkin() {
 
     let mut conn = pool.acquire().await.expect("acquire");
     let candidate = attendance_records::find_stale_open_for_employee_checkin(
-        &mut conn, company_id, emp_id, KL, 16, 4,
+        &mut conn, company_id, emp_id, KL, 16, 4, 12,
     )
     .await
     .expect("query candidate");
@@ -5378,4 +5378,288 @@ async fn delayed_checkout_intent_and_old_kiosk_checkout_qr_reject_replacement_se
             .await
             .expect("replacement session remains open");
     assert!(new_still_open);
+}
+
+// ─── Unscheduled (company-default fallback) auto-close safeguard ───
+
+/// Company default schedule whose start/end are the given number of hours
+/// before the current local time, with every weekday configured as a working
+/// day so the default applies on weekends too.
+async fn seed_relative_default_schedule(
+    pool: &sqlx::PgPool,
+    company_id: Uuid,
+    start_mins_ago: i32,
+    end_mins_ago: i32,
+) {
+    sqlx::query(
+        r#"INSERT INTO company_work_schedules
+           (company_id, name, timezone, is_default, start_time, end_time, grace_minutes)
+           VALUES (
+               $1, 'Default', 'Asia/Kuala_Lumpur', TRUE,
+               ((NOW() AT TIME ZONE 'Asia/Kuala_Lumpur') - make_interval(mins => $2))::time,
+               ((NOW() AT TIME ZONE 'Asia/Kuala_Lumpur') - make_interval(mins => $3))::time,
+               0
+           )"#,
+    )
+    .bind(company_id)
+    .bind(start_mins_ago)
+    .bind(end_mins_ago)
+    .execute(pool)
+    .await
+    .expect("insert relative default schedule");
+    for dow in 0..7i16 {
+        sqlx::query(
+            "INSERT INTO working_day_config (company_id, day_of_week, is_working_day)
+             VALUES ($1, $2, TRUE)",
+        )
+        .bind(company_id)
+        .bind(dow)
+        .execute(pool)
+        .await
+        .expect("insert working day config");
+    }
+}
+
+/// Give emp the same shift times as the relative company default, either
+/// as a recurring weekly schedule or as dated roster entries around today.
+async fn seed_relative_personal_shift(
+    pool: &sqlx::PgPool,
+    company_id: Uuid,
+    emp: Uuid,
+    start_mins_ago: i32,
+    end_mins_ago: i32,
+    dated: bool,
+) {
+    if dated {
+        sqlx::query(
+            r#"INSERT INTO employee_dated_shifts
+               (company_id, employee_id, work_date, is_active, is_open, start_time, end_time, grace_minutes)
+               SELECT $1, $2, (NOW() AT TIME ZONE 'Asia/Kuala_Lumpur')::date + v.k, TRUE, FALSE,
+                      ((NOW() AT TIME ZONE 'Asia/Kuala_Lumpur') - make_interval(mins => $3))::time,
+                      ((NOW() AT TIME ZONE 'Asia/Kuala_Lumpur') - make_interval(mins => $4))::time,
+                      0
+               FROM (VALUES (-2), (-1), (0), (1)) v(k)"#,
+        )
+        .bind(company_id)
+        .bind(emp)
+        .bind(start_mins_ago)
+        .bind(end_mins_ago)
+        .execute(pool)
+        .await
+        .expect("insert dated personal shifts");
+    } else {
+        sqlx::query(
+            r#"INSERT INTO employee_work_schedules
+               (employee_id, company_id, day_of_week, effective_from, is_active, is_day_off,
+                start_time, end_time, grace_minutes)
+               SELECT $1, $2, v.dow, DATE '1970-01-01', TRUE, FALSE,
+                      ((NOW() AT TIME ZONE 'Asia/Kuala_Lumpur') - make_interval(mins => $3))::time,
+                      ((NOW() AT TIME ZONE 'Asia/Kuala_Lumpur') - make_interval(mins => $4))::time,
+                      0
+               FROM generate_series(0, 6) AS v(dow)"#,
+        )
+        .bind(emp)
+        .bind(company_id)
+        .bind(start_mins_ago)
+        .bind(end_mins_ago)
+        .execute(pool)
+        .await
+        .expect("insert recurring personal shift");
+    }
+}
+
+async fn insert_open_minutes_ago(
+    pool: &sqlx::PgPool,
+    company_id: Uuid,
+    emp: Uuid,
+    minutes_ago: i32,
+) -> Uuid {
+    sqlx::query_scalar(
+        r#"INSERT INTO attendance_records
+           (company_id, employee_id, check_in_at, method, status)
+           VALUES ($1, $2, NOW() - make_interval(mins => $3), 'qr_code', 'present')
+           RETURNING id"#,
+    )
+    .bind(company_id)
+    .bind(emp)
+    .bind(minutes_ago)
+    .fetch_one(pool)
+    .await
+    .expect("insert open session")
+}
+
+async fn record_is_open(pool: &sqlx::PgPool, id: Uuid) -> bool {
+    sqlx::query_scalar("SELECT check_out_at IS NULL FROM attendance_records WHERE id = $1")
+        .bind(id)
+        .fetch_one(pool)
+        .await
+        .expect("read open state")
+}
+
+/// Salim Inn case: no personal shifts, company default 09:00-18:00 seen from
+/// the 22:15 run (default ended 4h15m ago). An afternoon-shift employee who
+/// clocked in at 14:30 (~7h45m ago) must stay open; the same employee is
+/// closed once the session has been open >= 12h (03:15 next day). An
+/// unscheduled employee who clocked in at 09:00 (~13h15m ago) is still closed.
+#[tokio::test]
+async fn auto_close_keeps_unscheduled_afternoon_session_until_minimum_open_duration() {
+    let Some(pool) = skip_if_no_db().await else {
+        return;
+    };
+    let (company_id, afternoon_emp) = seed_company_and_employee(&pool).await;
+    let morning_emp = seed_employee(&pool, company_id, None, 300_000).await;
+    let long_emp = seed_employee(&pool, company_id, None, 300_000).await;
+    // Default shift: started 13h15m ago, ended 4h15m ago (end + 4h buffer = 15m ago).
+    seed_relative_default_schedule(&pool, company_id, 13 * 60 + 15, 4 * 60 + 15).await;
+
+    let afternoon = insert_open_minutes_ago(&pool, company_id, afternoon_emp, 7 * 60 + 45).await;
+    let morning = insert_open_minutes_ago(&pool, company_id, morning_emp, 13 * 60 + 15).await;
+    let long_open = insert_open_minutes_ago(&pool, company_id, long_emp, 12 * 60 + 45).await;
+
+    let mut closed = attendance_service::close_for_company(&pool, company_id, KL)
+        .await
+        .expect("closer succeeds");
+    closed.sort();
+    let mut expected = vec![morning, long_open];
+    expected.sort();
+    assert_eq!(
+        closed, expected,
+        "only unscheduled sessions open >= 12h close after default end + 4h"
+    );
+    assert!(
+        record_is_open(&pool, afternoon).await,
+        "unscheduled afternoon session (~7h45m open) must not be auto-closed"
+    );
+    assert!(!record_is_open(&pool, morning).await);
+    assert!(!record_is_open(&pool, long_open).await);
+}
+
+/// Employees with an assigned personal shift (recurring weekly schedule or
+/// dated roster) keep the existing rule: closed once shift end + 4h passed,
+/// even when the session has been open less than 12h.
+#[tokio::test]
+async fn auto_close_still_closes_assigned_shift_four_hours_after_shift_end() {
+    let Some(pool) = skip_if_no_db().await else {
+        return;
+    };
+    let (company_id, recurring_emp) = seed_company_and_employee(&pool).await;
+    let dated_emp = seed_employee(&pool, company_id, None, 300_000).await;
+    let unscheduled_emp = seed_employee(&pool, company_id, None, 300_000).await;
+    seed_relative_default_schedule(&pool, company_id, 13 * 60 + 15, 4 * 60 + 15).await;
+    seed_relative_personal_shift(
+        &pool,
+        company_id,
+        recurring_emp,
+        13 * 60 + 15,
+        4 * 60 + 15,
+        false,
+    )
+    .await;
+    seed_relative_personal_shift(
+        &pool,
+        company_id,
+        dated_emp,
+        13 * 60 + 15,
+        4 * 60 + 15,
+        true,
+    )
+    .await;
+
+    let recurring = insert_open_minutes_ago(&pool, company_id, recurring_emp, 7 * 60 + 45).await;
+    let dated = insert_open_minutes_ago(&pool, company_id, dated_emp, 7 * 60 + 45).await;
+    let unscheduled =
+        insert_open_minutes_ago(&pool, company_id, unscheduled_emp, 7 * 60 + 45).await;
+
+    let mut closed = attendance_service::close_for_company(&pool, company_id, KL)
+        .await
+        .expect("closer succeeds");
+    closed.sort();
+    let mut expected = vec![recurring, dated];
+    expected.sort();
+    assert_eq!(closed, expected);
+    assert!(record_is_open(&pool, unscheduled).await);
+}
+
+/// The live check-in path (find_stale_open_for_employee_checkin) applies the
+/// same unscheduled safeguard as the hourly closer. The prior-day session is
+/// checked in at 7h45m ago when that is already a prior local day, otherwise at
+/// 23:30 yesterday; the expectation follows from its actual open duration.
+#[tokio::test]
+async fn checkin_stale_lookup_applies_unscheduled_minimum_open_duration() {
+    let Some(pool) = skip_if_no_db().await else {
+        return;
+    };
+    let (company_id, unscheduled_emp) = seed_company_and_employee(&pool).await;
+    let assigned_emp = seed_employee(&pool, company_id, None, 300_000).await;
+    seed_relative_default_schedule(&pool, company_id, 13 * 60 + 15, 4 * 60 + 15).await;
+    seed_relative_personal_shift(
+        &pool,
+        company_id,
+        assigned_emp,
+        13 * 60 + 15,
+        4 * 60 + 15,
+        false,
+    )
+    .await;
+
+    let insert_prior_day = |emp: Uuid| {
+        let pool = pool.clone();
+        async move {
+            sqlx::query_as::<_, (Uuid, bool)>(
+                r#"INSERT INTO attendance_records
+                   (company_id, employee_id, check_in_at, method, status)
+                   VALUES (
+                       $1, $2,
+                       LEAST(
+                           NOW() - INTERVAL '7 hours 45 minutes',
+                           (date_trunc('day', NOW() AT TIME ZONE 'Asia/Kuala_Lumpur') AT TIME ZONE 'Asia/Kuala_Lumpur') - INTERVAL '30 minutes'
+                       ),
+                       'qr_code', 'present'
+                   )
+                   RETURNING id, check_in_at <= NOW() - INTERVAL '12 hours'"#,
+            )
+            .bind(company_id)
+            .bind(emp)
+            .fetch_one(&pool)
+            .await
+            .expect("insert prior-day open session")
+        }
+    };
+    let (unscheduled, unscheduled_over_min) = insert_prior_day(unscheduled_emp).await;
+    let (assigned, _) = insert_prior_day(assigned_emp).await;
+
+    let mut conn = pool.acquire().await.expect("acquire");
+    let candidate = attendance_records::find_stale_open_for_employee_checkin(
+        &mut conn,
+        company_id,
+        unscheduled_emp,
+        KL,
+        16,
+        4,
+        12,
+    )
+    .await
+    .expect("query unscheduled candidate");
+    assert_eq!(
+        candidate,
+        unscheduled_over_min.then_some(unscheduled),
+        "unscheduled prior-day session closes on check-in only once open >= 12h"
+    );
+
+    let candidate = attendance_records::find_stale_open_for_employee_checkin(
+        &mut conn,
+        company_id,
+        assigned_emp,
+        KL,
+        16,
+        4,
+        12,
+    )
+    .await
+    .expect("query assigned candidate");
+    assert_eq!(
+        candidate,
+        Some(assigned),
+        "assigned prior-day session still closes 4h after its shift end"
+    );
 }
