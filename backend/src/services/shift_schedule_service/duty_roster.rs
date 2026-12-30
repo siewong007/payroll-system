@@ -769,4 +769,82 @@ mod tests {
         assert!(roster.entries.iter().all(|e| e.shift.is_empty()));
         assert!(roster.entries.iter().any(|e| e.name == "Siow Sing Mee"));
     }
+
+    #[test]
+    fn styled_duty_roster_template_is_importable_and_marks_holidays() {
+        use calamine::Data;
+        let holidays = std::collections::HashSet::from([date(2027, 1, 1)]);
+        let names: Vec<String> = ["Siow Sing Mee", "Roweslee Anak Ganja"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        let bytes = crate::services::shift_schedule_service::import::build_duty_roster_workbook_with_holidays_for_test(
+            date(2026, 12, 28),
+            &names,
+            &holidays,
+        )
+        .unwrap();
+        let mut workbook: Xlsx<_> = open_workbook_from_rs(Cursor::new(bytes.as_slice())).unwrap();
+        let range = workbook.worksheet_range("Duty Roster").unwrap();
+        let text = |r, c| {
+            range
+                .get_value((r, c))
+                .map(|v| v.to_string())
+                .unwrap_or_default()
+        };
+        assert_eq!(
+            text(0, 0),
+            "✿✿✿  Duty Roster : 28.12.2026 - 03.01.2027  ✿✿✿"
+        );
+        assert_eq!(text(1, 0), "28/12 ( MON )");
+        assert_eq!(text(11, 3), "01/01 ( FRI ) PH");
+
+        // Fill in the downloaded template as a user would, keeping everything else.
+        let mut filled = rust_xlsxwriter::Workbook::new();
+        for name in workbook.sheet_names() {
+            let source = workbook.worksheet_range(&name).unwrap();
+            let sheet = filled.add_worksheet().set_name(&name).unwrap();
+            for (row, col, value) in source.cells() {
+                if let Data::String(value) = value {
+                    let row = row as u32;
+                    let col = col as u16;
+                    sheet.write_string(row, col, value).unwrap();
+                }
+            }
+            if name == "Duty Roster" {
+                sheet.write_string(2, 1, "7am - 2.30pm (2.30-3)").unwrap();
+                sheet.write_string(12, 4, "PH").unwrap();
+                sheet.write_string(22, 1, "AL25").unwrap();
+            }
+        }
+        let filled = filled.save_to_buffer().unwrap();
+        let today = date(2026, 12, 28);
+        let batch =
+            parse_roster_workbook(&filled, today, today, RosterScope::RepeatWeekly).unwrap();
+        assert_eq!(batch.scope, RosterScope::WeekOnly);
+        let duty = batch.duty_roster.as_ref().unwrap();
+        assert_eq!(duty.week_start, date(2026, 12, 28));
+        assert_eq!(duty.week_end, date(2027, 1, 3));
+        let names: Vec<_> = batch
+            .rows
+            .iter()
+            .map(|r| r.employee_number.as_str())
+            .collect();
+        assert_eq!(names.len(), 2, "{names:?}");
+        let siow = batch
+            .rows
+            .iter()
+            .find(|r| r.employee_number == "Siow Sing Mee")
+            .unwrap();
+        assert_eq!(siow.weekdays[0], "07:00-14:30");
+        assert_eq!(siow.weekdays[4], "Off");
+        assert_eq!(siow.weekdays[6], "Off");
+        assert!(duty.unreadable.is_empty());
+
+        let original =
+            include_bytes!("../../../tests/fixtures/salim-inn-duty-roster-28dec-03jan.xlsx");
+        let batch = parse_roster_workbook(original, today, today, RosterScope::WeekOnly).unwrap();
+        assert!(batch.duty_roster.is_some());
+        assert_eq!(batch.rows.len(), 8);
+    }
 }
