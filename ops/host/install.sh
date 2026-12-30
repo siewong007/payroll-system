@@ -2,7 +2,7 @@
 # Idempotent installer for the vps-av1w host-ops bundle (monitoring, backups,
 # hardening). Run as root by .github/workflows/host-ops.yml:
 #
-#   install.sh <bundle-dir> [install|report|audit|mail-test|staging-*|sandbox-*|kiosk-salim-inn|kiosk-access|attendance-roweslee|ekoway-users|ekoway-test-passwords|smtp-status|smtp-install|smtp-test-send|smtp-reset-rurin|salim-inn-working-days-status|salim-inn-working-days-apply|salim-inn-auto-absent-preview|data-audit|attendance-fixes-preview|attendance-fixes-apply|salim-21dec-lookup|alisa-lookup|alisa-reset-apply|alisa-reset-link|salim-inn-shifts-export]
+#   install.sh <bundle-dir> [install|report|audit|mail-test|staging-*|sandbox-*|kiosk-salim-inn|kiosk-access|attendance-roweslee|ekoway-users|ekoway-test-passwords|smtp-status|smtp-install|smtp-test-send|smtp-reset-rurin|salim-inn-working-days-status|salim-inn-working-days-apply|salim-inn-auto-absent-preview|data-audit|attendance-fixes-preview|attendance-fixes-apply|salim-21dec-lookup|alisa-lookup|alisa-reset-apply|alisa-reset-link|salim-inn-shifts-export|salim-inn-roster-preview|salim-inn-roster-apply|salim-inn-roster-verify]
 #
 # <bundle-dir>/secrets/<NAME> holds one GitHub secret per file (0600). Only the
 # names in ALLOWED_SECRETS are accepted; a name that is absent from the bundle
@@ -54,6 +54,9 @@ case "$MODE" in
   ekoway-users) export BUNDLE; exec bash "$BUNDLE/bin/ekoway-users.sh" ;;  # read-only: Ekoway login inventory
   alisa-reset-link) exec bash "$BUNDLE/bin/alisa-reset-link.sh" ;;  # one-off encrypted reset link
   salim-inn-shifts-export) exec bash "$BUNDLE/bin/salim-inn-shifts-export.sh" ;;  # read-only encrypted shift export
+  salim-inn-roster-preview) exec bash "$BUNDLE/bin/salim-inn-roster.sh" preview ;;  # read-only: Salim Inn roster 31 Dec-3 Jan load preview
+  salim-inn-roster-apply) exec bash "$BUNDLE/bin/salim-inn-roster.sh" apply ;;  # one-off: back up + load Salim Inn roster 31 Dec-3 Jan as dated overrides
+  salim-inn-roster-verify) exec bash "$BUNDLE/bin/salim-inn-roster.sh" verify ;;  # read-only: read back Salim Inn roster 31 Dec-3 Jan
   alisa-lookup) export BUNDLE; exec bash "$BUNDLE/bin/alisa-reset.sh" lookup ;;  # read-only
   alisa-reset-apply) export BUNDLE; exec bash "$BUNDLE/bin/alisa-reset.sh" apply ;;  # one-off password reset
   ekoway-test-passwords) export BUNDLE; exec bash "$BUNDLE/bin/ekoway-test-passwords.sh" ;;  # one-off: apply pre-hashed test passwords
