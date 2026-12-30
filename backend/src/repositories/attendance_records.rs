@@ -1711,6 +1711,7 @@ pub async fn find_stale_open_for_close(
     tz: &str,
     stale_hours: i32,
     buffer_hours: i32,
+    unscheduled_min_open_hours: i32,
 ) -> AppResult<Vec<(Uuid, Uuid)>> {
     let rows = sqlx::query!(
         r#"SELECT ar.id, ar.employee_id
@@ -1740,7 +1741,8 @@ pub async fn find_stale_open_for_close(
                           END AS has_plan,
                           CASE WHEN ews.is_active IS TRUE THEN ews.start_time ELSE ws.start_time END AS st,
                           CASE WHEN ews.is_active IS TRUE THEN ews.end_time ELSE ws.end_time END AS en,
-                          COALESCE(CASE WHEN ews.is_active IS TRUE THEN ews.grace_minutes ELSE ws.grace_minutes END, 0) AS gr
+                          COALESCE(CASE WHEN ews.is_active IS TRUE THEN ews.grace_minutes ELSE ws.grace_minutes END, 0) AS gr,
+                          COALESCE(ews.is_active, FALSE) AS personal
                    FROM d
                    CROSS JOIN today_plan tp
                    LEFT JOIN LATERAL public.effective_employee_shift(ar.employee_id, d.day) ews ON TRUE
@@ -1751,7 +1753,7 @@ pub async fn find_stale_open_for_close(
                    WHERE NOT tp.is_open_today
                ),
                windows AS (
-                   SELECT p.k,
+                   SELECT p.k, p.personal,
                           (p.day + p.st) AT TIME ZONE $2 AS starts_at,
                           ((p.day + p.st) AT TIME ZONE $2) + make_interval(mins => GREATEST(p.gr, 0)) AS late_after,
                           ((p.day + p.st)
@@ -1761,7 +1763,7 @@ pub async fn find_stale_open_for_close(
                    WHERE p.has_plan AND p.st IS NOT NULL AND p.en IS NOT NULL
                ),
                ranked AS (
-                   SELECT w.k, w.ends_at,
+                   SELECT w.k, w.ends_at, w.personal,
                           CASE
                               WHEN ar.check_in_at >= w.starts_at - INTERVAL '6 hours'
                                AND ar.check_in_at <= w.late_after THEN 1
@@ -1772,7 +1774,7 @@ pub async fn find_stale_open_for_close(
                           END AS tier
                    FROM windows w
                )
-               SELECT ranked.ends_at
+               SELECT ranked.ends_at, ranked.personal
                FROM ranked
                WHERE ranked.tier <= 3
                ORDER BY ranked.tier ASC, ranked.k ASC, ranked.ends_at DESC
@@ -1800,6 +1802,12 @@ pub async fn find_stale_open_for_close(
                          NOW() > s.ends_at + make_interval(hours => $4)
                          OR ar.check_in_at < NOW() - INTERVAL '24 hours'
                      )
+                     -- Company-default fallback only (no personal shift): also require the
+                     -- session to have been open for the unscheduled minimum.
+                     AND (
+                         COALESCE(s.personal, FALSE)
+                         OR ar.check_in_at <= NOW() - make_interval(hours => $5)
+                     )
                  )
                  OR (
                      (s.ends_at IS NULL OR ar.check_in_at >= s.ends_at)
@@ -1822,6 +1830,7 @@ pub async fn find_stale_open_for_close(
         tz,
         stale_hours,
         buffer_hours,
+        unscheduled_min_open_hours,
     )
     .fetch_all(&mut *conn)
     .await?;
@@ -1838,6 +1847,7 @@ pub async fn find_stale_open_for_employee_checkin(
     tz: &str,
     stale_hours: i32,
     buffer_hours: i32,
+    unscheduled_min_open_hours: i32,
 ) -> AppResult<Option<Uuid>> {
     let id = sqlx::query_scalar!(
         r#"SELECT ar.id
@@ -1867,7 +1877,8 @@ pub async fn find_stale_open_for_employee_checkin(
                           END AS has_plan,
                           CASE WHEN ews.is_active IS TRUE THEN ews.start_time ELSE ws.start_time END AS st,
                           CASE WHEN ews.is_active IS TRUE THEN ews.end_time ELSE ws.end_time END AS en,
-                          COALESCE(CASE WHEN ews.is_active IS TRUE THEN ews.grace_minutes ELSE ws.grace_minutes END, 0) AS gr
+                          COALESCE(CASE WHEN ews.is_active IS TRUE THEN ews.grace_minutes ELSE ws.grace_minutes END, 0) AS gr,
+                          COALESCE(ews.is_active, FALSE) AS personal
                    FROM d
                    CROSS JOIN today_plan tp
                    LEFT JOIN LATERAL public.effective_employee_shift(ar.employee_id, d.day) ews ON TRUE
@@ -1878,7 +1889,7 @@ pub async fn find_stale_open_for_employee_checkin(
                    WHERE NOT tp.is_open_today
                ),
                windows AS (
-                   SELECT p.k,
+                   SELECT p.k, p.personal,
                           (p.day + p.st) AT TIME ZONE $3 AS starts_at,
                           ((p.day + p.st) AT TIME ZONE $3) + make_interval(mins => GREATEST(p.gr, 0)) AS late_after,
                           ((p.day + p.st)
@@ -1888,7 +1899,7 @@ pub async fn find_stale_open_for_employee_checkin(
                    WHERE p.has_plan AND p.st IS NOT NULL AND p.en IS NOT NULL
                ),
                ranked AS (
-                   SELECT w.k, w.ends_at,
+                   SELECT w.k, w.ends_at, w.personal,
                           CASE
                               WHEN ar.check_in_at >= w.starts_at - INTERVAL '6 hours'
                                AND ar.check_in_at <= w.late_after THEN 1
@@ -1899,7 +1910,7 @@ pub async fn find_stale_open_for_employee_checkin(
                           END AS tier
                    FROM windows w
                )
-               SELECT ranked.ends_at
+               SELECT ranked.ends_at, ranked.personal
                FROM ranked
                WHERE ranked.tier <= 3
                ORDER BY ranked.tier ASC, ranked.k ASC, ranked.ends_at DESC
@@ -1929,6 +1940,12 @@ pub async fn find_stale_open_for_employee_checkin(
                          NOW() > s.ends_at + make_interval(hours => $5)
                          OR ar.check_in_at < NOW() - INTERVAL '24 hours'
                      )
+                     -- Company-default fallback only (no personal shift): also require the
+                     -- session to have been open for the unscheduled minimum.
+                     AND (
+                         COALESCE(s.personal, FALSE)
+                         OR ar.check_in_at <= NOW() - make_interval(hours => $6)
+                     )
                  )
                  OR (
                      (s.ends_at IS NULL OR ar.check_in_at >= s.ends_at)
@@ -1953,6 +1970,7 @@ pub async fn find_stale_open_for_employee_checkin(
         tz,
         stale_hours,
         buffer_hours,
+        unscheduled_min_open_hours,
     )
     .fetch_optional(&mut *conn)
     .await?;

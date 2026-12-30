@@ -19,6 +19,13 @@ use crate::repositories::{attendance_job_runs, attendance_records};
 pub const STALE_OPEN_HOURS: i32 = 16;
 /// A session is also closed once its shift ended this long ago.
 pub const SHIFT_END_BUFFER_HOURS: i32 = 4;
+/// Minimum open duration before a session whose shift comes only from the
+/// company default schedule (the employee has no personal shift that day) may
+/// be closed by the shift-end buffer rule. Without a personal shift the
+/// default end (e.g. 18:00) says nothing about when the employee actually
+/// finishes, so an afternoon shift clocked in around 14:30 must not be closed
+/// at 22:15 after roughly 7.5 hours.
+pub const UNSCHEDULED_MIN_OPEN_HOURS: i32 = 12;
 
 /// Close stale open sessions in every active company. Returns the number of
 /// sessions closed and the number of companies whose run failed. One failing
@@ -106,6 +113,7 @@ pub(super) async fn close_stale_for_employee_in_tx(
         tz,
         STALE_OPEN_HOURS,
         SHIFT_END_BUFFER_HOURS,
+        UNSCHEDULED_MIN_OPEN_HOURS,
     )
     .await?
     else {
@@ -126,6 +134,7 @@ pub async fn close_for_company(pool: &PgPool, company_id: Uuid, tz: &str) -> App
         tz,
         STALE_OPEN_HOURS,
         SHIFT_END_BUFFER_HOURS,
+        UNSCHEDULED_MIN_OPEN_HOURS,
     )
     .await?;
     let ids: Vec<Uuid> = candidates.into_iter().map(|(id, _)| id).collect();
