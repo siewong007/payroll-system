@@ -274,6 +274,7 @@ export const SERVER_ERROR_KEYS: Record<string, string> = {
   'Invalid file URL': 'serverErrors.invalidFileUrl',
   'Invalid file name': 'serverErrors.invalidFileName',
   'Invalid kiosk credential': 'serverErrors.invalidKioskCredential',
+  'Invalid roster name choices': 'serverErrors.invalidRosterNameChoices',
   'Invalid month': 'serverErrors.invalidMonth',
   'Invalid or expired MFA session': 'serverErrors.invalidOrExpiredMfaSession',
   'Invalid or expired OAuth2 state. Please try signing in again.': 'serverErrors.invalidOrExpiredOauth2StatePleaseTrySigning',

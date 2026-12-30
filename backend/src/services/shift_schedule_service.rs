@@ -6,6 +6,7 @@
 //! be written or removed.
 
 mod bulk;
+mod duty_roster;
 pub(crate) mod import;
 mod import_settings;
 pub use bulk::{preview_bulk, publish_bulk};

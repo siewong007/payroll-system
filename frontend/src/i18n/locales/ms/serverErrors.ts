@@ -262,6 +262,7 @@ export const msServerErrors: typeof enServerErrors = {
     "invalidFileUrl": 'URL fail tidak sah',
     "invalidFromAddressX": 'Alamat pengirim tidak sah: {{arg0}}',
     "invalidKioskCredential": 'Kredential kios tidak sah',
+    "invalidRosterNameChoices": 'Pilihan nama roster tidak sah',
     "invalidLetterTypeX": 'Jenis surat tidak sah: {{arg0}}',
     "invalidMonth": 'Bulan tidak sah',
     "invalidMultipartDataX": 'Data multipart tidak sah: {{arg0}}',

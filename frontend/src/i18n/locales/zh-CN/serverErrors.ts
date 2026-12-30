@@ -262,6 +262,7 @@ export const zhCNServerErrors: typeof enServerErrors = {
     "invalidFileUrl": '无效的文件 URL',
     "invalidFromAddressX": '发件人地址无效：{{arg0}}',
     "invalidKioskCredential": 'kiosk 凭据无效',
+    "invalidRosterNameChoices": '排班名字选择无效',
     "invalidLetterTypeX": '信函类型无效：{{arg0}}',
     "invalidMonth": '月份无效',
     "invalidMultipartDataX": 'multipart 数据无效：{{arg0}}',

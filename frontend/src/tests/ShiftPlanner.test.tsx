@@ -20,6 +20,7 @@ vi.mock('@/api/shifts', async (importOriginal) => {
     copyPreviousWeek: vi.fn(),
     previewRosterImport: vi.fn(),
     publishRosterImport: vi.fn(),
+    downloadRosterTemplate: vi.fn(),
   };
 });
 
@@ -508,7 +509,12 @@ describe('shift planner', () => {
           rest_days_count: 0,
           monthly_ot_minutes: 0,
           warnings: [
-            { code: 'weekly_hours_exceeded', severity: 'critical', date: null, details: { scheduled_minutes: 3360 } },
+            {
+              code: 'weekly_hours_exceeded',
+              severity: 'critical',
+              date: null,
+              details: { scheduled_minutes: 3360 },
+            },
             { code: 'no_weekly_rest_day', severity: 'warning', date: null, details: {} },
           ],
           days: weekDays.map((d) => ({
@@ -553,7 +559,10 @@ describe('shift planner', () => {
   });
 
   it('applies a template to this date only via setDatedShifts and copies previous week', async () => {
-    vi.stubGlobal('confirm', vi.fn(() => true));
+    vi.stubGlobal(
+      'confirm',
+      vi.fn(() => true),
+    );
     const user = userEvent.setup();
     renderPlanner();
 
@@ -582,6 +591,64 @@ describe('shift planner', () => {
         source_start_date: '2026-11-23',
         target_start_date: '2026-11-30',
       }),
+    );
+  });
+
+  it('offers the Duty Roster template and lets the admin match roster names', async () => {
+    const user = userEvent.setup();
+    vi.mocked(shifts.downloadRosterTemplate).mockResolvedValue(new Blob(['x']));
+    const staff = [
+      { employee_id: 'morgan', full_name: 'Marshal Morgan Anak Majang', employee_number: 'EMP08' },
+      { employee_id: 'siow', full_name: 'Siow Sing Mee', employee_number: 'EMP01' },
+    ];
+    const duty = {
+      week_start: '2026-12-28',
+      week_end: '2027-01-03',
+      names: [
+        { name: 'Siow', status: 'matched' as const, employee_id: 'siow', candidates: [] },
+        { name: 'Morgn', status: 'unmatched' as const, employee_id: null, candidates: [] },
+      ],
+      skipped: [{ name: 'Morgn', reason: 'unmatched', date: null, detail: '' }],
+      notes: [{ name: 'Siow', date: '2026-12-31', text: 'OFF' }],
+      staff,
+    };
+    vi.mocked(shifts.previewRosterImport).mockResolvedValue({
+      batch: {
+        effective_from: '2026-12-30',
+        scope: 'week_only',
+        rows: [],
+        settings: [],
+        duty_roster: {
+          week_start: '2026-12-28',
+          week_end: '2027-01-03',
+          past_dates: [],
+          name_choices: [],
+          notes: [],
+          unreadable: [],
+        },
+      },
+      staff: [staff[1]],
+      preview: { token: 'reviewed', employees: [], company_default: null },
+      setting_changes: [],
+      duty_roster: duty,
+    });
+    renderPlanner();
+    await user.click(await screen.findByRole('button', { name: 'Import Excel roster' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.getByText(/Duty Roster layout/)).toBeVisible();
+    fireEvent.change(dialog.getByLabelText('Week of'), { target: { value: chosenDate } });
+    await user.click(dialog.getByRole('button', { name: 'Download Duty Roster template' }));
+    expect(shifts.downloadRosterTemplate).toHaveBeenCalledWith(chosenDate, 'duty_roster');
+    const file = new File(['workbook'], 'duty.xlsx');
+    await user.upload(dialog.getByLabelText('Excel workbook'), file);
+    await user.click(dialog.getByRole('button', { name: 'Review changes' }));
+    expect(await dialog.findByText(/Duty Roster format detected/)).toBeVisible();
+    expect(dialog.getByText('Not imported')).toBeVisible();
+    await user.selectOptions(dialog.getByLabelText(/Morgn/), 'morgan');
+    await waitFor(() =>
+      expect(shifts.previewRosterImport).toHaveBeenLastCalledWith(file, chosenDate, 'week_only', [
+        { name: 'Morgn', employee_id: 'morgan' },
+      ]),
     );
   });
 });

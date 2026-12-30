@@ -333,6 +333,7 @@ pub async fn publish_bulk(
 #[derive(serde::Deserialize)]
 pub struct RosterTemplateQuery {
     week_of: Option<Date>,
+    layout: Option<String>,
 }
 
 pub async fn download_roster_template(
@@ -342,12 +343,22 @@ pub async fn download_roster_template(
 ) -> AppResult<impl axum::response::IntoResponse> {
     use axum::http::header;
     auth.require_permission(Permission::ManageWorkSchedules)?;
-    let bytes = shift_schedule_service::import::download_template(
-        &state.pool,
-        auth.company_id()?,
-        query.week_of,
-    )
-    .await?;
+    let duty = query.layout.as_deref() == Some("duty_roster");
+    let bytes = if duty {
+        shift_schedule_service::import::download_duty_roster_template(
+            &state.pool,
+            auth.company_id()?,
+            query.week_of,
+        )
+        .await?
+    } else {
+        shift_schedule_service::import::download_template(
+            &state.pool,
+            auth.company_id()?,
+            query.week_of,
+        )
+        .await?
+    };
     Ok((
         [
             (
@@ -356,7 +367,11 @@ pub async fn download_roster_template(
             ),
             (
                 header::CONTENT_DISPOSITION,
-                "attachment; filename=weekly-roster.xlsx",
+                if duty {
+                    "attachment; filename=duty-roster.xlsx"
+                } else {
+                    "attachment; filename=weekly-roster.xlsx"
+                },
             ),
         ],
         bytes,
@@ -372,7 +387,8 @@ pub async fn preview_roster_import(
     auth.require_permission(Permission::ManageWorkSchedules)?;
     let company = auth.company_id()?;
     let today = shift_schedule_service::company_today(&state.pool, company).await?;
-    let batch = tokio::task::spawn_blocking(move || {
+    let name_choices = date.name_choices.clone();
+    let mut batch = tokio::task::spawn_blocking(move || {
         shift_schedule_service::import::parse_roster_workbook(
             &bytes,
             date.effective_from,
@@ -382,8 +398,13 @@ pub async fn preview_roster_import(
     })
     .await
     .map_err(|error| crate::core::error::AppError::Internal(error.to_string()))??;
+    if let (Some(duty), Some(choices)) = (batch.duty_roster.as_mut(), name_choices) {
+        duty.name_choices = serde_json::from_str(&choices).map_err(|_| {
+            crate::core::error::AppError::BadRequest("Invalid roster name choices".into())
+        })?;
+    }
     Ok(Json(
-        shift_schedule_service::import::preview_import(&state.pool, company, batch).await?,
+        shift_schedule_service::import::preview_import(&state.pool, company, batch, today).await?,
     ))
 }
 
@@ -392,6 +413,8 @@ pub struct RosterImportDate {
     #[serde(default)]
     scope: crate::models::shift::RosterScope,
     effective_from: Date,
+    /// JSON array of {name, employee_id} chosen by the admin for Duty Roster names.
+    name_choices: Option<String>,
 }
 
 pub async fn publish_roster_import(

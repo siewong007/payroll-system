@@ -262,6 +262,7 @@ export const zhTWServerErrors: typeof enServerErrors = {
     "invalidFileUrl": '無效的檔案 URL',
     "invalidFromAddressX": '寄件者位址無效：{{arg0}}',
     "invalidKioskCredential": 'kiosk 憑證無效',
+    "invalidRosterNameChoices": '排班名字選擇無效',
     "invalidLetterTypeX": '信函類型無效：{{arg0}}',
     "invalidMonth": '月份無效',
     "invalidMultipartDataX": 'multipart 資料無效：{{arg0}}',

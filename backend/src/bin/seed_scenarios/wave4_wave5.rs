@@ -186,6 +186,21 @@ pub(super) async fn seed_wave4_and_wave5(
         .await?;
     }
 
+    // 7c. roster_name_aliases (1066)
+    sqlx::query(
+        r#"
+        INSERT INTO roster_name_aliases (company_id, alias, employee_id, created_by)
+        SELECT company_id, 'roster alias example', id, $2
+        FROM employees
+        WHERE id = $1
+        ON CONFLICT (company_id, alias) DO NOTHING
+        "#,
+    )
+    .bind(hotel.employees[0])
+    .bind(hotel.manager_id)
+    .execute(pool)
+    .await?;
+
     // 8. attendance_anomaly_dismissals (1058)
     let (pair_a, pair_b) = if emp_std < emp_married_zakat {
         (emp_std, emp_married_zakat)

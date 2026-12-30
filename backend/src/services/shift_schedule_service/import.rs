@@ -52,6 +52,9 @@ pub fn parse_roster_workbook(
     scope: RosterScope,
 ) -> AppResult<RosterImportBatch> {
     validate_xlsx_archive(bytes)?;
+    if let Some(roster) = super::duty_roster::detect_duty_roster(bytes, effective_from)? {
+        return duty_roster_batch(roster, today);
+    }
     let mut workbook: Xlsx<_> = open_workbook_from_rs(Cursor::new(bytes)).map_err(bad_sheet)?;
     let names = workbook.sheet_names();
     let sheet = names
@@ -93,7 +96,270 @@ pub fn parse_roster_workbook(
         scope,
         settings,
         rows: assignments,
+        duty_roster: None,
     })
+}
+
+/// Converts a hotel Duty Roster into the same dated, this-week-only batch the
+/// existing template produces. Rows carry the roster name in `employee_number`
+/// until names are matched to staff during preview.
+fn duty_roster_batch(
+    roster: super::duty_roster::DutyRoster,
+    today: Date,
+) -> AppResult<RosterImportBatch> {
+    use super::duty_roster::{DutyShift, monday_of, parse_shift};
+    use crate::models::shift::{DutyRosterBatch, DutyRosterNote};
+
+    let Some(&first) = roster.dates.first() else {
+        return Err(invalid("The Duty Roster has no day headings"));
+    };
+    let week_start = monday_of(first);
+    let week_end = week_start + Duration::days(6);
+    if roster
+        .dates
+        .iter()
+        .any(|date| monday_of(*date) != week_start)
+    {
+        return Err(invalid(
+            "A Duty Roster must cover one Monday to Sunday week",
+        ));
+    }
+    let effective_from = *roster
+        .dates
+        .iter()
+        .find(|date| **date >= today)
+        .ok_or_else(|| invalid("This roster week is in the past"))?;
+    let past_dates = roster
+        .dates
+        .iter()
+        .copied()
+        .filter(|date| *date < today)
+        .collect();
+
+    // Keep roster names in order of first appearance.
+    let mut order: Vec<String> = Vec::new();
+    let mut by_name: BTreeMap<String, (String, [String; 7], usize)> = BTreeMap::new();
+    let mut notes = Vec::new();
+    let mut unreadable = Vec::new();
+    let mut problems = Vec::new();
+    for entry in &roster.entries {
+        if entry.name.is_empty() {
+            if !entry.shift.is_empty() {
+                problems.push(format!(
+                    "{} row {}: a shift is written without a name",
+                    roster.sheet, entry.row
+                ));
+            }
+            continue;
+        }
+        let key = super::duty_roster::alias_key(&entry.name);
+        if !by_name.contains_key(&key) {
+            order.push(key.clone());
+        }
+        let person = by_name.entry(key).or_insert_with(|| {
+            (
+                entry.name.clone(),
+                std::array::from_fn(|_| String::new()),
+                entry.row,
+            )
+        });
+        let index = entry.date.weekday().number_days_from_monday() as usize;
+        let token = match parse_shift(&entry.shift) {
+            DutyShift::Unchanged => String::new(),
+            DutyShift::Work { start, end, note } => {
+                if let Some(note) = note {
+                    notes.push(DutyRosterNote {
+                        name: entry.name.clone(),
+                        date: entry.date,
+                        text: note,
+                    });
+                }
+                format!("{}-{}", format_time(start), format_time(end))
+            }
+            DutyShift::Off { label } => {
+                notes.push(DutyRosterNote {
+                    name: entry.name.clone(),
+                    date: entry.date,
+                    text: label,
+                });
+                "Off".to_owned()
+            }
+            DutyShift::Unknown => {
+                unreadable.push(DutyRosterNote {
+                    name: entry.name.clone(),
+                    date: entry.date,
+                    text: entry.shift.clone(),
+                });
+                String::new()
+            }
+        };
+        let existing = &person.1[index];
+        if !existing.is_empty() && !token.is_empty() && *existing != token {
+            problems.push(format!(
+                "{} row {}: {} is listed twice on {} with different shifts",
+                roster.sheet,
+                entry.row,
+                entry.name,
+                super::duty_roster::month_day(entry.date)
+            ));
+        }
+        if person.1[index].is_empty() {
+            person.1[index] = token;
+        }
+    }
+    if !problems.is_empty() {
+        problems.truncate(MAX_ERRORS);
+        return Err(invalid(problems.join("\n")));
+    }
+    let rows = order
+        .iter()
+        .map(|key| {
+            let (name, weekdays, row) = &by_name[key];
+            RosterImportRow {
+                row: *row,
+                employee_number: name.clone(),
+                weekdays: weekdays.clone(),
+            }
+        })
+        .collect();
+    Ok(RosterImportBatch {
+        effective_from,
+        scope: RosterScope::WeekOnly,
+        settings: Vec::new(),
+        rows,
+        duty_roster: Some(DutyRosterBatch {
+            week_start,
+            week_end,
+            past_dates,
+            name_choices: Vec::new(),
+            notes,
+            unreadable,
+        }),
+    })
+}
+
+/// Blank hotel Duty Roster for the week containing `week_of`: dates filled in,
+/// company staff names prefilled in every day block, shift cells empty.
+pub async fn download_duty_roster_template(
+    pool: &PgPool,
+    company: Uuid,
+    week_of: Option<Date>,
+) -> AppResult<Vec<u8>> {
+    let today = super::company_today(pool, company).await?;
+    let start = monday_on_or_before(week_of.unwrap_or(today));
+    let staff = shifts::overview_for_date(pool, company, start, true).await?;
+    let mut names: Vec<String> = staff.into_iter().map(|p| p.full_name).collect();
+    names.sort();
+    names.dedup();
+    tokio::task::spawn_blocking(move || build_duty_roster_workbook(start, &names))
+        .await
+        .map_err(|e| AppError::Internal(format!("Duty roster template task failed: {e}")))?
+}
+
+fn build_duty_roster_workbook(start: Date, names: &[String]) -> AppResult<Vec<u8>> {
+    use rust_xlsxwriter::{Color, ConditionalFormatText, ConditionalFormatTextRule};
+    let excel_error = |error: XlsxError| AppError::Internal(error.to_string());
+    let mut workbook = Workbook::new();
+    let sheet = workbook
+        .add_worksheet()
+        .set_name("Duty Roster")
+        .map_err(excel_error)?;
+    let border = |format: Format| format.set_border(rust_xlsxwriter::FormatBorder::Thin);
+    let title = border(Format::new())
+        .set_bold()
+        .set_font_size(14)
+        .set_align(rust_xlsxwriter::FormatAlign::Center);
+    let day = border(Format::new())
+        .set_bold()
+        .set_align(rust_xlsxwriter::FormatAlign::Center)
+        .set_background_color("#D9E1F2");
+    let plain = border(Format::new());
+    let end = start + Duration::days(6);
+    sheet
+        .merge_range(
+            0,
+            0,
+            0,
+            7,
+            &format!(
+                "Duty Roster : {} - {}",
+                super::duty_roster::dotted(start),
+                super::duty_roster::dotted(end)
+            ),
+            &title,
+        )
+        .map_err(excel_error)?;
+    let rows_per_block = names.len().max(8) as u32 + 1;
+    for index in 0..7u32 {
+        let date = start + Duration::days(i64::from(index));
+        let block_row = 1 + (index / 3) * (rows_per_block + 1);
+        let block_col = (index % 3) as u16 * 3;
+        sheet
+            .merge_range(
+                block_row,
+                block_col,
+                block_row,
+                block_col + 1,
+                &format!(
+                    "{} ( {} )",
+                    super::duty_roster::month_day(date),
+                    super::duty_roster::weekday_label(date)
+                ),
+                &day,
+            )
+            .map_err(excel_error)?;
+        for slot in 0..names.len().max(8) {
+            let row = block_row + 1 + slot as u32;
+            let name = names.get(slot).map(String::as_str).unwrap_or("");
+            sheet
+                .write_string_with_format(row, block_col, name, &plain)
+                .map_err(excel_error)?;
+            sheet
+                .write_blank(row, block_col + 1, &plain)
+                .map_err(excel_error)?;
+        }
+        sheet.set_column_width(block_col, 22).map_err(excel_error)?;
+        sheet
+            .set_column_width(block_col + 1, 24)
+            .map_err(excel_error)?;
+        if block_col + 2 < 8 {
+            sheet
+                .set_column_width(block_col + 2, 3)
+                .map_err(excel_error)?;
+        }
+        // Typing OFF, PH or AL colours the row yellow, like the hotel roster.
+        let first = block_row + 1;
+        let last = block_row + names.len().max(8) as u32;
+        let yellow = Format::new().set_background_color(Color::Yellow);
+        for prefix in ["OFF", "PH", "AL", "Off"] {
+            let rule = ConditionalFormatText::new()
+                .set_rule(ConditionalFormatTextRule::BeginsWith(prefix.to_owned()))
+                .set_format(&yellow);
+            sheet
+                .add_conditional_format(first, block_col + 1, last, block_col + 1, &rule)
+                .map_err(excel_error)?;
+        }
+    }
+    let notes = workbook
+        .add_worksheet()
+        .set_name("Notes")
+        .map_err(excel_error)?;
+    for (row, text) in [
+        "Write each person's shift as a time range, for example 7am - 2.30pm or 10.30pm - 6am.",
+        "A shift that crosses midnight belongs to the day it starts.",
+        "Write OFF, PH or AL for a rest day. The row turns yellow.",
+        "Leave a shift cell empty to keep the current shift.",
+        "Names can be nicknames. Names that do not match one employee are shown in the preview.",
+    ]
+    .iter()
+    .enumerate()
+    {
+        notes
+            .write_string(row as u32, 0, *text)
+            .map_err(excel_error)?;
+    }
+    notes.set_column_width(0, 90).map_err(excel_error)?;
+    workbook.save_to_buffer().map_err(excel_error)
 }
 
 fn bad_sheet(error: calamine::XlsxError) -> AppError {
@@ -745,14 +1011,195 @@ fn custom_times(value: &str) -> Option<(Time, Time, i32)> {
     Some((start, end, grace))
 }
 
+type DutyResolution = (
+    Vec<EmployeePattern>,
+    Vec<RosterImportEmployee>,
+    crate::models::shift::DutyRosterReview,
+);
+
+/// Matches Duty Roster names to staff and drops cells in a payroll-locked period.
+async fn resolve_duty_roster(
+    conn: &mut sqlx::PgConnection,
+    company: Uuid,
+    batch: &RosterImportBatch,
+    today: Date,
+) -> AppResult<DutyResolution> {
+    use super::duty_roster::{NameMatch, alias_key, match_name, monday_of};
+    use crate::models::shift::{DutyRosterName, DutyRosterReview, DutyRosterSkipped};
+
+    let duty = batch
+        .duty_roster
+        .as_ref()
+        .ok_or_else(|| invalid("Not a Duty Roster"))?;
+    if batch.rows.len() > MAX_ROWS {
+        return Err(invalid("Maximum 1000 employee rows per workbook"));
+    }
+    if !duty.unreadable.is_empty() {
+        let problems: Vec<String> = duty
+            .unreadable
+            .iter()
+            .take(MAX_ERRORS)
+            .map(|cell| {
+                format!(
+                    "{} · {} · \"{}\" is not a shift time, OFF, PH or AL",
+                    cell.name,
+                    super::duty_roster::month_day(cell.date),
+                    cell.text
+                )
+            })
+            .collect();
+        return Err(invalid(problems.join("\n")));
+    }
+    let staff_rows =
+        shifts::overview_for_date(&mut *conn, company, batch.effective_from, true).await?;
+    let staff: Vec<(Uuid, String, String)> = staff_rows
+        .iter()
+        .map(|p| {
+            (
+                p.employee_id,
+                p.full_name.clone(),
+                p.employee_number.clone(),
+            )
+        })
+        .collect();
+    let aliases = crate::repositories::roster_name_aliases::list(&mut *conn, company).await?;
+    let choices: std::collections::HashMap<String, Uuid> = duty
+        .name_choices
+        .iter()
+        .filter(|choice| staff.iter().any(|p| p.0 == choice.employee_id))
+        .map(|choice| (alias_key(&choice.name), choice.employee_id))
+        .collect();
+
+    let mut names = Vec::new();
+    let mut skipped = Vec::new();
+    let mut by_employee: BTreeMap<Uuid, ([Option<Assignment>; 7], Vec<String>)> = BTreeMap::new();
+    let templates = std::collections::HashMap::new();
+    for row in &batch.rows {
+        let name = row.employee_number.trim().to_owned();
+        let key = alias_key(&name);
+        let (status, employee_id, candidates) = if let Some(&id) = choices.get(&key) {
+            ("chosen", Some(id), Vec::new())
+        } else {
+            match match_name(&name, &staff, &aliases) {
+                NameMatch::Matched(id) => ("matched", Some(id), Vec::new()),
+                NameMatch::Ambiguous(ids) => ("ambiguous", None, ids),
+                NameMatch::Unmatched => ("unmatched", None, Vec::new()),
+            }
+        };
+        names.push(DutyRosterName {
+            name: name.clone(),
+            status: status.to_owned(),
+            employee_id,
+            candidates,
+        });
+        let Some(employee_id) = employee_id else {
+            skipped.push(DutyRosterSkipped {
+                name,
+                reason: status.to_owned(),
+                date: None,
+                detail: String::new(),
+            });
+            continue;
+        };
+        let mut pattern = [None; 7];
+        for (index, cell) in row.weekdays.iter().enumerate() {
+            let date = duty.week_start + Duration::days(index as i64);
+            if date < today || date < batch.effective_from {
+                continue;
+            }
+            if let Ok(assignment) = classify_cell(cell, &templates) {
+                pattern[(index + 1) % 7] = assignment;
+            }
+        }
+        let entry = by_employee
+            .entry(employee_id)
+            .or_insert_with(|| ([None; 7], Vec::new()));
+        for (slot, value) in entry.0.iter_mut().zip(pattern) {
+            if let Some(value) = value {
+                if slot.is_some_and(|existing| {
+                    std::mem::discriminant(&existing) != std::mem::discriminant(&value)
+                }) {
+                    return Err(invalid(format!(
+                        "{name}: two roster names point to the same employee with different shifts"
+                    )));
+                }
+                *slot = Some(value);
+            }
+        }
+        entry.1.push(name);
+    }
+
+    // Payroll lock: never change a date that a processed payroll run covers.
+    let ids: Vec<Uuid> = by_employee.keys().copied().collect();
+    let dates: Vec<Date> = (0..7)
+        .map(|i| duty.week_start + Duration::days(i))
+        .filter(|d| *d >= today)
+        .collect();
+    let locked: HashSet<(Uuid, Date)> =
+        crate::repositories::roster_name_aliases::payroll_locked_dates(&mut *conn, &ids, &dates)
+            .await?
+            .into_iter()
+            .collect();
+    let mut patterns = Vec::new();
+    let mut matched = Vec::new();
+    for (employee_id, (mut pattern, roster_names)) in by_employee {
+        for index in 0..7 {
+            let date = monday_of(duty.week_start) + Duration::days(index as i64);
+            if pattern[(index + 1) % 7].is_some() && locked.contains(&(employee_id, date)) {
+                pattern[(index + 1) % 7] = None;
+                skipped.push(DutyRosterSkipped {
+                    name: roster_names.join(", "),
+                    reason: "payroll_locked".to_owned(),
+                    date: Some(date),
+                    detail: String::new(),
+                });
+            }
+        }
+        if pattern.iter().all(Option::is_none) {
+            continue;
+        }
+        let person = staff_rows
+            .iter()
+            .find(|p| p.employee_id == employee_id)
+            .ok_or_else(|| invalid("An employee is unavailable for scheduling"))?;
+        matched.push(RosterImportEmployee {
+            employee_id,
+            full_name: person.full_name.clone(),
+            employee_number: person.employee_number.clone(),
+        });
+        patterns.push((employee_id, pattern));
+    }
+    let review = DutyRosterReview {
+        week_start: duty.week_start,
+        week_end: duty.week_end,
+        names,
+        skipped,
+        notes: duty.notes.clone(),
+        staff: staff_rows
+            .iter()
+            .map(|p| RosterImportEmployee {
+                employee_id: p.employee_id,
+                employee_number: p.employee_number.clone(),
+                full_name: p.full_name.clone(),
+            })
+            .collect(),
+    };
+    Ok((patterns, matched, review))
+}
+
 async fn resolve_batch(
     conn: &mut sqlx::PgConnection,
     company: Uuid,
     batch: &RosterImportBatch,
     templates: &[crate::models::shift::ShiftTemplate],
+    today: Date,
 ) -> AppResult<(Vec<EmployeePattern>, Vec<RosterImportEmployee>)> {
     if batch.rows.len() > MAX_ROWS {
         return Err(invalid("Maximum 1000 employee rows per workbook"));
+    }
+    if batch.duty_roster.is_some() {
+        let (patterns, matched, _) = resolve_duty_roster(conn, company, batch, today).await?;
+        return Ok((patterns, matched));
     }
     let staff = shifts::overview_for_date(&mut *conn, company, batch.effective_from, true).await?;
     let staff_by_number: std::collections::HashMap<&str, _> = staff
@@ -819,7 +1266,7 @@ async fn resolve_batch(
         problems.truncate(MAX_ERRORS);
         return Err(invalid(problems.join("\n")));
     }
-    if patterns.is_empty() && batch.settings.is_empty() {
+    if patterns.is_empty() && batch.settings.is_empty() && batch.duty_roster.is_none() {
         return Err(invalid(
             "Enter at least one weekday assignment in the workbook",
         ));
@@ -831,15 +1278,26 @@ pub async fn preview_import(
     pool: &PgPool,
     company: Uuid,
     batch: RosterImportBatch,
+    today: Date,
 ) -> AppResult<RosterImportPreview> {
     validate_date(pool, company, batch.effective_from).await?;
     let mut conn = pool.acquire().await?;
-    let (settings, plan, staff) = review_import(&mut conn, company, &batch, false).await?;
+    let (settings, plan, staff) = review_import(&mut conn, company, &batch, false, today).await?;
+    let duty_roster = if batch.duty_roster.is_some() {
+        Some(
+            resolve_duty_roster(&mut conn, company, &batch, today)
+                .await?
+                .2,
+        )
+    } else {
+        None
+    };
     Ok(RosterImportPreview {
         setting_changes: settings.changes(),
         batch,
         preview: plan.into_preview(),
         staff,
+        duty_roster,
     })
 }
 
@@ -848,6 +1306,7 @@ async fn review_import(
     company: Uuid,
     batch: &RosterImportBatch,
     lock: bool,
+    today: Date,
 ) -> AppResult<(
     super::import_settings::SettingsPlan,
     super::bulk::BatchPlan,
@@ -866,7 +1325,7 @@ async fn review_import(
             .filter(|old| !settings.templates.iter().any(|t| t.name == old.name))
             .cloned(),
     );
-    let (patterns, staff) = resolve_batch(conn, company, batch, &choices).await?;
+    let (patterns, staff) = resolve_batch(conn, company, batch, &choices, today).await?;
     if lock {
         let ids: Vec<_> = patterns.iter().map(|(id, _)| *id).collect();
         crate::repositories::employees::lock_many_for_update(&mut *conn, &ids, company).await?;
@@ -897,13 +1356,29 @@ pub async fn publish_import(
     validate_date(pool, company, request.batch.effective_from).await?;
     let tz = crate::services::attendance_service::get_company_timezone(pool, company).await;
     let mut tx = pool.begin().await?;
-    let (settings, plan, _) = review_import(&mut tx, company, &request.batch, true).await?;
+    let (today, _) = crate::repositories::clock::date_and_time_in_tz(&mut *tx, &tz).await?;
+    let (settings, plan, _) = review_import(&mut tx, company, &request.batch, true, today).await?;
     if request.token != plan.token {
         return Err(AppError::Conflict(
             "Schedules or shift settings changed. Preview the workbook again.".into(),
         ));
     }
     settings.save(&mut tx, actor, audit_meta).await?;
+    if let Some(duty) = &request.batch.duty_roster {
+        for choice in &duty.name_choices {
+            let alias = super::duty_roster::alias_key(&choice.name);
+            if !alias.is_empty() && alias.chars().count() <= 100 {
+                crate::repositories::roster_name_aliases::upsert(
+                    &mut *tx,
+                    company,
+                    &alias,
+                    choice.employee_id,
+                    actor,
+                )
+                .await?;
+            }
+        }
+    }
     let (result, notified_ids) = super::bulk::apply_plan(
         &mut tx,
         company,
@@ -934,6 +1409,11 @@ pub async fn publish_import(
         .await;
     }
     Ok(result)
+}
+
+#[cfg(test)]
+pub fn build_duty_roster_workbook_for_test(start: Date, names: &[String]) -> AppResult<Vec<u8>> {
+    build_duty_roster_workbook(start, names)
 }
 
 #[cfg(test)]

@@ -1,0 +1,31 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT e.id AS \"employee_id!\", d AS \"date!\"\n           FROM unnest($1::uuid[]) AS e(id)\n           CROSS JOIN unnest($2::date[]) AS d\n           WHERE public.attendance_period_locked(e.id, d)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "employee_id!",
+        "type_info": "Uuid",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "date!",
+        "type_info": "Date",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "DateArray"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "c22a4b23acaa11c2802fb4bab23753c8f0a0023d3ada8b65ceff4bcc92ea178c"
+}

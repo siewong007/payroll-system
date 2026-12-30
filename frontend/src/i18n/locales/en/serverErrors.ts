@@ -260,6 +260,7 @@ export const enServerErrors = {
     "invalidFileUrl": 'Invalid file URL',
     "invalidFromAddressX": 'Invalid from address: {{arg0}}',
     "invalidKioskCredential": 'Invalid kiosk credential',
+    "invalidRosterNameChoices": 'Invalid roster name choices',
     "invalidLetterTypeX": 'Invalid letter type: {{arg0}}',
     "invalidMonth": 'Invalid month',
     "invalidMultipartDataX": 'Invalid multipart data: {{arg0}}',
