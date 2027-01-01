@@ -294,10 +294,8 @@ describe('EmployeeTaxRecordsSection CP22 & CP22A', () => {
     expect(enabledCp22a).toBeEnabled();
     await user.click(enabledCp22a);
     await waitFor(() =>
-      expect(reportsMocks.downloadCp22aForm).toHaveBeenCalledWith(
-        'emp-1',
-        new Date().getFullYear(),
-      ),
+      // CP22A defaults to the year of resignation (fixture: 2026-12-31).
+      expect(reportsMocks.downloadCp22aForm).toHaveBeenCalledWith('emp-1', 2026),
     );
   });
 });
