@@ -10,7 +10,7 @@ umask 077
 exec python3 - <<'PY'
 import base64, hashlib, hmac, json, os, re, shlex, subprocess, sys, tempfile
 
-PUB = '-----BEGIN PUBLIC KEY-----\nMIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAtR6cSBk+7AEA4RbVDafu\nTFpuus0RCoFCb+6/AAfFbxxCh8wgEbXrv+CsKzq+qMcPdq+yhfAFKj255wS3qJpY\nfIR/2Z1Rerb2AZhjdbQnA2ukwT9jFvEDSEGPLB5VKqfvmrm+RpyWN5UWc1UFw46l\n5gFCY1aikw/2bonqh3s2eqo8yVEw47yH7bPuyVS3VgqhflRLQzTLup4FzbzaKuoZ\nmAnwiMGXXtkUoQ7jOjCKJBwpXA/H3bOJKxsjv0DsqwP2OHnv/O3e0zkrFOLKWxnN\nn8tZ7KKPNIiGulLS6rkw0IYxtTqz1YBs6ac9UxRxzTfLld+tWqq8ojora5hWzCOW\nqp/MOoK3Y70/IJSVyPxVhg4FqqhWKV7j6WeDCS1Uf5vuIyC6dL2K/eqJ/Auj8D6T\nwPXQ7DcetWIwcWkwue6TktfEBaKKpnuBkrWLPPWHc4pu/wRaD+BagoZ0yKQaP9wS\n+9H5Fr/l8Rfy0+QhwvePPVTm3bAGM/3NCYHtv+y+3s/nAgMBAAE=\n-----END PUBLIC KEY-----'
+PUB = '-----BEGIN PUBLIC KEY-----\nMIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEA1KSHPRi1o2+8YsgJYfFJ\nav2w/bqs24pMeDTlndAG2D3oFcA5LN+wdDE2b6qqMQ4akey3OXL086HjgufFGX3a\n2nldw0lW3CKaFaZ3Rc43PVjQuTy9S37X1Q1bJo0Id/tMmWiDbCcLDiywrcrOp1RJ\nwTOHSjmpTyvC0QrjVXsIZ2WBTs7QPJgtI4tBWNsc41WdAt6D7BrcF9SNEeokpDCl\nuQRY1sB/r6mk634nHkN56ZZuDwFmKMv2k3x//BZMz1fM3U1gwMt28WzfT0tLVb35\nsWMg96VnYB0wSOHOqdfn0JB8ggvKAKrioylxJJ7V4Wpg57ifZcPsIXI8zfcZy1YE\n0ZaL5ApneX19UqMZSMhrP342XQy+i2fHKU4P00p2GyGbvOBC4k4bcq3rQMg7VZkw\nezbqLDat0ZIDvhCBsGeeqCMKx13atlTgUF/JX1tP0llW3CKGWz/AyMB0aXYlqo4g\nPnEcbx7OVDR/qqk8ze4Uijg3zq2BKW/HVmyGQLUeuSCNAgMBAAE=\n-----END PUBLIC KEY-----'
 
 def die(msg):
     print("ERROR: " + msg, file=sys.stderr)
