@@ -42,7 +42,7 @@ test.describe('Employee Portal Self-Service & Manager Approvals Flow', () => {
 
       // 4. Submit Leave Request (full-page view swap inside /portal/leave)
       await page.goto('/portal/leave');
-      await page.getByRole('button', { name: /Apply for Leave/i }).click();
+      await page.getByRole('button', { name: /Apply for Leave/i }).first().click();
       await expect(page.getByRole('heading', { name: /Apply for Leave/i })).toBeVisible({
         timeout: 10_000,
       });

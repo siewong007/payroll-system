@@ -196,6 +196,91 @@ pub async fn attendance_summary(
     Ok(Json(items))
 }
 
+// ─── Per-employee monthly attendance ───
+
+pub async fn monthly_attendance(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Query(q): Query<attendance_service::MonthlyAttendanceQuery>,
+) -> AppResult<Json<attendance_service::MonthlyAttendance>> {
+    let company_id = auth.company_id()?;
+    auth.require_permission(Permission::ViewAttendance)?;
+    let employee_id = q
+        .employee_id
+        .ok_or_else(|| AppError::BadRequest("employee_id is required".into()))?;
+    let m = attendance_service::monthly_attendance(
+        &state.pool,
+        company_id,
+        employee_id,
+        q.month.as_deref(),
+    )
+    .await?;
+    Ok(Json(m))
+}
+
+pub async fn my_monthly_attendance(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Query(q): Query<attendance_service::MonthlyAttendanceQuery>,
+) -> AppResult<Json<attendance_service::MonthlyAttendance>> {
+    let company_id = auth.company_id()?;
+    let employee_id = auth.employee_id()?;
+    let m = attendance_service::monthly_attendance(
+        &state.pool,
+        company_id,
+        employee_id,
+        q.month.as_deref(),
+    )
+    .await?;
+    Ok(Json(m))
+}
+
+async fn monthly_xlsx_response(
+    state: &AppState,
+    company_id: Uuid,
+    employee_id: Uuid,
+    month: Option<&str>,
+) -> AppResult<Response<Body>> {
+    let (filename, bytes) =
+        attendance_service::monthly_attendance_xlsx(&state.pool, company_id, employee_id, month)
+            .await?;
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(
+            header::CONTENT_TYPE,
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        )
+        .header(
+            header::CONTENT_DISPOSITION,
+            format!("attachment; filename=\"{}\"", filename),
+        )
+        .body(Body::from(bytes))
+        .map_err(|e| AppError::Internal(e.to_string()))
+}
+
+pub async fn export_monthly_attendance(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Query(q): Query<attendance_service::MonthlyAttendanceQuery>,
+) -> AppResult<Response<Body>> {
+    let company_id = auth.company_id()?;
+    auth.require_permission(Permission::ViewAttendance)?;
+    let employee_id = q
+        .employee_id
+        .ok_or_else(|| AppError::BadRequest("employee_id is required".into()))?;
+    monthly_xlsx_response(&state, company_id, employee_id, q.month.as_deref()).await
+}
+
+pub async fn export_my_monthly_attendance(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Query(q): Query<attendance_service::MonthlyAttendanceQuery>,
+) -> AppResult<Response<Body>> {
+    let company_id = auth.company_id()?;
+    let employee_id = auth.employee_id()?;
+    monthly_xlsx_response(&state, company_id, employee_id, q.month.as_deref()).await
+}
+
 // ─── CSV Export ───
 
 pub async fn export_attendance(

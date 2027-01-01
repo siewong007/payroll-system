@@ -529,6 +529,8 @@ async fn self_service_employee_cannot_read_company_attendance() {
         "/api/attendance/records",
         "/api/attendance/summary?date_from=2026-01-01&date_to=2026-01-31",
         "/api/attendance/export",
+        "/api/attendance/monthly?employee_id=00000000-0000-0000-0000-000000000000",
+        "/api/attendance/monthly/export?employee_id=00000000-0000-0000-0000-000000000000",
     ] {
         let response = app
             .clone()

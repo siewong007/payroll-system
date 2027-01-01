@@ -104,6 +104,14 @@ pub(super) fn export_routes() -> Router<AppState> {
     Router::new()
         .route("/attendance/export", get(attendance::export_attendance))
         .route("/attendance/anomalies", get(attendance::get_anomalies))
+        .route(
+            "/attendance/monthly/export",
+            get(attendance::export_monthly_attendance),
+        )
+        .route(
+            "/attendance/my/monthly/export",
+            get(attendance::export_my_monthly_attendance),
+        )
 }
 
 pub(super) fn routes() -> Router<AppState> {
@@ -119,6 +127,10 @@ pub(super) fn routes() -> Router<AppState> {
         .route("/attendance/my/today", get(attendance::my_today))
         .route("/attendance/my", get(attendance::my_attendance))
         .route(
+            "/attendance/my/monthly",
+            get(attendance::my_monthly_attendance),
+        )
+        .route(
             "/attendance/breaks/current",
             get(attendance::current_breaks),
         )
@@ -131,6 +143,7 @@ pub(super) fn routes() -> Router<AppState> {
         )
         // Summary (admin; CSV export & anomalies are in rate_limited_exports)
         .route("/attendance/summary", get(attendance::attendance_summary))
+        .route("/attendance/monthly", get(attendance::monthly_attendance))
         // Admin management
         .route("/attendance/records", get(attendance::list_attendance))
         .route(

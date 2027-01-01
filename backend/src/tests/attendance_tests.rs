@@ -5865,3 +5865,132 @@ async fn duty_roster_import_matches_names_lists_skipped_and_remembers_choices() 
     assert!(values.iter().any(|v| v == "Siow"), "{values:?}");
     assert!(values.iter().any(|v| v == "Roweslee"), "{values:?}");
 }
+
+// ─── Per-employee monthly attendance ───
+
+#[tokio::test]
+async fn monthly_view_lists_every_day_and_matches_summary_totals() {
+    let Some(pool) = skip_if_no_db().await else {
+        return;
+    };
+    let (company_id, employee_id) = seed_company_and_employee(&pool).await;
+    let d = |day: u8| crate::core::datetime::ymd(2026, 6, day.into()).unwrap();
+
+    // 1 Jun: late, left early. 2 Jun: auto-closed. 3 Jun: auto-absent.
+    for (day, start, end, status, hours, early, auto) in [
+        (1u8, "09:30", "17:00", "late", "6.5", true, false),
+        (2, "09:00", "09:00", "present", "0", false, true),
+        (3, "00:00", "00:00", "absent", "0", false, false),
+    ] {
+        sqlx::query(
+            r#"INSERT INTO attendance_records
+               (company_id, employee_id, check_in_at, check_out_at, method, status,
+                hours_worked, early_leave_minutes, auto_closed_at)
+               VALUES ($1, $2, ($3::date + $4::time)::timestamp AT TIME ZONE 'Asia/Kuala_Lumpur',
+                       ($3::date + $5::time)::timestamp AT TIME ZONE 'Asia/Kuala_Lumpur',
+                       'manual', $6, $7::numeric, CASE WHEN $8 THEN 60 END,
+                       CASE WHEN $9 THEN NOW() END)"#,
+        )
+        .bind(company_id)
+        .bind(employee_id)
+        .bind(d(day))
+        .bind(start)
+        .bind(end)
+        .bind(status)
+        .bind(hours)
+        .bind(early)
+        .bind(auto)
+        .execute(&pool)
+        .await
+        .expect("insert attendance row");
+    }
+    // 4 Jun is a personal rest day.
+    sqlx::query(
+        "INSERT INTO employee_shift_off_days (company_id, employee_id, work_date) VALUES ($1, $2, $3)",
+    )
+    .bind(company_id)
+    .bind(employee_id)
+    .bind(d(4))
+    .execute(&pool)
+    .await
+    .expect("insert off day");
+
+    let m = attendance_service::monthly_attendance(&pool, company_id, employee_id, Some("2026-06"))
+        .await
+        .expect("monthly view");
+    assert_eq!(m.month, "2026-06");
+    assert_eq!(
+        m.days.len(),
+        30,
+        "one row per calendar day, including empty days"
+    );
+    assert_eq!(m.days[0].date, d(1));
+
+    let day = |n: usize| &m.days[n - 1];
+    assert!(day(1).statuses.iter().any(|s| s == "late"));
+    assert!(day(1).statuses.iter().any(|s| s == "early_leave"));
+    assert_eq!(day(1).check_in.as_deref(), Some("09:30"));
+    assert_eq!(day(1).check_out.as_deref(), Some("17:00"));
+    assert!(day(2).statuses.iter().any(|s| s == "auto_closed"));
+    assert_eq!(day(3).statuses, vec!["absent".to_string()]);
+    assert!(
+        day(3).check_in.is_none(),
+        "absent placeholders show no times"
+    );
+    assert!(day(4).statuses.iter().any(|s| s == "rest"));
+    assert_eq!(day(4).shift_source, "rest");
+    assert!(day(10).check_in.is_none());
+
+    let summary = attendance_service::get_attendance_summary(
+        &pool,
+        company_id,
+        &AttendanceSummaryQuery {
+            date_from: d(1),
+            date_to: d(30),
+            employee_id: Some(employee_id),
+            department: None,
+        },
+    )
+    .await
+    .expect("summary");
+    let s = summary
+        .iter()
+        .find(|i| i.employee_id == employee_id)
+        .expect("summary row");
+    assert_eq!(m.totals.late_days, s.late_days);
+    assert_eq!(m.totals.absent_days, s.absent_days);
+    assert_eq!(m.totals.early_leave_days, s.early_leave_days);
+    assert_eq!(m.totals.auto_closed_days, s.auto_closed_days);
+    assert_eq!(m.totals.total_hours, s.total_hours);
+    assert_eq!(m.totals.overtime_hours, s.overtime_hours);
+    assert_eq!(
+        m.totals.days_worked,
+        s.present_days + s.late_days + s.half_days
+    );
+    assert_eq!(m.totals.late_days, 1);
+    assert_eq!(m.totals.absent_days, 1);
+
+    let (name, bytes) = attendance_service::monthly_attendance_xlsx(
+        &pool,
+        company_id,
+        employee_id,
+        Some("2026-06"),
+    )
+    .await
+    .expect("xlsx");
+    assert!(name.ends_with("-2026-06.xlsx"), "{name}");
+    assert_eq!(&bytes[..2], b"PK");
+
+    assert!(
+        attendance_service::monthly_attendance(&pool, company_id, employee_id, Some("2026-13"))
+            .await
+            .is_err()
+    );
+    let other_company = seed_company(&pool).await;
+    assert!(
+        attendance_service::monthly_attendance(&pool, other_company, employee_id, Some("2026-06"))
+            .await
+            .is_err(),
+        "another company cannot read this employee"
+    );
+}

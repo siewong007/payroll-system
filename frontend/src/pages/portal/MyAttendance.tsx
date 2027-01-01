@@ -2,10 +2,28 @@ import { useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import {
-  LogIn, LogOut, CheckCircle2, Clock, MapPin, Calendar, AlertTriangle, WifiOff, ChevronLeft, ChevronRight, Download, CalendarClock, Pencil,
+  LogIn,
+  LogOut,
+  CheckCircle2,
+  Clock,
+  MapPin,
+  Calendar,
+  AlertTriangle,
+  WifiOff,
+  ChevronLeft,
+  ChevronRight,
+  Download,
+  CalendarClock,
+  Pencil,
 } from 'lucide-react';
-import { getAttendanceMethod, getMyAttendance, getMyTodayAttendance, type AttendanceRecord } from '@/api/attendance';
+import {
+  getAttendanceMethod,
+  getMyAttendance,
+  getMyTodayAttendance,
+  type AttendanceRecord,
+} from '@/api/attendance';
 import { exportMyShiftsIcs, getMyShifts } from '@/api/portal';
+import { MonthlyAttendanceView } from '@/pages/attendance/MonthlyAttendanceView';
 import { CheckInCard } from '@/components/attendance/CheckInCard';
 import { PortalBreakCard } from '@/components/portal/PortalBreakCard';
 import { PortalShiftSwapsCard } from '@/components/portal/PortalShiftSwapsCard';
@@ -25,16 +43,25 @@ const FALLBACK_TZ = 'Asia/Kuala_Lumpur';
 
 function formatDate(iso: string, timeZone: string) {
   try {
-    return new Date(iso).toLocaleDateString(intlLocale(), { timeZone, day: 'numeric', month: 'short', year: 'numeric' });
+    return new Date(iso).toLocaleDateString(intlLocale(), {
+      timeZone,
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+    });
   } catch {
-    return new Date(iso).toLocaleDateString(intlLocale(), { day: 'numeric', month: 'short', year: 'numeric' });
+    return new Date(iso).toLocaleDateString(intlLocale(), {
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+    });
   }
 }
 
 const STATUS_STYLE: Record<string, string> = {
-  present:  'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300',
-  late:     'bg-amber-100 text-amber-700 dark:bg-amber-500/20 dark:text-amber-300',
-  absent:   'bg-red-100 text-red-700 dark:bg-red-500/20 dark:text-red-300',
+  present: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300',
+  late: 'bg-amber-100 text-amber-700 dark:bg-amber-500/20 dark:text-amber-300',
+  absent: 'bg-red-100 text-red-700 dark:bg-red-500/20 dark:text-red-300',
   half_day: 'bg-blue-100 text-blue-700 dark:bg-blue-500/20 dark:text-blue-300',
 };
 
@@ -132,25 +159,33 @@ function HistoryList({
   }
 
   return (
-    <div className={`divide-y divide-gray-100 dark:divide-slate-800 ${isFetching ? 'opacity-75 transition-opacity' : ''}`}>
-      {records.map(r => {
+    <div
+      className={`divide-y divide-gray-100 dark:divide-slate-800 ${isFetching ? 'opacity-75 transition-opacity' : ''}`}
+    >
+      {records.map((r) => {
         const isActiveSession =
           !r.check_out_at &&
           r.status !== 'absent' &&
-          (r.id === activeOpenId || (renderedAtMs - new Date(r.check_in_at).getTime()) < 24 * 3600_000);
+          (r.id === activeOpenId ||
+            renderedAtMs - new Date(r.check_in_at).getTime() < 24 * 3600_000);
         const overnightOut =
           Boolean(r.check_out_at) &&
           zonedDateKey(r.check_out_at as string, timeZone) > zonedDateKey(r.check_in_at, timeZone);
 
         return (
-          <div key={r.id} className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between sm:gap-x-4 py-3.5 px-4 sm:px-5">
+          <div
+            key={r.id}
+            className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between sm:gap-x-4 py-3.5 px-4 sm:px-5"
+          >
             <div className="flex-1 min-w-0">
               <div className="flex items-center justify-between gap-2">
                 <p className="text-sm font-medium text-gray-900 dark:text-slate-100 tabular-nums">
                   {formatDate(r.check_in_at, timeZone)}
                 </p>
                 <div className="flex items-center gap-1 shrink-0">
-                  <span className={`sm:hidden px-2 py-0.5 rounded-full text-xs font-medium whitespace-nowrap ${STATUS_STYLE[r.status] ?? 'bg-gray-100 text-gray-600 dark:bg-slate-800 dark:text-slate-300'}`}>
+                  <span
+                    className={`sm:hidden px-2 py-0.5 rounded-full text-xs font-medium whitespace-nowrap ${STATUS_STYLE[r.status] ?? 'bg-gray-100 text-gray-600 dark:bg-slate-800 dark:text-slate-300'}`}
+                  >
                     {t(`enums.attendanceStatus.${r.status}`, { defaultValue: r.status })}
                   </span>
                   {canEdit && (
@@ -170,16 +205,24 @@ function HistoryList({
                 {/* An auto-absent placeholder carries a midnight timestamp that
                     never happened — showing "12:00 AM" reads as a real check-in. */}
                 {r.status === 'absent' ? (
-                  <span className="text-xs text-gray-500 dark:text-slate-400">{t('portal.myAttendance.noRecord')}</span>
+                  <span className="text-xs text-gray-500 dark:text-slate-400">
+                    {t('portal.myAttendance.noRecord')}
+                  </span>
                 ) : (
                   <>
                     <span className="text-xs text-gray-500 dark:text-slate-400 flex items-center gap-1 tabular-nums">
-                      <LogIn className="w-3 h-3 text-emerald-500 dark:text-emerald-400 shrink-0" aria-hidden="true" />
+                      <LogIn
+                        className="w-3 h-3 text-emerald-500 dark:text-emerald-400 shrink-0"
+                        aria-hidden="true"
+                      />
                       {formatZonedTime(r.check_in_at, timeZone)}
                     </span>
                     {r.check_out_at ? (
                       <span className="text-xs text-gray-500 dark:text-slate-400 flex items-center gap-1 tabular-nums">
-                        <LogOut className="w-3 h-3 text-gray-500 dark:text-slate-400 shrink-0" aria-hidden="true" />
+                        <LogOut
+                          className="w-3 h-3 text-gray-500 dark:text-slate-400 shrink-0"
+                          aria-hidden="true"
+                        />
                         {formatZonedTime(r.check_out_at, timeZone)}
                         {overnightOut && (
                           <span className="ml-0.5 rounded bg-gray-100 dark:bg-slate-800 px-1 py-px text-[10px] font-medium text-gray-600 dark:text-slate-300 tabular-nums">
@@ -189,11 +232,13 @@ function HistoryList({
                       </span>
                     ) : isActiveSession ? (
                       <span className="text-xs text-[var(--accent-1)] font-medium flex items-center gap-1">
-                        <Clock className="w-3 h-3 shrink-0" aria-hidden="true" /> {t('portal.myAttendance.inProgress')}
+                        <Clock className="w-3 h-3 shrink-0" aria-hidden="true" />{' '}
+                        {t('portal.myAttendance.inProgress')}
                       </span>
                     ) : (
                       <span className="text-xs text-amber-600 dark:text-amber-400 flex items-center gap-1">
-                        <Clock className="w-3 h-3 shrink-0" aria-hidden="true" /> {t('portal.myAttendance.neverCheckedOut')}
+                        <Clock className="w-3 h-3 shrink-0" aria-hidden="true" />{' '}
+                        {t('portal.myAttendance.neverCheckedOut')}
                       </span>
                     )}
                     {r.hours_worked && (
@@ -207,17 +252,13 @@ function HistoryList({
             </div>
             <div className="flex flex-wrap items-center gap-2 shrink-0">
               {r.is_outside_geofence && (
-                <span
-                  className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300"
-                >
+                <span className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300">
                   <AlertTriangle className="w-3 h-3 shrink-0" aria-hidden="true" />
                   <span>{t('portal.myAttendance.outsideGeofence')}</span>
                 </span>
               )}
               {r.is_offsite_network && (
-                <span
-                  className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300"
-                >
+                <span className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300">
                   <WifiOff className="w-3 h-3 shrink-0" aria-hidden="true" />
                   <span>{t('portal.myAttendance.offsiteNetwork')}</span>
                 </span>
@@ -248,7 +289,9 @@ function HistoryList({
                   <span>{t('attendance.records.checkOut')}</span>
                 </a>
               )}
-              <span className={`hidden sm:inline-flex px-2 py-0.5 rounded-full text-xs font-medium whitespace-nowrap ${STATUS_STYLE[r.status] ?? 'bg-gray-100 text-gray-600 dark:bg-slate-800 dark:text-slate-300'}`}>
+              <span
+                className={`hidden sm:inline-flex px-2 py-0.5 rounded-full text-xs font-medium whitespace-nowrap ${STATUS_STYLE[r.status] ?? 'bg-gray-100 text-gray-600 dark:bg-slate-800 dark:text-slate-300'}`}
+              >
                 {t(`enums.attendanceStatus.${r.status}`, { defaultValue: r.status })}
               </span>
             </div>
@@ -302,12 +345,13 @@ export function MyAttendance() {
     refetch: refetchHistory,
   } = useQuery({
     queryKey: ['attendance-my', { page, dateFrom, dateTo }],
-    queryFn: () => getMyAttendance({
-      page,
-      per_page: perPage,
-      date_from: dateFrom || undefined,
-      date_to: dateTo || undefined,
-    }),
+    queryFn: () =>
+      getMyAttendance({
+        page,
+        per_page: perPage,
+        date_from: dateFrom || undefined,
+        date_to: dateTo || undefined,
+      }),
     enabled: hasEmployee,
     placeholderData: keepPreviousData,
   });
@@ -316,7 +360,7 @@ export function MyAttendance() {
   const totalPages = historyResult?.total_pages ?? 1;
   const total = historyResult?.total ?? 0;
   const timeZone = method?.timezone || FALLBACK_TZ;
-  const completedCount = history.filter(r => r.status !== 'absent' && r.check_out_at).length;
+  const completedCount = history.filter((r) => r.status !== 'absent' && r.check_out_at).length;
   const activeOpenId =
     todayData?.record && !todayData.record.check_out_at && todayData.record.status !== 'absent'
       ? todayData.record.id
@@ -339,6 +383,8 @@ export function MyAttendance() {
       {hasEmployee && hasCompany && (
         <PortalBreakCard hasOpenShift={Boolean(activeOpenId)} timeZone={timeZone} />
       )}
+
+      {hasEmployee && hasCompany && <MonthlyAttendanceView self />}
 
       {hasEmployee && hasCompany && myShiftsData && (
         <div className="card !p-0 overflow-hidden">
@@ -385,7 +431,10 @@ export function MyAttendance() {
           </div>
           <div className="divide-y divide-[var(--border)] max-h-80 overflow-y-auto">
             {myShiftsData.days.map((day) => (
-              <div key={day.date} className="px-4 sm:px-5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div
+                key={day.date}
+                className="px-4 sm:px-5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs"
+              >
                 <div className="flex items-center gap-2 min-w-0">
                   <span className="font-medium text-[var(--foreground)] tabular-nums">
                     {day.date}
@@ -432,11 +481,16 @@ export function MyAttendance() {
           <div className="px-4 sm:px-5 py-4 border-b border-gray-100 dark:border-slate-800 flex flex-wrap items-center gap-3">
             <div className="flex items-center gap-2">
               <Clock className="w-4 h-4 text-gray-500 dark:text-slate-400" aria-hidden="true" />
-              <h2 className="font-semibold text-gray-900 dark:text-slate-100 text-sm">{t('portal.myAttendance.historyTitle')}</h2>
+              <h2 className="font-semibold text-gray-900 dark:text-slate-100 text-sm">
+                {t('portal.myAttendance.historyTitle')}
+              </h2>
             </div>
             {!historyError && history.length > 0 && (
               <span className="flex items-center gap-1.5 text-xs text-gray-500 dark:text-slate-400 tabular-nums">
-                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 dark:text-emerald-400" aria-hidden="true" />
+                <CheckCircle2
+                  className="w-3.5 h-3.5 text-emerald-500 dark:text-emerald-400"
+                  aria-hidden="true"
+                />
                 {t('portal.myAttendance.completed', { count: completedCount })}
               </span>
             )}
@@ -485,31 +539,46 @@ export function MyAttendance() {
               {periodPreset === 'custom' && (
                 <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-end gap-2 w-full sm:w-auto">
                   <label className="flex flex-col gap-1 min-w-0 sm:w-36" htmlFor="my-att-from">
-                    <span className="text-[11px] font-medium text-gray-500 dark:text-slate-400">{t('portal.myAttendance.filterFrom')}</span>
+                    <span className="text-[11px] font-medium text-gray-500 dark:text-slate-400">
+                      {t('portal.myAttendance.filterFrom')}
+                    </span>
                     <input
                       id="my-att-from"
                       type="date"
                       value={dateFrom}
                       max={dateTo || undefined}
-                      onChange={(e) => { setDateFrom(e.target.value); setPage(1); }}
+                      onChange={(e) => {
+                        setDateFrom(e.target.value);
+                        setPage(1);
+                      }}
                       className="form-input w-full min-w-0 min-h-11 sm:min-h-8 sm:!py-1 sm:text-xs tabular-nums"
                     />
                   </label>
                   <label className="flex flex-col gap-1 min-w-0 sm:w-36" htmlFor="my-att-to">
-                    <span className="text-[11px] font-medium text-gray-500 dark:text-slate-400">{t('portal.myAttendance.filterTo')}</span>
+                    <span className="text-[11px] font-medium text-gray-500 dark:text-slate-400">
+                      {t('portal.myAttendance.filterTo')}
+                    </span>
                     <input
                       id="my-att-to"
                       type="date"
                       value={dateTo}
                       min={dateFrom || undefined}
-                      onChange={(e) => { setDateTo(e.target.value); setPage(1); }}
+                      onChange={(e) => {
+                        setDateTo(e.target.value);
+                        setPage(1);
+                      }}
                       className="form-input w-full min-w-0 min-h-11 sm:min-h-8 sm:!py-1 sm:text-xs tabular-nums"
                     />
                   </label>
                   {hasFilters && (
                     <button
                       type="button"
-                      onClick={() => { setDateFrom(''); setDateTo(''); setPeriodPreset('all'); setPage(1); }}
+                      onClick={() => {
+                        setDateFrom('');
+                        setDateTo('');
+                        setPeriodPreset('all');
+                        setPage(1);
+                      }}
                       className="col-span-2 sm:col-span-1 min-h-11 sm:min-h-8 px-2.5 text-xs font-medium text-gray-600 dark:text-slate-300 hover:text-gray-900 dark:hover:text-slate-100 underline rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
                     >
                       {t('common.clear')}
@@ -530,7 +599,12 @@ export function MyAttendance() {
             error={historyErrorObj}
             hasFilters={hasFilters}
             canEdit={canEditOwn}
-            onClearFilters={() => { setDateFrom(''); setDateTo(''); setPeriodPreset('all'); setPage(1); }}
+            onClearFilters={() => {
+              setDateFrom('');
+              setDateTo('');
+              setPeriodPreset('all');
+              setPage(1);
+            }}
             onRetry={() => void refetchHistory()}
             onEdit={setEditRecord}
           />
@@ -547,7 +621,7 @@ export function MyAttendance() {
               <div className="flex items-center gap-1">
                 <button
                   type="button"
-                  onClick={() => setPage(p => Math.max(1, p - 1))}
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
                   disabled={page <= 1}
                   aria-label={t('common.previousPage')}
                   className="min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 flex items-center justify-center rounded-lg hover:bg-gray-100 dark:hover:bg-slate-800 disabled:opacity-30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
@@ -559,7 +633,7 @@ export function MyAttendance() {
                 </span>
                 <button
                   type="button"
-                  onClick={() => setPage(p => Math.min(totalPages, p + 1))}
+                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
                   disabled={page >= totalPages}
                   aria-label={t('common.nextPage')}
                   className="min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 flex items-center justify-center rounded-lg hover:bg-gray-100 dark:hover:bg-slate-800 disabled:opacity-30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
