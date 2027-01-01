@@ -5994,3 +5994,347 @@ async fn monthly_view_lists_every_day_and_matches_summary_totals() {
         "another company cannot read this employee"
     );
 }
+
+// ─── Split shifts: first check-in of the shift day only ───
+
+async fn split_test_tz(pool: &sqlx::PgPool) -> String {
+    // Choose a canonical timezone in which it is currently midday, so the
+    // earlier sessions below fall on the same local date whenever the test runs.
+    let zones: Vec<String> = sqlx::query_scalar(
+        r#"SELECT name FROM pg_timezone_names
+           WHERE EXTRACT(HOUR FROM NOW() AT TIME ZONE name) BETWEEN 11 AND 14
+           ORDER BY name"#,
+    )
+    .fetch_all(pool)
+    .await
+    .expect("timezones");
+    zones
+        .into_iter()
+        .find(|z| crate::core::timezone::parse(z).is_some())
+        .expect("a canonical midday timezone")
+}
+
+async fn split_test_setup(pool: &sqlx::PgPool, start: &str, end: &str, tz: &str) -> (Uuid, Uuid) {
+    let (company_id, employee_id) = seed_company_and_employee(pool).await;
+    sqlx::query(
+        r#"INSERT INTO company_work_schedules
+           (company_id, start_time, end_time, grace_minutes, timezone, is_default)
+           VALUES ($1, $2::time, $3::time, 0, $4, TRUE)"#,
+    )
+    .bind(company_id)
+    .bind(start)
+    .bind(end)
+    .bind(tz)
+    .execute(pool)
+    .await
+    .expect("company schedule");
+    seed_all_working_days(pool, company_id).await;
+    sqlx::query("UPDATE companies SET allow_split_shifts = TRUE WHERE id = $1")
+        .bind(company_id)
+        .execute(pool)
+        .await
+        .expect("enable split shifts");
+    (company_id, employee_id)
+}
+
+async fn split_insert(
+    pool: &sqlx::PgPool,
+    company_id: Uuid,
+    employee_id: Uuid,
+    check_in: OffsetDateTime,
+    check_out: Option<OffsetDateTime>,
+    status: &str,
+    hours: Option<&str>,
+) -> Uuid {
+    sqlx::query_scalar(
+        r#"INSERT INTO attendance_records
+           (company_id, employee_id, check_in_at, check_out_at, method, status, hours_worked)
+           VALUES ($1, $2, $3, $4, 'manual', $5, $6::numeric)
+           RETURNING id"#,
+    )
+    .bind(company_id)
+    .bind(employee_id)
+    .bind(check_in)
+    .bind(check_out)
+    .bind(status)
+    .bind(hours)
+    .fetch_one(pool)
+    .await
+    .expect("insert split test record")
+}
+
+async fn split_early(pool: &sqlx::PgPool, id: Uuid) -> Option<i32> {
+    sqlx::query_scalar("SELECT early_leave_minutes FROM attendance_records WHERE id = $1")
+        .bind(id)
+        .fetch_one(pool)
+        .await
+        .expect("early leave")
+}
+
+#[tokio::test]
+async fn split_shift_return_is_present_and_clears_break_early_leave() {
+    let _absent_guard = GLOBAL_ABSENT_TEST_LOCK.lock().await;
+    let Some(pool) = skip_if_no_db().await else {
+        return;
+    };
+    let tz = split_test_tz(&pool).await;
+    let (company_id, employee_id) = split_test_setup(&pool, "07:00", "22:00", &tz).await;
+    let now: OffsetDateTime = sqlx::query_scalar("SELECT NOW()")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let h = |hours: i64| now + Duration::hours(hours);
+
+    // Yesterday's session and today's absence placeholder do not count.
+    split_insert(
+        &pool,
+        company_id,
+        employee_id,
+        h(-24),
+        Some(h(-23)),
+        "present",
+        Some("1"),
+    )
+    .await;
+    let absent = split_insert(
+        &pool,
+        company_id,
+        employee_id,
+        h(-5),
+        Some(h(-5)),
+        "absent",
+        None,
+    )
+    .await;
+    assert_eq!(
+        attendance_service::determine_checkin_status(&pool, employee_id, company_id, &tz)
+            .await
+            .unwrap(),
+        "late",
+        "first real check-in of the day is still late"
+    );
+    sqlx::query("DELETE FROM attendance_records WHERE id = $1")
+        .bind(absent)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    // First session, followed by a clock-out for a break.
+    let first = split_insert(&pool, company_id, employee_id, h(-4), None, "present", None).await;
+    let out = attendance_service::check_out(&pool, employee_id, company_id, None, None, None)
+        .await
+        .expect("clock out for break");
+    assert_eq!(out.id, first);
+    assert!(
+        out.early_leave_minutes.is_some(),
+        "without a return this is an early leave"
+    );
+
+    // Move the first session back to leave a gap before the return.
+    sqlx::query("UPDATE attendance_records SET check_out_at = $2, hours_worked = 4 WHERE id = $1")
+        .bind(first)
+        .bind(h(-1))
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let second =
+        attendance_service::check_in_face_id(&pool, employee_id, company_id, None, None, None)
+            .await
+            .expect("return from break");
+    assert_eq!(second.status, "present");
+    assert!(!second.anomaly_flags.iter().any(|f| f.contains("late")));
+    assert_eq!(
+        split_early(&pool, first).await,
+        None,
+        "break clock-out is not early leave"
+    );
+
+    // Correcting/refreshing the earlier session must not restore the flag.
+    assert_eq!(
+        attendance_records::refresh_early_leave(&pool, first, &tz)
+            .await
+            .unwrap(),
+        None
+    );
+
+    // The last session still determines early leave.
+    let final_out = attendance_service::check_out(&pool, employee_id, company_id, None, None, None)
+        .await
+        .expect("final clock out");
+    assert!(final_out.early_leave_minutes.is_some());
+    assert_eq!(split_early(&pool, first).await, None);
+
+    sqlx::query("UPDATE attendance_records SET hours_worked = 2 WHERE id = $1")
+        .bind(second.id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let tz_day: Date = sqlx::query_scalar("SELECT (NOW() AT TIME ZONE $1)::date")
+        .bind(&tz)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let summary = crate::repositories::reads::attendance::summary(
+        &pool,
+        company_id,
+        &tz,
+        &AttendanceSummaryQuery {
+            date_from: tz_day,
+            date_to: tz_day,
+            employee_id: Some(employee_id),
+            department: None,
+        },
+    )
+    .await
+    .expect("summary");
+    assert_eq!(summary[0].total_hours, Decimal::from(6));
+    assert_eq!(summary[0].late_days, 0);
+}
+
+#[tokio::test]
+async fn split_shift_keeps_first_session_late_and_other_employee_unaffected() {
+    let Some(pool) = skip_if_no_db().await else {
+        return;
+    };
+    let tz = split_test_tz(&pool).await;
+    let (company_id, employee_id) = split_test_setup(&pool, "07:00", "22:00", &tz).await;
+    let other = seed_employee(&pool, company_id, None, 500_000).await;
+    let now = OffsetDateTime::now_utc();
+    let first = split_insert(
+        &pool,
+        company_id,
+        employee_id,
+        now - Duration::hours(3),
+        Some(now - Duration::hours(1)),
+        "late",
+        Some("2"),
+    )
+    .await;
+
+    let ret =
+        attendance_service::check_in_face_id(&pool, employee_id, company_id, None, None, None)
+            .await
+            .unwrap();
+    assert_eq!(ret.status, "present");
+    let first_status: String =
+        sqlx::query_scalar("SELECT status FROM attendance_records WHERE id = $1")
+            .bind(first)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(first_status, "late");
+
+    let other_in = attendance_service::check_in_face_id(&pool, other, company_id, None, None, None)
+        .await
+        .unwrap();
+    assert_eq!(other_in.status, "late");
+}
+
+async fn split_at(pool: &sqlx::PgPool, local: &str) -> OffsetDateTime {
+    sqlx::query_scalar("SELECT $1::timestamp AT TIME ZONE 'Asia/Kuala_Lumpur'")
+        .bind(local)
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn split_shift_manual_sessions_and_overnight_work_date() {
+    let Some(pool) = skip_if_no_db().await else {
+        return;
+    };
+    let (company_id, employee_id) =
+        split_test_setup(&pool, "07:00", "15:00", "Asia/Kuala_Lumpur").await;
+    let admin = seed_user(&pool, company_id, "admin").await;
+
+    let add = |check_in: OffsetDateTime, check_out: OffsetDateTime| {
+        let pool = pool.clone();
+        async move {
+            attendance_service::manual_attendance(
+                &pool,
+                company_id,
+                ManualAttendanceRequest {
+                    employee_id,
+                    check_in_at: check_in,
+                    check_out_at: Some(check_out),
+                    status: None,
+                    notes: None,
+                },
+                admin,
+                None,
+            )
+            .await
+            .expect("manual attendance")
+        }
+    };
+
+    let first = add(
+        split_at(&pool, "2026-06-08 07:00").await,
+        split_at(&pool, "2026-06-08 12:00").await,
+    )
+    .await;
+    assert_eq!(first.early_leave_minutes, Some(180));
+    let second = add(
+        split_at(&pool, "2026-06-08 13:00").await,
+        split_at(&pool, "2026-06-08 15:00").await,
+    )
+    .await;
+    assert_eq!(second.status, "present");
+    assert_eq!(second.early_leave_minutes, None);
+    assert_eq!(split_early(&pool, first.id).await, None);
+
+    // A session on the next day does not clear the previous day's early leave.
+    let alone = add(
+        split_at(&pool, "2026-06-09 07:00").await,
+        split_at(&pool, "2026-06-09 12:00").await,
+    )
+    .await;
+    add(
+        split_at(&pool, "2026-06-10 07:00").await,
+        split_at(&pool, "2026-06-10 15:00").await,
+    )
+    .await;
+    assert_eq!(split_early(&pool, alone.id).await, Some(180));
+
+    // Overnight shift belongs to the day it starts.
+    sqlx::query(
+        "UPDATE company_work_schedules SET start_time = '22:00', end_time = '07:00' WHERE company_id = $1",
+    )
+    .bind(company_id)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let night_start = add(
+        split_at(&pool, "2026-06-11 22:00").await,
+        split_at(&pool, "2026-06-12 01:00").await,
+    )
+    .await;
+    assert_eq!(night_start.early_leave_minutes, Some(360));
+    let night_return = add(
+        split_at(&pool, "2026-06-12 02:00").await,
+        split_at(&pool, "2026-06-12 07:00").await,
+    )
+    .await;
+    assert_eq!(night_return.early_leave_minutes, None);
+    assert_eq!(split_early(&pool, night_start.id).await, None);
+
+    let dates: Vec<String> = sqlx::query_scalar(
+        r#"SELECT public.attendance_work_date($1, $2, v.ts::timestamp AT TIME ZONE 'Asia/Kuala_Lumpur',
+                                              'Asia/Kuala_Lumpur')::text
+           FROM (VALUES (1, '2026-06-11 22:00'),
+                        (2, '2026-06-12 02:00'),
+                        (3, '2026-06-12 07:00'),
+                        (4, '2026-06-12 22:30')) AS v(n, ts)
+           ORDER BY n"#,
+    )
+    .bind(employee_id)
+    .bind(company_id)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        dates,
+        ["2026-06-11", "2026-06-11", "2026-06-12", "2026-06-12"]
+    );
+}
