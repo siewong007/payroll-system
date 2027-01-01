@@ -1670,29 +1670,133 @@ pub async fn mark_absent_late_shift_returning(
         .collect())
 }
 
-/// Recompute `early_leave_minutes` for one record from its effective shift
-/// (personal shift, else the company default schedule on a working day).
-/// Auto-closed sessions carry no early-leave value: their check-out is not real.
+/// Whether the employee already has a real check-in on the same shift day.
+/// Absent placeholders are not check-ins.
+pub async fn has_prior_checkin_same_work_day(
+    executor: impl Executor<'_, Database = Postgres>,
+    employee_id: Uuid,
+    company_id: Uuid,
+    tz: &str,
+) -> AppResult<bool> {
+    let exists: bool = sqlx::query_scalar(
+        r#"SELECT EXISTS (
+               SELECT 1
+               FROM attendance_records ar
+               WHERE ar.company_id = $2
+                 AND ar.employee_id = $1
+                 AND ar.status <> 'absent'
+                 AND ar.check_in_at <= NOW()
+                 AND ar.check_in_at >= (((NOW() AT TIME ZONE $3)::date - 2)::timestamp AT TIME ZONE $3)
+                 AND public.attendance_work_date(ar.employee_id, ar.company_id, ar.check_in_at, $3)
+                   = public.attendance_work_date($1, $2, NOW(), $3)
+           )"#,
+    )
+    .bind(employee_id)
+    .bind(company_id)
+    .bind(tz)
+    .fetch_one(executor)
+    .await?;
+    Ok(exists)
+}
+
+/// Recompute early leave for one record from its effective shift (personal
+/// shift, else the company default schedule on a working day). Auto-closed
+/// sessions carry no early-leave value: their check-out is not real.
+/// Only the last real session of a shift day can be an early leave; earlier
+/// clock-outs were breaks because the employee came back.
 pub async fn refresh_early_leave(
     executor: impl Executor<'_, Database = Postgres>,
     record_id: Uuid,
     tz: &str,
 ) -> AppResult<Option<i32>> {
-    let value = sqlx::query_scalar!(
-        r#"UPDATE attendance_records ar
-           SET early_leave_minutes = CASE
-                   WHEN ar.auto_closed_at IS NULL THEN public.attendance_early_leave_minutes(
-                       ar.employee_id, ar.company_id, ar.check_in_at, ar.check_out_at, ar.status, $2)
-                   ELSE NULL
-               END
-           WHERE ar.id = $1
-           RETURNING ar.early_leave_minutes"#,
-        record_id,
-        tz,
+    sync_split_session_early_leave(executor, record_id, tz, true).await
+}
+
+/// Synchronise early-leave flags across the sessions of this record's shift day.
+/// When recompute is false (a new live check-in), only earlier sessions are cleared.
+pub async fn sync_split_session_early_leave(
+    executor: impl Executor<'_, Database = Postgres>,
+    record_id: Uuid,
+    tz: &str,
+    recompute: bool,
+) -> AppResult<Option<i32>> {
+    let row: Option<(Option<i32>,)> = sqlx::query_as(
+        r#"WITH cur AS (
+               SELECT id, company_id, employee_id, check_in_at,
+                      public.attendance_work_date(employee_id, company_id, check_in_at, $2) AS work_date
+               FROM attendance_records
+               WHERE id = $1
+           ),
+           day_sessions AS (
+               SELECT ar.*
+               FROM attendance_records ar
+               JOIN cur ON ar.company_id = cur.company_id AND ar.employee_id = cur.employee_id
+               WHERE ar.check_in_at BETWEEN cur.check_in_at - INTERVAL '3 days'
+                                        AND cur.check_in_at + INTERVAL '3 days'
+                 AND public.attendance_work_date(ar.employee_id, ar.company_id, ar.check_in_at, $2)
+                     = cur.work_date
+           ),
+           last_real AS (
+               SELECT id
+               FROM day_sessions
+               WHERE status <> 'absent'
+               ORDER BY check_in_at DESC, id DESC
+               LIMIT 1
+           ),
+           cleared AS (
+               UPDATE attendance_records ar
+                  SET early_leave_minutes = NULL, updated_at = NOW()
+                 FROM day_sessions d
+                WHERE ar.id = d.id
+                  AND ar.id <> $1
+                  AND ar.early_leave_minutes IS NOT NULL
+                  AND ar.id NOT IN (SELECT id FROM last_real)
+                  AND NOT public.attendance_period_locked(
+                        ar.employee_id, (ar.check_in_at AT TIME ZONE $2)::date)
+               RETURNING ar.id
+           ),
+           restored AS (
+               UPDATE attendance_records ar
+                  SET early_leave_minutes = public.attendance_early_leave_minutes(
+                        ar.employee_id, ar.company_id, ar.check_in_at, ar.check_out_at, ar.status, $2),
+                      updated_at = NOW()
+                 FROM last_real l
+                WHERE ar.id = l.id
+                  AND ar.id <> $1
+                  AND $3
+                  AND (SELECT status FROM attendance_records WHERE id = $1) = 'absent'
+                  AND ar.auto_closed_at IS NULL
+                  AND ar.early_leave_minutes IS NULL
+                  AND public.attendance_early_leave_minutes(
+                        ar.employee_id, ar.company_id, ar.check_in_at, ar.check_out_at, ar.status, $2) IS NOT NULL
+                  AND NOT public.attendance_period_locked(
+                        ar.employee_id, (ar.check_in_at AT TIME ZONE $2)::date)
+               RETURNING ar.id
+           ),
+           updated AS (
+               UPDATE attendance_records ar
+                  SET early_leave_minutes = CASE
+                        WHEN ar.auto_closed_at IS NULL
+                         AND ar.id IN (SELECT id FROM last_real)
+                        THEN public.attendance_early_leave_minutes(
+                              ar.employee_id, ar.company_id, ar.check_in_at, ar.check_out_at, ar.status, $2)
+                        ELSE NULL
+                      END
+                WHERE ar.id = $1 AND $3
+               RETURNING ar.early_leave_minutes
+           )
+           SELECT early_leave_minutes FROM updated
+           UNION ALL
+           SELECT ar.early_leave_minutes
+             FROM attendance_records ar
+            WHERE ar.id = $1 AND NOT $3"#,
     )
+    .bind(record_id)
+    .bind(tz)
+    .bind(recompute)
     .fetch_optional(executor)
     .await?;
-    Ok(value.flatten())
+    Ok(row.and_then(|r| r.0))
 }
 
 /// Open sessions the closer should end for one company:

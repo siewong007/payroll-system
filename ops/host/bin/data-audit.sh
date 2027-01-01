@@ -173,6 +173,15 @@ cnt multiple_records_same_local_day "SELECT company_id, d FROM a WHERE status <>
 cnt absent_placeholder_plus_real_record_same_day "SELECT ab.company_id, ab.d FROM a ab WHERE ab.is_auto_absent AND EXISTS (SELECT 1 FROM a r WHERE r.employee_id = ab.employee_id AND r.d = ab.d AND r.status <> 'absent')"
 cnt duplicate_auto_absent_same_day "SELECT company_id, min(d) AS d FROM a WHERE is_auto_absent GROUP BY company_id, employee_id, d HAVING count(*) > 1"
 
+echo "## C2. split sessions on the same shift day"
+SPLIT_SESSIONS="SELECT ar.id, ar.company_id, ar.employee_id, ar.status, ar.method, ar.early_leave_minutes, (ar.check_in_at AT TIME ZONE z.tz)::date AS d, public.attendance_work_date(ar.employee_id, ar.company_id, ar.check_in_at, z.tz) AS work_date, row_number() OVER (PARTITION BY ar.company_id, ar.employee_id, public.attendance_work_date(ar.employee_id, ar.company_id, ar.check_in_at, z.tz) ORDER BY ar.check_in_at, ar.id) AS n, row_number() OVER (PARTITION BY ar.company_id, ar.employee_id, public.attendance_work_date(ar.employee_id, ar.company_id, ar.check_in_at, z.tz) ORDER BY ar.check_in_at DESC, ar.id DESC) AS n_desc, public.attendance_period_locked(ar.employee_id, (ar.check_in_at AT TIME ZONE z.tz)::date) AS locked FROM attendance_records ar JOIN (SELECT co.id, COALESCE((SELECT ws.timezone FROM company_work_schedules ws WHERE ws.company_id = co.id AND ws.is_default LIMIT 1), 'Asia/Kuala_Lumpur') AS tz FROM co) z ON z.id = ar.company_id WHERE ar.status <> 'absent'"
+cnt split_late_return_sessions "SELECT company_id, d FROM ($SPLIT_SESSIONS) s WHERE n > 1 AND status = 'late'"
+cnt split_late_return_manual "SELECT company_id, d FROM ($SPLIT_SESSIONS) s WHERE n > 1 AND status = 'late' AND method = 'manual'"
+cnt split_late_return_payroll_locked "SELECT company_id, d FROM ($SPLIT_SESSIONS) s WHERE n > 1 AND status = 'late' AND locked"
+cnt split_late_return_day_first_not_late "SELECT company_id, d FROM ($SPLIT_SESSIONS) s WHERE n > 1 AND status = 'late' AND EXISTS (SELECT 1 FROM ($SPLIT_SESSIONS) f WHERE f.company_id = s.company_id AND f.employee_id = s.employee_id AND f.work_date = s.work_date AND f.n = 1 AND f.status <> 'late')"
+cnt split_early_leave_on_break "SELECT company_id, d FROM ($SPLIT_SESSIONS) s WHERE n_desc > 1 AND early_leave_minutes IS NOT NULL"
+cnt split_early_leave_on_break_payroll_locked "SELECT company_id, d FROM ($SPLIT_SESSIONS) s WHERE n_desc > 1 AND early_leave_minutes IS NOT NULL AND locked"
+
 echo "## D. impossible / absurd durations"
 cnt checkout_before_checkin "SELECT company_id, d FROM a WHERE check_out_at < check_in_at"
 grp checkout_order_constraint "SELECT 'all', conname, convalidated::text FROM pg_constraint WHERE conname = 'attendance_records_checkout_order_check'"

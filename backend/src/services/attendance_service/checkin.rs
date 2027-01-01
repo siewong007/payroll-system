@@ -141,7 +141,32 @@ pub(crate) async fn determine_checkin_status(
         shift_schedule_service::resolve_day_plans(pool, employee_id, company_id, &dates).await?;
     let status =
         shift_rules::arrival_status(today.with_time(now_local), plans[0], plans[1], plans[2]);
+    if status == shift_rules::ArrivalStatus::Late
+        && attendance_records::has_prior_checkin_same_work_day(pool, employee_id, company_id, tz)
+            .await?
+    {
+        // Only the first real check-in of a shift day counts as late.
+        return Ok("present".to_string());
+    }
     Ok(status.as_str().to_string())
+}
+
+/// Re-check under the employee lock inside the check-in transaction.
+pub(super) async fn status_for_locked_checkin(
+    conn: &mut sqlx::PgConnection,
+    employee_id: Uuid,
+    company_id: Uuid,
+    tz: &str,
+    status: &str,
+) -> AppResult<String> {
+    if status == "late"
+        && attendance_records::has_prior_checkin_same_work_day(conn, employee_id, company_id, tz)
+            .await?
+    {
+        Ok("present".to_string())
+    } else {
+        Ok(status.to_string())
+    }
 }
 
 // ─── Check In / Check Out ───
@@ -318,13 +343,17 @@ pub(super) async fn record_checkin_with_security(
             }
         }
 
+let locked_status = status_for_locked_checkin(
+    &mut tx, employee_id, company_id, &tz, &status,
+)
+.await?;
         let record = attendance_records::insert_checked_in(
             &mut *tx,
             &CheckInInsertParams {
                 company_id,
                 employee_id,
                 method,
-                status: &status,
+                status: &locked_status,
                 latitude,
                 longitude,
                 qr_token_id,
@@ -347,7 +376,9 @@ pub(super) async fn record_checkin_with_security(
                 .await?;
         }
 
-        attendance_records::delete_auto_absent_today(&mut *tx, employee_id, &tz).await?;
+        attendance_records::sync_split_session_early_leave(&mut *tx, record.id, &tz, false).await?;
+
+attendance_records::delete_auto_absent_today(&mut *tx, employee_id, &tz).await?;
         if let Some(token_id) = qr_token_id {
             mark_qr_token_consumed(&mut *tx, company_id, token_id, employee_id).await?;
         }

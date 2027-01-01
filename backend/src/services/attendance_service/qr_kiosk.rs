@@ -8,7 +8,7 @@ use uuid::Uuid;
 use super::auto_close;
 use super::checkin::{
     determine_checkin_status, ensure_no_active_checkin, insert_checkin, observe_network,
-    push_unique_flag, redact_attendance_for_audit,
+    push_unique_flag, redact_attendance_for_audit, status_for_locked_checkin,
 };
 use super::photo::{cleanup_stored_photo, parse_photo_payload, store_attendance_photo_bytes};
 use super::settings::{get_company_timezone, get_effective_method_on};
@@ -1150,13 +1150,17 @@ pub async fn kiosk_camera_check_in(
                     }
                 }
 
+        let locked_status = status_for_locked_checkin(
+            &mut in_tx, personal.employee_id, cred.company_id, &tz, &status,
+        )
+        .await?;
                 let record = attendance_records::insert_checked_in(
                     &mut *in_tx,
                     &CheckInInsertParams {
                         company_id: cred.company_id,
                         employee_id: personal.employee_id,
                         method: "kiosk_photo",
-                        status: &status,
+                        status: &locked_status,
                         latitude: None,
                         longitude: None,
                         qr_token_id: None,
@@ -1182,7 +1186,9 @@ pub async fn kiosk_camera_check_in(
                     )
                     .await?;
                 }
-                attendance_records::delete_auto_absent_today(
+                        attendance_records::sync_split_session_early_leave(&mut *in_tx, record.id, &tz, false).await?;
+
+        attendance_records::delete_auto_absent_today(
                     &mut *in_tx,
                     personal.employee_id,
                     &tz,
