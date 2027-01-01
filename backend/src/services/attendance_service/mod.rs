@@ -1,6 +1,7 @@
 mod auto_absent;
 mod auto_close;
 mod checkin;
+mod monthly;
 mod photo;
 mod qr_kiosk;
 mod records;
@@ -27,6 +28,9 @@ pub(crate) use checkin::redact_attendance_for_audit;
 pub use checkin::{
     check_in_face_id, check_in_face_id_with_context, check_in_qr, check_in_qr_face_id,
     check_in_qr_with_context, check_out, check_out_with_context, face_id_begin, face_id_verify,
+};
+pub use monthly::{
+    MonthlyAttendance, MonthlyAttendanceQuery, monthly_attendance, monthly_attendance_xlsx,
 };
 pub use photo::purge_expired_attendance_photos;
 pub use qr_kiosk::{

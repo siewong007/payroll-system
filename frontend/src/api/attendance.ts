@@ -100,8 +100,10 @@ export interface AttendanceRecord {
   updated_at: string;
 }
 
-export interface AttendanceRecordWithEmployee
-  extends Omit<AttendanceRecord, 'qr_token_id' | 'created_by' | 'updated_at'> {
+export interface AttendanceRecordWithEmployee extends Omit<
+  AttendanceRecord,
+  'qr_token_id' | 'created_by' | 'updated_at'
+> {
   employee_number: string;
   full_name: string;
   department: string | null;
@@ -144,11 +146,14 @@ export interface PaginatedResponse<T> {
 // ─── Method Control ───
 
 export function getAttendanceMethod(): Promise<AttendanceMethodResponse> {
-  return api.get('/attendance/method').then(r => r.data);
+  return api.get('/attendance/method').then((r) => r.data);
 }
 
-export function getPlatformAttendanceMethod(): Promise<{ method: string; allow_company_override: boolean }> {
-  return api.get('/admin/platform/attendance-method').then(r => r.data);
+export function getPlatformAttendanceMethod(): Promise<{
+  method: string;
+  allow_company_override: boolean;
+}> {
+  return api.get('/admin/platform/attendance-method').then((r) => r.data);
 }
 
 export function setPlatformAttendanceMethod(
@@ -162,13 +167,13 @@ export function setPlatformAttendanceMethod(
 }
 
 export function setCompanyAttendanceMethod(method: string | null) {
-  return api.put('/attendance/company-method', { method }).then(r => r.data);
+  return api.put('/attendance/company-method', { method }).then((r) => r.data);
 }
 
 // ─── QR Token ───
 
 export function generateQrToken(): Promise<QrTokenResponse> {
-  return api.post('/attendance/qr/generate').then(r => r.data);
+  return api.post('/attendance/qr/generate').then((r) => r.data);
 }
 
 // ─── Check In / Out ───
@@ -193,7 +198,7 @@ export function checkInQr(
 ): Promise<AttendanceRecord> {
   return api
     .post('/attendance/check-in/qr', withAttendanceOptions({ token, latitude, longitude }, options))
-    .then(r => r.data);
+    .then((r) => r.data);
 }
 
 export interface ClaimQrResponse {
@@ -203,7 +208,7 @@ export interface ClaimQrResponse {
 
 /** Reserve a still-valid kiosk token for this employee at decode time. */
 export function claimQrToken(token: string): Promise<ClaimQrResponse> {
-  return api.post('/attendance/check-in/qr/claim', { token }).then(r => r.data);
+  return api.post('/attendance/check-in/qr/claim', { token }).then((r) => r.data);
 }
 
 export interface FaceIdBeginResponse {
@@ -217,7 +222,7 @@ export interface FaceIdBeginResponse {
  * server verifies it before recording the check-in.
  */
 export function beginFaceIdCheckIn(): Promise<FaceIdBeginResponse> {
-  return api.post('/attendance/check-in/face-id/begin').then(r => r.data);
+  return api.post('/attendance/check-in/face-id/begin').then((r) => r.data);
 }
 
 export function checkInFaceId(
@@ -232,7 +237,7 @@ export function checkInFaceId(
       '/attendance/check-in/face-id',
       withAttendanceOptions({ challenge_id, credential, latitude, longitude }, options),
     )
-    .then(r => r.data);
+    .then((r) => r.data);
 }
 
 export function checkInQrFaceId(
@@ -248,7 +253,7 @@ export function checkInQrFaceId(
       '/attendance/check-in/qr-face-id',
       withAttendanceOptions({ token, challenge_id, credential, latitude, longitude }, options),
     )
-    .then(r => r.data);
+    .then((r) => r.data);
 }
 
 export function checkOut(
@@ -258,27 +263,40 @@ export function checkOut(
 ): Promise<AttendanceRecord> {
   return api
     .post('/attendance/check-out', withAttendanceOptions({ latitude, longitude }, options))
-    .then(r => r.data);
+    .then((r) => r.data);
 }
 
 // ─── Portal ───
 
 type AttendanceSchedule =
   | { mode: 'open' | 'off' }
-  | { mode: 'shift'; start_time: string; end_time: string; overnight: boolean; outside_hours: boolean };
+  | {
+      mode: 'shift';
+      start_time: string;
+      end_time: string;
+      overnight: boolean;
+      outside_hours: boolean;
+    };
 
-export function getMyTodayAttendance(): Promise<{ record: AttendanceRecord | null; schedule?: AttendanceSchedule | null }> {
-  return api.get('/attendance/my/today').then(r => r.data);
+export function getMyTodayAttendance(): Promise<{
+  record: AttendanceRecord | null;
+  schedule?: AttendanceSchedule | null;
+}> {
+  return api.get('/attendance/my/today').then((r) => r.data);
 }
 
-export function getMyAttendance(params?: AttendanceListQuery): Promise<PaginatedResponse<AttendanceRecord>> {
-  return api.get('/attendance/my', { params }).then(r => r.data);
+export function getMyAttendance(
+  params?: AttendanceListQuery,
+): Promise<PaginatedResponse<AttendanceRecord>> {
+  return api.get('/attendance/my', { params }).then((r) => r.data);
 }
 
 // ─── Admin ───
 
-export function getAttendanceRecords(params?: AttendanceListQuery): Promise<PaginatedResponse<AttendanceRecordWithEmployee>> {
-  return api.get('/attendance/records', { params }).then(r => r.data);
+export function getAttendanceRecords(
+  params?: AttendanceListQuery,
+): Promise<PaginatedResponse<AttendanceRecordWithEmployee>> {
+  return api.get('/attendance/records', { params }).then((r) => r.data);
 }
 
 export function createManualAttendance(data: {
@@ -288,22 +306,25 @@ export function createManualAttendance(data: {
   status?: string;
   notes?: string;
 }): Promise<AttendanceRecord> {
-  return api.post('/attendance/manual', data).then(r => r.data);
+  return api.post('/attendance/manual', data).then((r) => r.data);
 }
 
-export function updateAttendanceRecord(id: string, data: {
-  check_in_at?: string;
-  check_out_at?: string;
-  status?: string;
-  notes?: string;
-  /** Explicitly reopen the session. Omitting check_out_at only means "keep existing". */
-  clear_check_out?: boolean;
-  /** Explicitly blank the notes. Same tri-state rationale as clear_check_out. */
-  clear_notes?: boolean;
-  /** Required — recorded in the audit trail, not on the record */
-  reason: string;
-}): Promise<AttendanceRecord> {
-  return api.put(`/attendance/records/${id}`, data).then(r => r.data);
+export function updateAttendanceRecord(
+  id: string,
+  data: {
+    check_in_at?: string;
+    check_out_at?: string;
+    status?: string;
+    notes?: string;
+    /** Explicitly reopen the session. Omitting check_out_at only means "keep existing". */
+    clear_check_out?: boolean;
+    /** Explicitly blank the notes. Same tri-state rationale as clear_check_out. */
+    clear_notes?: boolean;
+    /** Required — recorded in the audit trail, not on the record */
+    reason: string;
+  },
+): Promise<AttendanceRecord> {
+  return api.put(`/attendance/records/${id}`, data).then((r) => r.data);
 }
 
 /**
@@ -311,7 +332,7 @@ export function updateAttendanceRecord(id: string, data: {
  * daily job missed while the API was down.
  */
 export function runAbsentMarking(date: string): Promise<{ marked: number; date: string }> {
-  return api.post('/attendance/absent-run', { date }).then(r => r.data);
+  return api.post('/attendance/absent-run', { date }).then((r) => r.data);
 }
 
 // ─── Summary & Export ───
@@ -339,8 +360,10 @@ export interface AttendanceSummaryQuery {
   department?: string;
 }
 
-export function getAttendanceSummary(params: AttendanceSummaryQuery): Promise<AttendanceSummaryItem[]> {
-  return api.get('/attendance/summary', { params }).then(r => r.data);
+export function getAttendanceSummary(
+  params: AttendanceSummaryQuery,
+): Promise<AttendanceSummaryItem[]> {
+  return api.get('/attendance/summary', { params }).then((r) => r.data);
 }
 
 export async function downloadAttendanceCsv(params: {
@@ -470,60 +493,66 @@ export interface PersonalQrResponse {
   ttl_seconds: number;
 }
 
-export function issueDeviceChallenge(purpose: DeviceChallengePurpose): Promise<DeviceChallengeResponse> {
-  return api.post('/attendance/devices/challenge', { purpose }).then(r => r.data);
+export function issueDeviceChallenge(
+  purpose: DeviceChallengePurpose,
+): Promise<DeviceChallengeResponse> {
+  return api.post('/attendance/devices/challenge', { purpose }).then((r) => r.data);
 }
 
 export function enrollAttendanceDevice(data: {
   public_key_raw: string;
   device_label?: string;
 }): Promise<EmployeeAttendanceDevice> {
-  return api.post('/attendance/devices/enroll', { ...data, key_algorithm: 'ES256' }).then(r => r.data);
+  return api
+    .post('/attendance/devices/enroll', { ...data, key_algorithm: 'ES256' })
+    .then((r) => r.data);
 }
 
 export function getMyAttendanceDevices(): Promise<EmployeeAttendanceDevice[]> {
-  return api.get('/attendance/devices/my').then(r => r.data);
+  return api.get('/attendance/devices/my').then((r) => r.data);
 }
 
 export function listCompanyAttendanceDevices(
   status?: 'pending' | 'approved' | 'revoked',
 ): Promise<EmployeeAttendanceDeviceWithEmployee[]> {
-  return api.get('/attendance/devices', { params: status ? { status } : undefined }).then(r => r.data);
+  return api
+    .get('/attendance/devices', { params: status ? { status } : undefined })
+    .then((r) => r.data);
 }
 
 export function approveAttendanceDevice(id: string): Promise<EmployeeAttendanceDevice> {
-  return api.post(`/attendance/devices/${id}/approve`).then(r => r.data);
+  return api.post(`/attendance/devices/${id}/approve`).then((r) => r.data);
 }
 
 export function revokeAttendanceDevice(
   id: string,
   reason?: string,
 ): Promise<EmployeeAttendanceDevice> {
-  return api.post(`/attendance/devices/${id}/revoke`, { reason }).then(r => r.data);
+  return api.post(`/attendance/devices/${id}/revoke`, { reason }).then((r) => r.data);
 }
 
 export function getAttendanceSecuritySettings(): Promise<AttendanceSecuritySettings> {
-  return api.get('/attendance/security-settings').then(r => r.data);
+  return api.get('/attendance/security-settings').then((r) => r.data);
 }
 
 export function updateAttendanceSecuritySettings(
   data: Partial<AttendanceSecuritySettings>,
 ): Promise<AttendanceSecuritySettings> {
-  return api.put('/attendance/security-settings', data).then(r => r.data);
+  return api.put('/attendance/security-settings', data).then((r) => r.data);
 }
 
 export function getAttendanceAnomalies(params?: {
   date_from?: string;
   date_to?: string;
 }): Promise<AttendanceAnomaliesReport> {
-  return api.get('/attendance/anomalies', { params }).then(r => r.data);
+  return api.get('/attendance/anomalies', { params }).then((r) => r.data);
 }
 
 export function createPersonalQr(data?: {
   action?: 'check_in' | 'check_out';
   device_proof?: DeviceProofRequest;
 }): Promise<PersonalQrResponse> {
-  return api.post('/attendance/personal-qr', data ?? {}).then(r => r.data);
+  return api.post('/attendance/personal-qr', data ?? {}).then((r) => r.data);
 }
 
 // ─── Break Punches ───
@@ -554,15 +583,15 @@ export interface StartBreakRequest {
 }
 
 export function getCurrentBreaks(): Promise<CurrentBreaksResponse> {
-  return api.get<CurrentBreaksResponse>('/attendance/breaks/current').then(r => r.data);
+  return api.get<CurrentBreaksResponse>('/attendance/breaks/current').then((r) => r.data);
 }
 
 export function startBreak(data?: StartBreakRequest): Promise<AttendanceBreak> {
-  return api.post<AttendanceBreak>('/attendance/break/start', data ?? {}).then(r => r.data);
+  return api.post<AttendanceBreak>('/attendance/break/start', data ?? {}).then((r) => r.data);
 }
 
 export function endBreak(): Promise<AttendanceBreak> {
-  return api.post<AttendanceBreak>('/attendance/break/end').then(r => r.data);
+  return api.post<AttendanceBreak>('/attendance/break/end').then((r) => r.data);
 }
 
 // ─── Carpool / Paired Check-In Dismissals ───
@@ -590,15 +619,109 @@ export interface CreateAnomalyDismissalRequest {
 }
 
 export function listAnomalyDismissals(): Promise<AttendanceAnomalyDismissal[]> {
-  return api.get<AttendanceAnomalyDismissal[]>('/attendance/anomalies/dismissals').then(r => r.data);
+  return api
+    .get<AttendanceAnomalyDismissal[]>('/attendance/anomalies/dismissals')
+    .then((r) => r.data);
 }
 
 export function createAnomalyDismissal(
   data: CreateAnomalyDismissalRequest,
 ): Promise<AttendanceAnomalyDismissal> {
-  return api.post<AttendanceAnomalyDismissal>('/attendance/anomalies/dismissals', data).then(r => r.data);
+  return api
+    .post<AttendanceAnomalyDismissal>('/attendance/anomalies/dismissals', data)
+    .then((r) => r.data);
 }
 
 export function deleteAnomalyDismissal(id: string): Promise<{ deleted: boolean }> {
-  return api.delete<{ deleted: boolean }>(`/attendance/anomalies/dismissals/${id}`).then(r => r.data);
+  return api
+    .delete<{ deleted: boolean }>(`/attendance/anomalies/dismissals/${id}`)
+    .then((r) => r.data);
+}
+
+// ─── Per-employee monthly attendance ───
+
+export type MonthlyShiftSource =
+  'dated' | 'weekly' | 'rest' | 'open' | 'company_default' | 'company_rest';
+export type MonthlyDayStatus =
+  | 'present'
+  | 'late'
+  | 'half_day'
+  | 'early_leave'
+  | 'absent'
+  | 'rest'
+  | 'leave'
+  | 'holiday'
+  | 'auto_closed'
+  | 'open';
+
+export interface MonthlyAttendanceDay {
+  date: string;
+  /** 0 = Sunday … 6 = Saturday */
+  weekday: number;
+  shift_source: MonthlyShiftSource;
+  shift_start: string | null;
+  shift_end: string | null;
+  check_in: string | null;
+  check_out: string | null;
+  hours_worked: string | null;
+  overtime_hours: string | null;
+  early_leave_minutes: number | null;
+  statuses: MonthlyDayStatus[];
+  leave_type: string | null;
+  holiday_name: string | null;
+}
+
+export interface MonthlyAttendanceTotals {
+  days_worked: number;
+  present_days: number;
+  late_days: number;
+  half_days: number;
+  absent_days: number;
+  early_leave_days: number;
+  unchecked_out_days: number;
+  auto_closed_days: number;
+  total_hours: string;
+  overtime_hours: string;
+}
+
+export interface MonthlyAttendance {
+  employee_id: string;
+  employee_number: string;
+  full_name: string;
+  department: string | null;
+  month: string;
+  timezone: string;
+  days: MonthlyAttendanceDay[];
+  totals: MonthlyAttendanceTotals;
+}
+
+export function getMonthlyAttendance(
+  employeeId: string,
+  month: string,
+): Promise<MonthlyAttendance> {
+  return api
+    .get('/attendance/monthly', { params: { employee_id: employeeId, month } })
+    .then((r) => r.data);
+}
+
+export function getMyMonthlyAttendance(month: string): Promise<MonthlyAttendance> {
+  return api.get('/attendance/my/monthly', { params: { month } }).then((r) => r.data);
+}
+
+export async function downloadMonthlyAttendanceXlsx(
+  month: string,
+  employeeId?: string,
+): Promise<void> {
+  const response = await api.get(
+    employeeId ? '/attendance/monthly/export' : '/attendance/my/monthly/export',
+    {
+      params: employeeId ? { employee_id: employeeId, month } : { month },
+      responseType: 'blob',
+    },
+  );
+  triggerBlobDownload(
+    response.data,
+    employeeId ? 'attendance-monthly-' + month + '.xlsx' : 'my-attendance-' + month + '.xlsx',
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  );
 }
