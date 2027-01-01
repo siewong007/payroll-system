@@ -46,6 +46,8 @@ case "$MODE" in
   attendance-roweslee) exec bash "$BUNDLE/bin/attendance-roweslee.sh" ;;  # read-only: roweslee late lookup
   salim-inn-working-days-status) exec bash "$BUNDLE/bin/salim-inn-working-days.sh" status ;;  # read-only: Salim Inn weekday flags + weekend totals
   salim-inn-working-days-apply) exec bash "$BUNDLE/bin/salim-inn-working-days.sh" apply ;;  # one-off: all 7 working days for Salim Inn only
+  salim-inn-split-shifts-status) exec bash "$BUNDLE/bin/salim-inn-split-shifts.sh" status ;;  # read-only: Salim Inn break and attendance settings
+  salim-inn-split-shifts-apply) exec bash "$BUNDLE/bin/salim-inn-split-shifts.sh" apply ;;  # one-off: back up, enable split shifts for Salim Inn only, audit
   salim-inn-auto-absent-preview) exec bash "$BUNDLE/bin/salim-inn-auto-absent-preview.sh" ;;  # read-only: who the weekend auto-absent job would mark
   data-audit) exec bash "$BUNDLE/bin/data-audit.sh" ;;  # read-only: production data audit (counts only)
   attendance-fixes-preview) exec bash "$BUNDLE/bin/attendance-fixes.sh" preview ;;  # read-only: attendance fix counts per company
