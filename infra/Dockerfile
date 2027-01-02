@@ -1,8 +1,8 @@
 # ─── Stage 0: cargo-chef base ───
 # cargo-chef caches the dependency build as its own layer keyed on the
 # dependency graph, so application code changes don't trigger a full rebuild.
-FROM rust:1-bookworm@sha256:75d26c23c24cc6ea1cdabf0714a6bff8fd7bf3248716043fd7ae86dac7f41b94 AS chef
-RUN cargo install cargo-chef --version 0.1.78 --locked
+FROM rust:1-bookworm@sha256:2c873f08f668851095c2df73442a1a3097ba696d5a3ad46b05b52b69cf6b2e19 AS chef
+RUN cargo install cargo-chef --version 0.1.79 --locked
 WORKDIR /app
 
 # ─── Stage 1: Plan the dependency recipe ───
@@ -30,7 +30,7 @@ COPY backend/.sqlx ./.sqlx
 RUN cargo build --release --bin payroll-system
 
 # ─── Stage 3: Runtime ───
-FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
+FROM debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
