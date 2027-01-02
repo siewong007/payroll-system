@@ -610,6 +610,18 @@ async fn full_hr_merit_payroll_statutory_offboarding_e2e_journey() {
             .any(|p| p["employee_id"] == prob_emp.to_string())
     );
 
+    // dispatch_scheduled_compliance_alerts scans every company and dedupes with a
+    // check-then-insert. The background worker serializes that with advisory lock
+    // 7492026104; these tests call it directly, so they take the same lock to
+    // avoid racing each other and inserting duplicate alerts.
+    const COMPLIANCE_ALERT_LOCK_KEY: i64 = 7_492_026_104;
+    let mut compliance_lock = pool.acquire().await.expect("acquire compliance lock conn");
+    sqlx::query("SELECT pg_advisory_lock($1)")
+        .bind(COMPLIANCE_ALERT_LOCK_KEY)
+        .execute(&mut *compliance_lock)
+        .await
+        .expect("lock compliance dispatch");
+
     dashboard_service::dispatch_scheduled_compliance_alerts(&pool)
         .await
         .expect("dispatch scheduled compliance alerts");
@@ -637,4 +649,9 @@ async fn full_hr_merit_payroll_statutory_offboarding_e2e_journey() {
     .await
     .expect("count after dedupe");
     assert_eq!(count_second, 1);
+    sqlx::query("SELECT pg_advisory_unlock($1)")
+        .bind(COMPLIANCE_ALERT_LOCK_KEY)
+        .execute(&mut *compliance_lock)
+        .await
+        .expect("unlock compliance dispatch");
 }
