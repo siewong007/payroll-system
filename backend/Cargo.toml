@@ -86,8 +86,8 @@ tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 payroll-pdf = { path = "crates/payroll-pdf" }
 
 # Excel
-calamine = "0.39"
-rust_xlsxwriter = "0.105"
+calamine = "0.41"
+rust_xlsxwriter = "0.109"
 zip = { version = "9", default-features = false, features = ["deflate"] }
 
 # CSV
