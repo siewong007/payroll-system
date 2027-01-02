@@ -52,8 +52,8 @@ serde_json = "1"
 
 # Auth
 jsonwebtoken = { version = "12", default-features = false, features = ["aws_lc_rs"] }
-aws-lc-rs = "1.19"
-bcrypt = "0.19.2"
+aws-lc-rs = "1.20"
+bcrypt = "0.19.3"
 totp-rs = { version = "6.0", default-features = false, features = ["std", "gen_secret", "qr"] }
 aes-gcm = "0.11"
 
@@ -64,7 +64,7 @@ time = { version = "0.3", features = ["serde-human-readable", "formatting", "par
 # `AT TIME ZONE`, and resolves each company's local date without a per-tenant
 # database round trip (see core::timezone). Bundled TZDB keeps minimal Docker
 # runtime images self-contained without host zoneinfo files.
-jiff = { version = "1.0", features = ["tzdb-bundle-always"] }
+jiff = { version = "1.2", features = ["tzdb-bundle-always"] }
 rust_decimal = { version = "1", features = ["serde", "serde-with-str"] }
 rust_decimal_macros = { version = "1", optional = true }
 
@@ -95,16 +95,16 @@ csv = "1"
 
 # Email
 lettre = { version = "0.11", default-features = false, features = ["tokio1-rustls-tls", "builder", "smtp-transport"] }
-ammonia = "4.2.5"
+ammonia = "4.2.9"
 
 # HTTP client
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "json", "form", "http2"] }
-sha2 = "0.11.0"
+sha2 = "0.11.3"
 
 # Rate limiting
 tower_governor = "0.8"
-webauthn-rs = { version = "0.6.2", features = ["danger-allow-state-serialisation", "conditional-ui"] }
-base64 = "0.23.0"
+webauthn-rs = { version = "0.6.3", features = ["danger-allow-state-serialisation", "conditional-ui"] }
+base64 = "0.23.1"
 url = "2.5.9"
 
 [dev-dependencies]
