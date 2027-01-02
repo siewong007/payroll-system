@@ -649,6 +649,18 @@ async fn scheduled_compliance_alerts_dispatches_and_deduplicates_within_14_days(
     .await
     .expect("seed documents");
 
+    // dispatch_scheduled_compliance_alerts scans every company and dedupes with a
+    // check-then-insert. The background worker serializes that with advisory lock
+    // 7492026104; these tests call it directly, so they take the same lock to
+    // avoid racing each other and inserting duplicate alerts.
+    const COMPLIANCE_ALERT_LOCK_KEY: i64 = 7_492_026_104;
+    let mut compliance_lock = pool.acquire().await.expect("acquire compliance lock conn");
+    sqlx::query("SELECT pg_advisory_lock($1)")
+        .bind(COMPLIANCE_ALERT_LOCK_KEY)
+        .execute(&mut *compliance_lock)
+        .await
+        .expect("lock compliance dispatch");
+
     // First run dispatches probation + non-confidential doc alerts (2 total for our company),
     // never the confidential document.
     dashboard_service::dispatch_scheduled_compliance_alerts(&pool)
@@ -692,4 +704,9 @@ async fn scheduled_compliance_alerts_dispatches_and_deduplicates_within_14_days(
     .await
     .expect("count after dedupe");
     assert_eq!(count_after, 2);
+    sqlx::query("SELECT pg_advisory_unlock($1)")
+        .bind(COMPLIANCE_ALERT_LOCK_KEY)
+        .execute(&mut *compliance_lock)
+        .await
+        .expect("unlock compliance dispatch");
 }
