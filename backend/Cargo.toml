@@ -31,7 +31,7 @@ tokio-stream = { version = "0.1", features = ["sync"] }
 http-body = "1"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "sync", "signal", "fs", "io-util"] }
 tower = "0.5"
-tower-http = { version = "0.6", features = ["cors", "trace", "compression-gzip", "compression-br", "catch-panic", "timeout", "request-id", "set-header"] }
+tower-http = { version = "0.7", features = ["cors", "trace", "compression-gzip", "compression-br", "catch-panic", "timeout", "request-id", "set-header"] }
 
 # Database
 sqlx = { version = "0.9", default-features = false, features = [
