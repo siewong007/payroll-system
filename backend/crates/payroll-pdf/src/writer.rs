@@ -1052,8 +1052,8 @@ impl PdfDocBuilder {
                     Object::Array(vec![
                         Object::Integer(0),
                         Object::Integer(0),
-                        Object::Real(A4_WIDTH_PT),
-                        Object::Real(A4_HEIGHT_PT),
+                        Object::Real(A4_WIDTH_PT.into()),
+                        Object::Real(A4_HEIGHT_PT.into()),
                     ]),
                 ),
                 ("Resources", Object::Reference(resources_id)),
